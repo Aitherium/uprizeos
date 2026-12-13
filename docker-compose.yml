@@ -1,0 +1,12 @@
+services:
+  uprizeos:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - UPRIZE_MODEL=${UPRIZE_MODEL:-qwen2.5-coder:14b}
+      - OSINT_FEED_URL=${OSINT_FEED_URL:-}
+      - UPRIZE_AGENT_GRAPH_URL=${UPRIZE_AGENT_GRAPH_URL:-}
+    restart: unless-stopped

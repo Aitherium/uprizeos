@@ -1,0 +1,27 @@
+{
+  "name": "uprizeos",
+  "version": "1.0.0",
+  "description": "UprizeOS — Voice + keyboard spatial AI operating system with clean OS basics, dynamic A2UI v0.9 / MCP-to-UI apps, 1M-particle WebGL2 swarm, and OccupySaaS integration.",
+  "license": "Apache-2.0",
+  "private": false,
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "lucide-react": "^0.555.0",
+    "next": "^16.1.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^22",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "tailwindcss": "^4",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,0 +1,75 @@
+# UprizeOS
+
+**Voice + keyboard spatial AI operating system** — clean OS basics out of the box, dynamic **A2UI v0.9 / MCP-to-UI** apps generated on demand, 1M-particle WebGL2 swarm canvas, interactive 3D Planet Earth globe, live Agent Swarm view, and built-in **OccupySaaS** dev onboarding.
+
+- **License:** Apache-2.0 (100% clean-room open source, zero proprietary backend dependencies)
+- **Live Demo:** https://uprize.aitherium.com/
+- **OccupySaaS Workspace:** https://occupysaas.aitherium.com/
+- **Community Discord:** https://discord.gg/zSvECrMjE
+
+---
+
+## Core Architecture
+
+UprizeOS starts radically simple and expands on demand:
+
+1. **Clean OS Basics Only** — Browser, Terminal, Files, Notes, Settings, and ArtCraft out of the box. Everything else is generated dynamically by AI as interactive **A2UI v0.9** windows.
+2. **Voice + Keyboard First** — Zero-mouse desktop driving:
+   - `Alt+V` — Live Voice Command Router (`<15ms` deterministic OS shell routing + dynamic app generation)
+   - `Alt+R` — 3D Spatial Rolodex (`←/→` flip cards, `↑/↓` switch decks, `Enter` launch)
+   - `Alt+Space` — Telescoping Concentric Radial Quick Menu
+   - `Alt+K` — Native Spatial Copilot Drawer (with live AG-UI event trace)
+   - `Alt+G` — Interactive 3D Planet Earth Globe
+   - `Alt+B` — Live Agent Swarm Graph
+   - `Alt+1..4` — Switch Workspaces (`1 Home · 2 Earth · 3 Agents · 4 Desk`)
+   - `F1–F10` — Context-adaptive Action Bar (dynamically projects buttons from the active A2UI window)
+3. **Standard Open Protocols Only** — OpenAI-compatible `/v1/chat/completions`, A2UI v0.9, AG-UI event bus, MCP (`Streamable HTTP` + `ui://`), and optional OIDC / ZeroAuthy connect.
+4. **Native Desktop + Mobile Touch UX** — Responsive bottom dock and swipeable 11-verb activity strip on handheld/mobile screens, plus built-in 5-step Orientation Tour and Self-Service Download modal.
+
+---
+
+## Quick Start (Local)
+
+```bash
+git clone https://github.com/Aitherium/uprizeos.git
+cd uprizeos
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+Open **http://localhost:3000**.
+
+### Connect Any OpenAI-Compatible Local or Cloud Model
+
+UprizeOS works out-of-the-box with zero API keys (using its deterministic A2UI v0.9 compiler). To power dynamic UI synthesis with a local LLM (Ollama, llama.cpp, vLLM, LM Studio) or hosted OpenAI-compatible endpoint, set in `.env.local`:
+
+```bash
+OPENAI_BASE_URL=http://127.0.0.1:11434
+UPRIZE_MODEL=qwen2.5-coder:14b
+# OPENAI_API_KEY=... # optional for hosted APIs
+```
+
+### Run with Docker
+
+```bash
+docker compose up --build
+```
+
+---
+
+## Clean-Room Agent Pack (`agent-pack/`)
+
+`agent-pack/uprize_agent_pack/` ships a lightweight, vendor-neutral Python package for driving UprizeOS from any MCP or OpenAI-compatible agent harness:
+
+- `route_voice_command(utterance)` — deterministic local shell intent router
+- `generate_ui(prompt, uprize_url)` — calls `POST /api/uprize/generate-ui` to compile live A2UI v0.9 surfaces
+- `check_health(uprize_url, llm_url)` — verifies UprizeOS UI and OpenAI-compatible backend reachability
+
+---
+
+## Contributing (OccupySaaS)
+
+1. Join the OccupySaaS Discord (`https://discord.gg/zSvECrMjE`) and run `/uprize onboard`.
+2. Pick a track (`core`, `zeroauthy`, `salescompel`, or `agents`) or claim an open issue via `/uprize claim <issue_url>`.
+3. Open a clean-room PR against `Aitherium/uprizeos` (Apache-2.0).

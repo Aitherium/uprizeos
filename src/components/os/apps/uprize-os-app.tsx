@@ -1,0 +1,2558 @@
+'use client'
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   UPRIZEOS v7 — 100% Pure, Zero-Aitherium Spatial AI Operating System
+
+   • Exact 1:1 Waybar top bar parity (`▲ uprizeos`, Files/Terminal/Browser
+     quick icons, numbered workspaces `1 2 3 4 +`, `Workspace/Zen/Power`,
+     live open window tabs, `Sun 13 Dec  00:00` clock, Voice/Agents/System/UP)
+   • 100% Native UprizeOS OS Basic Windows (Browser, Terminal, Files,
+     Settings) — ZERO legacy vendor window manager or vendor apps
+   • 100% Native UprizeOS Copilot Side Rail (A2UI + MCP-to-UI + AG-UI) —
+     ZERO legacy vendor sidepanel iframe
+   • Real Browser Voice (`Alt+V`) + `<15ms` Shell Command Router + Dynamic
+     AI-Generated Floating Windows (`POST /api/uprize/generate-ui`) whose
+     buttons project live onto `F1–F10` in the 2-Axis Adaptive Action Bar
+   • Blazing 524K–1M GPU Particle Swarm + Clean Functional Agents Working
+     BeadSpace + Interactive 3D Planet Earth Globe + 3D Rolodex + 2-Tier Radial
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  Compass,
+  CornerDownLeft,
+  Download,
+  Globe2,
+  Layers,
+  Loader2,
+  Mic,
+  MicOff,
+  Rocket,
+  Sparkles,
+  Users,
+  X,
+} from 'lucide-react'
+import type { OSAppProps } from '../app-registry'
+import { useRolodex, type RolodexDeck, type RolodexItem } from '../rolodex-store'
+import {
+  ACTIVITY_DECK_LABELS,
+  ACTIVITY_DECK_MODES,
+  ACTIVITY_VERBS,
+  walkActivityPath,
+  type ActivityDeckMode,
+  type ActivityNode,
+  type ActivityTask,
+  type ActivityVerb,
+} from '@/lib/activity-rings'
+import type { ActionMessage, ErrorMessage } from '@/lib/a2ui/protocol'
+import {
+  AETHER_SCENES,
+  AetherParticleField,
+  VERB_TO_AETHER_SCENE,
+  type AetherSceneId,
+  type ParticleDensity,
+  type SwarmHubInput,
+} from '../../uprize/aether-particle-field'
+import {
+  ACTION_BAR_LANES,
+  AdaptiveActionBar,
+  type ActionBarLane,
+  type AdaptiveSlot,
+  type TaskbarWindowChip,
+} from '../../uprize/adaptive-action-bar'
+import {
+  SpatialRolodex,
+  type SpatialRolodexDeckFilter,
+} from '../../uprize/spatial-rolodex'
+import { SpatialCopilotDrawer } from '../../uprize/spatial-copilot-drawer'
+import {
+  RadialQuickMenu,
+  SuperAltChordHud,
+  type RadialPrimaryWedge,
+} from '../../uprize/radial-quick-menu'
+import {
+  AgentWorkBeadspace,
+  cleanAgentRole,
+  type AgentWorkSummary,
+} from '../../uprize/agent-work-beadspace'
+import {
+  ShadowBrokerEarthGlobe,
+  type EarthOsintHeadline,
+} from '../../uprize/shadowbroker-earth-globe'
+import {
+  WaybarTopBar,
+  type UprizeShellMode,
+  type UprizeWorkspaceId,
+  type WaybarWindowTab,
+} from '../../uprize/waybar-top-bar'
+import {
+  UprizeBasicWindowHost,
+  type BasicOsWindow,
+  type BasicWindowId,
+} from '../../uprize/uprize-basic-windows'
+import {
+  DynamicAiWindowHost,
+  type DynamicAiAction,
+  type DynamicAiWindow,
+} from '../../uprize/dynamic-ai-windows'
+import {
+  UprizeOnboardingModal,
+  type OnboardingTab,
+} from '../../uprize/uprize-onboarding'
+import { agUiBus } from '../../uprize/ag-ui-bus'
+import {
+  BrowserVoiceController,
+  isBrowserVoiceSupported,
+  parseShellCommand,
+  speakShortReply,
+} from '../../uprize/voice-command-engine'
+import {
+  UPRIZE_BASIC_APPS,
+  mergeCleanRolodexItems,
+  sanitizeVerbForUprize,
+  stripVendorCopy,
+} from '../../uprize/uprize-basics'
+
+export const UPRIZE_OS_NATIVE_APP_MARKER = 'UPRIZE_OS_MOBILE_ONBOARDING_OCCUPYSAAS_V9'
+
+const TASKS_STORAGE_KEY = 'uprizeos:tasks:v1'
+const HISTORY_STORAGE_KEY = 'uprizeos:history:v1'
+const WELCOME_DISMISSED_KEY = 'uprizeos:welcome-pill-dismissed:v1'
+const ACCENT_HEX = '#10B981'
+const SECONDARY_HEX = '#38BDF8'
+
+const BASIC_TITLES: Record<BasicWindowId, string> = {
+  browser: 'Browser',
+  terminal: 'Terminal',
+  files: 'Files',
+  settings: 'Settings',
+}
+
+const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
+  browser: { w: 860, h: 560 },
+  terminal: { w: 680, h: 440 },
+  files: { w: 760, h: 500 },
+  settings: { w: 560, h: 480 },
+}
+
+const DENSITY_STEPS: readonly { value: ParticleDensity; label: string }[] = [
+  { value: 262144, label: '262K' },
+  { value: 524288, label: '524K' },
+  { value: 1048576, label: '1M' },
+]
+
+const ROLODEX_BAR_SUBDECKS: readonly { id: SpatialRolodexDeckFilter; label: string }[] = [
+  { id: 'favorites', label: 'FAV' },
+  { id: 'Create', label: 'CREATE' },
+  { id: 'Ops', label: 'OPS' },
+  { id: 'Custom', label: 'CUSTOM' },
+]
+
+interface ComputeSnapshot {
+  agentsOnline: number
+  llmInFlight: number
+  computePct: number
+  live: boolean
+}
+
+interface DispatchEntry {
+  id: string
+  scope: string
+  text: string
+  at: string
+}
+
+export interface UprizeOsAppProps extends Partial<OSAppProps> {
+  standaloneShell?: boolean
+}
+
+function readStoredTasks(): ActivityTask[] {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = window.localStorage.getItem(TASKS_STORAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function readStoredHistory(): Record<string, number> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : {}
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function computeOrbitCoords(
+  count: number,
+  cx: number,
+  rx: number,
+  ry: number,
+): { x: number; y: number }[] {
+  if (count <= 0) return []
+  const out: { x: number; y: number }[] = []
+  for (let i = 0; i < count; i++) {
+    const angle = -Math.PI / 2 + (i * Math.PI * 2) / count
+    out.push({ x: cx + rx * Math.cos(angle), y: 50 + ry * Math.sin(angle) })
+  }
+  return out
+}
+
+function formatWaybarClock(d: Date): string {
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  return `${dayNames[d.getDay()]} ${String(d.getDate()).padStart(2, '0')} ${months[d.getMonth()]}  ${hh}:${mm}`
+}
+
+export function UprizeOsApp(_props: UprizeOsAppProps) {
+  const {
+    items: storedRolodexItems,
+    syncState: rolodexSyncState,
+    toggleFavorite: toggleRolodexFavorite,
+    addItem: addRolodexItem,
+    removeItem: removeRolodexItem,
+  } = useRolodex(false)
+
+  const rolodexItems = useMemo(
+    () => mergeCleanRolodexItems(storedRolodexItems),
+    [storedRolodexItems],
+  )
+
+  // Waybar & Workspace OS State (`1` Swarm, `2` Agents Working, `3` Earth, `4` Dynamic AI Apps)
+  const [workspace, setWorkspace] = useState<UprizeWorkspaceId>(1)
+  const [shellMode, setShellMode] = useState<UprizeShellMode>('workspace')
+  const [staged, setStaged] = useState(false)
+  const [fieldOnly, setFieldOnly] = useState(false)
+  const [clockText, setClockText] = useState('')
+
+  // Overlays
+  const [rolodexOpen, setRolodexOpen] = useState(false)
+  const [rolodexDeck, setRolodexDeck] = useState<SpatialRolodexDeckFilter>('favorites')
+  const [copilotOpen, setCopilotOpen] = useState(false)
+  const [radialOpen, setRadialOpen] = useState(false)
+  const [earthExpanded, setEarthExpanded] = useState(false)
+  const [altHeld, setAltHeld] = useState(false)
+  const [onboardingOpen, setOnboardingOpen] = useState(false)
+  const [onboardingTab, setOnboardingTab] = useState<OnboardingTab>('tour')
+  const [showWelcomePill, setShowWelcomePill] = useState(false)
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(WELCOME_DISMISSED_KEY) !== '1') {
+        setShowWelcomePill(true)
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  const openOnboarding = useCallback((tab: OnboardingTab = 'tour') => {
+    setOnboardingTab(tab)
+    setOnboardingOpen(true)
+    setRolodexOpen(false)
+    setRadialOpen(false)
+    setEarthExpanded(false)
+  }, [])
+
+  const dismissWelcomePill = useCallback(() => {
+    setShowWelcomePill(false)
+    try { window.localStorage.setItem(WELCOME_DISMISSED_KEY, '1') } catch { /* ignore */ }
+  }, [])
+
+  // Native UprizeOS Basic Windows + Dynamic AI Windows (100% pure, zero vendor WM)
+  const [basicWindows, setBasicWindows] = useState<BasicOsWindow[]>([])
+  const [aiWindows, setAiWindows] = useState<DynamicAiWindow[]>([])
+  const [activeWinRef, setActiveWinRef] = useState<{ kind: 'os' | 'ai'; id: string } | null>(null)
+  const [generatingUi, setGeneratingUi] = useState(false)
+  const nextZRef = useRef(30)
+
+  // Live BeadSpace Agent Work state (vendor-neutral role handles)
+  const [agentFilter, setAgentFilter] = useState<string | null>(null)
+  const [workSummary, setWorkSummary] = useState<AgentWorkSummary>({
+    totalBeads: 24,
+    activeCount: 1,
+    clusters: ['orchestrator', 'planner', 'builder', 'researcher', 'monitor', 'verifier', 'creator', 'analyst'],
+    sources: {},
+    live: false,
+  })
+
+  // 2-Axis Adaptive Action Bar state
+  const [barLane, setBarLane] = useState<ActionBarLane>('ring')
+  const [ringSubIdx, setRingSubIdx] = useState(0)
+  const [windowSubIdx, setWindowSubIdx] = useState(0)
+  const [agentsSubIdx, setAgentsSubIdx] = useState(0)
+  const [rolodexSubIdx, setRolodexSubIdx] = useState(0)
+  const [copilotSubIdx, setCopilotSubIdx] = useState(0)
+
+  // Activity radial & live feeds (sanitized)
+  const [verbs, setVerbs] = useState<readonly ActivityVerb[]>(() =>
+    ACTIVITY_VERBS.map(sanitizeVerbForUprize),
+  )
+  const [liveExtras, setLiveExtras] = useState<Record<string, ActivityNode[]>>({})
+  const [headlines, setHeadlines] = useState<EarthOsintHeadline[]>([])
+  const [activeVerbId, setActiveVerbId] = useState<string>('watch')
+  const [path, setPath] = useState<string[]>([])
+  const [focusIdx, setFocusIdx] = useState(0)
+
+  // Swarm GPU Engine state
+  const [sceneId, setSceneId] = useState<AetherSceneId>(0)
+  const [density, setDensity] = useState<ParticleDensity>(524288)
+  const [pulseNonce, setPulseNonce] = useState(0)
+  const [gpuStats, setGpuStats] = useState({ fps: 0, particles: 524288, webgl2: true })
+
+  // Clean Compute Telemetry
+  const [compute, setCompute] = useState<ComputeSnapshot>({
+    agentsOnline: 12,
+    llmInFlight: 1,
+    computePct: 48,
+    live: false,
+  })
+
+  // Voice + Command Capsule + Tasks
+  const [promptInput, setPromptInput] = useState('')
+  const [taskInput, setTaskInput] = useState('')
+  const [showTaskBar, setShowTaskBar] = useState(false)
+  const [tasks, setTasks] = useState<ActivityTask[]>(() => readStoredTasks())
+  const [historyScores, setHistoryScores] = useState<Record<string, number>>(() => readStoredHistory())
+  const [dispatches, setDispatches] = useState<DispatchEntry[]>([])
+  const [voiceListening, setVoiceListening] = useState(false)
+  const [voiceTranscript, setVoiceTranscript] = useState('')
+  const [ttsEnabled, setTtsEnabled] = useState(false)
+
+  const promptRef = useRef<HTMLInputElement | null>(null)
+  const taskRef = useRef<HTMLInputElement | null>(null)
+  const voiceRef = useRef<BrowserVoiceController | null>(null)
+
+  const activeVerb = useMemo(
+    () => verbs.find((v) => v.id === activeVerbId) ?? verbs[4] ?? verbs[0],
+    [verbs, activeVerbId],
+  )
+
+  const visibleBasicWindows = useMemo(() => basicWindows.filter((w) => !w.minimized), [basicWindows])
+  const visibleAiWindows = useMemo(() => aiWindows.filter((w) => !w.minimized), [aiWindows])
+
+  const focusedBasicWindow = useMemo(() => {
+    if (visibleBasicWindows.length === 0) return null
+    if (activeWinRef?.kind === 'os') {
+      const hit = visibleBasicWindows.find((w) => w.id === activeWinRef.id)
+      if (hit) return hit
+    }
+    if (activeWinRef?.kind === 'ai' && visibleAiWindows.some((w) => w.id === activeWinRef.id)) {
+      return null
+    }
+    return [...visibleBasicWindows].sort((a, b) => b.z - a.z)[0] ?? null
+  }, [activeWinRef, visibleAiWindows, visibleBasicWindows])
+
+  const focusedAiWindow = useMemo(() => {
+    if (visibleAiWindows.length === 0) return null
+    if (activeWinRef?.kind === 'ai') {
+      const hit = visibleAiWindows.find((w) => w.id === activeWinRef.id)
+      if (hit) return hit
+    }
+    if (activeWinRef?.kind === 'os' && visibleBasicWindows.some((w) => w.id === activeWinRef.id)) {
+      return null
+    }
+    return [...visibleAiWindows].sort((a, b) => b.z - a.z)[0] ?? null
+  }, [activeWinRef, visibleAiWindows, visibleBasicWindows])
+
+  const hasActiveWindow = Boolean(!staged && (focusedBasicWindow || focusedAiWindow))
+
+  const waybarWindows = useMemo<WaybarWindowTab[]>(() => {
+    const aiTabs: WaybarWindowTab[] = aiWindows.map((w) => ({
+      id: w.id,
+      title: w.title,
+      kind: 'ai',
+      focused: focusedAiWindow?.id === w.id && !staged,
+      minimized: w.minimized,
+    }))
+    const osTabs: WaybarWindowTab[] = basicWindows.map((w) => ({
+      id: w.id,
+      title: w.title,
+      kind: 'os',
+      focused: focusedBasicWindow?.id === w.id && !staged,
+      minimized: w.minimized,
+    }))
+    return [...aiTabs, ...osTabs]
+  }, [aiWindows, basicWindows, focusedAiWindow?.id, focusedBasicWindow?.id, staged])
+
+  const taskbarWindows = useMemo<TaskbarWindowChip[]>(
+    () =>
+      waybarWindows.map((w) => ({
+        appId: `${w.kind}:${w.id}`,
+        title: w.title,
+        minimized: w.minimized,
+        focused: w.focused,
+        kind: w.kind,
+      })),
+    [waybarWindows],
+  )
+
+  useEffect(() => {
+    return agUiBus.subscribe(() => {
+      setPulseNonce((n) => n + 1)
+    })
+  }, [])
+
+  useEffect(() => {
+    if (hasActiveWindow) {
+      setBarLane('window')
+    } else if (barLane === 'window') {
+      setBarLane(workspace === 2 ? 'agents' : 'ring')
+    }
+  }, [barLane, hasActiveWindow, workspace])
+
+  useEffect(() => {
+    const tick = () => setClockText(formatWaybarClock(new Date()))
+    tick()
+    const id = window.setInterval(tick, 15_000)
+    return () => window.clearInterval(id)
+  }, [])
+
+  const firePulse = useCallback(() => {
+    setPulseNonce((n) => n + 1)
+  }, [])
+
+  const pushDispatch = useCallback((scope: string, text: string) => {
+    const now = new Date()
+    const at = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    setDispatches((prev) => [{ id: `${Date.now()}_${Math.random()}`, scope, text, at }, ...prev.slice(0, 8)])
+    setPulseNonce((n) => n + 1)
+  }, [])
+
+  // Launch pure native UprizeOS Basic Window (Browser, Terminal, Files, Settings)
+  const openBasicWindow = useCallback(
+    (id?: BasicWindowId, url?: string) => {
+      if (url) {
+        window.open(url, '_blank', 'noopener,noreferrer')
+        return
+      }
+      if (!id) return
+      setStaged(false)
+      setRolodexOpen(false)
+      setRadialOpen(false)
+      setEarthExpanded(false)
+      setFieldOnly(false)
+      const z = ++nextZRef.current
+      setBasicWindows((prev) => {
+        const existing = prev.find((w) => w.id === id)
+        if (existing) {
+          return prev.map((w) => (w.id === id ? { ...w, minimized: false, z } : w))
+        }
+        const offset = (prev.length % 5) * 28
+        const sz = BASIC_SIZES[id]
+        return [
+          ...prev,
+          {
+            id,
+            title: BASIC_TITLES[id],
+            minimized: false,
+            maximized: false,
+            x: Math.min(220, 90 + offset),
+            y: Math.min(110, 26 + offset),
+            w: sz.w,
+            h: sz.h,
+            z,
+          },
+        ]
+      })
+      setActiveWinRef({ kind: 'os', id })
+      setBarLane('window')
+      firePulse()
+    },
+    [firePulse],
+  )
+
+  // Spawn or evolve a Dynamic AI Window (A2UI v0.9) via POST /api/uprize/generate-ui
+  const spawnOrUpdateDynamicUi = useCallback(
+    async (
+      prompt: string,
+      opts?: {
+        verb?: string
+        existingWindowId?: string
+        surfaceId?: string
+        action?: { name: string; sourceComponentId?: string; context?: Record<string, unknown> }
+      },
+    ) => {
+      const runId = `run_${Date.now().toString(36)}`
+      const verb = opts?.verb || activeVerb.id
+      const isUpdate = Boolean(opts?.existingWindowId)
+      const winId = opts?.existingWindowId || `aiw_${Date.now().toString(36)}`
+
+      agUiBus.emit({ type: 'RUN_STARTED', runId, label: prompt.slice(0, 60) })
+      setGeneratingUi(true)
+      setStaged(false)
+      setRolodexOpen(false)
+      setRadialOpen(false)
+      setEarthExpanded(false)
+      setFieldOnly(false)
+
+      const z = ++nextZRef.current
+      if (!isUpdate) {
+        const offset = (aiWindows.length % 5) * 28
+        const placeholder: DynamicAiWindow = {
+          id: winId,
+          surfaceId: opts?.surfaceId || `up_${verb}_${Date.now().toString(36)}`,
+          title: prompt.slice(0, 34),
+          subtitle: 'Generating dynamic UI...',
+          prompt,
+          verb,
+          accent: ACCENT_HEX,
+          engine: 'a2ui-compiler',
+          actions: [],
+          loading: true,
+          minimized: false,
+          maximized: false,
+          x: Math.min(260, 120 + offset),
+          y: Math.min(120, 36 + offset),
+          w: 620,
+          h: 500,
+          z,
+        }
+        setAiWindows((prev) => [...prev, placeholder])
+        setActiveWinRef({ kind: 'ai', id: winId })
+      } else {
+        setAiWindows((prev) =>
+          prev.map((w) => (w.id === winId ? { ...w, loading: true, minimized: false, z } : w)),
+        )
+        setActiveWinRef({ kind: 'ai', id: winId })
+      }
+
+      try {
+        agUiBus.emit({ type: 'TOOL_CALL_START', runId, label: 'generate-ui (A2UI v0.9)' })
+        const res = await fetch('/api/uprize/generate-ui', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt,
+            verb,
+            surfaceId: opts?.surfaceId,
+            action: opts?.action,
+          }),
+          signal: AbortSignal.timeout(8000),
+        })
+        const data = (await res.json()) as {
+          ok?: boolean
+          engine?: 'local-llm' | 'a2ui-compiler'
+          title?: string
+          subtitle?: string
+          verb?: string
+          accent?: string
+          surfaceId?: string
+          a2uiSource?: string
+          actions?: DynamicAiAction[]
+          error?: string
+        }
+        if (!res.ok || !data.ok || !data.a2uiSource) {
+          throw new Error(data.error || `HTTP ${res.status}`)
+        }
+
+        setAiWindows((prev) =>
+          prev.map((w) =>
+            w.id === winId
+              ? {
+                  ...w,
+                  surfaceId: data.surfaceId || w.surfaceId,
+                  title: data.title || w.title,
+                  subtitle: data.subtitle || w.subtitle,
+                  prompt,
+                  verb: data.verb || w.verb,
+                  accent: data.accent || w.accent,
+                  engine: data.engine || 'a2ui-compiler',
+                  a2uiSource: data.a2uiSource,
+                  actions: Array.isArray(data.actions) ? data.actions : [],
+                  loading: false,
+                  minimized: false,
+                }
+              : w,
+          ),
+        )
+        setBarLane('window')
+        agUiBus.emit({
+          type: 'A2UI_SURFACE',
+          runId,
+          surfaceId: data.surfaceId,
+          label: data.title || 'Dynamic App Ready',
+        })
+        agUiBus.emit({ type: 'RUN_FINISHED', runId, label: data.title || 'Done' })
+        pushDispatch('AI APP', `${isUpdate ? 'Updated' : 'Generated'} ${data.title || 'App'}`)
+        speakShortReply(`${isUpdate ? 'Updated' : 'Opened'} ${data.title || 'app'}`, ttsEnabled)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Generation failed'
+        agUiBus.emit({ type: 'RUN_ERROR', runId, label: msg })
+        setAiWindows((prev) => prev.map((w) => (w.id === winId ? { ...w, loading: false } : w)))
+        pushDispatch('ERROR', msg)
+      } finally {
+        setGeneratingUi(false)
+      }
+    },
+    [activeVerb.id, aiWindows.length, pushDispatch, ttsEnabled],
+  )
+
+  const spawnMcpUiWindow = useCallback(
+    (url: string, title: string) => {
+      const id = `mcp_${Date.now().toString(36)}`
+      const z = ++nextZRef.current
+      setStaged(false)
+      setAiWindows((prev) => [
+        ...prev,
+        {
+          id,
+          surfaceId: id,
+          title,
+          subtitle: url,
+          prompt: url,
+          verb: activeVerb.id,
+          accent: '#38BDF8',
+          engine: 'mcp-ui',
+          mcpUiUrl: url,
+          actions: [],
+          minimized: false,
+          maximized: false,
+          x: 130,
+          y: 40,
+          w: 720,
+          h: 520,
+          z,
+        },
+      ])
+      setActiveWinRef({ kind: 'ai', id })
+      setBarLane('window')
+      pushDispatch('MCP-UI', `Mounted ${title}`)
+    },
+    [activeVerb.id, pushDispatch],
+  )
+
+  const selectWorkspace = useCallback(
+    (next: UprizeWorkspaceId) => {
+      setWorkspace(next)
+      setFieldOnly(false)
+      setRolodexOpen(false)
+      setRadialOpen(false)
+      setEarthExpanded(next === 3)
+      if (next === 1 || next === 2) {
+        if (visibleBasicWindows.length > 0 || visibleAiWindows.length > 0) setStaged(true)
+        setBarLane(next === 2 ? 'agents' : 'ring')
+      } else if (next === 4) {
+        setStaged(false)
+        if (aiWindows.length === 0) {
+          void spawnOrUpdateDynamicUi('Open a clean personal notes, checklist, and quick-capture workspace', { verb: 'create' })
+        } else {
+          const target = aiWindows[aiWindows.length - 1]
+          setAiWindows((prev) => prev.map((w) => ({ ...w, minimized: false })))
+          setActiveWinRef({ kind: 'ai', id: target.id })
+          setBarLane('window')
+        }
+      }
+      firePulse()
+    },
+    [aiWindows, firePulse, spawnOrUpdateDynamicUi, visibleAiWindows.length, visibleBasicWindows.length],
+  )
+
+  useEffect(() => {
+    try { window.localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks)) } catch { /* ignore */ }
+  }, [tasks])
+  useEffect(() => {
+    try { window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(historyScores)) } catch { /* ignore */ }
+  }, [historyScores])
+
+  // Poll live telemetry + live BeadSpace summary (sanitized to neutral roles)
+  useEffect(() => {
+    let cancelled = false
+    const poll = () => {
+      fetch('/api/platform-pulse', { signal: AbortSignal.timeout(4500) })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (cancelled || !d || typeof d !== 'object') return
+          const pools = Array.isArray(d.gpu?.pools) ? d.gpu.pools : []
+          const pcts = pools
+            .map((p: { percent?: number }) => (typeof p?.percent === 'number' ? p.percent : null))
+            .filter((n: number | null): n is number => n !== null)
+          const avgPct = pcts.length > 0 ? Math.round(pcts.reduce((a: number, b: number) => a + b, 0) / pcts.length) : 50
+          setCompute({
+            agentsOnline: typeof d.agents?.online === 'number' ? d.agents.online : 12,
+            llmInFlight: typeof d.llm?.in_flight === 'number' ? d.llm.in_flight : 0,
+            computePct: avgPct,
+            live: true,
+          })
+        })
+        .catch(() => { /* stay resilient */ })
+
+      fetch('/api/beadspace/graph?view=public', { signal: AbortSignal.timeout(5000) })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((b) => {
+          if (cancelled || !b || typeof b !== 'object') return
+          const meta = b.meta || {}
+          const nodes = Array.isArray(b.nodes) ? b.nodes : []
+          const rawClusters: string[] = Array.isArray(meta.clusters) ? meta.clusters : []
+          setWorkSummary({
+            totalBeads: typeof meta.total_beads === 'number' ? meta.total_beads : nodes.length,
+            activeCount: typeof meta.active === 'number' ? meta.active : nodes.filter((n: { status?: string }) => n.status === 'in_progress').length,
+            clusters: Array.from(new Set(rawClusters.map(cleanAgentRole))),
+            sources: meta.sources || {},
+            live: true,
+          })
+        })
+        .catch(() => { /* stay resilient */ })
+    }
+    poll()
+    const id = window.setInterval(poll, 14_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(id)
+    }
+  }, [])
+
+  // Fetch live global headlines for Planet Earth & Radial (sanitized)
+  useEffect(() => {
+    let cancelled = false
+    fetch(`/api/activity-rings?mode=${encodeURIComponent(activeVerbId)}&device=desktop`, {
+      signal: AbortSignal.timeout(4500),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return
+        if (Array.isArray(data.verbs) && data.verbs.length >= 11) {
+          setVerbs((data.verbs as ActivityVerb[]).map(sanitizeVerbForUprize))
+        }
+        if (data.liveExtras && typeof data.liveExtras === 'object') {
+          const cleanExtras: Record<string, ActivityNode[]> = {}
+          for (const [k, arr] of Object.entries(data.liveExtras as Record<string, ActivityNode[]>)) {
+            if (Array.isArray(arr)) {
+              cleanExtras[k] = arr.map((n) => ({
+                ...n,
+                label: stripVendorCopy(n.label),
+                hint: stripVendorCopy(n.hint),
+                prompt: n.prompt ? stripVendorCopy(n.prompt) : undefined,
+              }))
+            }
+          }
+          setLiveExtras(cleanExtras)
+        }
+        if (Array.isArray(data.shadowbroker?.headlines)) setHeadlines(data.shadowbroker.headlines)
+      })
+      .catch(() => { /* offline fallback active */ })
+    return () => { cancelled = true }
+  }, [activeVerbId])
+
+  const gpuHubs = useMemo<readonly SwarmHubInput[]>(() => {
+    const load = Math.min(1, Math.max(0.25, compute.llmInFlight / 6))
+    return [
+      { id: 'compute_a', x: -1.32, y: 0.78, activity: compute.computePct / 100 },
+      { id: 'compute_b', x: 1.32, y: 0.78, activity: voiceListening ? 1.0 : 0.6 },
+      { id: 'agents', x: -1.42, y: -0.18, activity: Math.min(1, Math.max(0.35, workSummary.activeCount / 4)) },
+      { id: 'earth', x: 1.42, y: -0.18, activity: headlines.length > 0 ? 0.88 : 0.45 },
+      { id: 'ai_apps', x: -1.08, y: -0.82, activity: Math.min(1, 0.3 + aiWindows.length * 0.25) },
+      { id: 'voice', x: 1.08, y: -0.82, activity: generatingUi ? 1.0 : load },
+    ]
+  }, [aiWindows.length, compute, generatingUi, headlines.length, voiceListening, workSummary.activeCount])
+
+  const walked = useMemo(() => {
+    const base = walkActivityPath(activeVerb, path, tasks, liveExtras[activeVerb.id] || [])
+    const sorted = [...base.ringNodes].sort((a, b) => {
+      if (a.kind === 'task' && b.kind !== 'task') return -1
+      if (b.kind === 'task' && a.kind !== 'task') return 1
+      return (historyScores[b.id] || 0) - (historyScores[a.id] || 0)
+    })
+    return { ...base, ringNodes: sorted }
+  }, [activeVerb, path, tasks, liveExtras, historyScores])
+
+  const orbitNodes = useMemo<ActivityNode[]>(() => {
+    const base = walked.ringNodes.slice(0, 6)
+    const apps = activeVerb.rolodexApps.slice(0, 2)
+    const seen = new Set(base.map((n) => n.id))
+    const merged = [...base]
+    for (const a of apps) {
+      if (!seen.has(a.id)) merged.push(a)
+    }
+    return merged.slice(0, 8)
+  }, [walked.ringNodes, activeVerb.rolodexApps])
+
+  const orbitCoords = useMemo(() => computeOrbitCoords(orbitNodes.length, 46, 26.5, 31), [orbitNodes.length])
+
+  const showDesktop = useCallback(() => {
+    const anyOpen = visibleBasicWindows.length > 0 || visibleAiWindows.length > 0
+    setStaged((s) => (anyOpen ? !s : false))
+    setRolodexOpen(false)
+    setRadialOpen(false)
+    setEarthExpanded(false)
+    firePulse()
+  }, [firePulse, visibleAiWindows.length, visibleBasicWindows.length])
+
+  const closeTopWindow = useCallback(() => {
+    if (focusedAiWindow) {
+      setAiWindows((prev) => prev.filter((w) => w.id !== focusedAiWindow.id))
+      setActiveWinRef(null)
+      return
+    }
+    if (focusedBasicWindow) {
+      setBasicWindows((prev) => prev.filter((w) => w.id !== focusedBasicWindow.id))
+      setActiveWinRef(null)
+    }
+  }, [focusedAiWindow, focusedBasicWindow])
+
+  const toggleRolodex = useCallback(
+    (force?: boolean) => {
+      setRolodexOpen((prev) => {
+        const next = force !== undefined ? force : !prev
+        if (next) {
+          setRadialOpen(false)
+          setEarthExpanded(false)
+          setBarLane('rolodex')
+        } else {
+          setBarLane(hasActiveWindow ? 'window' : workspace === 2 ? 'agents' : 'ring')
+        }
+        return next
+      })
+      firePulse()
+    },
+    [firePulse, hasActiveWindow, workspace],
+  )
+
+  const toggleCopilot = useCallback(
+    (force?: boolean) => {
+      setCopilotOpen((prev) => {
+        const next = force !== undefined ? force : !prev
+        if (next) setBarLane('copilot')
+        else if (barLane === 'copilot') {
+          setBarLane(hasActiveWindow ? 'window' : workspace === 2 ? 'agents' : 'ring')
+        }
+        return next
+      })
+      firePulse()
+    },
+    [barLane, firePulse, hasActiveWindow, workspace],
+  )
+
+  const launchRolodexItem = useCallback(
+    (item: RolodexItem) => {
+      setRolodexOpen(false)
+      if (item.target === 'dynamic:notes') {
+        void spawnOrUpdateDynamicUi('Open a clean personal notes, checklist, and quick-capture workspace', { verb: 'create' })
+        return
+      }
+      if (item.kind === 'app') {
+        const t = item.target.toLowerCase()
+        if (t === 'copilot') { toggleCopilot(true); return }
+        if (t === 'agents' || t === 'beadspace') { selectWorkspace(2); return }
+        if (t === 'earth' || t === 'shadowbroker') { setEarthExpanded(true); return }
+        if (t === 'browser' || t === 'aitherbrowser') { openBasicWindow('browser'); return }
+        if (t === 'terminal') { openBasicWindow('terminal'); return }
+        if (t === 'files' || t === 'aitherone') { openBasicWindow('files'); return }
+        if (t === 'settings') { openBasicWindow('settings'); return }
+        void spawnOrUpdateDynamicUi(`Generate an interactive workspace for ${item.title}`, { verb: 'create' })
+        return
+      }
+      window.open(item.target, '_blank', 'noopener,noreferrer')
+      pushDispatch('ROLODEX', `Opened ${item.title}`)
+    },
+    [openBasicWindow, pushDispatch, selectWorkspace, spawnOrUpdateDynamicUi, toggleCopilot],
+  )
+
+  const selectVerb = useCallback(
+    (verbId: string) => {
+      setActiveVerbId(verbId)
+      setPath([])
+      setFocusIdx(0)
+      setFieldOnly(false)
+      setRolodexOpen(false)
+      setSceneId(VERB_TO_AETHER_SCENE[verbId] ?? 0)
+      setPulseNonce((n) => n + 1)
+      if (verbId === 'locate') {
+        setWorkspace(3)
+        setEarthExpanded(true)
+      } else {
+        setWorkspace(1)
+        setEarthExpanded(false)
+        if (visibleBasicWindows.length > 0 || visibleAiWindows.length > 0) setStaged(true)
+        setBarLane('ring')
+        setRingSubIdx(0)
+      }
+    },
+    [visibleAiWindows.length, visibleBasicWindows.length],
+  )
+
+  const popRing = useCallback(() => {
+    setPath((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev))
+    setFocusIdx(0)
+  }, [])
+
+  const cycleDensity = useCallback(() => {
+    setDensity((cur) => {
+      const idx = DENSITY_STEPS.findIndex((s) => s.value === cur)
+      return DENSITY_STEPS[(idx + 1) % DENSITY_STEPS.length].value
+    })
+    firePulse()
+  }, [firePulse])
+
+  const cycleScene = useCallback(() => {
+    setSceneId((s) => (((s + 1) % AETHER_SCENES.length) as AetherSceneId))
+    firePulse()
+  }, [firePulse])
+
+  const openTaskComposer = useCallback(() => {
+    setShowTaskBar(true)
+    setTimeout(() => taskRef.current?.focus(), 30)
+  }, [])
+
+  const triggerNode = useCallback(
+    (node: ActivityNode) => {
+      setHistoryScores((prev) => ({ ...prev, [node.id]: (prev[node.id] || 0) + 1 }))
+      if (node.children && node.children.length > 0) {
+        setPath((prev) => [...prev, node.id])
+        setFocusIdx(0)
+        firePulse()
+        return
+      }
+      if (node.appId === 'shadowbroker' || node.id.startsWith('sb_news_') || node.id.startsWith('sb_geo_')) {
+        setEarthExpanded(true)
+        return
+      }
+      if (node.kind === 'app' && node.appId) {
+        if (node.appId === 'aitherbrowser') { openBasicWindow('browser'); return }
+        if (node.appId === 'terminal') { openBasicWindow('terminal'); return }
+        if (node.appId === 'aitherone') { openBasicWindow('files'); return }
+        if (node.appId === 'settings') { openBasicWindow('settings'); return }
+      }
+      if (node.kind === 'url' && node.url) {
+        window.open(node.url, '_blank', 'noopener,noreferrer')
+        pushDispatch(activeVerb.label.toUpperCase(), `Opened ${node.label}`)
+        return
+      }
+      const prompt = node.prompt || `${activeVerb.label}: ${node.label}`
+      void spawnOrUpdateDynamicUi(prompt, { verb: activeVerb.id })
+    },
+    [activeVerb.id, activeVerb.label, firePulse, openBasicWindow, pushDispatch, spawnOrUpdateDynamicUi],
+  )
+
+  const slotRunnerRef = useRef<(idx: number) => void>(() => {})
+
+  const executeUtterance = useCallback(
+    (rawText: string, source: 'voice' | 'keyboard') => {
+      const q = rawText.trim()
+      if (!q) return
+      const intent = parseShellCommand(q)
+
+      switch (intent.kind) {
+        case 'open_app':
+          openBasicWindow(intent.appId)
+          pushDispatch(source.toUpperCase(), `Opened ${intent.label}`)
+          speakShortReply(`Opening ${intent.label}`, ttsEnabled)
+          return
+        case 'open_url':
+          window.open(intent.url, '_blank', 'noopener,noreferrer')
+          pushDispatch(source.toUpperCase(), `Opened ${intent.label}`)
+          return
+        case 'open_mcp_ui':
+          spawnMcpUiWindow(intent.url, intent.title)
+          return
+        case 'workspace':
+          selectWorkspace(intent.index)
+          pushDispatch(source.toUpperCase(), `Workspace ${intent.index}`)
+          return
+        case 'toggle_overlay':
+          if (intent.overlay === 'earth') setEarthExpanded(intent.force ?? true)
+          if (intent.overlay === 'rolodex') toggleRolodex(intent.force)
+          if (intent.overlay === 'radial') setRadialOpen(intent.force ?? true)
+          if (intent.overlay === 'copilot') toggleCopilot(intent.force)
+          if (intent.overlay === 'onboarding') openOnboarding(intent.tab || 'tour')
+          pushDispatch(source.toUpperCase(), `Opened ${intent.overlay}`)
+          return
+        case 'window_action':
+          if (intent.action === 'show_desktop') showDesktop()
+          else if (intent.action === 'close') closeTopWindow()
+          else if (intent.action === 'maximize') {
+            if (focusedAiWindow) {
+              setAiWindows((p) => p.map((w) => (w.id === focusedAiWindow.id ? { ...w, maximized: !w.maximized } : w)))
+            } else if (focusedBasicWindow) {
+              setBasicWindows((p) => p.map((w) => (w.id === focusedBasicWindow.id ? { ...w, maximized: !w.maximized } : w)))
+            }
+          } else if (intent.action === 'minimize') {
+            if (focusedAiWindow) {
+              setAiWindows((p) => p.map((w) => (w.id === focusedAiWindow.id ? { ...w, minimized: true } : w)))
+            } else if (focusedBasicWindow) {
+              setBasicWindows((p) => p.map((w) => (w.id === focusedBasicWindow.id ? { ...w, minimized: true } : w)))
+            }
+          }
+          pushDispatch(source.toUpperCase(), intent.action.replace('_', ' '))
+          return
+        case 'focus_agent':
+          setWorkspace(2)
+          setAgentFilter(intent.agent ? cleanAgentRole(intent.agent) : null)
+          pushDispatch('AGENTS', intent.agent ? `Focused @${cleanAgentRole(intent.agent)}` : 'All agents')
+          return
+        case 'swarm':
+          setWorkspace(1)
+          if (intent.action === 'density_1m') setDensity(1048576)
+          else if (intent.action === 'density_524k') setDensity(524288)
+          else if (intent.action === 'density_262k') setDensity(262144)
+          else if (intent.action === 'morph') cycleScene()
+          else if (intent.action === 'sculpt') setFieldOnly((v) => !v)
+          firePulse()
+          pushDispatch('SWARM', intent.action)
+          return
+        case 'shell_mode':
+          setShellMode(intent.mode)
+          pushDispatch('MODE', `Switched to ${intent.mode} mode`)
+          return
+        case 'pin_task': {
+          const created: ActivityTask = {
+            id: `task_${Date.now()}`,
+            title: intent.title,
+            verb: activeVerb.id,
+            done: false,
+            createdAt: Date.now(),
+          }
+          setTasks((prev) => [created, ...prev])
+          pushDispatch('TASK', `Pinned: ${intent.title}`)
+          speakShortReply(`Pinned ${intent.title}`, ttsEnabled)
+          return
+        }
+        case 'trigger_slot':
+          slotRunnerRef.current(intent.index)
+          return
+        case 'select_verb':
+          selectVerb(intent.verbId)
+          return
+        case 'generate_ui':
+        default:
+          void spawnOrUpdateDynamicUi(intent.prompt, {
+            verb: intent.verbHint || activeVerb.id,
+          })
+      }
+    },
+    [
+      activeVerb.id,
+      closeTopWindow,
+      cycleScene,
+      firePulse,
+      focusedAiWindow,
+      focusedBasicWindow,
+      openBasicWindow,
+      pushDispatch,
+      selectVerb,
+      selectWorkspace,
+      showDesktop,
+      spawnMcpUiWindow,
+      spawnOrUpdateDynamicUi,
+      toggleCopilot,
+      toggleRolodex,
+      ttsEnabled,
+    ],
+  )
+
+  const handlePromptSubmit = useCallback(
+    (e?: React.FormEvent) => {
+      if (e) e.preventDefault()
+      const q = promptInput.trim()
+      if (!q) return
+      setPromptInput('')
+      executeUtterance(q, 'keyboard')
+    },
+    [executeUtterance, promptInput],
+  )
+
+  const handleAddTask = useCallback(
+    (e?: React.FormEvent) => {
+      if (e) e.preventDefault()
+      const title = taskInput.trim()
+      if (!title) return
+      const created: ActivityTask = {
+        id: `task_${Date.now()}`,
+        title,
+        verb: activeVerb.id,
+        done: false,
+        createdAt: Date.now(),
+      }
+      setTasks((prev) => [created, ...prev])
+      pushDispatch('TASK', `Pinned to ${activeVerb.label}: ${title}`)
+      setTaskInput('')
+      setShowTaskBar(false)
+    },
+    [activeVerb.id, activeVerb.label, pushDispatch, taskInput],
+  )
+
+  const triggerVoice = useCallback(() => {
+    if (!voiceRef.current) voiceRef.current = new BrowserVoiceController()
+    const ctrl = voiceRef.current
+    if (voiceListening || ctrl.isActive()) {
+      ctrl.stop()
+      setVoiceListening(false)
+      setVoiceTranscript('')
+      return
+    }
+    if (!isBrowserVoiceSupported()) {
+      setFieldOnly(false)
+      promptRef.current?.focus()
+      pushDispatch('VOICE', 'Browser mic STT unavailable — type command directly')
+      return
+    }
+    ctrl.start({
+      onStart: () => {
+        setVoiceListening(true)
+        setVoiceTranscript('')
+        firePulse()
+      },
+      onInterim: (t) => setVoiceTranscript(t),
+      onFinal: (t) => {
+        setVoiceTranscript(t)
+        setVoiceListening(false)
+        executeUtterance(t, 'voice')
+      },
+      onEnd: () => setVoiceListening(false),
+      onError: (code) => {
+        setVoiceListening(false)
+        pushDispatch('VOICE', code === 'not-allowed' ? 'Mic permission denied — type command' : `Voice: ${code}`)
+      },
+    })
+  }, [executeUtterance, firePulse, pushDispatch, voiceListening])
+
+  useEffect(() => {
+    return () => { voiceRef.current?.stop() }
+  }, [])
+
+  const handleDynamicWindowAction = useCallback(
+    (win: DynamicAiWindow, msg: ActionMessage | ErrorMessage) => {
+      if ('action' in msg) {
+        void spawnOrUpdateDynamicUi(win.prompt, {
+          verb: win.verb,
+          existingWindowId: win.id,
+          surfaceId: win.surfaceId,
+          action: {
+            name: msg.action.name,
+            sourceComponentId: msg.action.sourceComponentId,
+            context: msg.action.context,
+          },
+        })
+      } else if ('error' in msg) {
+        void spawnOrUpdateDynamicUi(`${win.prompt} (fix UI issue: ${msg.error.message})`, {
+          verb: win.verb,
+          existingWindowId: win.id,
+          surfaceId: win.surfaceId,
+        })
+      }
+    },
+    [spawnOrUpdateDynamicUi],
+  )
+
+  const flipBarHorizontal = useCallback(
+    (delta: -1 | 1) => {
+      setBarLane((cur) => {
+        const idx = ACTION_BAR_LANES.findIndex((l) => l.id === cur)
+        return ACTION_BAR_LANES[(idx + delta + ACTION_BAR_LANES.length) % ACTION_BAR_LANES.length].id
+      })
+      firePulse()
+    },
+    [firePulse],
+  )
+
+  const flipBarVertical = useCallback(
+    (delta: -1 | 1) => {
+      if (barLane === 'ring') setRingSubIdx((i) => (i + delta + 3) % 3)
+      else if (barLane === 'window') setWindowSubIdx((i) => (i + delta + 2) % 2)
+      else if (barLane === 'agents') setAgentsSubIdx((i) => (i + delta + 2) % 2)
+      else if (barLane === 'rolodex') {
+        setRolodexSubIdx((i) => {
+          const next = (i + delta + ROLODEX_BAR_SUBDECKS.length) % ROLODEX_BAR_SUBDECKS.length
+          setRolodexDeck(ROLODEX_BAR_SUBDECKS[next].id)
+          return next
+        })
+      } else if (barLane === 'copilot') setCopilotSubIdx((i) => (i + delta + 2) % 2)
+      firePulse()
+    },
+    [barLane, firePulse],
+  )
+
+  const adaptiveBar = useMemo<{
+    laneTitle: string
+    subDeckLabel: string
+    subDeckIndex: number
+    subDeckCount: number
+    slots: AdaptiveSlot[]
+  }>(() => {
+    const mk = (
+      idx: number,
+      id: string,
+      icon: string,
+      label: string,
+      hint: string,
+      accent: string,
+      onRun: () => void,
+      highlight?: boolean,
+    ): AdaptiveSlot => ({
+      key: `F${idx + 1}`,
+      id,
+      icon,
+      label,
+      hint,
+      accent,
+      highlight,
+      onRun,
+    })
+
+    if (barLane === 'window') {
+      if (windowSubIdx === 1) {
+        const slots: AdaptiveSlot[] = [
+          ...UPRIZE_BASIC_APPS.map((app, i) =>
+            mk(i, app.id, app.icon, app.label, app.hint, app.accent, () => {
+              if (app.dynamicPrompt) void spawnOrUpdateDynamicUi(app.dynamicPrompt, { verb: 'create' })
+              else openBasicWindow(app.basicWindowId, app.url)
+            }),
+          ),
+          mk(6, 'wl_earth', '◎', 'Planet Earth', '3D Globe (Workspace 3)', '#F97316', () => setEarthExpanded(true)),
+          mk(7, 'wl_ag', '✦', 'Agents Work', 'Live Activity (Workspace 2)', '#A78BFA', () => selectWorkspace(2)),
+          mk(8, 'wl_rol', '▤', 'Rolodex', '3D Rolodex (Alt+R)', '#FACC15', () => toggleRolodex(true)),
+          mk(9, 'wl_voice', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
+        ]
+        return { laneTitle: 'OS BASICS', subDeckLabel: 'APPS', subDeckIndex: 1, subDeckCount: 2, slots }
+      }
+
+      if (focusedAiWindow) {
+        const slots: AdaptiveSlot[] = []
+        for (const act of focusedAiWindow.actions.slice(0, 5)) {
+          slots.push(
+            mk(slots.length, `a2ui_${act.id}`, '✦', act.label, act.hint, focusedAiWindow.accent, () => {
+              void spawnOrUpdateDynamicUi(focusedAiWindow.prompt, {
+                verb: focusedAiWindow.verb,
+                existingWindowId: focusedAiWindow.id,
+                surfaceId: focusedAiWindow.surfaceId,
+                action: { name: act.actionName, sourceComponentId: act.id },
+              })
+            }, slots.length === 0),
+          )
+        }
+        while (slots.length < 5) {
+          slots.push(
+            mk(slots.length, `ai_gen_${slots.length}`, '+', 'New AI App', 'Generate another app (/)', ACCENT_HEX, () => {
+              setStaged(true)
+              setTimeout(() => promptRef.current?.focus(), 40)
+            }),
+          )
+        }
+        slots.push(
+          mk(5, 'aw_max', '⤢', focusedAiWindow.maximized ? 'Restore' : 'Maximize', 'Toggle maximize', SECONDARY_HEX, () =>
+            setAiWindows((p) => p.map((w) => (w.id === focusedAiWindow.id ? { ...w, maximized: !w.maximized } : w))),
+          ),
+          mk(6, 'aw_min', '—', 'Minimize', 'Minimize window', '#94A3B8', () =>
+            setAiWindows((p) => p.map((w) => (w.id === focusedAiWindow.id ? { ...w, minimized: true } : w))),
+          ),
+          mk(7, 'aw_desk', '◫', staged ? 'Restore' : 'Desktop', 'Show Desktop (Alt+D)', '#00E5FF', showDesktop, staged),
+          mk(8, 'aw_close', '✕', 'Close App', 'Close dynamic app (Alt+W)', '#F43F5E', closeTopWindow),
+          mk(9, 'aw_voice', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice command (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
+        )
+        return {
+          laneTitle: focusedAiWindow.title.slice(0, 11).toUpperCase(),
+          subDeckLabel: 'AI APP',
+          subDeckIndex: 0,
+          subDeckCount: 2,
+          slots: slots.slice(0, 10),
+        }
+      }
+
+      const winTitle = focusedBasicWindow ? focusedBasicWindow.title : 'Desktop'
+      const slots: AdaptiveSlot[] = [
+        mk(0, 'wc_max', '⤢', focusedBasicWindow?.maximized ? 'Restore' : 'Maximize', `Toggle maximize ${winTitle}`, ACCENT_HEX, () => {
+          if (focusedBasicWindow) {
+            setBasicWindows((p) => p.map((w) => (w.id === focusedBasicWindow.id ? { ...w, maximized: !w.maximized } : w)))
+          }
+        }),
+        mk(1, 'wc_min', '—', 'Minimize', `Minimize ${winTitle}`, '#94A3B8', () => {
+          if (focusedBasicWindow) {
+            setBasicWindows((p) => p.map((w) => (w.id === focusedBasicWindow.id ? { ...w, minimized: true } : w)))
+          }
+        }),
+        mk(2, 'wc_desk', '◫', staged ? 'Restore Wins' : 'Show Desktop', 'Show Desktop (Alt+D)', '#00E5FF', showDesktop, staged),
+        mk(3, 'wc_gen', '✦', 'Generate App', 'Create dynamic AI app (/)', ACCENT_HEX, () => { setStaged(true); setTimeout(() => promptRef.current?.focus(), 40) }),
+        mk(4, 'wc_earth', '◎', 'Planet Earth', 'Enlarge 3D Earth', '#F97316', () => setEarthExpanded(true)),
+        mk(5, 'wc_ag', '✦', `${workSummary.activeCount} Working`, 'Agents Working', '#A78BFA', () => selectWorkspace(2)),
+        mk(6, 'wc_rol', '▤', 'Rolodex', '3D Rolodex (Alt+R)', '#FACC15', () => toggleRolodex(true)),
+        mk(7, 'wc_cop', '◈', 'Copilot', 'Copilot drawer (Alt+C)', '#38BDF8', () => toggleCopilot(), copilotOpen),
+        mk(8, 'wc_close', '✕', 'Close Win', `Close ${winTitle} (Alt+W)`, '#F43F5E', closeTopWindow),
+        mk(9, 'wc_voice', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice command (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
+      ]
+      return { laneTitle: winTitle.slice(0, 11).toUpperCase(), subDeckLabel: 'WINDOW', subDeckIndex: 0, subDeckCount: 2, slots }
+    }
+
+    if (barLane === 'agents') {
+      const agList = workSummary.clusters.length > 0
+        ? workSummary.clusters
+        : ['orchestrator', 'planner', 'builder', 'researcher', 'monitor', 'verifier']
+      const isActions = agentsSubIdx === 1
+      const slots: AdaptiveSlot[] = isActions
+        ? [
+            mk(0, 'as_gen', '✦', 'New AI App', 'Generate dynamic AI app', ACCENT_HEX, () => { selectWorkspace(1); setTimeout(() => promptRef.current?.focus(), 40) }),
+            mk(1, 'as_sb', '◎', 'Planet Earth', 'Enlarge 3D Globe', '#F97316', () => setEarthExpanded(true)),
+            mk(2, 'as_sw', '✧', 'Swarm 1M', 'Workspace 1 — Swarm', ACCENT_HEX, () => selectWorkspace(1)),
+            mk(3, 'as_br', '🌐', 'Browser', 'Open Browser', '#38BDF8', () => openBasicWindow('browser')),
+            mk(4, 'as_term', '>_', 'Terminal', 'Open Terminal', '#10B981', () => openBasicWindow('terminal')),
+            mk(5, 'as_files', '▤', 'Files', 'Open Files', '#FACC15', () => openBasicWindow('files')),
+            mk(6, 'as_set', '⚙', 'Settings', 'System Settings', '#94A3B8', () => openBasicWindow('settings')),
+            mk(7, 'as_cop', '◈', 'Copilot', 'Toggle Copilot (Alt+C)', '#38BDF8', () => toggleCopilot(), copilotOpen),
+            mk(8, 'as_rol', '▤', 'Rolodex', '3D Rolodex (Alt+R)', '#FACC15', () => toggleRolodex(true)),
+            mk(9, 'as_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
+          ]
+        : [
+            mk(0, 'ag_all', '✦', `All (${workSummary.totalBeads})`, 'All working agents', ACCENT_HEX, () => { selectWorkspace(2); setAgentFilter(null) }, agentFilter === null),
+            ...agList.slice(0, 6).map((ag, i) =>
+              mk(
+                i + 1,
+                `ag_${ag}`,
+                '●',
+                `@${ag}`,
+                `Filter work to @${ag}`,
+                '#A78BFA',
+                () => {
+                  selectWorkspace(2)
+                  setAgentFilter((cur) => (cur === ag ? null : ag))
+                },
+                agentFilter === ag,
+              ),
+            ),
+            mk(7, 'ag_sw', '✧', 'Swarm 1M', 'Return to Swarm Desktop', ACCENT_HEX, () => selectWorkspace(1)),
+            mk(8, 'ag_cop', '◈', 'Copilot', 'Toggle Copilot (Alt+C)', '#38BDF8', () => toggleCopilot(), copilotOpen),
+            mk(9, 'ag_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
+          ]
+      return {
+        laneTitle: agentFilter ? `@${agentFilter.toUpperCase()}` : 'AGENTS',
+        subDeckLabel: isActions ? 'BASICS' : 'WORKING',
+        subDeckIndex: agentsSubIdx,
+        subDeckCount: 2,
+        slots: slots.slice(0, 10),
+      }
+    }
+
+    if (barLane === 'rolodex') {
+      const sub = ROLODEX_BAR_SUBDECKS[rolodexSubIdx] ?? ROLODEX_BAR_SUBDECKS[0]
+      const pool = rolodexItems.filter((it) =>
+        sub.id === 'favorites' ? it.favorite : it.deck === (sub.id as RolodexDeck),
+      )
+      const list = pool.length > 0 ? pool : rolodexItems
+      const slots: AdaptiveSlot[] = []
+      for (const it of list.slice(0, 7)) {
+        slots.push(
+          mk(slots.length, `rol_${it.id}`, it.favorite ? '★' : '◈', it.title, it.subtitle || it.deck, '#FACC15', () => launchRolodexItem(it)),
+        )
+      }
+      while (slots.length < 7) {
+        const extra = rolodexItems[slots.length % Math.max(1, rolodexItems.length)]
+        if (!extra) break
+        slots.push(mk(slots.length, `rolx_${extra.id}_${slots.length}`, '◈', extra.title, extra.deck, '#FACC15', () => launchRolodexItem(extra)))
+      }
+      slots.push(mk(slots.length, 'rol_fan', '▤', rolodexOpen ? 'Close Fan' : '3D Rolodex', '3D Rolodex (Alt+R)', '#FACC15', () => toggleRolodex(), rolodexOpen))
+      slots.push(mk(slots.length, 'rol_cop', '✦', 'Copilot', 'Toggle Copilot (Alt+C)', '#38BDF8', () => toggleCopilot(), copilotOpen))
+      slots.push(mk(slots.length, 'rol_voice', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening))
+      return { laneTitle: 'ROLODEX', subDeckLabel: sub.label, subDeckIndex: rolodexSubIdx, subDeckCount: ROLODEX_BAR_SUBDECKS.length, slots: slots.slice(0, 10) }
+    }
+
+    if (barLane === 'copilot') {
+      const isApps = copilotSubIdx === 1
+      const slots: AdaptiveSlot[] = isApps
+        ? [
+            ...UPRIZE_BASIC_APPS.map((app, i) =>
+              mk(i, `cp_${app.id}`, app.icon, app.label, app.hint, app.accent, () => {
+                if (app.dynamicPrompt) void spawnOrUpdateDynamicUi(app.dynamicPrompt, { verb: 'create' })
+                else openBasicWindow(app.basicWindowId, app.url)
+              }),
+            ),
+            mk(6, 'cp_earth', '◎', 'Planet Earth', 'Enlarge 3D Globe', '#F97316', () => setEarthExpanded(true)),
+            mk(7, 'cp_rol', '▤', 'Rolodex', '3D Rolodex (Alt+R)', '#FACC15', () => toggleRolodex(true)),
+            mk(8, 'cp_ws4', '◫', `AI Apps (${aiWindows.length})`, 'Workspace 4 — AI Apps', ACCENT_HEX, () => selectWorkspace(4)),
+            mk(9, 'cp_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
+          ]
+        : [
+            mk(0, 'cp_tog', '✦', copilotOpen ? 'Hide Rail' : 'Open Copilot', 'Toggle Copilot drawer (Alt+C)', '#38BDF8', () => toggleCopilot(), copilotOpen),
+            mk(1, 'cp_gen', '⚡', 'Generate App', 'Describe any app to build live (/)', ACCENT_HEX, () => promptRef.current?.focus(), true),
+            mk(2, 'cp_mcp', '◈', 'MCP-to-UI', 'Mount an MCP App URL', '#38BDF8', () => { setPromptInput('mcp https://'); promptRef.current?.focus() }),
+            mk(3, 'cp_ws4', '◫', `AI Apps (${aiWindows.length})`, 'Workspace 4 — Dynamic Apps', ACCENT_HEX, () => selectWorkspace(4)),
+            mk(4, 'cp_ag', '✦', `${workSummary.activeCount} Working`, 'Agents Working', '#A78BFA', () => selectWorkspace(2)),
+            mk(5, 'cp_earth', '◎', 'Planet Earth', 'Enlarge 3D Globe', '#F97316', () => setEarthExpanded(true)),
+            mk(6, 'cp_sw', '✧', 'Swarm 1M', 'Workspace 1 — Swarm', ACCENT_HEX, () => selectWorkspace(1)),
+            mk(7, 'cp_ro', '▤', 'Rolodex', '3D Rolodex (Alt+R)', '#FACC15', () => toggleRolodex(true)),
+            mk(8, 'cp_task', '+', 'Pin Task', 'Pin a quick task (Alt+T)', '#10B981', openTaskComposer),
+            mk(9, 'cp_v0', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
+          ]
+      return { laneTitle: 'COPILOT', subDeckLabel: isApps ? 'BASICS' : 'SESSION', subDeckIndex: copilotSubIdx, subDeckCount: 2, slots }
+    }
+
+    const mode: ActivityDeckMode = ACTIVITY_DECK_MODES[ringSubIdx] ?? 'suggestions'
+    const slots: AdaptiveSlot[] = []
+    if (mode === 'suggestions') {
+      if (walked.depth > 0) {
+        slots.push(mk(slots.length, 'pop', '⌫', 'Back Ring', 'Pop up one ring', '#F59E0B', popRing))
+      }
+      for (const n of walked.ringNodes.slice(0, 6)) {
+        if (slots.length >= 6) break
+        slots.push(mk(slots.length, n.id, n.icon, n.label, n.hint, n.source === 'world' ? '#F97316' : activeVerb.accent, () => triggerNode(n)))
+      }
+      for (const a of activeVerb.rolodexApps) {
+        if (slots.length >= 7) break
+        slots.push(mk(slots.length, a.id, a.icon, a.label, a.hint, '#FACC15', () => triggerNode(a)))
+      }
+      while (slots.length < 7) {
+        const b = UPRIZE_BASIC_APPS[slots.length % UPRIZE_BASIC_APPS.length]
+        slots.push(mk(slots.length, `pad_${b.id}_${slots.length}`, b.icon, b.label, b.hint, b.accent, () => {
+          if (b.dynamicPrompt) void spawnOrUpdateDynamicUi(b.dynamicPrompt, { verb: 'create' })
+          else openBasicWindow(b.basicWindowId, b.url)
+        }))
+      }
+      slots.push(mk(slots.length, 'r_rol', '▤', 'Rolodex', '3D Rolodex (Alt+R)', '#FACC15', () => toggleRolodex(true)))
+      slots.push(mk(slots.length, 'r_cop', '✦', 'Copilot', 'Toggle Copilot (Alt+C)', '#38BDF8', () => toggleCopilot()))
+      slots.push(mk(slots.length, 'r_voice', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice command (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening))
+    } else if (mode === 'tasks') {
+      const openTasks = tasks.filter((t) => !t.done)
+      const ordered = [
+        ...openTasks.filter((t) => t.verb === activeVerb.id),
+        ...openTasks.filter((t) => t.verb !== activeVerb.id),
+      ]
+      for (const t of ordered.slice(0, 6)) {
+        slots.push(
+          mk(slots.length, t.id, '☑', t.title, `Generate workspace for "${t.title}"`, '#10B981', () => {
+            void spawnOrUpdateDynamicUi(t.title, { verb: t.verb })
+          }),
+        )
+      }
+      slots.push(mk(slots.length, 'add_task', '+', 'Pin Task', `Add task to ${activeVerb.label}`, '#10B981', openTaskComposer, true))
+      while (slots.length < 8) {
+        const item = rolodexItems[slots.length % Math.max(1, rolodexItems.length)]
+        slots.push(item ? mk(slots.length, `tp_${item.id}_${slots.length}`, '◈', item.title, item.deck, '#FACC15', () => launchRolodexItem(item)) : mk(slots.length, `tp_r_${slots.length}`, '▤', 'Rolodex', '3D Rolodex', '#FACC15', () => toggleRolodex(true)))
+      }
+      slots.push(mk(slots.length, 't_cop', '✦', 'Copilot', 'Toggle Copilot', '#38BDF8', () => toggleCopilot()))
+      slots.push(mk(slots.length, 't_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice command', ACCENT_HEX, triggerVoice, voiceListening))
+    } else {
+      for (const app of UPRIZE_BASIC_APPS) {
+        slots.push(
+          mk(slots.length, `ra_${app.id}`, app.icon, app.label, app.hint, app.accent, () => {
+            if (app.dynamicPrompt) void spawnOrUpdateDynamicUi(app.dynamicPrompt, { verb: 'create' })
+            else openBasicWindow(app.basicWindowId, app.url)
+          }),
+        )
+      }
+      slots.push(
+        mk(6, 'ra_earth', '◎', 'Planet Earth', 'Interactive 3D Globe', '#F97316', () => setEarthExpanded(true)),
+        mk(7, 'ra_ag', '✦', 'Agents Work', 'Live Activity', '#A78BFA', () => selectWorkspace(2)),
+        mk(8, 'ra_rol', '▤', 'Rolodex', '3D Rolodex (Alt+R)', '#FACC15', () => toggleRolodex(true), rolodexOpen),
+        mk(9, 'ra_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
+      )
+    }
+
+    return { laneTitle: activeVerb.label.toUpperCase(), subDeckLabel: ACTIVITY_DECK_LABELS[mode], subDeckIndex: ringSubIdx, subDeckCount: 3, slots: slots.slice(0, 10) }
+  }, [
+    activeVerb.accent,
+    activeVerb.id,
+    activeVerb.label,
+    activeVerb.rolodexApps,
+    agentFilter,
+    agentsSubIdx,
+    aiWindows.length,
+    barLane,
+    closeTopWindow,
+    copilotOpen,
+    copilotSubIdx,
+    focusedAiWindow,
+    focusedBasicWindow,
+    launchRolodexItem,
+    openBasicWindow,
+    openTaskComposer,
+    popRing,
+    ringSubIdx,
+    rolodexItems,
+    rolodexOpen,
+    rolodexSubIdx,
+    selectWorkspace,
+    showDesktop,
+    spawnOrUpdateDynamicUi,
+    staged,
+    tasks,
+    toggleCopilot,
+    toggleRolodex,
+    triggerNode,
+    triggerVoice,
+    voiceListening,
+    walked.depth,
+    walked.ringNodes,
+    windowSubIdx,
+    workSummary.activeCount,
+    workSummary.clusters,
+    workSummary.totalBeads,
+  ])
+
+  useEffect(() => {
+    slotRunnerRef.current = (idx: number) => {
+      adaptiveBar.slots[idx]?.onRun()
+    }
+  }, [adaptiveBar.slots])
+
+  const radialWedges = useMemo<readonly RadialPrimaryWedge[]>(
+    () => [
+      {
+        id: 'generate',
+        index: 1,
+        label: 'Ask / Build',
+        sub: 'Voice & AI Apps',
+        icon: '✦',
+        color: ACCENT_HEX,
+        onDefault: () => { setFieldOnly(false); promptRef.current?.focus() },
+        children: [
+          { id: 'gen-voice', label: 'Talk Now', hint: 'Alt+V', icon: '◉', onRun: triggerVoice },
+          { id: 'gen-app', label: 'Generate App', hint: 'A2UI v0.9', icon: '⚡', onRun: () => { setFieldOnly(false); promptRef.current?.focus() } },
+          { id: 'gen-mcp', label: 'Mount MCP UI', hint: 'ui:// URL', icon: '◈', onRun: () => { setPromptInput('mcp https://'); promptRef.current?.focus() } },
+          { id: 'gen-copilot', label: 'Copilot Rail', hint: 'Alt+C', icon: '✦', onRun: () => toggleCopilot(true) },
+          { id: 'gen-agents', label: 'Agents Work', hint: 'Workspace 2', icon: '●', onRun: () => selectWorkspace(2) },
+          { id: 'gen-earth', label: 'Planet Earth', hint: 'Workspace 3', icon: '◎', onRun: () => setEarthExpanded(true) },
+        ],
+      },
+      {
+        id: 'basics',
+        index: 2,
+        label: 'OS Basics',
+        sub: 'Simple Apps',
+        icon: '❖',
+        color: '#38BDF8',
+        onDefault: () => toggleRolodex(true),
+        children: [
+          { id: 'b-browser', label: 'Browser', hint: 'OS Window', icon: '🌐', onRun: () => openBasicWindow('browser') },
+          { id: 'b-terminal', label: 'Terminal', hint: 'OS Window', icon: '>_', onRun: () => openBasicWindow('terminal') },
+          { id: 'b-files', label: 'Files', hint: 'OS Window', icon: '▤', onRun: () => openBasicWindow('files') },
+          { id: 'b-notes', label: 'Notes', hint: 'Dynamic AI', icon: '✎', onRun: () => void spawnOrUpdateDynamicUi('Open a clean personal notes, checklist, and quick-capture workspace', { verb: 'create' }) },
+          { id: 'b-artcraft', label: 'ArtCraft', hint: 'Fix Pictures', icon: '◈', onRun: () => openBasicWindow(undefined, 'https://getartcraft.com/') },
+          { id: 'b-rolodex', label: 'Rolodex', hint: 'Alt+R', icon: '★', onRun: () => toggleRolodex(true) },
+        ],
+      },
+      {
+        id: 'workspaces',
+        index: 3,
+        label: 'Workspaces',
+        sub: '1 · 2 · 3 · 4',
+        icon: '▤',
+        color: '#4ADE80',
+        onDefault: () => selectWorkspace(1),
+        children: [
+          { id: 'ws-1', label: '1 · Swarm', hint: 'Alt+1', icon: '✧', onRun: () => selectWorkspace(1) },
+          { id: 'ws-2', label: '2 · Agents', hint: 'Alt+2', icon: '●', onRun: () => selectWorkspace(2) },
+          { id: 'ws-3', label: '3 · Earth', hint: 'Alt+3', icon: '◎', onRun: () => selectWorkspace(3) },
+          { id: 'ws-4', label: '4 · AI Apps', hint: 'Alt+4', icon: '✦', onRun: () => selectWorkspace(4) },
+          { id: 'ws-desk', label: 'Show Desktop', hint: 'Alt+D', icon: '◫', onRun: showDesktop },
+          { id: 'ws-task', label: 'Pin Task', hint: 'Alt+T', icon: '+', onRun: openTaskComposer },
+        ],
+      },
+      {
+        id: 'swarm',
+        index: 4,
+        label: 'Swarm',
+        sub: '1M Particles',
+        icon: '◆',
+        color: '#EC4899',
+        onDefault: cycleScene,
+        children: [
+          { id: 'sw-1m', label: '1M Density', hint: 'Alt+G', icon: '⚡', onRun: () => { selectWorkspace(1); setDensity(1048576); firePulse() } },
+          { id: 'sw-sculpt', label: 'Sculpt Field', hint: 'Alt+S', icon: '◎', onRun: () => { selectWorkspace(1); setFieldOnly(true) } },
+          { id: 'sw-morph', label: 'Morph Scene', hint: '64-Strand', icon: '❖', onRun: cycleScene },
+          { id: 'sw-earth', label: 'Planet Earth', hint: '3D Globe', icon: '◎', onRun: () => setEarthExpanded(true) },
+          { id: 'sw-agents', label: 'Agents Work', hint: `${workSummary.activeCount} Active`, icon: '✦', onRun: () => selectWorkspace(2) },
+        ],
+      },
+      {
+        id: 'mode',
+        index: 5,
+        label: 'Shell Mode',
+        sub: 'Zen · Power',
+        icon: '✓',
+        color: '#FACC15',
+        onDefault: () => setShellMode((m) => (m === 'zen' ? 'workspace' : 'zen')),
+        children: [
+          { id: 'm-zen', label: 'Zen Mode', hint: 'Minimal UI', icon: '○', onRun: () => setShellMode('zen') },
+          { id: 'm-work', label: 'Workspace', hint: 'Balanced', icon: '◫', onRun: () => setShellMode('workspace') },
+          { id: 'm-power', label: 'Power Mode', hint: 'Full HUD', icon: '⚡', onRun: () => setShellMode('power') },
+          { id: 'm-tts', label: ttsEnabled ? 'Mute Voice' : 'Spoken TTS', hint: 'Audio', icon: '♪', onRun: () => setTtsEnabled((v) => !v) },
+          { id: 'm-chords', label: 'Chord HUD', hint: 'Hold Alt', icon: '⌘', onRun: () => setAltHeld((v) => !v) },
+        ],
+      },
+      {
+        id: 'settings',
+        index: 6,
+        label: 'Settings',
+        sub: 'System Prefs',
+        icon: '⚙',
+        color: '#F97316',
+        onDefault: () => openBasicWindow('settings'),
+        children: [
+          { id: 'set-os', label: 'Preferences', hint: 'OS Window', icon: '⚙', onRun: () => openBasicWindow('settings') },
+          { id: 'set-tour', label: 'Orientation', hint: 'Alt+O', icon: '▲', onRun: () => openOnboarding('tour') },
+          { id: 'set-dl', label: 'Download OS', hint: 'Self-Service', icon: '↓', onRun: () => openOnboarding('download') },
+          { id: 'set-occ', label: 'OccupySaaS', hint: 'ws_occupysaas', icon: '◎', onRun: () => openOnboarding('occupysaas') },
+          { id: 'set-gpu', label: 'GPU Density', hint: '262K→1M', icon: '⚡', onRun: cycleDensity },
+          { id: 'set-close', label: 'Close Window', hint: 'Alt+W', icon: '✕', onRun: closeTopWindow },
+        ],
+      },
+    ],
+    [
+      closeTopWindow,
+      cycleDensity,
+      cycleScene,
+      firePulse,
+      openBasicWindow,
+      openTaskComposer,
+      selectWorkspace,
+      showDesktop,
+      spawnOrUpdateDynamicUi,
+      toggleCopilot,
+      toggleRolodex,
+      triggerVoice,
+      ttsEnabled,
+      workSummary.activeCount,
+    ],
+  )
+
+  useEffect(() => {
+    let timer: number | null = null
+    const onDown = (e: KeyboardEvent) => {
+      if ((e.key === 'Alt' || e.key === 'Meta') && !e.repeat) {
+        if (timer) window.clearTimeout(timer)
+        timer = window.setTimeout(() => setAltHeld(true), 220)
+      }
+    }
+    const clear = () => {
+      if (timer) { window.clearTimeout(timer); timer = null }
+      setAltHeld(false)
+    }
+    window.addEventListener('keydown', onDown)
+    window.addEventListener('keyup', clear)
+    window.addEventListener('blur', clear)
+    return () => {
+      if (timer) window.clearTimeout(timer)
+      window.removeEventListener('keydown', onDown)
+      window.removeEventListener('keyup', clear)
+      window.removeEventListener('blur', clear)
+    }
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+      const chord = (e.altKey || e.metaKey) && !e.ctrlKey
+
+      // Capture Ctrl+K / Cmd+K strictly inside UprizeOS (never legacy command palette)
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setFieldOnly(false)
+        if (hasActiveWindow) setStaged(true)
+        setTimeout(() => promptRef.current?.focus(), 30)
+        return
+      }
+
+      if (chord) {
+        const lower = e.key.toLowerCase()
+        if (e.code === 'Space') {
+          e.preventDefault()
+          setRolodexOpen(false)
+          setEarthExpanded(false)
+          setRadialOpen((v) => !v)
+          firePulse()
+          return
+        }
+        if (e.key === '1') { e.preventDefault(); selectWorkspace(1); return }
+        if (e.key === '2') { e.preventDefault(); selectWorkspace(2); return }
+        if (e.key === '3') { e.preventDefault(); selectWorkspace(3); return }
+        if (e.key === '4') { e.preventDefault(); selectWorkspace(4); return }
+        if (lower === 'd') { e.preventDefault(); showDesktop(); return }
+        if (lower === 'w') { e.preventDefault(); closeTopWindow(); return }
+        if (lower === 'v') { e.preventDefault(); triggerVoice(); return }
+        if (lower === 'r') { e.preventDefault(); toggleRolodex(); return }
+        if (lower === 'c') { e.preventDefault(); toggleCopilot(); return }
+        if (lower === 'p') {
+          e.preventDefault()
+          setFieldOnly(false)
+          if (hasActiveWindow) setStaged(true)
+          setTimeout(() => promptRef.current?.focus(), 30)
+          return
+        }
+        if (lower === 't') { e.preventDefault(); openTaskComposer(); return }
+        if (lower === 'o') { e.preventDefault(); openOnboarding('tour'); return }
+        if (lower === 'g') { e.preventDefault(); cycleDensity(); return }
+        if (lower === 's') { e.preventDefault(); if (workspace === 1) setFieldOnly((v) => !v); return }
+        if (lower === 'e') { e.preventDefault(); openBasicWindow('files'); return }
+        if (e.key === '[') { e.preventDefault(); flipBarHorizontal(-1); return }
+        if (e.key === ']') { e.preventDefault(); flipBarHorizontal(1); return }
+        if (e.key === 'ArrowUp') { e.preventDefault(); flipBarVertical(-1); return }
+        if (e.key === 'ArrowDown') { e.preventDefault(); flipBarVertical(1); return }
+      }
+
+      if (/^F([1-9]|10)$/.test(e.key) && !rolodexOpen && !radialOpen) {
+        e.preventDefault()
+        adaptiveBar.slots[Number(e.key.slice(1)) - 1]?.onRun()
+        return
+      }
+
+      if (rolodexOpen || radialOpen || earthExpanded) return
+
+      if (e.key === 'Escape') {
+        if (showTaskBar) return setShowTaskBar(false)
+        if (inInput) return (e.target as HTMLElement).blur()
+        if (copilotOpen) return toggleCopilot(false)
+        if (fieldOnly) return setFieldOnly(false)
+        if (path.length > 0) return popRing()
+        return
+      }
+
+      if (inInput || hasActiveWindow) return
+
+      if (e.key === 'q' || e.key === 'Q') { e.preventDefault(); setRadialOpen((v) => !v); firePulse(); return }
+      if (e.key === '/') { e.preventDefault(); setFieldOnly(false); promptRef.current?.focus(); return }
+      if (e.key === 'r' || e.key === 'R') { e.preventDefault(); toggleRolodex(); return }
+      if (e.key === 'c' || e.key === 'C') { e.preventDefault(); toggleCopilot(); return }
+      if (e.key === 'f' || e.key === 'F') { e.preventDefault(); if (workspace === 1) setFieldOnly((v) => !v); return }
+      if (e.key === '[') { e.preventDefault(); flipBarHorizontal(-1); return }
+      if (e.key === ']') { e.preventDefault(); flipBarHorizontal(1); return }
+      if (e.key === 'PageDown') { e.preventDefault(); flipBarVertical(1); return }
+      if (e.key === 'PageUp') { e.preventDefault(); flipBarVertical(-1); return }
+      if (e.key === 'Backspace' && path.length > 0) { e.preventDefault(); popRing(); return }
+      if (e.key === 'v' || e.key === 'V') { e.preventDefault(); triggerVoice(); return }
+
+      const verbByKey = verbs.find((v) => v.keyHint === e.key)
+      if (verbByKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault()
+        selectVerb(verbByKey.id)
+        return
+      }
+      if (workspace === 1 && !fieldOnly) {
+        if (e.key === 'ArrowRight') { e.preventDefault(); setFocusIdx((i) => (i + 1) % Math.max(1, orbitNodes.length)) }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); setFocusIdx((i) => (i - 1 + Math.max(1, orbitNodes.length)) % Math.max(1, orbitNodes.length)) }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); const cur = verbs.findIndex((v) => v.id === activeVerb.id); selectVerb(verbs[(cur + 1) % verbs.length].id) }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); const cur = verbs.findIndex((v) => v.id === activeVerb.id); selectVerb(verbs[(cur - 1 + verbs.length) % verbs.length].id) }
+        else if (e.key === 'Enter' && orbitNodes[focusIdx]) { e.preventDefault(); triggerNode(orbitNodes[focusIdx]) }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [
+    activeVerb.id,
+    adaptiveBar.slots,
+    closeTopWindow,
+    copilotOpen,
+    cycleDensity,
+    earthExpanded,
+    fieldOnly,
+    firePulse,
+    flipBarHorizontal,
+    flipBarVertical,
+    focusIdx,
+    hasActiveWindow,
+    openBasicWindow,
+    openTaskComposer,
+    orbitNodes,
+    path.length,
+    popRing,
+    radialOpen,
+    rolodexOpen,
+    selectVerb,
+    selectWorkspace,
+    showDesktop,
+    showTaskBar,
+    toggleCopilot,
+    toggleRolodex,
+    triggerNode,
+    triggerVoice,
+    verbs,
+    workspace,
+  ])
+
+  const activeSceneMeta = AETHER_SCENES[sceneId] ?? AETHER_SCENES[0]
+  const densityLabel = DENSITY_STEPS.find((d) => d.value === density)?.label ?? '524K'
+  const activeTaskCount = useMemo(() => tasks.filter((t) => !t.done).length, [tasks])
+
+  const focusWindowById = useCallback(
+    (id: string, kind: 'os' | 'ai') => {
+      if (kind === 'ai') {
+        const w = aiWindows.find((win) => win.id === id)
+        if (!w) return
+        if (staged || w.minimized) {
+          setStaged(false)
+          const z = ++nextZRef.current
+          setAiWindows((p) => p.map((item) => (item.id === id ? { ...item, minimized: false, z } : item)))
+          setActiveWinRef({ kind: 'ai', id })
+        } else if (focusedAiWindow?.id === id) {
+          setAiWindows((p) => p.map((item) => (item.id === id ? { ...item, minimized: true } : item)))
+        } else {
+          const z = ++nextZRef.current
+          setAiWindows((p) => p.map((item) => (item.id === id ? { ...item, z } : item)))
+          setActiveWinRef({ kind: 'ai', id })
+        }
+        return
+      }
+      const w = basicWindows.find((win) => win.id === id)
+      if (!w) return
+      if (staged || w.minimized) {
+        setStaged(false)
+        const z = ++nextZRef.current
+        setBasicWindows((p) => p.map((item) => (item.id === id ? { ...item, minimized: false, z } : item)))
+        setActiveWinRef({ kind: 'os', id })
+      } else if (focusedBasicWindow?.id === id) {
+        setBasicWindows((p) => p.map((item) => (item.id === id ? { ...item, minimized: true } : item)))
+      } else {
+        const z = ++nextZRef.current
+        setBasicWindows((p) => p.map((item) => (item.id === id ? { ...item, z } : item)))
+        setActiveWinRef({ kind: 'os', id })
+      }
+    },
+    [aiWindows, basicWindows, focusedAiWindow?.id, focusedBasicWindow?.id, staged],
+  )
+
+  return (
+    <div
+      id="uprize-desktop-root"
+      className="relative h-full w-full overflow-hidden bg-[#030508] text-slate-100 select-none"
+      style={{ fontFamily: 'Inter, system-ui, sans-serif' }}
+      onContextMenu={(e) => {
+        if (!hasActiveWindow && !rolodexOpen && !earthExpanded) {
+          e.preventDefault()
+          setRadialOpen((v) => !v)
+          firePulse()
+        }
+      }}
+    >
+      {/* LAYER 0: 1:1 WAYBAR TOP SYSTEM BAR (34px) */}
+      <WaybarTopBar
+        accentHex={ACCENT_HEX}
+        workspace={workspace}
+        shellMode={shellMode}
+        dateTimeText={clockText}
+        openWindows={waybarWindows}
+        voiceListening={voiceListening}
+        voiceTranscript={voiceTranscript}
+        ttsEnabled={ttsEnabled}
+        fieldOnly={fieldOnly}
+        activeAgentsCount={workSummary.activeCount}
+        totalBeadsCount={workSummary.totalBeads}
+        computePct={compute.computePct}
+        taskCount={activeTaskCount}
+        densityLabel={densityLabel}
+        fps={gpuStats.fps}
+        sceneName={activeSceneMeta.name}
+        rolodexOpen={rolodexOpen}
+        radialOpen={radialOpen}
+        copilotOpen={copilotOpen}
+        onSelectWorkspace={selectWorkspace}
+        onSpawnDynamicApp={() => {
+          setWorkspace(1)
+          setStaged(true)
+          setFieldOnly(false)
+          setTimeout(() => promptRef.current?.focus(), 30)
+        }}
+        onSelectShellMode={setShellMode}
+        onOpenFiles={() => openBasicWindow('files')}
+        onOpenTerminal={() => openBasicWindow('terminal')}
+        onOpenBrowser={() => openBasicWindow('browser')}
+        onOpenSettings={() => openBasicWindow('settings')}
+        onFocusWindow={focusWindowById}
+        onToggleVoice={triggerVoice}
+        onToggleTts={() => setTtsEnabled((v) => !v)}
+        onToggleFieldOnly={() => { if (workspace === 1) setFieldOnly((v) => !v) }}
+        onToggleRolodex={() => toggleRolodex()}
+        onToggleRadial={() => { setRolodexOpen(false); setRadialOpen((v) => !v); firePulse() }}
+        onToggleCopilot={() => toggleCopilot()}
+        onOpenTaskDrawer={openTaskComposer}
+        onOpenOnboarding={openOnboarding}
+        onCycleDensity={cycleDensity}
+        onCycleScene={cycleScene}
+        onShowDesktop={showDesktop}
+      />
+
+      {/* LAYER 1: DESKTOP WORKSPACE */}
+      <div className="absolute inset-x-0 bottom-[62px] top-[34px] overflow-hidden">
+        {/* 1A. Blazing 1M-Particle Living Swarm Wallpaper */}
+        <div
+          className={`absolute inset-0 transition-opacity duration-500 ${
+            workspace !== 2 ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <AetherParticleField
+            scene={sceneId}
+            particleCount={density}
+            accentHex={ACCENT_HEX}
+            secondaryHex={SECONDARY_HEX}
+            intensity={hasActiveWindow ? 0.38 : fieldOnly ? 1.18 : 1.0}
+            interactive={!hasActiveWindow}
+            hoverField={!hasActiveWindow}
+            dragMode="push"
+            pulseNonce={pulseNonce}
+            hubs={gpuHubs}
+            swarmActivity={voiceListening || generatingUi ? 0.96 : Math.min(1, 0.3 + compute.llmInFlight * 0.14)}
+            onStats={setGpuStats}
+          />
+        </div>
+
+        {/* 1B. Live Agents Working Universe (Workspace 2) */}
+        {workspace === 2 && (
+          <div className="absolute inset-0 z-[5]">
+            <AgentWorkBeadspace
+              agentFilter={agentFilter}
+              accentHex={ACCENT_HEX}
+              onAgentFilterChange={(ag) => setAgentFilter(ag)}
+              onSummary={setWorkSummary}
+              onAskAgent={(ag, prompt) => {
+                void spawnOrUpdateDynamicUi(`Agent @${ag} workspace: ${prompt}`, { verb: 'research' })
+              }}
+            />
+          </div>
+        )}
+
+        {/* 1C. Desktop Interactive Surface */}
+        {workspace !== 2 && (
+          <div
+            className={`absolute inset-0 z-[8] transition-opacity duration-300 ${
+              hasActiveWindow || fieldOnly || rolodexOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'
+            }`}
+          >
+            {shellMode !== 'zen' && (
+              <aside className="pointer-events-auto absolute left-3 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-0.5 rounded-2xl border border-white/[0.08] bg-[#06090F]/64 p-1.5 backdrop-blur-xl md:flex">
+                {verbs.map((v) => {
+                  const active = v.id === activeVerb.id
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => selectVerb(v.id)}
+                      title={`${v.label} — ${v.sub} (Key ${v.keyHint})`}
+                      className={`group flex items-center justify-between gap-3 rounded-xl px-2.5 py-1.5 text-left text-[11px] transition ${
+                        active
+                          ? 'bg-white/[0.11] font-semibold text-white'
+                          : 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-100'
+                      }`}
+                      style={active ? { boxShadow: `inset 2px 0 0 ${v.accent}` } : undefined}
+                    >
+                      <span className="flex items-center gap-2">
+                        <span className="text-xs" style={{ color: active ? v.accent : undefined }}>
+                          {v.icon}
+                        </span>
+                        <span>{v.label}</span>
+                      </span>
+                      <span className="font-mono text-[9px] text-slate-600 group-hover:text-slate-400">
+                        {v.keyHint}
+                      </span>
+                    </button>
+                  )
+                })}
+              </aside>
+            )}
+
+            {/* ── DESKTOP FIRST-VISIT ORIENTATION / OCCUPYSAAS PILL ── */}
+            {showWelcomePill && !onboardingOpen && (
+              <div className="pointer-events-auto absolute left-1/2 top-3 z-30 hidden -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-400/35 bg-[#060B12]/88 px-3 py-1.5 font-mono text-[10px] backdrop-blur-xl shadow-2xl md:flex">
+                <Rocket className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="text-slate-200">New to UprizeOS?</span>
+                <button
+                  type="button"
+                  onClick={() => openOnboarding('tour')}
+                  className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                >
+                  Orientation
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openOnboarding('download')}
+                  className="rounded-full bg-white/[0.08] px-2 py-0.5 text-slate-200 hover:bg-white/[0.15]"
+                >
+                  Download
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openOnboarding('occupysaas')}
+                  className="rounded-full bg-sky-500/20 px-2 py-0.5 text-sky-200 hover:bg-sky-500/30"
+                >
+                  OccupySaaS Devs
+                </button>
+                <button
+                  type="button"
+                  onClick={dismissWelcomePill}
+                  aria-label="Dismiss welcome banner"
+                  className="ml-0.5 rounded-full p-0.5 text-slate-500 hover:text-white"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+
+            {/* ── MOBILE FIRST-CLASS TOUCH LAYOUT (< 768px) ── */}
+            <div className="pointer-events-auto flex h-full w-full flex-col gap-2.5 overflow-y-auto px-3 pb-6 pt-2.5 md:hidden">
+              {/* Swipeable 11-Verb Activity Strip */}
+              <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5">
+                {verbs.map((v) => {
+                  const active = v.id === activeVerb.id
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => selectVerb(v.id)}
+                      className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition ${
+                        active
+                          ? 'bg-white/[0.14] font-semibold text-white'
+                          : 'border-white/[0.10] bg-[#06090F]/75 text-slate-300'
+                      }`}
+                      style={active ? { borderColor: v.accent } : undefined}
+                    >
+                      <span style={{ color: v.accent }}>{v.icon}</span>
+                      <span>{v.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* Mobile Full-Width Voice + Dynamic AI App Generator Capsule */}
+              <div
+                className="shrink-0 rounded-2xl border bg-[#06090F]/86 shadow-2xl backdrop-blur-2xl"
+                style={{ borderColor: voiceListening ? '#34D399' : `${ACCENT_HEX}55` }}
+              >
+                <div className="flex items-center justify-between border-b border-white/[0.07] px-3 py-1.5 font-mono text-[10px]">
+                  <div className="flex items-center gap-1.5 truncate">
+                    {walked.depth > 0 && (
+                      <button
+                        type="button"
+                        onClick={popRing}
+                        className="flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300"
+                      >
+                        <ArrowLeft className="h-2.5 w-2.5" />
+                        <span>Back</span>
+                      </button>
+                    )}
+                    <Sparkles className="h-3 w-3 shrink-0" style={{ color: ACCENT_HEX }} />
+                    <span className="truncate font-semibold text-white">
+                      {walked.breadcrumb.map((b) => b.label.toUpperCase()).join(' › ')}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={triggerVoice}
+                    className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] ${
+                      voiceListening
+                        ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100 animate-pulse'
+                        : 'border-white/[0.14] bg-white/[0.05] text-slate-200'
+                    }`}
+                  >
+                    {voiceListening ? <Mic className="h-3 w-3" /> : <MicOff className="h-3 w-3" />}
+                    <span>{voiceListening ? 'Listening' : 'Voice'}</span>
+                  </button>
+                </div>
+                <form onSubmit={handlePromptSubmit} className="flex items-center gap-1.5 p-2">
+                  <input
+                    value={promptInput}
+                    onChange={(e) => setPromptInput(e.target.value)}
+                    placeholder="Speak or describe any app to generate..."
+                    className="flex-1 rounded-xl border border-white/[0.10] bg-black/50 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400/50 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={generatingUi}
+                    className="flex items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-950 disabled:opacity-50"
+                    style={{ backgroundColor: ACCENT_HEX }}
+                  >
+                    <span>{generatingUi ? '...' : 'Go'}</span>
+                    <CornerDownLeft className="h-3 w-3" />
+                  </button>
+                </form>
+              </div>
+
+              {/* Mobile Quick Orientation / Download / OccupySaaS Action Strip */}
+              <div className="grid shrink-0 grid-cols-3 gap-1.5 font-mono text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => openOnboarding('tour')}
+                  className="flex items-center justify-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/12 px-2 py-2 font-semibold text-emerald-200"
+                >
+                  <Rocket className="h-3 w-3" />
+                  <span>Tour</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openOnboarding('download')}
+                  className="flex items-center justify-center gap-1 rounded-xl border border-white/[0.12] bg-[#070C15]/85 px-2 py-2 text-slate-200"
+                >
+                  <Download className="h-3 w-3 text-sky-400" />
+                  <span>Download</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openOnboarding('occupysaas')}
+                  className="flex items-center justify-center gap-1 rounded-xl border border-sky-400/35 bg-sky-500/12 px-2 py-2 font-semibold text-sky-200"
+                >
+                  <Users className="h-3 w-3" />
+                  <span>OccupySaaS</span>
+                </button>
+              </div>
+
+              {/* Mobile 2-Column Interactive Activity & Dynamic App Cards */}
+              <div className="grid grid-cols-2 gap-2">
+                {orbitNodes.slice(0, 6).map((node) => {
+                  const isApp = node.kind === 'app' || node.kind === 'url'
+                  return (
+                    <button
+                      key={node.id}
+                      type="button"
+                      onClick={() => triggerNode(node)}
+                      className="flex flex-col justify-between rounded-2xl border border-white/[0.11] bg-[#06090F]/82 p-3 text-left backdrop-blur-xl active:scale-[0.98]"
+                      style={{
+                        borderColor: isApp ? 'rgba(250, 204, 21, 0.35)' : `${activeVerb.accent}44`,
+                      }}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm" style={{ color: isApp ? '#FACC15' : activeVerb.accent }}>
+                          {node.icon}
+                        </span>
+                        <span className="truncate text-xs font-semibold text-white">{node.label}</span>
+                      </div>
+                      <div className="mt-1 line-clamp-2 font-mono text-[10px] text-slate-400">
+                        {node.hint}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {shellMode !== 'zen' && (
+              <svg
+                className="pointer-events-none absolute inset-0 hidden h-full w-full md:block"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+              >
+                <ellipse cx="46" cy="50" rx="18" ry="21" fill="none" stroke={ACCENT_HEX} strokeOpacity="0.16" strokeWidth="0.14" />
+                <ellipse cx="46" cy="50" rx="26.5" ry="31" fill="none" stroke={activeVerb.accent} strokeOpacity="0.14" strokeWidth="0.12" strokeDasharray="0.7 0.7" />
+                {orbitCoords.map((pt, i) => (
+                  <line
+                    key={orbitNodes[i]?.id || i}
+                    x1="46"
+                    y1="50"
+                    x2={pt.x}
+                    y2={pt.y}
+                    stroke={orbitNodes[i]?.kind === 'app' || orbitNodes[i]?.kind === 'url' ? '#FACC15' : activeVerb.accent}
+                    strokeOpacity={i === focusIdx ? '0.45' : '0.16'}
+                    strokeWidth={i === focusIdx ? '0.22' : '0.11'}
+                  />
+                ))}
+              </svg>
+            )}
+
+            {/* Right Side Literal Interactive 3D Planet Earth Globe */}
+            {!copilotOpen && (
+              <div className="pointer-events-none absolute right-[3%] top-1/2 z-20 hidden -translate-y-1/2 lg:block">
+                <ShadowBrokerEarthGlobe
+                  headlines={headlines}
+                  accentHex={ACCENT_HEX}
+                  expanded={false}
+                  onExpandedChange={setEarthExpanded}
+                  onOpenShadowBrokerWindow={() =>
+                    void spawnOrUpdateDynamicUi('Generate a live global news & signal tracker dashboard', { verb: 'news' })
+                  }
+                  onAskOsint={(p) => void spawnOrUpdateDynamicUi(p, { verb: 'news' })}
+                />
+              </div>
+            )}
+
+            {shellMode !== 'zen' &&
+              orbitNodes.map((node, i) => {
+                const pt = orbitCoords[i]
+                if (!pt) return null
+                const isBranch = Boolean(node.children && node.children.length > 0)
+                const isApp = node.kind === 'app' || node.kind === 'url'
+                const isWorld = node.source === 'world'
+                const focused = i === focusIdx
+                return (
+                  <button
+                    key={node.id}
+                    type="button"
+                    onClick={() => triggerNode(node)}
+                    onMouseEnter={() => setFocusIdx(i)}
+                    style={{
+                      left: `${pt.x}%`,
+                      top: `${pt.y}%`,
+                      borderColor: focused
+                        ? isApp ? '#FACC15' : activeVerb.accent
+                        : isApp
+                          ? 'rgba(250, 204, 21, 0.36)'
+                          : isWorld
+                            ? 'rgba(249, 115, 22, 0.40)'
+                            : 'rgba(255, 255, 255, 0.12)',
+                    }}
+                    className={`pointer-events-auto absolute hidden max-w-[178px] -translate-x-1/2 -translate-y-1/2 rounded-2xl border bg-[#06090F]/72 px-2.5 py-1.5 text-left backdrop-blur-xl transition duration-150 hover:z-30 hover:bg-[#0D131F]/88 md:block ${
+                      focused ? 'z-20 scale-[1.05] shadow-xl' : 'z-10'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs" style={{ color: isApp ? '#FACC15' : isWorld ? '#F97316' : activeVerb.accent }}>
+                        {node.icon}
+                      </span>
+                      <span className="truncate text-xs font-medium text-white">{node.label}</span>
+                      <span className="ml-auto font-mono text-[9px] text-slate-500">
+                        {isBranch ? '›' : isApp ? '◫' : `F${i + 1}`}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-[10px] text-slate-400">{node.hint}</div>
+                  </button>
+                )
+              })}
+
+            {/* Center Voice + Dynamic AI App Generator Capsule (Desktop) */}
+            <div
+              className="pointer-events-auto absolute top-1/2 z-20 hidden w-[min(390px,52vw)] -translate-x-1/2 -translate-y-1/2 md:block"
+              style={{ left: shellMode === 'zen' ? '50%' : '46%' }}
+            >
+              <div
+                className="rounded-2xl border bg-[#06090F]/80 shadow-2xl backdrop-blur-2xl"
+                style={{ borderColor: voiceListening ? '#34D399' : `${ACCENT_HEX}55` }}
+              >
+                <div className="flex items-center justify-between border-b border-white/[0.07] px-3 py-1.5 font-mono text-[10px]">
+                  <div className="flex items-center gap-2 truncate">
+                    {walked.depth > 0 && (
+                      <button
+                        type="button"
+                        onClick={popRing}
+                        className="flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300"
+                      >
+                        <ArrowLeft className="h-2.5 w-2.5" />
+                        <span>⌫</span>
+                      </button>
+                    )}
+                    {generatingUi ? (
+                      <Loader2 className="h-3 w-3 shrink-0 animate-spin text-emerald-400" />
+                    ) : (
+                      <Sparkles className="h-3 w-3 shrink-0" style={{ color: ACCENT_HEX }} />
+                    )}
+                    <span className="font-semibold text-white">
+                      {walked.breadcrumb.map((b) => b.label.toUpperCase()).join(' › ')}
+                    </span>
+                    <span className="hidden text-[9px] text-slate-500 sm:inline">· AI UI READY</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={triggerVoice}
+                    className={`flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[9px] transition ${
+                      voiceListening
+                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 animate-pulse'
+                        : 'border-white/[0.10] text-slate-300 hover:border-emerald-400/50 hover:text-white'
+                    }`}
+                  >
+                    {voiceListening ? <Mic className="h-2.5 w-2.5" /> : <MicOff className="h-2.5 w-2.5" />}
+                    <span>{voiceListening ? 'LISTENING' : 'Alt+V'}</span>
+                  </button>
+                </div>
+
+                {(voiceTranscript || dispatches.length > 0) && (
+                  <div className="flex items-center justify-between gap-2 border-b border-white/[0.05] px-3 py-1 font-mono text-[10px] text-slate-300">
+                    <span className="truncate">
+                      {voiceTranscript ? (
+                        <>
+                          <span className="text-emerald-300">[VOICE]</span> {voiceTranscript}
+                        </>
+                      ) : (
+                        <>
+                          <span style={{ color: ACCENT_HEX }}>[{dispatches[0].scope}]</span>{' '}
+                          {dispatches[0].text}
+                        </>
+                      )}
+                    </span>
+                    {!voiceTranscript && dispatches[0] && (
+                      <span className="shrink-0 text-slate-500">{dispatches[0].at}</span>
+                    )}
+                  </div>
+                )}
+
+                <form onSubmit={handlePromptSubmit} className="flex items-center gap-1.5 p-2">
+                  <input
+                    ref={promptRef}
+                    value={promptInput}
+                    onChange={(e) => setPromptInput(e.target.value)}
+                    placeholder="Speak (Alt+V) or type any app to generate live, or 'open terminal'..."
+                    className="flex-1 rounded-xl border border-white/[0.08] bg-black/45 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-white/25 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={generatingUi}
+                    className="flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+                    style={{ backgroundColor: ACCENT_HEX }}
+                  >
+                    <span>{generatingUi ? '...' : 'Go'}</span>
+                    <CornerDownLeft className="h-3 w-3" />
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 1D. Pure Native UprizeOS Basic Windows (Browser, Terminal, Files, Settings) */}
+        <UprizeBasicWindowHost
+          windows={basicWindows}
+          focusedId={focusedBasicWindow?.id ?? null}
+          swept={staged}
+          accentHex={ACCENT_HEX}
+          shellMode={shellMode}
+          density={density}
+          sceneId={sceneId}
+          ttsEnabled={ttsEnabled}
+          onFocus={(id) => {
+            const z = ++nextZRef.current
+            setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, z, minimized: false } : w)))
+            setActiveWinRef({ kind: 'os', id })
+          }}
+          onMove={(id, x, y) => {
+            setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, x, y } : w)))
+          }}
+          onToggleMaximize={(id) => {
+            setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, maximized: !w.maximized } : w)))
+          }}
+          onMinimize={(id) => {
+            setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, minimized: true } : w)))
+          }}
+          onClose={(id) => {
+            setBasicWindows((p) => p.filter((w) => w.id !== id))
+            if (activeWinRef?.kind === 'os' && activeWinRef.id === id) setActiveWinRef(null)
+          }}
+          onRunCommand={(cmd) => executeUtterance(cmd, 'keyboard')}
+          onGenerateFromText={(prompt) => void spawnOrUpdateDynamicUi(prompt, { verb: 'create' })}
+          onChangeShellMode={setShellMode}
+          onChangeDensity={(d) => { setDensity(d); firePulse() }}
+          onChangeScene={(s) => { setSceneId(s); firePulse() }}
+          onToggleTts={() => setTtsEnabled((v) => !v)}
+        />
+
+        {/* 1E. Dynamically AI-Generated Floating OS Windows (A2UI v0.9 + MCP-to-UI) */}
+        <DynamicAiWindowHost
+          windows={aiWindows}
+          focusedId={focusedAiWindow?.id ?? null}
+          swept={staged}
+          onFocus={(id) => {
+            const z = ++nextZRef.current
+            setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, z, minimized: false } : w)))
+            setActiveWinRef({ kind: 'ai', id })
+          }}
+          onMove={(id, x, y) => {
+            setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, x, y } : w)))
+          }}
+          onToggleMaximize={(id) => {
+            setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, maximized: !w.maximized } : w)))
+          }}
+          onMinimize={(id) => {
+            setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, minimized: true } : w)))
+          }}
+          onClose={(id) => {
+            setAiWindows((p) => p.filter((w) => w.id !== id))
+            if (activeWinRef?.kind === 'ai' && activeWinRef.id === id) setActiveWinRef(null)
+          }}
+          onAction={handleDynamicWindowAction}
+          onFollowUp={(win, text) => {
+            void spawnOrUpdateDynamicUi(`${win.prompt} — ${text}`, {
+              verb: win.verb,
+              existingWindowId: win.id,
+              surfaceId: win.surfaceId,
+            })
+          }}
+        />
+      </div>
+
+      {/* Quick Task Floating Drawer */}
+      {showTaskBar && (
+        <form
+          onSubmit={handleAddTask}
+          className="fixed left-1/2 top-[42px] z-[55] flex w-[min(480px,92vw)] -translate-x-1/2 items-center gap-2 rounded-2xl border border-emerald-400/40 bg-[#060C0A]/94 px-3.5 py-2 backdrop-blur-xl shadow-2xl"
+        >
+          <span className="font-mono text-[10px] uppercase text-emerald-300">+ {activeVerb.label}</span>
+          <input
+            ref={taskRef}
+            value={taskInput}
+            onChange={(e) => setTaskInput(e.target.value)}
+            placeholder={`Pin a task to ${activeVerb.label}...`}
+            className="flex-1 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="rounded-lg bg-emerald-500/20 px-2.5 py-1 font-mono text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/30"
+          >
+            Pin
+          </button>
+          <button type="button" onClick={() => setShowTaskBar(false)} className="text-slate-400 hover:text-white">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </form>
+      )}
+
+      {/* Enlarged 3D Planet Earth Explorer */}
+      {earthExpanded && (
+        <ShadowBrokerEarthGlobe
+          headlines={headlines}
+          accentHex={ACCENT_HEX}
+          expanded
+          onExpandedChange={(open) => {
+            setEarthExpanded(open)
+            if (!open && workspace === 3) setWorkspace(1)
+          }}
+          onOpenShadowBrokerWindow={() =>
+            void spawnOrUpdateDynamicUi('Generate a live global news & signal tracker dashboard', { verb: 'news' })
+          }
+          onAskOsint={(p) => void spawnOrUpdateDynamicUi(p, { verb: 'news' })}
+        />
+      )}
+
+      {/* 3D Spatial Rolodex (Alt+R) */}
+      <SpatialRolodex
+        open={rolodexOpen}
+        items={rolodexItems}
+        syncState={rolodexSyncState}
+        accentHex={ACCENT_HEX}
+        activeDeck={rolodexDeck}
+        onDeckChange={(d) => {
+          setRolodexDeck(d)
+          const idx = ROLODEX_BAR_SUBDECKS.findIndex((s) => s.id === d)
+          if (idx >= 0) setRolodexSubIdx(idx)
+        }}
+        onClose={() => toggleRolodex(false)}
+        onLaunch={launchRolodexItem}
+        onToggleFavorite={toggleRolodexFavorite}
+        onAddItem={addRolodexItem}
+        onRemoveItem={removeRolodexItem}
+        onFlipPulse={firePulse}
+      />
+
+      {/* 100% Native Zero-Aitherium UprizeOS Copilot Drawer (Alt+C) */}
+      <SpatialCopilotDrawer
+        open={copilotOpen}
+        accentHex={ACCENT_HEX}
+        voiceListening={voiceListening}
+        dynamicWindows={aiWindows}
+        onOpenChange={(next) => toggleCopilot(next)}
+        onPulse={firePulse}
+        onToggleVoice={triggerVoice}
+        onPopToWindow={(prompt, verb) => {
+          void spawnOrUpdateDynamicUi(prompt, { verb })
+        }}
+        onMountMcpUi={spawnMcpUiWindow}
+        onFocusDynamicWindow={(id) => focusWindowById(id, 'ai')}
+      />
+
+      {/* Concentric 2-Tier Radial Quick Menu (Alt+Space / Right-Click Desktop) */}
+      <RadialQuickMenu
+        open={radialOpen}
+        wedges={radialWedges}
+        accentHex={ACCENT_HEX}
+        onClose={() => setRadialOpen(false)}
+        onPulse={firePulse}
+      />
+
+      {/* Hold-Alt Super / Alt Chord HUD */}
+      <SuperAltChordHud visible={altHeld && !radialOpen} accentHex={ACCENT_HEX} />
+
+      {/* Built-in Orientation, Self-Service Download & OccupySaaS Dev Onboarding */}
+      <UprizeOnboardingModal
+        open={onboardingOpen}
+        initialTab={onboardingTab}
+        accentHex={ACCENT_HEX}
+        onClose={() => setOnboardingOpen(false)}
+        onTryGenerateApp={(prompt, verb) => void spawnOrUpdateDynamicUi(prompt, { verb })}
+        onTryOpenTerminal={() => openBasicWindow('terminal')}
+        onTryOpenEarth={() => setEarthExpanded(true)}
+        onTryOpenAgents={() => selectWorkspace(2)}
+        onTryVoice={triggerVoice}
+        onTryOpenRadial={() => { setRolodexOpen(false); setRadialOpen(true); firePulse() }}
+      />
+
+      {/* Native Mobile 5-Button UprizeOS Touch Dock (< 768px, 100% live in-place actions) */}
+      <nav
+        aria-label="UprizeOS Mobile Dock"
+        className="pointer-events-auto fixed inset-x-0 bottom-0 z-[45] flex h-[62px] items-center justify-around border-t border-emerald-400/25 bg-[#06090F]/96 px-1.5 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-2xl md:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => { setRolodexOpen(false); setEarthExpanded(false); setOnboardingOpen(false); setRadialOpen((v) => !v); firePulse() }}
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 font-mono text-[10px] ${
+            radialOpen ? 'text-emerald-300' : 'text-slate-300'
+          }`}
+        >
+          <Compass className="h-4 w-4" />
+          <span>Radial</span>
+        </button>
+        <button
+          type="button"
+          onClick={triggerVoice}
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 font-mono text-[10px] ${
+            voiceListening ? 'text-emerald-300 animate-pulse' : 'text-slate-300'
+          }`}
+        >
+          <Mic className="h-4 w-4" />
+          <span>{voiceListening ? 'Live' : 'Voice'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => { setRadialOpen(false); setEarthExpanded(false); setOnboardingOpen(false); toggleRolodex() }}
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 font-mono text-[10px] ${
+            rolodexOpen ? 'text-amber-300' : 'text-slate-300'
+          }`}
+        >
+          <Layers className="h-4 w-4" />
+          <span>Apps</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => { setRadialOpen(false); setRolodexOpen(false); setOnboardingOpen(false); setEarthExpanded((v) => !v); firePulse() }}
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 font-mono text-[10px] ${
+            earthExpanded ? 'text-amber-300' : 'text-slate-300'
+          }`}
+        >
+          <Globe2 className="h-4 w-4" />
+          <span>Earth</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => openOnboarding('occupysaas')}
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 font-mono text-[10px] ${
+            onboardingOpen ? 'text-emerald-300' : 'text-emerald-200'
+          }`}
+        >
+          <Rocket className="h-4 w-4" />
+          <span>Setup</span>
+        </button>
+      </nav>
+
+      {/* Desktop Bottom OS Taskbar + Open Windows Tray + 2-Axis Adaptive Action Bar */}
+      <div className="hidden md:block">
+        <AdaptiveActionBar
+          brandGlyph="▲"
+          lane={barLane}
+          laneTitle={adaptiveBar.laneTitle}
+          subDeckLabel={adaptiveBar.subDeckLabel}
+          subDeckIndex={adaptiveBar.subDeckIndex}
+          subDeckCount={adaptiveBar.subDeckCount}
+          accentHex={ACCENT_HEX}
+          slots={adaptiveBar.slots}
+          openWindows={taskbarWindows}
+          onOpenRadial={() => { setRolodexOpen(false); setRadialOpen((v) => !v); firePulse() }}
+          onFocusWindow={(compositeId) => {
+            const [kind, ...rest] = compositeId.split(':')
+            focusWindowById(rest.join(':'), kind === 'ai' ? 'ai' : 'os')
+          }}
+          onCloseWindow={(compositeId) => {
+            const [kind, ...rest] = compositeId.split(':')
+            const id = rest.join(':')
+            if (kind === 'ai') {
+              setAiWindows((p) => p.filter((w) => w.id !== id))
+              if (activeWinRef?.kind === 'ai' && activeWinRef.id === id) setActiveWinRef(null)
+            } else {
+              setBasicWindows((p) => p.filter((w) => w.id !== id))
+              if (activeWinRef?.kind === 'os' && activeWinRef.id === id) setActiveWinRef(null)
+            }
+          }}
+          onFlipHorizontal={flipBarHorizontal}
+          onSelectLane={(nextLane) => { setBarLane(nextLane); firePulse() }}
+          onFlipVertical={flipBarVertical}
+        />
+      </div>
+    </div>
+  )
+}
+
+export default UprizeOsApp

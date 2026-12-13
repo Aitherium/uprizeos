@@ -1,0 +1,350 @@
+'use client'
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   AGENT WORK SWARM GRAPH — Clean-Room Interactive Visualization (Apache-2.0)
+
+   Zero proprietary dependencies: polls `GET /api/agents/graph` every 12s and
+   renders an interactive orbital force graph of active AI agents working on
+   tasks, with per-role filters, live task inspector, and 1-click prompt
+   dispatch back into the UprizeOS shell.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Activity, Bot, ChevronRight, RefreshCw, Sparkles, X } from 'lucide-react'
+import { stripVendorCopy } from './uprize-basics'
+
+export interface RawWorkNode {
+  id: string
+  title: string
+  cluster: string
+  status: string
+  assignee?: string | null
+  createdAt?: string
+  stateStartedAt?: string | null
+  source?: string
+}
+
+export interface AgentWorkSummary {
+  totalBeads: number
+  activeCount: number
+  clusters: string[]
+  sources: Record<string, string>
+  live: boolean
+}
+
+export interface AgentWorkBeadspaceProps {
+  agentFilter: string | null
+  accentHex: string
+  onAgentFilterChange: (agent: string | null) => void
+  onSummary?: (summary: AgentWorkSummary) => void
+  onAskAgent?: (agent: string, prompt: string) => void
+}
+
+const POLL_MS = 12_000
+
+const ROLE_COLORS: Record<string, string> = {
+  orchestrator: '#00E5FF',
+  planner: '#10B981',
+  builder: '#FACC15',
+  researcher: '#38BDF8',
+  monitor: '#F97316',
+  verifier: '#34D399',
+  creator: '#A78BFA',
+  analyst: '#F59E0B',
+  reviewer: '#EC4899',
+}
+
+export function cleanAgentRole(raw: string): string {
+  return stripVendorCopy(raw || 'agent').toLowerCase().trim() || 'agent'
+}
+
+function statusColor(status: string): string {
+  if (status === 'in_progress') return '#10B981'
+  if (status === 'blocked') return '#F43F5E'
+  if (status === 'open') return '#38BDF8'
+  return '#64748B'
+}
+
+export function AgentWorkBeadspace({
+  agentFilter,
+  accentHex,
+  onAgentFilterChange,
+  onSummary,
+  onAskAgent,
+}: AgentWorkBeadspaceProps) {
+  const [nodes, setNodes] = useState<RawWorkNode[]>([])
+  const [edges, setEdges] = useState<Array<{ from: string; to: string; kind: string }>>([])
+  const [selected, setSelected] = useState<RawWorkNode | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [live, setLive] = useState(false)
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch('/api/agents/graph', { cache: 'no-store' })
+      if (!res.ok) return
+      const data = (await res.json()) as {
+        nodes?: RawWorkNode[]
+        edges?: Array<{ from: string; to: string; kind: string }>
+        live?: boolean
+      }
+      const list = Array.isArray(data.nodes) ? data.nodes : []
+      setNodes(list)
+      setEdges(Array.isArray(data.edges) ? data.edges : [])
+      setLive(Boolean(data.live))
+      const clusters = Array.from(new Set(list.map((n) => cleanAgentRole(n.cluster))))
+      onSummary?.({
+        totalBeads: list.length,
+        activeCount: list.filter((n) => n.status === 'in_progress').length,
+        clusters,
+        sources: { graph: data.live ? 'live' : 'local-sim' },
+        live: Boolean(data.live),
+      })
+    } catch {
+      // keep existing view resilient
+    } finally {
+      setLoading(false)
+    }
+  }, [onSummary])
+
+  useEffect(() => {
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [refresh])
+
+  const clusters = useMemo(
+    () => Array.from(new Set(nodes.map((n) => cleanAgentRole(n.cluster)))).sort(),
+    [nodes],
+  )
+
+  const visibleNodes = useMemo(
+    () =>
+      agentFilter
+        ? nodes.filter((n) => cleanAgentRole(n.cluster) === cleanAgentRole(agentFilter))
+        : nodes,
+    [nodes, agentFilter],
+  )
+
+  const layout = useMemo(() => {
+    const cx = 480
+    const cy = 270
+    const clusterPos = new Map<string, { x: number; y: number; color: string }>()
+    clusters.forEach((c, idx) => {
+      const angle = (idx / Math.max(1, clusters.length)) * Math.PI * 2 - Math.PI / 2
+      clusterPos.set(c, {
+        x: cx + Math.cos(angle) * 180,
+        y: cy + Math.sin(angle) * 145,
+        color: ROLE_COLORS[c] || accentHex,
+      })
+    })
+    const nodePos = new Map<string, { x: number; y: number; color: string; node: RawWorkNode }>()
+    const bucketCounts = new Map<string, number>()
+    visibleNodes.forEach((n) => {
+      const c = cleanAgentRole(n.cluster)
+      const anchor = clusterPos.get(c) || { x: cx, y: cy, color: accentHex }
+      const i = bucketCounts.get(c) || 0
+      bucketCounts.set(c, i + 1)
+      const ring = 42 + Math.floor(i / 6) * 28
+      const theta = (i * 1.15) + (c.charCodeAt(0) * 0.2)
+      nodePos.set(n.id, {
+        x: anchor.x + Math.cos(theta) * ring,
+        y: anchor.y + Math.sin(theta) * ring,
+        color: anchor.color,
+        node: n,
+      })
+    })
+    return { clusterPos, nodePos }
+  }, [clusters, visibleNodes, accentHex])
+
+  return (
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#030508] text-white">
+      {/* Top filter bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#07080B]/90 px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-emerald-300">
+            <Activity className="h-3.5 w-3.5" />
+            Live Agent Swarm
+          </span>
+          <button
+            type="button"
+            onClick={() => onAgentFilterChange(null)}
+            className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] transition ${
+              !agentFilter
+                ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/50'
+                : 'bg-white/5 text-slate-400 hover:text-white'
+            }`}
+          >
+            All ({nodes.length})
+          </button>
+          {clusters.map((c) => {
+            const active = agentFilter && cleanAgentRole(agentFilter) === c
+            const col = ROLE_COLORS[c] || accentHex
+            return (
+              <button
+                key={c}
+                type="button"
+                onClick={() => onAgentFilterChange(active ? null : c)}
+                className="rounded-full px-2.5 py-0.5 font-mono text-[11px] transition"
+                style={{
+                  background: active ? `${col}26` : 'rgba(255,255,255,0.04)',
+                  color: active ? col : '#94A3B8',
+                  border: `1px solid ${active ? `${col}70` : 'rgba(255,255,255,0.08)'}`,
+                }}
+              >
+                {c}
+              </button>
+            )
+          })}
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500">
+            {live ? 'live feed' : 'local topology'}
+          </span>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-[11px] text-slate-300 hover:bg-white/10"
+          >
+            <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {/* Main orbital SVG swarm canvas */}
+      <div className="relative flex-1 overflow-hidden">
+        <svg viewBox="0 0 960 540" className="h-full w-full select-none">
+          <defs>
+            <radialGradient id="swarm-glow" cx="50%" cy="50%" r="55%">
+              <stop offset="0%" stopColor={accentHex} stopOpacity="0.12" />
+              <stop offset="100%" stopColor="#030508" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <rect width="960" height="540" fill="url(#swarm-glow)" />
+
+          {/* Edges */}
+          {edges.map((e, idx) => {
+            const a = layout.nodePos.get(e.from)
+            const b = layout.nodePos.get(e.to)
+            if (!a || !b) return null
+            return (
+              <line
+                key={`${e.from}-${e.to}-${idx}`}
+                x1={a.x}
+                y1={a.y}
+                x2={b.x}
+                y2={b.y}
+                stroke="rgba(148,163,184,0.22)"
+                strokeWidth="1.2"
+                strokeDasharray={e.kind === 'delegates' ? '4 4' : undefined}
+              />
+            )
+          })}
+
+          {/* Cluster hubs */}
+          {[...layout.clusterPos.entries()].map(([name, pos]) => (
+            <g key={name} className="cursor-pointer" onClick={() => onAgentFilterChange(agentFilter === name ? null : name)}>
+              <circle cx={pos.x} cy={pos.y} r="36" fill={`${pos.color}0D`} stroke={`${pos.color}38`} strokeDasharray="3 4" />
+              <text
+                x={pos.x}
+                y={pos.y + 52}
+                textAnchor="middle"
+                fill={pos.color}
+                fontSize="10"
+                fontFamily="monospace"
+                letterSpacing="1.6"
+              >
+                {name.toUpperCase()}
+              </text>
+            </g>
+          ))}
+
+          {/* Task nodes */}
+          {[...layout.nodePos.values()].map(({ x, y, color, node }) => {
+            const isSel = selected?.id === node.id
+            const sCol = statusColor(node.status)
+            return (
+              <g key={node.id} className="cursor-pointer" onClick={() => setSelected(node)}>
+                {node.status === 'in_progress' && (
+                  <circle cx={x} cy={y} r="14" fill="none" stroke={sCol} strokeOpacity="0.35" strokeWidth="1.5" />
+                )}
+                <circle
+                  cx={x}
+                  cy={y}
+                  r={isSel ? 9 : 6.5}
+                  fill={sCol}
+                  stroke={isSel ? '#FFFFFF' : color}
+                  strokeWidth={isSel ? 2.2 : 1.2}
+                />
+                <title>{`${node.title} [${node.cluster} · ${node.status}]`}</title>
+              </g>
+            )
+          })}
+        </svg>
+
+        {/* Bottom active task strip */}
+        <div className="pointer-events-auto absolute inset-x-4 bottom-3 flex gap-2 overflow-x-auto pb-1">
+          {visibleNodes.slice(0, 6).map((n) => (
+            <button
+              key={n.id}
+              type="button"
+              onClick={() => setSelected(n)}
+              className="flex shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-[#0C0E13]/90 px-3 py-2 text-left backdrop-blur-md transition hover:border-emerald-400/40"
+            >
+              <span className="h-2 w-2 rounded-full" style={{ background: statusColor(n.status) }} />
+              <div className="max-w-[200px]">
+                <div className="truncate text-xs font-medium text-white">{n.title}</div>
+                <div className="font-mono text-[10px] text-slate-400">
+                  {cleanAgentRole(n.cluster)} · {n.status}
+                </div>
+              </div>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
+            </button>
+          ))}
+        </div>
+
+        {/* Selected node inspector */}
+        {selected && (
+          <div className="absolute right-4 top-4 w-80 rounded-2xl border border-white/15 bg-[#0C0E13]/95 p-4 shadow-2xl backdrop-blur-xl">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bot className="h-4 w-4 text-emerald-400" />
+                <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-300">
+                  {cleanAgentRole(selected.cluster)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelected(null)}
+                className="rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <h4 className="mt-2 text-sm font-semibold text-white">{selected.title}</h4>
+            <div className="mt-2 flex items-center gap-2 font-mono text-[11px] text-slate-400">
+              <span className="h-2 w-2 rounded-full" style={{ background: statusColor(selected.status) }} />
+              <span>{selected.status}</span>
+              {selected.source && <span>· {selected.source}</span>}
+            </div>
+            {onAskAgent && (
+              <button
+                type="button"
+                onClick={() =>
+                  onAskAgent(
+                    cleanAgentRole(selected.cluster),
+                    `Inspect and continue work on "${selected.title}"`,
+                  )
+                }
+                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Open in AI Workspace
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

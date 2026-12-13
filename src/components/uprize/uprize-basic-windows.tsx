@@ -1,0 +1,764 @@
+'use client'
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   UPRIZEOS NATIVE BASIC WINDOWS — 100% Pure, Zero-Aitherium OS Fundamentals
+
+   Provides clean, standalone draggable/maximizable OS windows for the core
+   operating system basics:
+     • Browser  (URL bar, bookmarks, sandboxed web frame + pop-out)
+     • Terminal (live interactive UprizeOS shell wired to voice/AI/apps/files)
+     • Files    (localStorage virtual filesystem + 1-click "Open in AI App")
+     • Settings (Zen/Workspace/Power mode, voice/TTS, GPU density, geometry)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+import { useEffect, useRef, useState } from 'react'
+import {
+  CornerDownLeft,
+  ExternalLink,
+  FileText,
+  Folder,
+  Globe,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Plus,
+  RefreshCw,
+  Settings,
+  Sparkles,
+  Terminal,
+  Trash2,
+  X,
+} from 'lucide-react'
+import type { AetherSceneId, ParticleDensity } from './aether-particle-field'
+import { AETHER_SCENES } from './aether-particle-field'
+import type { UprizeShellMode } from './waybar-top-bar'
+
+export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings'
+
+export interface BasicOsWindow {
+  id: BasicWindowId
+  title: string
+  minimized: boolean
+  maximized: boolean
+  x: number
+  y: number
+  w: number
+  h: number
+  z: number
+}
+
+interface LocalFileEntry {
+  id: string
+  folder: 'Notes' | 'Projects' | 'Prompts'
+  name: string
+  content: string
+  updatedAt: string
+}
+
+const FILES_STORAGE_KEY = 'uprizeos:files:v1'
+
+const DEFAULT_FILES: LocalFileEntry[] = [
+  {
+    id: 'f_welcome',
+    folder: 'Notes',
+    name: 'welcome.md',
+    content:
+      '# UprizeOS\n\nSimple OS basics + dynamically generated AI apps.\n\n- Press Alt+V to speak any command or app idea\n- Press Alt+Space for the concentric Radial Quick Menu\n- Press Alt+R for your 3D Spatial Rolodex\n- Press F1–F10 to drive the focused app without a mouse\n',
+    updatedAt: 'Today',
+  },
+  {
+    id: 'f_prompts',
+    folder: 'Prompts',
+    name: 'favorite-apps.md',
+    content:
+      '# Dynamic App Ideas\n\n- Build a personal budget & 12-month runway calculator\n- Compare ultrawide monitors under $900\n- Create a daily focus timer and priority checklist\n- Research local-first voice UX patterns\n',
+    updatedAt: 'Today',
+  },
+  {
+    id: 'f_project',
+    folder: 'Projects',
+    name: 'scratchpad.md',
+    content:
+      '# Scratchpad\n\nClick "Generate AI App" below to turn this note directly into an interactive workspace window.\n',
+    updatedAt: 'Today',
+  },
+]
+
+function loadLocalFiles(): LocalFileEntry[] {
+  if (typeof window === 'undefined') return DEFAULT_FILES
+  try {
+    const raw = window.localStorage.getItem(FILES_STORAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : null
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_FILES
+  } catch {
+    return DEFAULT_FILES
+  }
+}
+
+export interface BasicWindowHostProps {
+  windows: readonly BasicOsWindow[]
+  focusedId: BasicWindowId | null
+  swept: boolean
+  accentHex: string
+  shellMode: UprizeShellMode
+  density: ParticleDensity
+  sceneId: AetherSceneId
+  ttsEnabled: boolean
+  onFocus: (id: BasicWindowId) => void
+  onMove: (id: BasicWindowId, x: number, y: number) => void
+  onToggleMaximize: (id: BasicWindowId) => void
+  onMinimize: (id: BasicWindowId) => void
+  onClose: (id: BasicWindowId) => void
+  onRunCommand: (cmd: string) => void
+  onGenerateFromText: (prompt: string) => void
+  onChangeShellMode: (m: UprizeShellMode) => void
+  onChangeDensity: (d: ParticleDensity) => void
+  onChangeScene: (s: AetherSceneId) => void
+  onToggleTts: () => void
+}
+
+function BrowserBody({ accentHex }: { accentHex: string }) {
+  const [urlInput, setUrlInput] = useState('https://en.wikipedia.org/wiki/Special:Random')
+  const [activeUrl, setActiveUrl] = useState('https://en.wikipedia.org/wiki/Operating_system')
+  const [reloadNonce, setReloadNonce] = useState(0)
+
+  const bookmarks = [
+    { label: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Operating_system' },
+    { label: 'Hacker News', url: 'https://news.ycombinator.com/' },
+    { label: 'ArtCraft', url: 'https://getartcraft.com/' },
+    { label: 'MDN Docs', url: 'https://developer.mozilla.org/' },
+  ]
+
+  const navigate = (raw: string) => {
+    const trimmed = raw.trim()
+    if (!trimmed) return
+    const target = /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : trimmed.includes('.')
+        ? `https://${trimmed}`
+        : `https://duckduckgo.com/?q=${encodeURIComponent(trimmed)}`
+    setUrlInput(target)
+    setActiveUrl(target)
+  }
+
+  return (
+    <div className="flex h-full flex-col bg-[#05080F]">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          navigate(urlInput)
+        }}
+        className="flex items-center gap-1.5 border-b border-white/[0.08] bg-[#080C15] px-2.5 py-2"
+      >
+        <button
+          type="button"
+          onClick={() => setReloadNonce((n) => n + 1)}
+          title="Reload"
+          className="rounded-lg p-1.5 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+        </button>
+        <input
+          value={urlInput}
+          onChange={(e) => setUrlInput(e.target.value)}
+          placeholder="Enter URL or search..."
+          className="flex-1 rounded-lg border border-white/[0.10] bg-black/50 px-3 py-1 font-mono text-xs text-white placeholder:text-slate-500 focus:border-white/25 focus:outline-none"
+        />
+        <button
+          type="submit"
+          className="rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-950"
+          style={{ backgroundColor: accentHex }}
+        >
+          Go
+        </button>
+        <button
+          type="button"
+          onClick={() => window.open(activeUrl, '_blank', 'noopener,noreferrer')}
+          title="Open in full browser tab (for sites that block iframes)"
+          className="rounded-lg border border-white/[0.10] p-1.5 text-slate-300 hover:bg-white/[0.08] hover:text-white"
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+        </button>
+      </form>
+
+      <div className="flex items-center gap-1.5 border-b border-white/[0.06] bg-[#060911] px-2.5 py-1.5">
+        {bookmarks.map((b) => (
+          <button
+            key={b.label}
+            type="button"
+            onClick={() => navigate(b.url)}
+            className="rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:border-white/20 hover:text-white"
+          >
+            {b.label}
+          </button>
+        ))}
+        <span className="ml-auto hidden font-mono text-[9px] text-slate-500 sm:inline">
+          Sites that block framing open via ↗
+        </span>
+      </div>
+
+      <iframe
+        key={`${activeUrl}_${reloadNonce}`}
+        src={activeUrl}
+        title="UprizeOS Browser"
+        sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+        className="min-h-0 w-full flex-1 border-0 bg-white"
+      />
+    </div>
+  )
+}
+
+function TerminalBody({
+  accentHex,
+  onRunCommand,
+  onGenerateFromText,
+}: {
+  accentHex: string
+  onRunCommand: (cmd: string) => void
+  onGenerateFromText: (prompt: string) => void
+}) {
+  const [lines, setLines] = useState<Array<{ kind: 'in' | 'out'; text: string }>>([
+    { kind: 'out', text: 'UprizeOS Shell v1.0 — type "help", any OS command, or "gen <app idea>"' },
+  ])
+  const [input, setInput] = useState('')
+  const endRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [lines])
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    const raw = input.trim()
+    if (!raw) return
+    setInput('')
+    const lower = raw.toLowerCase()
+    const next: Array<{ kind: 'in' | 'out'; text: string }> = [{ kind: 'in', text: raw }]
+
+    if (lower === 'clear') {
+      setLines([])
+      return
+    }
+    if (lower === 'help') {
+      next.push({
+        kind: 'out',
+        text: [
+          'Commands:',
+          '  gen <prompt>       Generate a live interactive A2UI app window',
+          '  mcp <https://...>  Mount an external MCP-to-UI app window',
+          '  open <app>         Open browser | files | settings | earth | rolodex | copilot',
+          '  ws <1|2|3|4>       Switch workspace (1 Swarm, 2 Agents, 3 Earth, 4 AI Apps)',
+          '  mode <zen|workspace|power>',
+          '  uname / date / ls / clear',
+        ].join('\n'),
+      })
+    } else if (lower === 'uname' || lower === 'uname -a') {
+      next.push({ kind: 'out', text: 'UprizeOS 1.0.0 spatial-x86_64 WebGL2 A2UI/0.9 AG-UI' })
+    } else if (lower === 'date') {
+      next.push({ kind: 'out', text: new Date().toString() })
+    } else if (lower === 'ls') {
+      const files = loadLocalFiles()
+      next.push({ kind: 'out', text: files.map((f) => `${f.folder}/${f.name}`).join('   ') })
+    } else if (/^gen\s+/i.test(raw)) {
+      const prompt = raw.replace(/^gen\s+/i, '').trim()
+      onGenerateFromText(prompt)
+      next.push({ kind: 'out', text: `Spawning dynamic AI app: "${prompt}"` })
+    } else if (/^ws\s+([1-4])$/i.test(lower)) {
+      const n = lower.split(/\s+/)[1]
+      onRunCommand(`workspace ${n}`)
+      next.push({ kind: 'out', text: `Switched to Workspace ${n}` })
+    } else if (/^mode\s+(zen|workspace|power)$/i.test(lower)) {
+      const m = lower.split(/\s+/)[1]
+      onRunCommand(`${m} mode`)
+      next.push({ kind: 'out', text: `Switched to ${m} mode` })
+    } else {
+      onRunCommand(raw)
+      next.push({ kind: 'out', text: `Dispatched → ${raw}` })
+    }
+
+    setLines((prev) => [...prev, ...next])
+  }
+
+  return (
+    <div className="flex h-full flex-col bg-[#04060B] font-mono text-xs">
+      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
+        {lines.map((l, i) => (
+          <div key={i} className="whitespace-pre-wrap leading-relaxed">
+            {l.kind === 'in' ? (
+              <span>
+                <span style={{ color: accentHex }}>uprize@os</span>
+                <span className="text-slate-500">:~$ </span>
+                <span className="text-white">{l.text}</span>
+              </span>
+            ) : (
+              <span className="text-slate-300">{l.text}</span>
+            )}
+          </div>
+        ))}
+        <div ref={endRef} />
+      </div>
+      <form
+        onSubmit={submit}
+        className="flex items-center gap-2 border-t border-white/[0.08] bg-black/50 px-3 py-2"
+      >
+        <span style={{ color: accentHex }}>$</span>
+        <input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="help · gen budget planner · open files · ws 2..."
+          autoFocus
+          className="flex-1 bg-transparent text-xs text-white placeholder:text-slate-600 focus:outline-none"
+        />
+        <button type="submit" className="text-slate-400 hover:text-white">
+          <CornerDownLeft className="h-3.5 w-3.5" />
+        </button>
+      </form>
+    </div>
+  )
+}
+
+function FilesBody({
+  accentHex,
+  onGenerateFromText,
+}: {
+  accentHex: string
+  onGenerateFromText: (prompt: string) => void
+}) {
+  const [files, setFiles] = useState<LocalFileEntry[]>(() => loadLocalFiles())
+  const [selectedId, setSelectedId] = useState<string>(() => loadLocalFiles()[0]?.id || 'f_welcome')
+  const [folderFilter, setFolderFilter] = useState<'All' | 'Notes' | 'Projects' | 'Prompts'>('All')
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(FILES_STORAGE_KEY, JSON.stringify(files))
+    } catch {
+      /* ignore */
+    }
+  }, [files])
+
+  const visible = folderFilter === 'All' ? files : files.filter((f) => f.folder === folderFilter)
+  const selected = files.find((f) => f.id === selectedId) || visible[0] || null
+
+  const createFile = () => {
+    const folder = folderFilter === 'All' ? 'Notes' : folderFilter
+    const created: LocalFileEntry = {
+      id: `f_${Date.now()}`,
+      folder,
+      name: `note-${files.length + 1}.md`,
+      content: `# New ${folder.slice(0, -1)}\n\n`,
+      updatedAt: 'Just now',
+    }
+    setFiles((p) => [created, ...p])
+    setSelectedId(created.id)
+  }
+
+  return (
+    <div className="flex h-full bg-[#05080F] text-xs">
+      {/* Left Folder & File Rail */}
+      <div className="flex w-48 shrink-0 flex-col border-r border-white/[0.08] bg-[#070B13]">
+        <div className="flex items-center justify-between border-b border-white/[0.07] px-2.5 py-2">
+          <span className="font-mono text-[10px] font-semibold uppercase text-slate-400">Workspace</span>
+          <button
+            type="button"
+            onClick={createFile}
+            title="New file"
+            className="rounded-md bg-white/[0.07] p-1 text-slate-200 hover:bg-white/[0.14]"
+          >
+            <Plus className="h-3 w-3" />
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-1 border-b border-white/[0.06] p-1.5">
+          {(['All', 'Notes', 'Projects', 'Prompts'] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setFolderFilter(f)}
+              className={`rounded px-1.5 py-0.5 font-mono text-[9px] ${
+                folderFilter === f ? 'bg-white/[0.12] text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+        <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5">
+          {visible.map((file) => {
+            const active = selected?.id === file.id
+            return (
+              <button
+                key={file.id}
+                type="button"
+                onClick={() => setSelectedId(file.id)}
+                className={`flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left transition ${
+                  active ? 'bg-white/[0.10] text-white' : 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
+                }`}
+              >
+                <FileText className="h-3 w-3 shrink-0" style={{ color: active ? accentHex : undefined }} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[11px]">{file.name}</div>
+                  <div className="font-mono text-[9px] text-slate-500">{file.folder}</div>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* Right Editor */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {selected ? (
+          <>
+            <div className="flex items-center justify-between border-b border-white/[0.07] px-3 py-2">
+              <input
+                value={selected.name}
+                onChange={(e) =>
+                  setFiles((p) => p.map((f) => (f.id === selected.id ? { ...f, name: e.target.value } : f)))
+                }
+                className="bg-transparent font-mono text-xs font-semibold text-white focus:outline-none"
+              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onGenerateFromText(`Build an interactive app from this file (${selected.name}): ${selected.content.slice(0, 320)}`)}
+                  className="flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[10px] font-semibold text-slate-950"
+                  style={{ backgroundColor: accentHex }}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>Open as AI App</span>
+                </button>
+                {files.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setFiles((p) => p.filter((f) => f.id !== selected.id))}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+                    title="Delete file"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+            <textarea
+              value={selected.content}
+              onChange={(e) =>
+                setFiles((p) =>
+                  p.map((f) =>
+                    f.id === selected.id ? { ...f, content: e.target.value, updatedAt: 'Edited' } : f,
+                  ),
+                )
+              }
+              className="min-h-0 flex-1 resize-none bg-transparent p-3 font-mono text-xs leading-relaxed text-slate-200 focus:outline-none"
+            />
+          </>
+        ) : (
+          <div className="flex flex-1 items-center justify-center text-slate-500">Select or create a file.</div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function SettingsBody({
+  accentHex,
+  shellMode,
+  density,
+  sceneId,
+  ttsEnabled,
+  onChangeShellMode,
+  onChangeDensity,
+  onChangeScene,
+  onToggleTts,
+}: {
+  accentHex: string
+  shellMode: UprizeShellMode
+  density: ParticleDensity
+  sceneId: AetherSceneId
+  ttsEnabled: boolean
+  onChangeShellMode: (m: UprizeShellMode) => void
+  onChangeDensity: (d: ParticleDensity) => void
+  onChangeScene: (s: AetherSceneId) => void
+  onToggleTts: () => void
+}) {
+  return (
+    <div className="space-y-4 overflow-y-auto p-4 text-xs text-slate-200">
+      <div>
+        <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">Shell Mode</div>
+        <div className="grid grid-cols-3 gap-2">
+          {(['zen', 'workspace', 'power'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => onChangeShellMode(m)}
+              className={`rounded-xl border px-3 py-2 text-left capitalize transition ${
+                shellMode === m
+                  ? 'border-emerald-400/60 bg-emerald-500/15 font-semibold text-white'
+                  : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
+              }`}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
+          Swarm Particle Density
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          {([
+            { v: 262144 as ParticleDensity, l: '262K · Light' },
+            { v: 524288 as ParticleDensity, l: '524K · Balanced' },
+            { v: 1048576 as ParticleDensity, l: '1M · Ultra' },
+          ]).map((opt) => (
+            <button
+              key={opt.v}
+              type="button"
+              onClick={() => onChangeDensity(opt.v)}
+              className={`rounded-xl border px-3 py-2 font-mono text-[11px] transition ${
+                density === opt.v
+                  ? 'border-emerald-400/60 bg-emerald-500/15 font-semibold text-white'
+                  : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
+              }`}
+            >
+              {opt.l}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
+          Swarm Geometry
+        </div>
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+          {AETHER_SCENES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => onChangeScene(s.id)}
+              className={`rounded-xl border px-2.5 py-1.5 text-left text-[11px] transition ${
+                sceneId === s.id
+                  ? 'border-emerald-400/60 bg-emerald-500/15 text-white'
+                  : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
+              }`}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-black/40 px-3 py-2.5">
+        <div>
+          <div className="font-medium text-white">Spoken Voice Feedback (TTS)</div>
+          <div className="font-mono text-[10px] text-slate-400">
+            Speak short confirmations after voice commands & generated apps
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onToggleTts}
+          className="rounded-lg px-3 py-1 font-mono text-[10px] font-semibold"
+          style={{
+            backgroundColor: ttsEnabled ? `${accentHex}28` : 'rgba(255,255,255,0.08)',
+            color: ttsEnabled ? accentHex : '#94A3B8',
+          }}
+        >
+          {ttsEnabled ? 'ON' : 'OFF'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function BasicWindowFrame({
+  win,
+  focused,
+  accentHex,
+  onFocus,
+  onMove,
+  onToggleMaximize,
+  onMinimize,
+  onClose,
+  children,
+}: {
+  win: BasicOsWindow
+  focused: boolean
+  accentHex: string
+  onFocus: () => void
+  onMove: (x: number, y: number) => void
+  onToggleMaximize: () => void
+  onMinimize: () => void
+  onClose: () => void
+  children: React.ReactNode
+}) {
+  const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null)
+  const icon =
+    win.id === 'browser' ? (
+      <Globe className="h-3.5 w-3.5 text-sky-400" />
+    ) : win.id === 'terminal' ? (
+      <Terminal className="h-3.5 w-3.5 text-emerald-400" />
+    ) : win.id === 'files' ? (
+      <Folder className="h-3.5 w-3.5 text-amber-300" />
+    ) : (
+      <Settings className="h-3.5 w-3.5 text-slate-300" />
+    )
+
+  const boxStyle: React.CSSProperties = win.maximized
+    ? { left: 10, top: 8, right: 10, bottom: 10, zIndex: win.z }
+    : {
+        left: win.x,
+        top: win.y,
+        width: `min(${win.w}px, calc(100vw - 24px))`,
+        height: `min(${win.h}px, calc(100vh - 130px))`,
+        zIndex: win.z,
+      }
+
+  return (
+    <section
+      onMouseDown={onFocus}
+      style={{
+        ...boxStyle,
+        borderColor: focused ? `${accentHex}66` : 'rgba(255,255,255,0.11)',
+        boxShadow: focused
+          ? `0 24px 64px rgba(0,0,0,0.72), 0 0 0 1px ${accentHex}24`
+          : '0 14px 36px rgba(0,0,0,0.55)',
+      }}
+      className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-2xl border bg-[#06090F]/95 backdrop-blur-2xl"
+    >
+      <div
+        onPointerDown={(e) => {
+          if (win.maximized || (e.target as HTMLElement).closest('button')) return
+          onFocus()
+          dragRef.current = { sx: e.clientX, sy: e.clientY, ox: win.x, oy: win.y }
+          e.currentTarget.setPointerCapture(e.pointerId)
+        }}
+        onPointerMove={(e) => {
+          if (!dragRef.current) return
+          onMove(
+            Math.max(10, dragRef.current.ox + (e.clientX - dragRef.current.sx)),
+            Math.max(6, dragRef.current.oy + (e.clientY - dragRef.current.sy)),
+          )
+        }}
+        onPointerUp={(e) => {
+          if (!dragRef.current) return
+          dragRef.current = null
+          try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* ignore */ }
+        }}
+        onDoubleClick={onToggleMaximize}
+        className="flex h-10 shrink-0 cursor-grab items-center justify-between border-b border-white/[0.08] bg-[#0A0F1A]/95 px-3 active:cursor-grabbing"
+      >
+        <div className="flex items-center gap-2">
+          {icon}
+          <span className="text-xs font-semibold text-white">{win.title}</span>
+          <span className="rounded-full border border-white/[0.09] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] text-slate-400">
+            OS BASIC
+          </span>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onMinimize}
+            title="Minimize"
+            className="rounded-lg p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+          >
+            <Minus className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleMaximize}
+            title={win.maximized ? 'Restore' : 'Maximize'}
+            className="rounded-lg p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+          >
+            {win.maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Close (Alt+W)"
+            className="rounded-lg p-1 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+    </section>
+  )
+}
+
+export function UprizeBasicWindowHost({
+  windows,
+  focusedId,
+  swept,
+  accentHex,
+  shellMode,
+  density,
+  sceneId,
+  ttsEnabled,
+  onFocus,
+  onMove,
+  onToggleMaximize,
+  onMinimize,
+  onClose,
+  onRunCommand,
+  onGenerateFromText,
+  onChangeShellMode,
+  onChangeDensity,
+  onChangeScene,
+  onToggleTts,
+}: BasicWindowHostProps) {
+  const visible = windows.filter((w) => !w.minimized)
+  if (visible.length === 0) return null
+
+  return (
+    <div
+      className={`pointer-events-none absolute inset-0 z-[22] transition-all duration-300 ${
+        swept ? 'opacity-0 scale-[0.94] -translate-x-8' : 'opacity-100'
+      }`}
+    >
+      {visible.map((win) => (
+        <BasicWindowFrame
+          key={win.id}
+          win={win}
+          focused={win.id === focusedId}
+          accentHex={accentHex}
+          onFocus={() => onFocus(win.id)}
+          onMove={(x, y) => onMove(win.id, x, y)}
+          onToggleMaximize={() => onToggleMaximize(win.id)}
+          onMinimize={() => onMinimize(win.id)}
+          onClose={() => onClose(win.id)}
+        >
+          {win.id === 'browser' && <BrowserBody accentHex={accentHex} />}
+          {win.id === 'terminal' && (
+            <TerminalBody
+              accentHex={accentHex}
+              onRunCommand={onRunCommand}
+              onGenerateFromText={onGenerateFromText}
+            />
+          )}
+          {win.id === 'files' && (
+            <FilesBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
+          )}
+          {win.id === 'settings' && (
+            <SettingsBody
+              accentHex={accentHex}
+              shellMode={shellMode}
+              density={density}
+              sceneId={sceneId}
+              ttsEnabled={ttsEnabled}
+              onChangeShellMode={onChangeShellMode}
+              onChangeDensity={onChangeDensity}
+              onChangeScene={onChangeScene}
+              onToggleTts={onToggleTts}
+            />
+          )}
+        </BasicWindowFrame>
+      ))}
+    </div>
+  )
+}
+
+export default UprizeBasicWindowHost

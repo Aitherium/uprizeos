@@ -10,3 +10,23 @@ services:
       - OSINT_FEED_URL=${OSINT_FEED_URL:-}
       - UPRIZE_AGENT_GRAPH_URL=${UPRIZE_AGENT_GRAPH_URL:-}
     restart: unless-stopped
+
+  urbot:
+    profiles: ["bot"]
+    build: ./urbot
+    depends_on:
+      - uprizeos
+    environment:
+      - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:?Set DISCORD_BOT_TOKEN to run urbot}
+      - DISCORD_GUILD_ID=${DISCORD_GUILD_ID:-}
+      - UPRIZE_URL=http://uprizeos:3000
+      - PUBLIC_UPRIZE_URL=${PUBLIC_UPRIZE_URL:-https://occupysaas.aitherium.com}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - UPRIZE_MODEL=${UPRIZE_MODEL:-qwen2.5-coder:14b}
+    volumes:
+      - urbot_state:/data
+    restart: unless-stopped
+
+volumes:
+  urbot_state:

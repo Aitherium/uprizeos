@@ -50,10 +50,14 @@ UPRIZE_MODEL=qwen2.5-coder:14b
 # OPENAI_API_KEY=... # optional for hosted APIs
 ```
 
-### Run with Docker
+### Run with Docker (UprizeOS + Built-in `urbot` Discord Bot)
 
 ```bash
+# UprizeOS web shell only
 docker compose up --build
+
+# UprizeOS + urbot Discord companion
+DISCORD_BOT_TOKEN=<your-bot-token> docker compose --profile bot up --build -d
 ```
 
 ---

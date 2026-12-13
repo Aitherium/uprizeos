@@ -18,6 +18,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import {
+  Bot,
   Check,
   CheckCircle2,
   Compass,
@@ -35,7 +36,7 @@ import {
   X,
 } from 'lucide-react'
 
-export type OnboardingTab = 'tour' | 'download' | 'occupysaas' | 'controls'
+export type OnboardingTab = 'tour' | 'download' | 'occupysaas' | 'urbot' | 'controls'
 type TargetOs = 'linux' | 'macos' | 'windows' | 'docker'
 type DevTrack = 'core' | 'zeroauthy' | 'salescompel' | 'agents'
 
@@ -313,6 +314,7 @@ export function UprizeOnboardingModal({
             { id: 'tour' as OnboardingTab, label: 'Orientation', icon: Rocket },
             { id: 'download' as OnboardingTab, label: 'Download & Run', icon: Download },
             { id: 'occupysaas' as OnboardingTab, label: 'OccupySaaS Devs', icon: Users },
+            { id: 'urbot' as OnboardingTab, label: 'urbot Discord', icon: Bot },
             { id: 'controls' as OnboardingTab, label: 'Controls', icon: Keyboard },
           ]).map((t) => {
             const Icon = t.icon
@@ -581,7 +583,16 @@ export function UprizeOnboardingModal({
               </div>
 
               {/* Quick Links for OccupySaaS Devs */}
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <a
+                  href="https://github.com/Aitherium/uprizeos"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between rounded-2xl border border-emerald-400/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-white hover:border-emerald-400/60 hover:bg-emerald-500/20"
+                >
+                  <span>UprizeOS Repo (Apache-2.0)</span>
+                  <ExternalLink className="h-3.5 w-3.5 text-emerald-300" />
+                </a>
                 <a
                   href="https://occupysaas.aitherium.com/"
                   target="_blank"
@@ -612,12 +623,111 @@ export function UprizeOnboardingModal({
               </div>
 
               <div className="rounded-xl border border-white/[0.07] bg-black/30 px-3.5 py-2.5 font-mono text-[10px] text-slate-400">
-                Tip: To claim an open contribution issue, comment <span className="text-white">&quot;claiming&quot;</span> on any GitHub issue labeled <span className="text-emerald-300">path</span> in <span className="text-white">occupysaas/zeroauthy</span> or <span className="text-white">occupysaas/salescompel</span>.
+                Tip: To claim an open contribution issue, comment <span className="text-white">&quot;claiming&quot;</span> on any GitHub issue labeled <span className="text-emerald-300">path</span> in <span className="text-white">occupysaas/zeroauthy</span> or <span className="text-white">occupysaas/salescompel</span> — or run <span className="text-emerald-300">/uprize claim</span> with <span className="text-white">urbot</span> in Discord.
               </div>
             </div>
           )}
 
-          {/* TAB 4: CONTROLS & SHORTCUTS */}
+          {/* TAB 4: URBOT — BUILT-IN DISCORD COMPANION */}
+          {tab === 'urbot' && (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/8 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                      <Bot className="h-4 w-4 text-emerald-300" />
+                      <span>urbot — OccupySaaS × UprizeOS Discord Bot</span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-300">
+                      Built straight into UprizeOS (Apache-2.0): onboard new devs, check live workspace health, compile dynamic A2UI apps, claim GitHub issues, and dispatch local sovereign builds directly from Discord.
+                    </p>
+                  </div>
+                  <span className="rounded-full border border-emerald-400/35 bg-black/40 px-2.5 py-1 font-mono text-[10px] text-emerald-300">
+                    /uprize · Apache-2.0
+                  </span>
+                </div>
+              </div>
+
+              {/* Slash command table */}
+              <div className="grid gap-2 sm:grid-cols-2">
+                {[
+                  ['/uprize onboard [track] [github]', 'Generates your personalized Linux/macOS/Windows/Docker setup & ws_occupysaas connect commands'],
+                  ['/uprize status', 'Live probes occupysaas.aitherium.com, uprize.aitherium.com & Aitherium/uprizeos'],
+                  ['/uprize build-ui <prompt>', 'Compiles a live A2UI v0.9 app window with F1–F10 hotkeys & returns a launch link'],
+                  ['/uprize claim <issue_url>', 'Records your claim on an OccupySaaS or Aitherium/uprizeos GitHub issue'],
+                  ['/uprize dispatch <repo> <task>', 'Maintainer/operator-gated sovereign $0 local build dispatch'],
+                ].map(([cmd, desc]) => (
+                  <div key={cmd} className="rounded-2xl border border-white/[0.08] bg-black/40 p-3">
+                    <div className="font-mono text-[11px] font-semibold text-emerald-300">{cmd}</div>
+                    <div className="mt-1 text-[11px] leading-relaxed text-slate-300">{desc}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Self-host urbot directly from UprizeOS */}
+              <div className="rounded-2xl border border-white/[0.10] bg-black/50 p-3.5">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-sky-300">
+                    Self-Host urbot With UprizeOS (Docker Compose)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyText(
+                        'urbot_docker',
+                        'git clone https://github.com/Aitherium/uprizeos.git && cd uprizeos\nDISCORD_BOT_TOKEN=<your-bot-token> docker compose --profile bot up --build -d',
+                      )
+                    }
+                    className="flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-950"
+                    style={{ backgroundColor: accentHex }}
+                  >
+                    {copiedId === 'urbot_docker' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    <span>{copiedId === 'urbot_docker' ? 'Copied' : 'Copy Command'}</span>
+                  </button>
+                </div>
+                <pre className="overflow-x-auto rounded-xl border border-white/[0.06] bg-[#04070D] p-3 font-mono text-[11px] leading-relaxed text-sky-200">
+{`git clone https://github.com/Aitherium/uprizeos.git && cd uprizeos
+DISCORD_BOT_TOKEN=<your-bot-token> docker compose --profile bot up --build -d`}
+                </pre>
+              </div>
+
+              {/* Actions */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose()
+                    onTryGenerateApp('Open urbot OccupySaaS Discord mission console with onboarding, issue claims, and live workspace health', 'social')
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-950"
+                  style={{ backgroundColor: accentHex }}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Spawn urbot Live Console Window</span>
+                </button>
+                <a
+                  href="https://github.com/Aitherium/uprizeos/tree/main/urbot"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-white hover:border-emerald-400/50"
+                >
+                  <span>urbot Source (Apache-2.0)</span>
+                  <ExternalLink className="h-3.5 w-3.5 text-emerald-300" />
+                </a>
+                <a
+                  href="https://discord.gg/zSvECrMjE"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-white hover:border-violet-400/50"
+                >
+                  <span>OccupySaaS Discord</span>
+                  <ExternalLink className="h-3.5 w-3.5 text-violet-300" />
+                </a>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: CONTROLS & SHORTCUTS */}
           {tab === 'controls' && (
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5 rounded-2xl border border-white/[0.08] bg-black/35 p-3.5">

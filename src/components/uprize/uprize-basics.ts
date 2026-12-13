@@ -82,6 +82,14 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     basicWindowId: 'zeroauthy',
   },
   {
+    id: 'basic_code',
+    label: 'Aither Code',
+    hint: 'Native GPUI Rust IDE',
+    icon: '⌘',
+    accent: '#00E5FF',
+    url: 'aither-code://',
+  },
+  {
     id: 'basic_salescompel',
     label: 'SalesCompel',
     hint: 'Open-source CRM',
@@ -185,6 +193,16 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     deck: 'Ops',
     favorite: true,
     order: 6,
+  },
+  {
+    id: 'up_basic_aither_code',
+    title: 'Aither Code',
+    subtitle: 'Native Rust GPUI IDE (aither-code://)',
+    kind: 'url',
+    target: 'aither-code://',
+    deck: 'Create',
+    favorite: true,
+    order: 7,
   },
   {
     id: 'up_basic_salescompel',

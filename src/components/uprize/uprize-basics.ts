@@ -82,14 +82,6 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     basicWindowId: 'zeroauthy',
   },
   {
-    id: 'basic_code',
-    label: 'awcode',
-    hint: 'Native GPUI Rust IDE',
-    icon: '⌘',
-    accent: '#00E5FF',
-    url: 'awcode://',
-  },
-  {
     id: 'basic_salescompel',
     label: 'SalesCompel',
     hint: 'Open-source CRM',
@@ -193,16 +185,6 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     deck: 'Ops',
     favorite: true,
     order: 6,
-  },
-  {
-    id: 'up_basic_awcode',
-    title: 'awcode',
-    subtitle: 'Native Rust GPUI IDE (awcode://)',
-    kind: 'url',
-    target: 'awcode://',
-    deck: 'Create',
-    favorite: true,
-    order: 7,
   },
   {
     id: 'up_basic_salescompel',

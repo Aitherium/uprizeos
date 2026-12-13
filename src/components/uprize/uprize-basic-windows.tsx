@@ -13,6 +13,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import {
+  Briefcase,
+  Check,
+  Copy,
   CornerDownLeft,
   ExternalLink,
   FileText,
@@ -24,6 +27,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Sparkles,
   Terminal,
   Trash2,
@@ -33,7 +37,7 @@ import type { AetherSceneId, ParticleDensity } from './aether-particle-field'
 import { AETHER_SCENES } from './aether-particle-field'
 import type { UprizeShellMode } from './waybar-top-bar'
 
-export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings'
+export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel'
 
 export interface BasicOsWindow {
   id: BasicWindowId
@@ -572,6 +576,300 @@ function SettingsBody({
   )
 }
 
+function ZeroAuthyBody({
+  accentHex,
+  onGenerateFromText,
+}: {
+  accentHex: string
+  onGenerateFromText: (prompt: string) => void
+}) {
+  const [endpoint, setEndpoint] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'https://zeroauthy.aitherium.com'
+    return window.localStorage.getItem('uprizeos:zeroauthy-url') || 'https://zeroauthy.aitherium.com'
+  })
+  const [status, setStatus] = useState<{ healthy: boolean; http: number; detail: string; loading: boolean }>({
+    healthy: false,
+    http: 0,
+    detail: 'Checking ZeroAuthy OIDC IdP…',
+    loading: true,
+  })
+  const [copied, setCopied] = useState(false)
+
+  const probe = async () => {
+    setStatus((s) => ({ ...s, loading: true }))
+    try {
+      const res = await fetch('/api/uprize/integrations', { cache: 'no-store' })
+      const data = await res.json()
+      const za = data?.zeroauthy
+      setStatus({
+        healthy: Boolean(za?.healthy),
+        http: Number(za?.status || 0),
+        detail: String(za?.detail || 'Probe complete'),
+        loading: false,
+      })
+    } catch {
+      setStatus({ healthy: false, http: 0, detail: 'Unable to reach /api/uprize/integrations', loading: false })
+    }
+  }
+
+  useEffect(() => {
+    void probe()
+  }, [])
+
+  const saveEndpoint = (next: string) => {
+    setEndpoint(next)
+    try {
+      window.localStorage.setItem('uprizeos:zeroauthy-url', next)
+    } catch { /* ignore */ }
+  }
+
+  const dockerSnippet =
+    'docker run -d --name zeroauthy -p 8443:8443 -v zeroauthy-data:/data -v "$PWD/certs:/certs:ro" -e ZEROAUTHY_SERVER__LISTEN=:8443 -e ZEROAUTHY_SERVER__SYSTEM_HOST=system.localhost:8443 -e ZEROAUTHY_SERVER__TLS_CERT_FILE=/certs/cert.pem -e ZEROAUTHY_SERVER__TLS_KEY_FILE=/certs/key.pem -e ZEROAUTHY_SECURITY__MASTER_KEY="$(cat master.key)" ghcr.io/occupysaas/zeroauthy:1.0.0-rc.3.2'
+
+  return (
+    <div className="h-full space-y-4 overflow-y-auto p-4 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/25 bg-emerald-500/8 p-3.5">
+        <div>
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <ShieldCheck className="h-4 w-4 text-emerald-300" />
+            <span>ZeroAuthy — Sovereign OIDC / SAML / MFA Identity</span>
+          </div>
+          <p className="mt-0.5 font-mono text-[10px] text-slate-300">
+            Apache-2.0 clean-room Go IdP by OccupySaaS · standard OIDC PKCE + JWKS + MFA
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span
+            className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+              status.healthy
+                ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                : 'border border-amber-400/40 bg-amber-500/15 text-amber-200'
+            }`}
+          >
+            {status.loading ? 'PROBING…' : status.healthy ? `ONLINE · HTTP ${status.http}` : `OFFLINE · HTTP ${status.http}`}
+          </span>
+          <button
+            type="button"
+            onClick={() => void probe()}
+            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10"
+            title="Re-probe ZeroAuthy"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${status.loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+        <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+          OIDC Issuer / ZeroAuthy Endpoint
+        </div>
+        <div className="flex gap-2">
+          <input
+            value={endpoint}
+            onChange={(e) => saveEndpoint(e.target.value)}
+            placeholder="https://zeroauthy.aitherium.com"
+            className="flex-1 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-emerald-400/50 focus:outline-none"
+          />
+          <a
+            href={endpoint}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-[11px] font-semibold text-slate-950"
+            style={{ backgroundColor: accentHex }}
+          >
+            <span>Open IdP</span>
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+        <div className="font-mono text-[10px] text-slate-400">{status.detail}</div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() =>
+            onGenerateFromText(
+              `Build an interactive ZeroAuthy OIDC tenant, PKCE client, and MFA audit checklist connected to ${endpoint}`,
+            )
+          }
+          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 font-mono text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>Spawn A2UI Auth Manager</span>
+        </button>
+        <a
+          href="https://github.com/occupysaas/zeroauthy"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 font-mono text-[11px] text-slate-200 hover:bg-white/10"
+        >
+          <span>occupysaas/zeroauthy</span>
+          <ExternalLink className="h-3.5 w-3.5" />
+        </a>
+      </div>
+
+      <div className="rounded-2xl border border-white/[0.08] bg-black/45 p-3.5">
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="font-mono text-[10px] uppercase text-slate-400">Self-Host ZeroAuthy (Docker)</span>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(dockerSnippet)
+              setCopied(true)
+              window.setTimeout(() => setCopied(false), 1600)
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10"
+          >
+            {copied ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
+        <pre className="overflow-x-auto rounded-xl bg-[#04070D] p-2.5 font-mono text-[10px] leading-relaxed text-emerald-200">
+          {dockerSnippet}
+        </pre>
+      </div>
+    </div>
+  )
+}
+
+function SalesCompelBody({
+  accentHex,
+  onGenerateFromText,
+}: {
+  accentHex: string
+  onGenerateFromText: (prompt: string) => void
+}) {
+  const [endpoint, setEndpoint] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'https://crm.aitherium.com'
+    return window.localStorage.getItem('uprizeos:salescompel-url') || 'https://crm.aitherium.com'
+  })
+  const [status, setStatus] = useState<{ healthy: boolean; http: number; detail: string; loading: boolean }>({
+    healthy: false,
+    http: 0,
+    detail: 'Checking SalesCompel CRM…',
+    loading: true,
+  })
+
+  const probe = async () => {
+    setStatus((s) => ({ ...s, loading: true }))
+    try {
+      const res = await fetch('/api/uprize/integrations', { cache: 'no-store' })
+      const data = await res.json()
+      const sc = data?.salescompel
+      setStatus({
+        healthy: Boolean(sc?.healthy),
+        http: Number(sc?.status || 0),
+        detail: String(sc?.detail || 'Probe complete'),
+        loading: false,
+      })
+    } catch {
+      setStatus({ healthy: false, http: 0, detail: 'Unable to reach /api/uprize/integrations', loading: false })
+    }
+  }
+
+  useEffect(() => {
+    void probe()
+  }, [])
+
+  const saveEndpoint = (next: string) => {
+    setEndpoint(next)
+    try {
+      window.localStorage.setItem('uprizeos:salescompel-url', next)
+    } catch { /* ignore */ }
+  }
+
+  return (
+    <div className="h-full space-y-4 overflow-y-auto p-4 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/25 bg-sky-500/8 p-3.5">
+        <div>
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Briefcase className="h-4 w-4 text-sky-300" />
+            <span>SalesCompel — Sovereign Open-Source CRM</span>
+          </div>
+          <p className="mt-0.5 font-mono text-[10px] text-slate-300">
+            Apache-2.0 Go + PostgreSQL Salesforce-compatible CRM by OccupySaaS (OAuth PKCE + REST)
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span
+            className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+              status.healthy
+                ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                : 'border border-amber-400/40 bg-amber-500/15 text-amber-200'
+            }`}
+          >
+            {status.loading ? 'PROBING…' : status.healthy ? `ONLINE · HTTP ${status.http}` : `OFFLINE · HTTP ${status.http}`}
+          </span>
+          <button
+            type="button"
+            onClick={() => void probe()}
+            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10"
+            title="Re-probe SalesCompel"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${status.loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+        <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+          SalesCompel Instance URL
+        </div>
+        <div className="flex gap-2">
+          <input
+            value={endpoint}
+            onChange={(e) => saveEndpoint(e.target.value)}
+            placeholder="https://crm.aitherium.com"
+            className="flex-1 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-sky-400/50 focus:outline-none"
+          />
+          <a
+            href={endpoint}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-[11px] font-semibold text-slate-950"
+            style={{ backgroundColor: accentHex }}
+          >
+            <span>Open CRM</span>
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+        <div className="font-mono text-[10px] text-slate-400">{status.detail}</div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() =>
+            onGenerateFromText(
+              `Build an interactive SalesCompel deal pipeline, lead triage, and revenue forecast workspace connected to ${endpoint}`,
+            )
+          }
+          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 font-mono text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>Spawn A2UI Deal Pipeline</span>
+        </button>
+        <a
+          href="https://github.com/occupysaas/salescompel"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 font-mono text-[11px] text-slate-200 hover:bg-white/10"
+        >
+          <span>occupysaas/salescompel</span>
+          <ExternalLink className="h-3.5 w-3.5" />
+        </a>
+      </div>
+
+      <div className="rounded-2xl border border-white/[0.08] bg-black/45 p-3.5 font-mono text-[10px] leading-relaxed text-slate-300">
+        <div className="mb-1 text-sky-300">Self-Host Architecture (3-Principal PostgreSQL Split)</div>
+        • <span className="text-white">MIGRATION_DATABASE_URL</span>: operator principal for forward-only `salescompel migrate up`<br />
+        • <span className="text-white">DATABASE_URL</span>: non-owner runtime principal for CRM records<br />
+        • <span className="text-white">AUTH_DATABASE_URL</span>: isolated runtime principal for OAuth PKCE &amp; identity
+      </div>
+    </div>
+  )
+}
+
 function BasicWindowFrame({
   win,
   focused,
@@ -601,6 +899,10 @@ function BasicWindowFrame({
       <Terminal className="h-3.5 w-3.5 text-emerald-400" />
     ) : win.id === 'files' ? (
       <Folder className="h-3.5 w-3.5 text-amber-300" />
+    ) : win.id === 'zeroauthy' ? (
+      <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
+    ) : win.id === 'salescompel' ? (
+      <Briefcase className="h-3.5 w-3.5 text-sky-300" />
     ) : (
       <Settings className="h-3.5 w-3.5 text-slate-300" />
     )
@@ -741,6 +1043,12 @@ export function UprizeBasicWindowHost({
           )}
           {win.id === 'files' && (
             <FilesBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
+          )}
+          {win.id === 'zeroauthy' && (
+            <ZeroAuthyBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
+          )}
+          {win.id === 'salescompel' && (
+            <SalesCompelBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
           )}
           {win.id === 'settings' && (
             <SettingsBody

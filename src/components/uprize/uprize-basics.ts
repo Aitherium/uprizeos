@@ -73,6 +73,22 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     accent: '#F472B6',
     url: 'https://getartcraft.com/',
   },
+  {
+    id: 'basic_zeroauthy',
+    label: 'ZeroAuthy',
+    hint: 'OIDC / SAML / MFA IdP',
+    icon: '🛡',
+    accent: '#10B981',
+    basicWindowId: 'zeroauthy',
+  },
+  {
+    id: 'basic_salescompel',
+    label: 'SalesCompel',
+    hint: 'Open-source CRM',
+    icon: '💼',
+    accent: '#38BDF8',
+    basicWindowId: 'salescompel',
+  },
 ]
 
 /** Clean UprizeOS display names for underlying OS window IDs. */
@@ -159,6 +175,26 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     deck: 'Create',
     favorite: true,
     order: 5,
+  },
+  {
+    id: 'up_basic_zeroauthy',
+    title: 'ZeroAuthy Identity',
+    subtitle: 'OccupySaaS OIDC / SAML / MFA provider',
+    kind: 'app',
+    target: 'zeroauthy',
+    deck: 'Ops',
+    favorite: true,
+    order: 6,
+  },
+  {
+    id: 'up_basic_salescompel',
+    title: 'SalesCompel CRM',
+    subtitle: 'OccupySaaS open-source CRM & deals',
+    kind: 'app',
+    target: 'salescompel',
+    deck: 'Ops',
+    favorite: true,
+    order: 7,
   },
   {
     id: 'up_basic_notes',

@@ -127,6 +127,8 @@ const BASIC_TITLES: Record<BasicWindowId, string> = {
   terminal: 'Terminal',
   files: 'Files',
   settings: 'Settings',
+  zeroauthy: 'ZeroAuthy Identity',
+  salescompel: 'SalesCompel CRM',
 }
 
 const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
@@ -134,6 +136,8 @@ const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
   terminal: { w: 680, h: 440 },
   files: { w: 760, h: 500 },
   settings: { w: 560, h: 480 },
+  zeroauthy: { w: 680, h: 520 },
+  salescompel: { w: 680, h: 520 },
 }
 
 const DENSITY_STEPS: readonly { value: ParticleDensity; label: string }[] = [
@@ -846,6 +850,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (t === 'browser' || t === 'aitherbrowser') { openBasicWindow('browser'); return }
         if (t === 'terminal') { openBasicWindow('terminal'); return }
         if (t === 'files' || t === 'aitherone') { openBasicWindow('files'); return }
+        if (t === 'zeroauthy') { openBasicWindow('zeroauthy'); return }
+        if (t === 'salescompel' || t === 'crm') { openBasicWindow('salescompel'); return }
         if (t === 'settings') { openBasicWindow('settings'); return }
         void spawnOrUpdateDynamicUi(`Generate an interactive workspace for ${item.title}`, { verb: 'create' })
         return

@@ -20,7 +20,7 @@ export type ShellIntent =
   | { kind: 'open_url'; url: string; label: string }
   | { kind: 'open_mcp_ui'; url: string; title: string }
   | { kind: 'workspace'; index: 1 | 2 | 3 | 4 }
-  | { kind: 'toggle_overlay'; overlay: 'rolodex' | 'radial' | 'copilot' | 'earth' | 'onboarding'; tab?: 'tour' | 'download' | 'occupysaas' | 'controls'; force?: boolean }
+  | { kind: 'toggle_overlay'; overlay: 'rolodex' | 'radial' | 'copilot' | 'earth' | 'onboarding'; tab?: 'tour' | 'download' | 'occupysaas' | 'urbot' | 'controls'; force?: boolean }
   | { kind: 'window_action'; action: 'close' | 'maximize' | 'minimize' | 'show_desktop' }
   | { kind: 'focus_agent'; agent: string | null }
   | { kind: 'swarm'; action: 'density_1m' | 'density_524k' | 'density_262k' | 'morph' | 'sculpt' }
@@ -182,6 +182,15 @@ export function parseShellCommand(raw: string): ShellIntent {
   }
   if (/^(?:connect\s+)?(?:occupysaas|occupy\s*saas|join\s+occupysaas|dev\s+workspace)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'onboarding', tab: 'occupysaas', force: true }
+  }
+  if (/^(?:open|show)?\s*(?:urbot|discord\s+bot)$/.test(lower)) {
+    return { kind: 'toggle_overlay', overlay: 'onboarding', tab: 'urbot', force: true }
+  }
+  if (/^(?:open|launch|show)?\s*(?:zeroauthy|zero\s*authy|identity|oidc|sso|auth\s+provider)$/.test(lower)) {
+    return { kind: 'open_app', appId: 'zeroauthy', label: 'ZeroAuthy' }
+  }
+  if (/^(?:open|launch|show)?\s*(?:salescompel|sales\s*compel|crm|deals|pipeline)$/.test(lower)) {
+    return { kind: 'open_app', appId: 'salescompel', label: 'SalesCompel' }
   }
 
   // Particle Swarm controls

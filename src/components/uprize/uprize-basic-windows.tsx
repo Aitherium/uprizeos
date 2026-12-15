@@ -37,6 +37,8 @@ import type { AetherSceneId, ParticleDensity } from './aether-particle-field'
 import { AETHER_SCENES } from './aether-particle-field'
 import type { UprizeShellMode } from './waybar-top-bar'
 
+export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
+
 export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel'
 
 export interface BasicOsWindow {
@@ -891,7 +893,17 @@ function BasicWindowFrame({
   onClose: () => void
   children: React.ReactNode
 }) {
-  const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const sectionRef = useRef<HTMLElement | null>(null)
+  const dragRef = useRef<{
+    pointerId: number
+    sx: number
+    sy: number
+    ox: number
+    oy: number
+    lx: number
+    ly: number
+  } | null>(null)
   const icon =
     win.id === 'browser' ? (
       <Globe className="h-3.5 w-3.5 text-sky-400" />
@@ -907,21 +919,61 @@ function BasicWindowFrame({
       <Settings className="h-3.5 w-3.5 text-slate-300" />
     )
 
+  const clampPos = (rawX: number, rawY: number) => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+    const elW = sectionRef.current?.offsetWidth ?? Math.min(win.w, Math.max(240, vw - 16))
+    const minVisible = Math.min(120, Math.floor(elW * 0.5))
+    const minX = Math.min(4, -(elW - minVisible))
+    const maxX = Math.max(4, vw - minVisible)
+    const maxY = Math.max(6, vh - 110)
+    return {
+      x: Math.round(Math.max(minX, Math.min(maxX, rawX))),
+      y: Math.round(Math.max(4, Math.min(maxY, rawY))),
+    }
+  }
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current
+    if (!d || d.pointerId !== e.pointerId) return
+    dragRef.current = null
+    setDragging(false)
+    if (sectionRef.current) {
+      sectionRef.current.style.left = `${d.lx}px`
+      sectionRef.current.style.top = `${d.ly}px`
+      sectionRef.current.style.transform = ''
+    }
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }
+    } catch {
+      /* ignore */
+    }
+    if (d.lx !== d.ox || d.ly !== d.oy) {
+      onMove(d.lx, d.ly)
+    }
+  }
+
   const boxStyle: React.CSSProperties = win.maximized
     ? { left: 10, top: 8, right: 10, bottom: 10, zIndex: win.z }
     : {
         left: win.x,
         top: win.y,
-        width: `min(${win.w}px, calc(100vw - 24px))`,
+        width: `min(${win.w}px, calc(100vw - 16px))`,
         height: `min(${win.h}px, calc(100vh - 130px))`,
         zIndex: win.z,
       }
 
   return (
     <section
-      onMouseDown={onFocus}
+      ref={sectionRef}
+      data-uprize-window={win.id}
+      data-touch-drag={UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER}
+      onPointerDown={onFocus}
       style={{
         ...boxStyle,
+        willChange: dragging ? 'transform' : undefined,
         borderColor: focused ? `${accentHex}66` : 'rgba(255,255,255,0.11)',
         boxShadow: focused
           ? `0 24px 64px rgba(0,0,0,0.72), 0 0 0 1px ${accentHex}24`
@@ -930,26 +982,45 @@ function BasicWindowFrame({
       className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-2xl border bg-[#06090F]/95 backdrop-blur-2xl"
     >
       <div
+        data-uprize-drag-handle=""
         onPointerDown={(e) => {
           if (win.maximized || (e.target as HTMLElement).closest('button')) return
+          if (e.pointerType === 'mouse' && e.button !== 0) return
+          e.preventDefault()
           onFocus()
-          dragRef.current = { sx: e.clientX, sy: e.clientY, ox: win.x, oy: win.y }
-          e.currentTarget.setPointerCapture(e.pointerId)
+          dragRef.current = {
+            pointerId: e.pointerId,
+            sx: e.clientX,
+            sy: e.clientY,
+            ox: win.x,
+            oy: win.y,
+            lx: win.x,
+            ly: win.y,
+          }
+          setDragging(true)
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId)
+          } catch {
+            /* ignore */
+          }
         }}
         onPointerMove={(e) => {
-          if (!dragRef.current) return
-          onMove(
-            Math.max(10, dragRef.current.ox + (e.clientX - dragRef.current.sx)),
-            Math.max(6, dragRef.current.oy + (e.clientY - dragRef.current.sy)),
-          )
+          const d = dragRef.current
+          if (!d || d.pointerId !== e.pointerId) return
+          e.preventDefault()
+          const next = clampPos(d.ox + (e.clientX - d.sx), d.oy + (e.clientY - d.sy))
+          d.lx = next.x
+          d.ly = next.y
+          if (sectionRef.current) {
+            sectionRef.current.style.transform = `translate3d(${next.x - d.ox}px, ${next.y - d.oy}px, 0)`
+          }
         }}
-        onPointerUp={(e) => {
-          if (!dragRef.current) return
-          dragRef.current = null
-          try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* ignore */ }
-        }}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onLostPointerCapture={finishDrag}
         onDoubleClick={onToggleMaximize}
-        className="flex h-10 shrink-0 cursor-grab items-center justify-between border-b border-white/[0.08] bg-[#0A0F1A]/95 px-3 active:cursor-grabbing"
+        style={{ touchAction: 'none' }}
+        className="flex h-10 shrink-0 cursor-grab select-none touch-none items-center justify-between border-b border-white/[0.08] bg-[#0A0F1A]/95 px-3 active:cursor-grabbing"
       >
         <div className="flex items-center gap-2">
           {icon}
@@ -986,7 +1057,9 @@ function BasicWindowFrame({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+      <div className={`min-h-0 flex-1 overflow-hidden ${dragging ? 'pointer-events-none select-none' : ''}`}>
+        {children}
+      </div>
     </section>
   )
 }

@@ -196,6 +196,7 @@ function EarthCanvas({
     canvas.addEventListener('pointerdown', onDown)
     canvas.addEventListener('pointermove', onMove)
     canvas.addEventListener('pointerup', onUp)
+    canvas.addEventListener('pointercancel', onUp)
 
     const draw = () => {
       raf = requestAnimationFrame(draw)
@@ -361,14 +362,15 @@ function EarthCanvas({
       canvas.removeEventListener('pointerdown', onDown)
       canvas.removeEventListener('pointermove', onMove)
       canvas.removeEventListener('pointerup', onUp)
+      canvas.removeEventListener('pointercancel', onUp)
     }
   }, [interactiveSpin, onClickHotspot, onTapGlobe, rotLatRef, rotLonRef, size])
 
   return (
     <canvas
       ref={canvasRef}
-      style={{ width: size, height: size }}
-      className="block cursor-grab active:cursor-grabbing"
+      style={{ width: size, height: size, touchAction: 'none' }}
+      className="block cursor-grab select-none touch-none active:cursor-grabbing"
     />
   )
 }

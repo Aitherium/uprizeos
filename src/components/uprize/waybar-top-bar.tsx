@@ -469,8 +469,8 @@ export function WaybarTopBar({
           <ShieldCheck className="h-3 w-3 text-amber-300/90" />
         </button>
 
-        {/* Capsule 3: Network + Rolodex + Copilot + Radial (`[📶 ▤ ◈ 🧭]`) */}
-        <div className="flex h-[24px] items-center gap-1 rounded-full border border-white/[0.10] bg-[#101521] px-2 text-slate-300">
+        {/* Capsule 3: Network + Rolodex + Copilot + Radial (`[📶 ▤ ◈ 🧭]`) — hidden on narrow phones where bottom nav already exposes them */}
+        <div className="hidden h-[24px] items-center gap-1 rounded-full border border-white/[0.10] bg-[#101521] px-2 text-slate-300 sm:flex">
           <Wifi className="hidden h-3 w-3 text-emerald-400 md:block" />
           <button
             type="button"

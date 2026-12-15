@@ -452,6 +452,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }
         const offset = (prev.length % 5) * 28
         const sz = BASIC_SIZES[id]
+        const compact = typeof window !== 'undefined' && window.innerWidth < 640
         return [
           ...prev,
           {
@@ -459,8 +460,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             title: BASIC_TITLES[id],
             minimized: false,
             maximized: false,
-            x: Math.min(220, 90 + offset),
-            y: Math.min(110, 26 + offset),
+            x: compact ? 8 : Math.min(220, 90 + offset),
+            y: compact ? 12 + (prev.length % 3) * 18 : Math.min(110, 26 + offset),
             w: sz.w,
             h: sz.h,
             z,
@@ -482,6 +483,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         verb?: string
         existingWindowId?: string
         surfaceId?: string
+        previousHtml?: string
         action?: { name: string; sourceComponentId?: string; context?: Record<string, unknown> }
       },
     ) => {
@@ -501,6 +503,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       const z = ++nextZRef.current
       if (!isUpdate) {
         const offset = (aiWindows.length % 5) * 28
+        const compact = typeof window !== 'undefined' && window.innerWidth < 640
         const placeholder: DynamicAiWindow = {
           id: winId,
           surfaceId: opts?.surfaceId || `up_${verb}_${Date.now().toString(36)}`,
@@ -514,8 +517,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           loading: true,
           minimized: false,
           maximized: false,
-          x: Math.min(260, 120 + offset),
-          y: Math.min(120, 36 + offset),
+          x: compact ? 8 : Math.min(260, 120 + offset),
+          y: compact ? 14 + (aiWindows.length % 3) * 18 : Math.min(120, 36 + offset),
           w: 620,
           h: 500,
           z,
@@ -530,7 +533,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       }
 
       try {
-        agUiBus.emit({ type: 'TOOL_CALL_START', runId, label: 'generate-ui (A2UI v0.9)' })
+        agUiBus.emit({ type: 'TOOL_CALL_START', runId, label: 'generate-ui (Live HTML App)' })
         const res = await fetch('/api/uprize/generate-ui', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -538,23 +541,25 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             prompt,
             verb,
             surfaceId: opts?.surfaceId,
+            previousHtml: opts?.previousHtml,
             action: opts?.action,
           }),
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(50000),
         })
         const data = (await res.json()) as {
           ok?: boolean
-          engine?: 'local-llm' | 'a2ui-compiler'
+          engine?: 'local-html' | 'local-llm' | 'a2ui-compiler'
           title?: string
           subtitle?: string
           verb?: string
           accent?: string
           surfaceId?: string
+          htmlSource?: string
           a2uiSource?: string
           actions?: DynamicAiAction[]
           error?: string
         }
-        if (!res.ok || !data.ok || !data.a2uiSource) {
+        if (!res.ok || !data.ok || (!data.htmlSource && !data.a2uiSource)) {
           throw new Error(data.error || `HTTP ${res.status}`)
         }
 
@@ -569,7 +574,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   prompt,
                   verb: data.verb || w.verb,
                   accent: data.accent || w.accent,
-                  engine: data.engine || 'a2ui-compiler',
+                  engine: data.engine || (data.htmlSource ? 'local-html' : 'a2ui-compiler'),
+                  htmlSource: data.htmlSource,
                   a2uiSource: data.a2uiSource,
                   actions: Array.isArray(data.actions) ? data.actions : [],
                   loading: false,
@@ -1127,6 +1133,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const handleDynamicWindowAction = useCallback(
     (win: DynamicAiWindow, msg: ActionMessage | ErrorMessage) => {
       if ('action' in msg) {
+        if (win.htmlSource) {
+          window.dispatchEvent(
+            new CustomEvent('uprize-invoke-action', {
+              detail: { windowId: win.id, action: msg.action.name },
+            }),
+          )
+          return
+        }
         void spawnOrUpdateDynamicUi(win.prompt, {
           verb: win.verb,
           existingWindowId: win.id,
@@ -1142,6 +1156,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           verb: win.verb,
           existingWindowId: win.id,
           surfaceId: win.surfaceId,
+          previousHtml: win.htmlSource,
         })
       }
     },
@@ -2357,6 +2372,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               verb: win.verb,
               existingWindowId: win.id,
               surfaceId: win.surfaceId,
+              previousHtml: win.htmlSource,
             })
           }}
         />

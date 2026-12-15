@@ -13,7 +13,7 @@
      • Exports live actions from the focused window straight into `F1–F10`!
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CornerDownLeft,
   ExternalLink,
@@ -26,6 +26,8 @@ import {
 } from 'lucide-react'
 import { A2uiBlock } from '../a2ui/a2ui-block'
 import type { ActionMessage, ErrorMessage } from '@/lib/a2ui/protocol'
+
+export const UPRIZE_TOUCH_DRAG_V2_MARKER = 'uprize-touch-drag-v2'
 
 export interface DynamicAiAction {
   id: string
@@ -42,7 +44,8 @@ export interface DynamicAiWindow {
   prompt: string
   verb: string
   accent: string
-  engine: 'local-llm' | 'a2ui-compiler' | 'mcp-ui'
+  engine: 'local-html' | 'local-llm' | 'a2ui-compiler' | 'mcp-ui'
+  htmlSource?: string
   a2uiSource?: string
   mcpUiUrl?: string
   actions: DynamicAiAction[]
@@ -92,34 +95,99 @@ function DynamicWindowCard({
   onFollowUp: (text: string) => void
 }) {
   const [followUp, setFollowUp] = useState('')
-  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const sectionRef = useRef<HTMLElement | null>(null)
+  const dragRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    origX: number
+    origY: number
+    lastX: number
+    lastY: number
+  } | null>(null)
+
+  useEffect(() => {
+    const onInvoke = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ windowId?: string; action?: string }>).detail
+      if (!detail || detail.windowId !== win.id || !detail.action) return
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'uprize-invoke', action: detail.action },
+        '*',
+      )
+    }
+    window.addEventListener('uprize-invoke-action', onInvoke)
+    return () => window.removeEventListener('uprize-invoke-action', onInvoke)
+  }, [win.id])
+
+  const clampPos = (rawX: number, rawY: number) => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+    const elW = sectionRef.current?.offsetWidth ?? Math.min(win.w, Math.max(240, vw - 16))
+    const minVisible = Math.min(120, Math.floor(elW * 0.5))
+    const minX = Math.min(4, -(elW - minVisible))
+    const maxX = Math.max(4, vw - minVisible)
+    const maxY = Math.max(8, vh - 110)
+    return {
+      x: Math.round(Math.max(minX, Math.min(maxX, rawX))),
+      y: Math.round(Math.max(4, Math.min(maxY, rawY))),
+    }
+  }
 
   const onHeaderDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (win.maximized || (e.target as HTMLElement).closest('button')) return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    e.preventDefault()
     onFocus()
     dragRef.current = {
+      pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       origX: win.x,
       origY: win.y,
+      lastX: win.x,
+      lastY: win.y,
     }
-    e.currentTarget.setPointerCapture(e.pointerId)
+    setDragging(true)
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      /* ignore */
+    }
   }
 
   const onHeaderMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return
-    const dx = e.clientX - dragRef.current.startX
-    const dy = e.clientY - dragRef.current.startY
-    onMove(Math.max(12, dragRef.current.origX + dx), Math.max(8, dragRef.current.origY + dy))
+    const d = dragRef.current
+    if (!d || d.pointerId !== e.pointerId) return
+    e.preventDefault()
+    const next = clampPos(d.origX + (e.clientX - d.startX), d.origY + (e.clientY - d.startY))
+    d.lastX = next.x
+    d.lastY = next.y
+    if (sectionRef.current) {
+      sectionRef.current.style.transform = `translate3d(${next.x - d.origX}px, ${next.y - d.origY}px, 0)`
+    }
   }
 
-  const onHeaderUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current
+    if (!d || d.pointerId !== e.pointerId) return
     dragRef.current = null
+    setDragging(false)
+    if (sectionRef.current) {
+      sectionRef.current.style.left = `${d.lastX}px`
+      sectionRef.current.style.top = `${d.lastY}px`
+      sectionRef.current.style.transform = ''
+    }
     try {
-      e.currentTarget.releasePointerCapture(e.pointerId)
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }
     } catch {
       /* ignore */
+    }
+    if (d.lastX !== d.origX || d.lastY !== d.origY) {
+      onMove(d.lastX, d.lastY)
     }
   }
 
@@ -128,30 +196,40 @@ function DynamicWindowCard({
     : {
         left: win.x,
         top: win.y,
-        width: `min(${win.w}px, calc(100vw - 24px))`,
+        width: `min(${win.w}px, calc(100vw - 16px))`,
         height: `min(${win.h}px, calc(100vh - 130px))`,
         zIndex: win.z,
       }
 
   return (
     <section
-      onMouseDown={onFocus}
+      ref={sectionRef}
+      data-uprize-window={win.id}
+      data-touch-drag={UPRIZE_TOUCH_DRAG_V2_MARKER}
+      onPointerDown={onFocus}
       style={{
         ...boxStyle,
+        willChange: dragging ? 'transform' : undefined,
         borderColor: focused ? `${win.accent}66` : 'rgba(255,255,255,0.11)',
         boxShadow: focused
           ? `0 24px 64px rgba(0,0,0,0.72), 0 0 0 1px ${win.accent}28`
           : '0 14px 36px rgba(0,0,0,0.55)',
       }}
-      className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-2xl border bg-[#070B12]/94 backdrop-blur-2xl transition-shadow"
+      className={`pointer-events-auto absolute flex flex-col overflow-hidden rounded-2xl border bg-[#070B12]/94 backdrop-blur-2xl ${
+        dragging ? '' : 'transition-shadow'
+      }`}
     >
-      {/* Window Titlebar (Draggable) */}
+      {/* Window Titlebar (Draggable — touch-action: none + GPU translate3d) */}
       <div
+        data-uprize-drag-handle=""
         onPointerDown={onHeaderDown}
         onPointerMove={onHeaderMove}
-        onPointerUp={onHeaderUp}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onLostPointerCapture={finishDrag}
         onDoubleClick={onToggleMaximize}
-        className="flex h-10 shrink-0 cursor-grab items-center justify-between border-b border-white/[0.08] bg-[#0A0F1A]/95 px-3 active:cursor-grabbing"
+        style={{ touchAction: 'none' }}
+        className="flex h-10 shrink-0 cursor-grab select-none touch-none items-center justify-between border-b border-white/[0.08] bg-[#0A0F1A]/95 px-3 active:cursor-grabbing"
       >
         <div className="flex min-w-0 items-center gap-2">
           <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: win.accent }} />
@@ -164,7 +242,13 @@ function DynamicWindowCard({
               color: win.accent,
             }}
           >
-            {win.engine === 'mcp-ui' ? 'MCP-UI' : win.engine === 'local-llm' ? 'AI LIVE' : 'A2UI v0.9'}
+            {win.engine === 'mcp-ui'
+              ? 'MCP-UI'
+              : win.engine === 'local-html'
+                ? 'LIVE APP · AI'
+                : win.engine === 'local-llm'
+                  ? 'AI LIVE'
+                  : 'A2UI v0.9'}
           </span>
         </div>
 
@@ -207,14 +291,26 @@ function DynamicWindowCard({
         </div>
       </div>
 
-      {/* Body: Live A2UI v0.9 Renderer OR MCP-to-UI Sandboxed Frame */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      {/* Body: Live AI HTML5 App OR A2UI v0.9 Renderer OR MCP-to-UI Sandboxed Frame */}
+      <div
+        className={`${
+          win.htmlSource ? 'min-h-0 flex-1 overflow-hidden p-0' : 'min-h-0 flex-1 overflow-y-auto p-3'
+        } ${dragging ? 'pointer-events-none select-none' : ''}`}
+      >
         {win.mcpUiUrl ? (
           <iframe
             src={win.mcpUiUrl}
             title={win.title}
             sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
             className="h-full min-h-[320px] w-full rounded-xl border border-white/[0.08] bg-black"
+          />
+        ) : win.htmlSource ? (
+          <iframe
+            ref={iframeRef}
+            srcDoc={win.htmlSource}
+            title={win.title}
+            sandbox="allow-scripts allow-forms"
+            className="h-full min-h-[380px] w-full border-0 bg-[#070B12]"
           />
         ) : win.a2uiSource ? (
           <A2uiBlock

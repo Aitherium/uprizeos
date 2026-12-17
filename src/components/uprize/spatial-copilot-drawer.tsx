@@ -29,15 +29,33 @@ import {
 import { A2uiBlock } from '../a2ui/a2ui-block'
 import { agUiBus, type AgUiEvent } from './ag-ui-bus'
 import type { DynamicAiWindow } from './dynamic-ai-windows'
+import { requestUprizeGenerateUi } from './static-client-fallback'
 
 const COPILOT_PIN_KEY = 'uprizeos:copilot-pinned:v2'
+
+interface CopilotGeneratedPayload {
+  prompt: string
+  verb?: string
+  title?: string
+  subtitle?: string
+  accent?: string
+  engine?: 'local-html' | 'local-llm' | 'a2ui-compiler'
+  htmlSource?: string
+  a2uiSource?: string
+  actions?: Array<{ id: string; label: string; actionName: string; hint: string }>
+}
 
 interface CopilotMessage {
   id: string
   role: 'user' | 'assistant'
   text: string
+  htmlSource?: string
   a2uiSource?: string
   title?: string
+  subtitle?: string
+  accent?: string
+  engine?: 'local-html' | 'local-llm' | 'a2ui-compiler'
+  actions?: Array<{ id: string; label: string; actionName: string; hint: string }>
   prompt?: string
   verb?: string
 }
@@ -50,7 +68,7 @@ export interface SpatialCopilotDrawerProps {
   onOpenChange: (open: boolean) => void
   onPulse?: () => void
   onToggleVoice?: () => void
-  onPopToWindow?: (prompt: string, verb?: string) => void
+  onPopToWindow?: (prompt: string, verb?: string, prebuilt?: CopilotGeneratedPayload) => void
   onMountMcpUi?: (url: string, title: string) => void
   onFocusDynamicWindow?: (id: string) => void
 }
@@ -121,19 +139,10 @@ export function SpatialCopilotDrawer({
     onPulse?.()
     setMessages((prev) => [...prev, { id: `u_${Date.now()}`, role: 'user', text: q }])
     try {
-      const res = await fetch('/api/uprize/generate-ui', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: q }),
-        signal: AbortSignal.timeout(8000),
-      })
-      const data = (await res.json()) as {
-        ok?: boolean
-        title?: string
-        verb?: string
-        a2uiSource?: string
+      const data = await requestUprizeGenerateUi({ prompt: q })
+      if (!data.ok || !data.htmlSource) {
+        throw new Error('Could not generate UI')
       }
-      if (!res.ok || !data.ok || !data.a2uiSource) throw new Error('Could not generate UI')
       setMessages((prev) => [
         ...prev,
         {
@@ -141,15 +150,20 @@ export function SpatialCopilotDrawer({
           role: 'assistant',
           text: `Generated "${data.title || 'Interactive App'}"`,
           title: data.title,
+          subtitle: data.subtitle,
+          accent: data.accent,
+          engine: data.engine,
           verb: data.verb,
           prompt: q,
-          a2uiSource: data.a2uiSource,
+          htmlSource: data.htmlSource,
+          actions: Array.isArray(data.actions) ? data.actions : [],
         },
       ])
-    } catch {
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'try again'
       setMessages((prev) => [
         ...prev,
-        { id: `e_${Date.now()}`, role: 'assistant', text: 'Failed to synthesize UI — try again.' },
+        { id: `e_${Date.now()}`, role: 'assistant', text: `Failed to synthesize UI (${detail}) — click Pop or retry.` },
       ])
     } finally {
       setBusy(false)
@@ -279,18 +293,39 @@ export function SpatialCopilotDrawer({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="leading-relaxed">{m.text}</span>
-                    {m.a2uiSource && m.prompt && onPopToWindow && (
+                    {(m.htmlSource || m.a2uiSource) && m.prompt && onPopToWindow && (
                       <button
                         type="button"
-                        onClick={() => onPopToWindow(m.prompt!, m.verb)}
+                        onClick={() =>
+                          onPopToWindow(m.prompt!, m.verb, {
+                            prompt: m.prompt!,
+                            verb: m.verb,
+                            title: m.title,
+                            subtitle: m.subtitle,
+                            accent: m.accent,
+                            engine: m.engine,
+                            htmlSource: m.htmlSource,
+                            a2uiSource: m.a2uiSource,
+                            actions: m.actions,
+                          })
+                        }
                         className="flex shrink-0 items-center gap-1 rounded-md border border-white/[0.12] bg-black/40 px-2 py-0.5 font-mono text-[10px] text-emerald-300 hover:bg-emerald-500/15"
                       >
                         <ExternalLink className="h-2.5 w-2.5" />
-                        <span>Window</span>
+                        <span>Pop Window</span>
                       </button>
                     )}
                   </div>
-                  {m.a2uiSource && (
+                  {m.htmlSource ? (
+                    <div className="mt-2 overflow-hidden rounded-xl border border-white/[0.08] bg-[#070B12]">
+                      <iframe
+                        srcDoc={m.htmlSource}
+                        title={m.title || 'Generated App Preview'}
+                        sandbox="allow-scripts allow-forms"
+                        className="h-[240px] w-full border-0 bg-[#070B12]"
+                      />
+                    </div>
+                  ) : m.a2uiSource ? (
                     <div className="mt-2">
                       <A2uiBlock
                         source={m.a2uiSource}
@@ -301,7 +336,7 @@ export function SpatialCopilotDrawer({
                         }}
                       />
                     </div>
-                  )}
+                  ) : null}
                 </div>
               ))}
             </div>

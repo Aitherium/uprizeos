@@ -35,6 +35,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import { buildClientBootstrapScript, isStaticOnlyHost } from './static-client-fallback'
 
 export type OnboardingTab = 'tour' | 'download' | 'occupysaas' | 'urbot' | 'controls'
 type TargetOs = 'linux' | 'macos' | 'windows' | 'docker'
@@ -146,7 +147,31 @@ export function UprizeOnboardingModal({
   }
 
   const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://uprize.aitherium.com'
+    typeof window !== 'undefined'
+      ? isStaticOnlyHost()
+        ? 'https://api.aitherium.com'
+        : window.location.origin
+      : 'https://aitherium.github.io/uprizeos'
+
+  const handleDownloadScript = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!isStaticOnlyHost()) return
+    e.preventDefault()
+    const content = buildClientBootstrapScript(
+      targetOs === 'docker' ? 'linux' : targetOs,
+      'ws_occupysaas',
+      profile.track,
+      profile.github.trim().replace(/^@/, ''),
+    )
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = targetOs === 'windows' ? 'install-uprizeos.ps1' : 'install-uprizeos.sh'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   const bootstrapParams = useMemo(() => {
     const q = new URLSearchParams({
@@ -464,6 +489,7 @@ export function UprizeOnboardingModal({
                     {targetOs !== 'docker' && (
                       <a
                         href={`/api/uprize/bootstrap?${bootstrapParams}&download=1`}
+                        onClick={handleDownloadScript}
                         className="flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-950"
                         style={{ backgroundColor: accentHex }}
                       >

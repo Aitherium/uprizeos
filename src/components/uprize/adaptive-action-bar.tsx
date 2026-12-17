@@ -97,7 +97,7 @@ export function AdaptiveActionBar({
           onFlipVertical(e.deltaY > 0 ? 1 : -1)
         }
       }}
-      className="pointer-events-auto fixed inset-x-0 bottom-0 z-[40] flex h-[62px] items-center gap-1.5 border-t bg-[#06090F]/92 px-2 backdrop-blur-2xl"
+      className="pointer-events-auto fixed inset-x-0 bottom-0 z-[40] flex h-[62px] items-center gap-1.5 overflow-hidden border-t bg-[#06090F]/92 px-2 backdrop-blur-2xl"
       style={{ borderColor: `${barAccent}35` }}
     >
       {/* Real OS Start / Radial Launcher Button */}
@@ -228,8 +228,8 @@ export function AdaptiveActionBar({
         </div>
       </div>
 
-      {/* 10 Live Context-Locked F1–F10 Action Slots */}
-      <div className="grid flex-1 grid-cols-5 gap-1 overflow-x-auto lg:grid-cols-10">
+      {/* 10 Live Context-Locked F1–F10 Action Slots (single clean horizontal row — zero vertical spillover) */}
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden">
         {slots.slice(0, 10).map((slot) => (
           <button
             key={`${slot.key}_${slot.id}`}
@@ -241,7 +241,7 @@ export function AdaptiveActionBar({
                 ? { borderColor: `${slot.accent}55`, backgroundColor: `${slot.accent}16` }
                 : undefined
             }
-            className="group flex h-11 min-w-[68px] flex-col justify-between rounded-xl border border-white/[0.08] bg-black/50 px-2 py-1 text-left transition duration-150 hover:border-white/30 hover:bg-white/[0.09]"
+            className="group flex h-11 min-w-[82px] flex-1 flex-col justify-between rounded-xl border border-white/[0.08] bg-black/50 px-2 py-1 text-left transition duration-150 hover:border-white/30 hover:bg-white/[0.09]"
           >
             <div className="flex w-full items-center justify-between font-mono text-[9px]">
               <span className="text-slate-500 group-hover:text-slate-300">{slot.key}</span>

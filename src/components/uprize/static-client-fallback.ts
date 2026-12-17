@@ -1,0 +1,526 @@
+'use client'
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   UPRIZEOS STATIC & LOCAL FALLBACK ENGINE
+
+   Ensures UprizeOS works 100% reliably in EVERY deployment target:
+     1. Local sovereign runtime (`http://127.0.0.1:*` via awnix-uprize-desktop)
+     2. Static GitHub Pages (`aitherium.github.io/uprizeos`, `aitherium.com/uprize`)
+     3. Full SSR server (`next start` / `AitherVeil` container)
+
+   Zero 404 console spam on static hosts, optional direct loopback LLM discovery
+   (`127.0.0.1:8150` / `127.0.0.1:10000`), and deterministic rich HTML5/A2UI
+   app synthesis when no server backend is present.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+export interface GeneratedUiAction {
+  id: string
+  label: string
+  actionName: string
+  hint: string
+}
+
+export interface GeneratedUiResult {
+  ok: boolean
+  engine: 'local-html' | 'local-llm' | 'a2ui-compiler'
+  title: string
+  subtitle: string
+  verb: string
+  accent: string
+  surfaceId: string
+  htmlSource: string
+  a2uiSource?: string
+  actions: GeneratedUiAction[]
+}
+
+export interface IntegrationProbeSummary {
+  configured: boolean
+  healthy: boolean
+  status: number
+  url: string
+  repo: string
+  detail: string
+}
+
+const VERB_ACCENT: Record<string, string> = {
+  shop: '#34D399',
+  create: '#F472B6',
+  research: '#38BDF8',
+  news: '#F97316',
+  watch: '#10B981',
+  listen: '#A78BFA',
+  read: '#38BDF8',
+  fix: '#F59E0B',
+  locate: '#F97316',
+  social: '#EC4899',
+  finance: '#10B981',
+}
+
+export function isStaticOnlyHost(): boolean {
+  if (process.env.NEXT_PUBLIC_IS_STATIC_EXPORT === 'true') return true
+  if (typeof window === 'undefined') return false
+  const h = window.location.hostname.toLowerCase()
+  return (
+    h === 'aitherium.com' ||
+    h === 'www.aitherium.com' ||
+    h.endsWith('.github.io') ||
+    window.location.protocol === 'file:'
+  )
+}
+
+function inferVerb(prompt: string, explicit?: string): string {
+  if (explicit && VERB_ACCENT[explicit]) return explicit
+  const p = prompt.toLowerCase()
+  if (/(budget|finance|money|runway|expense|tax|salary|invest|savings|loan|mortgage)/.test(p)) return 'finance'
+  if (/(buy|shop|compare|price|deal|laptop|monitor|headphones|gear|cart|wishlist)/.test(p)) return 'shop'
+  if (/(news|headline|briefing|world|alert|breaking|osint)/.test(p)) return 'news'
+  if (/(watch|video|stream|movie|show|youtube|twitch|anime)/.test(p)) return 'watch'
+  if (/(listen|music|podcast|playlist|audio|focus|ambient|radio)/.test(p)) return 'listen'
+  if (/(read|book|article|paper|summary|digest|pdf)/.test(p)) return 'read'
+  if (/(fix|debug|bug|error|repair|troubleshoot|diagnose|slow|broken)/.test(p)) return 'fix'
+  if (/(map|locate|trip|travel|route|flight|hotel|weather|city)/.test(p)) return 'locate'
+  if (/(social|post|tweet|linkedin|thread|reply|caption|dm)/.test(p)) return 'social'
+  if (/(research|study|cite|dossier|fact|compare|benchmark|paper|arxiv)/.test(p)) return 'research'
+  return 'create'
+}
+
+function makeTitle(prompt: string, verb: string): string {
+  const cleaned = prompt
+    .replace(/^(?:generate|build|create|make|open|show|give me|i need|can you)\s+(?:an?\s+)?(?:interactive\s+|dynamic\s+)?/i, '')
+    .replace(/[.?!]+$/, '')
+    .trim()
+  if (!cleaned) return `${verb[0].toUpperCase()}${verb.slice(1)} Studio`
+  const short = cleaned.length > 36 ? `${cleaned.slice(0, 35)}…` : cleaned
+  return short[0].toUpperCase() + short.slice(1)
+}
+
+export function extractActionsFromHtml(html: string): GeneratedUiAction[] {
+  const out: GeneratedUiAction[] = []
+  const seen = new Set<string>()
+  const re = /<button\b([^>]*)>([\s\S]*?)<\/button>/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(html)) !== null && out.length < 8) {
+    const attrs = m[1] || ''
+    const label = (m[2] || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+    if (!label || label.length > 36) continue
+    const actMatch = attrs.match(/data-uprize-action=["']([^"']+)["']/i)
+    const idMatch = attrs.match(/\bid=["']([^"']+)["']/i)
+    const actionName = (actMatch?.[1] || idMatch?.[1] || label.toLowerCase().replace(/[^a-z0-9]+/g, '_')).slice(0, 32)
+    if (!actionName || seen.has(actionName)) continue
+    seen.add(actionName)
+    out.push({
+      id: `btn_${out.length + 1}`,
+      label: label.slice(0, 18),
+      actionName,
+      hint: `Click "${label}"`,
+    })
+  }
+  return out
+}
+
+function sanitizeClientHtml(raw: string, title: string, accent: string): string | null {
+  let cleaned = raw
+    .replace(/^```(?:html|htm)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim()
+  const docIdx = cleaned.search(/<!doctype\s+html|<html[\s>]/i)
+  if (docIdx > 0) cleaned = cleaned.slice(docIdx)
+  const endIdx = cleaned.search(/<\/html>/i)
+  if (endIdx > 0) cleaned = cleaned.slice(0, endIdx + 7)
+  cleaned = cleaned
+    .replace(/<script\b[^>]*\bsrc\s*=\s*["']https?:\/\/[^"']+["'][^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<link\b[^>]*\bhref\s*=\s*["']https?:\/\/[^"']+["'][^>]*>/gi, '')
+  if (!/<(?:div|main|section|canvas|svg|table|form|button|h1|h2)\b/i.test(cleaned)) {
+    return null
+  }
+  const bridgeScript = `<script>
+window.addEventListener('message', function(e) {
+  if (!e || !e.data || e.data.type !== 'uprize-invoke') return;
+  var act = String(e.data.action || '');
+  if (!act) return;
+  var el = document.querySelector('[data-uprize-action="' + act.replace(/"/g, '') + '"]') || document.getElementById(act);
+  if (!el) {
+    var btns = document.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) {
+      var slug = (btns[i].textContent || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
+      if (slug === act) { el = btns[i]; break; }
+    }
+  }
+  if (el && typeof el.click === 'function') el.click();
+});
+</script>`
+  if (!/<html[\s>]/i.test(cleaned)) {
+    return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>${title.replace(/</g, '&lt;')}</title><style>*{box-sizing:border-box}html,body{margin:0;padding:0;background:#070B12;color:#F1F5F9;font-family:system-ui,sans-serif;min-height:100vh}body{padding:16px}:root{--accent:${accent}}</style></head><body>${cleaned}${bridgeScript}</body></html>`
+  }
+  if (/<\/body>/i.test(cleaned)) {
+    return cleaned.replace(/<\/body>/i, `${bridgeScript}</body>`)
+  }
+  return `${cleaned}${bridgeScript}`
+}
+
+export function buildClientFallbackHtml(
+  prompt: string,
+  verb: string,
+  title: string,
+  accent: string,
+  appContext?: string,
+): string {
+  const esc = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const safeTitle = esc(title)
+  const safePrompt = esc(prompt)
+  const safeCtx = esc(appContext || verb.toUpperCase())
+  const rawDoc = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>${safeTitle}</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#070B12;color:#F1F5F9;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+body{padding:14px;display:flex;flex-direction:column;gap:12px}
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid rgba(255,255,255,.09);padding-bottom:10px}
+.badge{font:600 10px/1 monospace;letter-spacing:.1em;text-transform:uppercase;color:${accent};background:${accent}18;border:1px solid ${accent}44;padding:4px 8px;border-radius:999px}
+h1{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em}
+.sub{font:11px/1.4 monospace;color:#94A3B8;margin-top:2px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.card{background:#0D1320;border:1px solid rgba(255,255,255,.09);border-radius:12px;padding:10px 12px}
+.k{font:600 9px/1 monospace;text-transform:uppercase;letter-spacing:.08em;color:#94A3B8}
+.v{font:700 20px/1.2 monospace;color:#F8FAFC;margin-top:4px}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+input{background:#05080F;border:1px solid rgba(255,255,255,.12);color:#F1F5F9;border-radius:8px;padding:6px 9px;font-size:12px;outline:none}
+input:focus{border-color:${accent}}
+button{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#E2E8F0;border-radius:8px;padding:6px 10px;font:600 11px/1 system-ui,sans-serif;cursor:pointer;transition:.15s}
+button:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.25)}
+button.pri{background:${accent};border-color:${accent};color:#04100C}
+.list{display:flex;flex-direction:column;gap:6px}
+.row{display:flex;align-items:center;gap:8px;background:#0D1320;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:8px 10px;font-size:12px}
+.row.done{opacity:.55;text-decoration:line-through}
+.pill{font:600 9px/1 monospace;padding:3px 6px;border-radius:6px;background:rgba(255,255,255,.06);color:#94A3B8;margin-left:auto}
+svg{width:100%;height:74px;display:block}
+</style>
+</head>
+<body>
+<div class="hdr">
+  <div><h1>${safeTitle}</h1><div class="sub">${safePrompt}</div></div>
+  <span class="badge">${safeCtx} · LOCAL</span>
+</div>
+<div class="grid">
+  <div class="card"><div class="k">Active Items</div><div class="v" id="m_open">3</div></div>
+  <div class="card"><div class="k">Completed</div><div class="v" id="m_done">1</div></div>
+  <div class="card"><div class="k">Signal Score</div><div class="v" id="m_score">84%</div></div>
+</div>
+<div class="card">
+  <div class="k" style="margin-bottom:6px">Live Activity Telemetry</div>
+  <svg id="chart" viewBox="0 0 360 74" preserveAspectRatio="none"></svg>
+</div>
+<div class="bar">
+  <input id="inp" style="flex:1;min-width:160px" placeholder="Add item, filter, or note..." />
+  <button class="pri" data-uprize-action="add_item" id="btn_add">+ Add</button>
+  <button data-uprize-action="filter_open" id="btn_open">Open Only</button>
+  <button data-uprize-action="boost_signal" id="btn_sim">Simulate Pulse</button>
+  <button data-uprize-action="export_json" id="btn_exp">Copy JSON</button>
+</div>
+<div class="list" id="list"></div>
+<script>
+var items = [
+  { id: 1, text: "Primary objective: " + ${JSON.stringify(title)}, tag: "HIGH", done: false },
+  { id: 2, text: "Interactive filter & local state ready", tag: "LIVE", done: false },
+  { id: 3, text: "Evolve this workspace or connect local LLM (:10000 / :8150)", tag: "LOCAL", done: false },
+  { id: 4, text: "Workspace initialized", tag: "DONE", done: true }
+];
+var series = [38, 52, 47, 68, 61, 79, 74, 88, 84];
+var onlyOpen = false;
+function renderChart(){
+  var svg = document.getElementById('chart');
+  var pts = series.map(function(v,i){ return (i*(360/(series.length-1))).toFixed(1)+','+(70-(v*0.62)).toFixed(1); }).join(' ');
+  svg.innerHTML = '<polyline fill="none" stroke="${accent}" stroke-width="2.2" points="'+pts+'" />' +
+    series.map(function(v,i){ return '<circle cx="'+(i*(360/(series.length-1))).toFixed(1)+'" cy="'+(70-(v*0.62)).toFixed(1)+'" r="2.8" fill="${accent}" />'; }).join('');
+}
+function render(){
+  var openCnt = items.filter(function(x){return !x.done}).length;
+  document.getElementById('m_open').textContent = String(openCnt);
+  document.getElementById('m_done').textContent = String(items.length - openCnt);
+  document.getElementById('m_score').textContent = String(series[series.length-1]) + '%';
+  var el = document.getElementById('list');
+  el.innerHTML = '';
+  items.filter(function(x){return !onlyOpen || !x.done}).forEach(function(it){
+    var r = document.createElement('div');
+    r.className = 'row' + (it.done ? ' done' : '');
+    var cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = it.done;
+    cb.onchange = function(){ it.done = cb.checked; render(); };
+    var sp = document.createElement('span'); sp.textContent = it.text;
+    var tg = document.createElement('span'); tg.className = 'pill'; tg.textContent = it.tag;
+    r.appendChild(cb); r.appendChild(sp); r.appendChild(tg);
+    el.appendChild(r);
+  });
+  renderChart();
+}
+document.getElementById('btn_add').onclick = function(){
+  var inp = document.getElementById('inp');
+  var t = (inp.value || '').trim();
+  if(!t) t = 'New item #' + (items.length + 1);
+  items.unshift({ id: Date.now(), text: t, tag: 'NEW', done: false });
+  inp.value = ''; render();
+};
+document.getElementById('inp').onkeydown = function(e){ if(e.key==='Enter') document.getElementById('btn_add').click(); };
+document.getElementById('btn_open').onclick = function(){
+  onlyOpen = !onlyOpen;
+  document.getElementById('btn_open').textContent = onlyOpen ? 'Show All' : 'Open Only';
+  render();
+};
+document.getElementById('btn_sim').onclick = function(){
+  series.shift(); series.push(Math.min(99, Math.max(25, Math.round(series[series.length-1] + (Math.random()*24-10)))));
+  render();
+};
+document.getElementById('btn_exp').onclick = function(){
+  try { navigator.clipboard.writeText(JSON.stringify({ title: ${JSON.stringify(title)}, items: items }, null, 2)); } catch(e){}
+  document.getElementById('btn_exp').textContent = 'Copied!';
+  setTimeout(function(){ document.getElementById('btn_exp').textContent = 'Copy JSON'; }, 1200);
+};
+render();
+</script>
+</body>
+</html>`
+  return sanitizeClientHtml(rawDoc, title, accent) || rawDoc
+}
+
+async function tryDirectLocalLoopbackLlm(
+  prompt: string,
+  verb: string,
+  title: string,
+  accent: string,
+  previousHtml?: string,
+  appContext?: string,
+): Promise<{ html: string; title: string; subtitle: string } | null> {
+  const bases = ['http://127.0.0.1:8150']
+  for (const base of bases) {
+    try {
+      const mRes = await fetch(`${base}/v1/models`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(450),
+      })
+      if (!mRes.ok) continue
+      const mJson = (await mRes.json().catch(() => null)) as { data?: Array<{ id?: string }> } | null
+      const modelId = mJson?.data?.[0]?.id || 'aitherzeal-35b'
+      const sysPrompt = [
+        'You are the UprizeOS Generative UI Engine. Output ONLY a single, complete, self-contained HTML5 document (<!DOCTYPE html><html>...</html>) with ZERO markdown fences.',
+        `Obsidian dark theme: #070B12 background, #0D1320 cards, 1px rgba(255,255,255,0.09) borders, #F1F5F9 text, primary accent ${accent}.`,
+        'Inline <style> and inline <script> ONLY. Annotate 3-6 action buttons with data-uprize-action="slug". Keep under 160 lines.',
+      ].join('\n')
+      const userMsg = previousHtml?.trim()
+        ? `Customize and evolve this HTML5 app${appContext ? ` (${appContext})` : ''} for: "${prompt}". Output the complete updated <!DOCTYPE html> document.\n\nEXISTING HTML:\n${previousHtml.slice(0, 9000)}`
+        : `Build a genuinely interactive HTML5/CSS/JS application${appContext ? ` (${appContext})` : ''} for: "${prompt}" (category: ${verb}).`
+      const cRes = await fetch(`${base}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: modelId,
+          temperature: 0.35,
+          max_tokens: 1600,
+          chat_template_kwargs: { enable_thinking: false },
+          messages: [
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: userMsg },
+          ],
+        }),
+        signal: AbortSignal.timeout(42000),
+      })
+      if (!cRes.ok) continue
+      const cJson = (await cRes.json().catch(() => null)) as {
+        choices?: Array<{ message?: { content?: string } }>
+      } | null
+      const raw = cJson?.choices?.[0]?.message?.content?.trim() || ''
+      const html = raw ? sanitizeClientHtml(raw, title, accent) : null
+      if (!html) continue
+      const titleMatch = html.match(/<title>([^<]{2,64})<\/title>/i)
+      return {
+        html,
+        title: titleMatch?.[1]?.trim() || title,
+        subtitle: appContext ? `Customized ${appContext} · Local AI` : `Local Sovereign AI (${modelId})`,
+      }
+    } catch {
+      /* try next local inference port */
+    }
+  }
+  return null
+}
+
+export async function requestUprizeGenerateUi(params: {
+  prompt: string
+  verb?: string
+  surfaceId?: string
+  previousHtml?: string
+  appContext?: string
+  action?: { name?: string; sourceComponentId?: string; context?: Record<string, unknown> }
+}): Promise<GeneratedUiResult> {
+  const prompt = String(params.prompt || '').trim().slice(0, 600)
+  const verb = inferVerb(prompt, params.verb)
+  const accent = VERB_ACCENT[verb] || '#10B981'
+  const title = makeTitle(prompt, verb)
+  const surfaceId = params.surfaceId || `up_${verb}_${Date.now().toString(36)}`
+
+  // 1. Primary: Local Python loopback server (127.0.0.1:47940) or AitherVeil SSR /api/uprize/generate-ui
+  if (!isStaticOnlyHost()) {
+    try {
+      const res = await fetch('/api/uprize/generate-ui', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+        signal: AbortSignal.timeout(50000),
+      })
+      const ctype = res.headers.get('content-type') || ''
+      if (res.ok && ctype.includes('application/json')) {
+        const data = (await res.json()) as Partial<GeneratedUiResult>
+        if (data?.ok && (data.htmlSource || data.a2uiSource)) {
+          return {
+            ok: true,
+            engine: data.engine || 'local-html',
+            title: data.title || title,
+            subtitle: data.subtitle || 'Live AI App',
+            verb: data.verb || verb,
+            accent: data.accent || accent,
+            surfaceId: data.surfaceId || surfaceId,
+            htmlSource: data.htmlSource || '',
+            a2uiSource: data.a2uiSource,
+            actions: Array.isArray(data.actions) ? data.actions : extractActionsFromHtml(data.htmlSource || ''),
+          }
+        }
+      }
+    } catch {
+      /* fall through to direct loopback LLM or client-side synthesis */
+    }
+  }
+
+  // 2. Direct sovereign loopback LLM (127.0.0.1:8150 / :10000) when running on GitHub Pages locally
+  const direct = await tryDirectLocalLoopbackLlm(
+    prompt,
+    verb,
+    title,
+    accent,
+    params.previousHtml,
+    params.appContext,
+  )
+  if (direct) {
+    return {
+      ok: true,
+      engine: 'local-html',
+      title: direct.title,
+      subtitle: direct.subtitle,
+      verb,
+      accent,
+      surfaceId,
+      htmlSource: direct.html,
+      actions: extractActionsFromHtml(direct.html),
+    }
+  }
+
+  // 3. Guaranteed offline / static-export interactive HTML5 fallback (never errors)
+  const fallbackHtml = buildClientFallbackHtml(prompt, verb, title, accent, params.appContext)
+  return {
+    ok: true,
+    engine: 'a2ui-compiler',
+    title,
+    subtitle: params.appContext ? `Customized ${params.appContext}` : 'Interactive Workspace (Static/Local)',
+    verb,
+    accent,
+    surfaceId,
+    htmlSource: fallbackHtml,
+    actions: extractActionsFromHtml(fallbackHtml),
+  }
+}
+
+export async function probeUprizeIntegrationsClient(opts?: {
+  zeroauthyUrl?: string
+  salescompelUrl?: string
+}): Promise<{ zeroauthy: IntegrationProbeSummary; salescompel: IntegrationProbeSummary }> {
+  const zaDefault = (opts?.zeroauthyUrl || 'http://127.0.0.1:8443').replace(/\/$/, '')
+  const scDefault = (opts?.salescompelUrl || 'http://127.0.0.1:8080').replace(/\/$/, '')
+
+  if (!isStaticOnlyHost()) {
+    try {
+      const res = await fetch('/api/uprize/integrations', {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(3000),
+      })
+      const ctype = res.headers.get('content-type') || ''
+      if (res.ok && ctype.includes('application/json')) {
+        const data = (await res.json()) as {
+          zeroauthy?: IntegrationProbeSummary
+          salescompel?: IntegrationProbeSummary
+        }
+        if (data?.zeroauthy && data?.salescompel) {
+          return { zeroauthy: data.zeroauthy, salescompel: data.salescompel }
+        }
+      }
+    } catch {
+      /* fall through to direct/static status */
+    }
+  }
+
+  const probeDirect = async (url: string, healthPath: string, repo: string, name: string): Promise<IntegrationProbeSummary> => {
+    try {
+      const res = await fetch(`${url}${healthPath}`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(1500),
+      })
+      return {
+        configured: true,
+        healthy: res.ok,
+        status: res.status,
+        url,
+        repo,
+        detail: res.ok ? `${name} online (HTTP ${res.status})` : `${name} returned HTTP ${res.status}`,
+      }
+    } catch {
+      return {
+        configured: true,
+        healthy: false,
+        status: 0,
+        url,
+        repo,
+        detail: `${name} not running locally at ${url} — launch locally or update endpoint above`,
+      }
+    }
+  }
+
+  const [zeroauthy, salescompel] = await Promise.all([
+    probeDirect(zaDefault, '/healthz', 'https://github.com/occupysaas/zeroauthy', 'ZeroAuthy'),
+    probeDirect(scDefault, '/', 'https://github.com/occupysaas/salescompel', 'SalesCompel'),
+  ])
+  return { zeroauthy, salescompel }
+}
+
+export function buildClientBootstrapScript(
+  osKind: string,
+  workspace: string,
+  track: string,
+  ghHandle: string,
+): string {
+  const isWin = osKind === 'windows' || osKind === 'ps1' || osKind === 'win'
+  if (isWin) {
+    return `# UprizeOS Local Setup (Windows PowerShell)
+$ErrorActionPreference = "Stop"
+$WorkDir = Join-Path $HOME "occupysaas-dev"
+New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
+if (-not (Test-Path "$WorkDir\\uprizeos")) { git clone --depth 1 https://github.com/Aitherium/uprizeos.git "$WorkDir\\uprizeos" }
+Set-Location "$WorkDir\\uprizeos"
+npm install
+npm run dev
+`
+  }
+  return `#!/usr/bin/env sh
+# UprizeOS Local Setup (${osKind}) · workspace=${workspace} · track=${track} · github=${ghHandle || 'local'}
+set -eu
+WORK_DIR="\${WORK_DIR:-\$HOME/occupysaas-dev}"
+mkdir -p "\$WORK_DIR"
+if [ ! -d "\$WORK_DIR/uprizeos" ]; then
+  git clone --depth 1 https://github.com/Aitherium/uprizeos.git "\$WORK_DIR/uprizeos"
+fi
+cd "\$WORK_DIR/uprizeos"
+npm install
+npm run dev
+`
+}

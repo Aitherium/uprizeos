@@ -62,6 +62,20 @@ import {
   type TaskbarWindowChip,
 } from '../../uprize/adaptive-action-bar'
 import {
+  OFFLINE_AWDIVE_STATUS,
+  UPRIZE_AWDIVE_BRIDGE_MARKER,
+  probeAwdiveStatus,
+  sendAwdiveAction,
+  type AwdiveLiveStatus,
+} from '../../uprize/awdive-bridge'
+import {
+  invokeNativeSpatial,
+  isNativeSpatialDesktop,
+  subscribeNativeOsState,
+  subscribeNativeScene,
+  type NativeOsState,
+} from '../../uprize/native-bridge'
+import {
   SpatialRolodex,
   type SpatialRolodexDeckFilter,
 } from '../../uprize/spatial-rolodex'
@@ -113,8 +127,12 @@ import {
   sanitizeVerbForUprize,
   stripVendorCopy,
 } from '../../uprize/uprize-basics'
+import {
+  isStaticOnlyHost,
+  requestUprizeGenerateUi,
+} from '../../uprize/static-client-fallback'
 
-export const UPRIZE_OS_NATIVE_APP_MARKER = 'UPRIZE_OS_MOBILE_ONBOARDING_OCCUPYSAAS_V9'
+export const UPRIZE_OS_NATIVE_APP_MARKER = 'UPRIZE_OS_DEMO_READY_V10'
 
 const TASKS_STORAGE_KEY = 'uprizeos:tasks:v1'
 const HISTORY_STORAGE_KEY = 'uprizeos:history:v1'
@@ -139,6 +157,13 @@ const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
   zeroauthy: { w: 680, h: 520 },
   salescompel: { w: 680, h: 520 },
 }
+
+const NATIVE_BASIC_APPS: ReadonlySet<BasicWindowId> = new Set([
+  'browser',
+  'terminal',
+  'files',
+  'settings',
+])
 
 const DENSITY_STEPS: readonly { value: ParticleDensity; label: string }[] = [
   { value: 262144, label: '262K' },
@@ -274,6 +299,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   // Native UprizeOS Basic Windows + Dynamic AI Windows (100% pure, zero vendor WM)
   const [basicWindows, setBasicWindows] = useState<BasicOsWindow[]>([])
   const [aiWindows, setAiWindows] = useState<DynamicAiWindow[]>([])
+  const [nativeOsState, setNativeOsState] = useState<NativeOsState | null>(null)
   const [activeWinRef, setActiveWinRef] = useState<{ kind: 'os' | 'ai'; id: string } | null>(null)
   const [generatingUi, setGeneratingUi] = useState(false)
   const nextZRef = useRef(30)
@@ -424,6 +450,50 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     setPulseNonce((n) => n + 1)
   }, [])
 
+  // Subscribe to native spatial desktop scene switches (`uprize:scene`)
+  useEffect(() => {
+    return subscribeNativeScene((scene) => {
+      const normalized = scene.trim().toLowerCase()
+      if (normalized === 'beadspace') {
+        setWorkspace(2)
+        setFieldOnly(false)
+        setRolodexOpen(false)
+        setRadialOpen(false)
+        setEarthExpanded(false)
+        setBarLane('agents')
+        firePulse()
+      } else if (normalized === 'globe') {
+        setWorkspace(3)
+        setFieldOnly(false)
+        setRolodexOpen(false)
+        setRadialOpen(false)
+        setEarthExpanded(true)
+        firePulse()
+      } else if (normalized === 'rolodex') {
+        setRadialOpen(false)
+        setEarthExpanded(false)
+        setRolodexOpen(true)
+        setBarLane('rolodex')
+        firePulse()
+      } else if (normalized === 'swarm' || normalized === 'desktop') {
+        setWorkspace(1)
+        setFieldOnly(false)
+        setRolodexOpen(false)
+        setRadialOpen(false)
+        setEarthExpanded(false)
+        setBarLane('ring')
+        firePulse()
+      }
+    })
+  }, [firePulse])
+
+  // Subscribe to live native spatial desktop OS state (`uprize:os-state`)
+  useEffect(() => {
+    return subscribeNativeOsState((state) => {
+      setNativeOsState(state)
+    })
+  }, [])
+
   const pushDispatch = useCallback((scope: string, text: string) => {
     const now = new Date()
     const at = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
@@ -431,14 +501,24 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     setPulseNonce((n) => n + 1)
   }, [])
 
-  // Launch pure native UprizeOS Basic Window (Browser, Terminal, Files, Settings)
+  // Launch pure native UprizeOS Basic Window (Browser, Terminal, Files, Settings, ZeroAuthy, SalesCompel)
+  // URL apps open inside UprizeOS's embedded Browser window (with 1-click ↗ pop-out + ✦ AI Customize) so the user stays in UprizeOS!
   const openBasicWindow = useCallback(
     (id?: BasicWindowId, url?: string) => {
-      if (url) {
-        window.open(url, '_blank', 'noopener,noreferrer')
-        return
+      const targetId: BasicWindowId | undefined = id || (url ? 'browser' : undefined)
+      if (!targetId) return
+      if (isNativeSpatialDesktop() && NATIVE_BASIC_APPS.has(targetId)) {
+        const payload: Record<string, unknown> = url ? { app: targetId, url } : { app: targetId }
+        if (invokeNativeSpatial('app.open', payload)) {
+          setRolodexOpen(false)
+          setRadialOpen(false)
+          setEarthExpanded(false)
+          setFieldOnly(false)
+          pushDispatch('NATIVE', `Opened ${BASIC_TITLES[targetId]}`)
+          firePulse()
+          return
+        }
       }
-      if (!id) return
       setStaged(false)
       setRolodexOpen(false)
       setRadialOpen(false)
@@ -446,18 +526,23 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       setFieldOnly(false)
       const z = ++nextZRef.current
       setBasicWindows((prev) => {
-        const existing = prev.find((w) => w.id === id)
+        const existing = prev.find((w) => w.id === targetId)
         if (existing) {
-          return prev.map((w) => (w.id === id ? { ...w, minimized: false, z } : w))
+          return prev.map((w) =>
+            w.id === targetId
+              ? { ...w, minimized: false, z, ...(url ? { initialUrl: url, showNative: true } : {}) }
+              : w,
+          )
         }
         const offset = (prev.length % 5) * 28
-        const sz = BASIC_SIZES[id]
+        const sz = BASIC_SIZES[targetId]
         const compact = typeof window !== 'undefined' && window.innerWidth < 640
         return [
           ...prev,
           {
-            id,
-            title: BASIC_TITLES[id],
+            id: targetId,
+            title: BASIC_TITLES[targetId],
+            ...(url ? { initialUrl: url } : {}),
             minimized: false,
             maximized: false,
             x: compact ? 8 : Math.min(220, 90 + offset),
@@ -468,12 +553,91 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           },
         ]
       })
-      setActiveWinRef({ kind: 'os', id })
+      setActiveWinRef({ kind: 'os', id: targetId })
       setBarLane('window')
       firePulse()
     },
-    [firePulse],
+    [firePulse, pushDispatch],
   )
+
+  // Customize ANY Basic OS Window live via prompt -> renders evolved interactive HTML5 right inside the window with Undo + Native toggle
+  const customizeBasicWindow = useCallback(
+    async (id: BasicWindowId, customPrompt: string) => {
+      const q = customPrompt.trim()
+      if (!q) return
+      const current = basicWindows.find((w) => w.id === id)
+      const appName = BASIC_TITLES[id]
+      const runId = `run_basic_${Date.now().toString(36)}`
+      agUiBus.emit({ type: 'RUN_STARTED', runId, label: `Customize ${appName}: ${q.slice(0, 50)}` })
+      setBasicWindows((prev) =>
+        prev.map((w) =>
+          w.id === id
+            ? { ...w, customLoading: true, customError: undefined, customPrompt: q, showNative: false }
+            : w,
+        ),
+      )
+      try {
+        const data = await requestUprizeGenerateUi({
+          prompt: `${appName} app customization: ${q}`,
+          verb: id === 'salescompel' ? 'finance' : id === 'browser' ? 'research' : 'create',
+          appContext: appName,
+          previousHtml: current?.customHtml,
+        })
+        if (!data.ok || !data.htmlSource) {
+          throw new Error('Customization failed')
+        }
+        setBasicWindows((prev) =>
+          prev.map((w) => {
+            if (w.id !== id) return w
+            const nextHist = w.customHtml
+              ? [
+                  ...(w.customHistory || []).slice(-6),
+                  { html: w.customHtml, title: w.customTitle || w.title, prompt: w.customPrompt || '' },
+                ]
+              : w.customHistory || []
+            return {
+              ...w,
+              customHtml: data.htmlSource,
+              customTitle: data.title || `${appName} · Custom`,
+              customPrompt: q,
+              customHistory: nextHist,
+              customLoading: false,
+              customError: undefined,
+              showNative: false,
+            }
+          }),
+        )
+        agUiBus.emit({ type: 'RUN_FINISHED', runId, label: `Customized ${appName}` })
+        pushDispatch('CUSTOMIZE', `${appName}: ${q.slice(0, 48)}`)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Customization failed'
+        setBasicWindows((prev) =>
+          prev.map((w) => (w.id === id ? { ...w, customLoading: false, customError: msg } : w)),
+        )
+        agUiBus.emit({ type: 'RUN_ERROR', runId, label: msg })
+        pushDispatch('ERROR', msg)
+      }
+    },
+    [basicWindows, pushDispatch],
+  )
+
+  const undoBasicCustom = useCallback((id: BasicWindowId) => {
+    setBasicWindows((prev) =>
+      prev.map((w) => {
+        if (w.id !== id || !w.customHistory || w.customHistory.length === 0) return w
+        const hist = [...w.customHistory]
+        const prevSnap = hist.pop()!
+        return {
+          ...w,
+          customHtml: prevSnap.html,
+          customTitle: prevSnap.title,
+          customPrompt: prevSnap.prompt,
+          customHistory: hist,
+          showNative: false,
+        }
+      }),
+    )
+  }, [])
 
   // Spawn or evolve a Dynamic AI Window (A2UI v0.9) via POST /api/uprize/generate-ui
   const spawnOrUpdateDynamicUi = useCallback(
@@ -487,9 +651,23 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         action?: { name: string; sourceComponentId?: string; context?: Record<string, unknown> }
       },
     ) => {
+      const isUpdate = Boolean(opts?.existingWindowId)
+      if (!isUpdate && isNativeSpatialDesktop()) {
+        if (invokeNativeSpatial('a2ui.spawn', { prompt })) {
+          setStaged(false)
+          setRolodexOpen(false)
+          setRadialOpen(false)
+          setEarthExpanded(false)
+          setFieldOnly(false)
+          pushDispatch('AI APP', `Spawned ${prompt.slice(0, 48)}`)
+          speakShortReply('Opening dynamic app', ttsEnabled)
+          firePulse()
+          return
+        }
+      }
+
       const runId = `run_${Date.now().toString(36)}`
       const verb = opts?.verb || activeVerb.id
-      const isUpdate = Boolean(opts?.existingWindowId)
       const winId = opts?.existingWindowId || `aiw_${Date.now().toString(36)}`
 
       agUiBus.emit({ type: 'RUN_STARTED', runId, label: prompt.slice(0, 60) })
@@ -512,77 +690,76 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           prompt,
           verb,
           accent: ACCENT_HEX,
-          engine: 'a2ui-compiler',
+          engine: 'local-html',
           actions: [],
+          history: [],
           loading: true,
           minimized: false,
           maximized: false,
           x: compact ? 8 : Math.min(260, 120 + offset),
           y: compact ? 14 + (aiWindows.length % 3) * 18 : Math.min(120, 36 + offset),
-          w: 620,
-          h: 500,
+          w: 680,
+          h: 520,
           z,
         }
         setAiWindows((prev) => [...prev, placeholder])
         setActiveWinRef({ kind: 'ai', id: winId })
       } else {
         setAiWindows((prev) =>
-          prev.map((w) => (w.id === winId ? { ...w, loading: true, minimized: false, z } : w)),
+          prev.map((w) => (w.id === winId ? { ...w, loading: true, error: undefined, minimized: false, z } : w)),
         )
         setActiveWinRef({ kind: 'ai', id: winId })
       }
 
       try {
         agUiBus.emit({ type: 'TOOL_CALL_START', runId, label: 'generate-ui (Live HTML App)' })
-        const res = await fetch('/api/uprize/generate-ui', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            prompt,
-            verb,
-            surfaceId: opts?.surfaceId,
-            previousHtml: opts?.previousHtml,
-            action: opts?.action,
-          }),
-          signal: AbortSignal.timeout(50000),
+        const data = await requestUprizeGenerateUi({
+          prompt,
+          verb,
+          surfaceId: opts?.surfaceId,
+          previousHtml: opts?.previousHtml,
+          action: opts?.action,
         })
-        const data = (await res.json()) as {
-          ok?: boolean
-          engine?: 'local-html' | 'local-llm' | 'a2ui-compiler'
-          title?: string
-          subtitle?: string
-          verb?: string
-          accent?: string
-          surfaceId?: string
-          htmlSource?: string
-          a2uiSource?: string
-          actions?: DynamicAiAction[]
-          error?: string
-        }
-        if (!res.ok || !data.ok || (!data.htmlSource && !data.a2uiSource)) {
-          throw new Error(data.error || `HTTP ${res.status}`)
+        if (!data.ok || !data.htmlSource) {
+          throw new Error('Dynamic UI generation failed')
         }
 
         setAiWindows((prev) =>
-          prev.map((w) =>
-            w.id === winId
-              ? {
-                  ...w,
-                  surfaceId: data.surfaceId || w.surfaceId,
-                  title: data.title || w.title,
-                  subtitle: data.subtitle || w.subtitle,
-                  prompt,
-                  verb: data.verb || w.verb,
-                  accent: data.accent || w.accent,
-                  engine: data.engine || (data.htmlSource ? 'local-html' : 'a2ui-compiler'),
-                  htmlSource: data.htmlSource,
-                  a2uiSource: data.a2uiSource,
-                  actions: Array.isArray(data.actions) ? data.actions : [],
-                  loading: false,
-                  minimized: false,
-                }
-              : w,
-          ),
+          prev.map((w) => {
+            if (w.id !== winId) return w
+            const nextHistory =
+              isUpdate && (w.htmlSource || w.a2uiSource)
+                ? [
+                    ...(w.history || []).slice(-6),
+                    {
+                      title: w.title,
+                      subtitle: w.subtitle,
+                      prompt: w.prompt,
+                      engine: w.engine,
+                      htmlSource: w.htmlSource,
+                      a2uiSource: w.a2uiSource,
+                      actions: w.actions,
+                    },
+                  ]
+                : w.history || []
+            return {
+              ...w,
+              surfaceId: data.surfaceId || w.surfaceId,
+              title: data.title || w.title,
+              subtitle: data.subtitle || w.subtitle,
+              prompt,
+              verb: data.verb || w.verb,
+              accent: data.accent || w.accent,
+              engine: data.engine || (data.htmlSource ? 'local-html' : 'a2ui-compiler'),
+              htmlSource: data.htmlSource,
+              a2uiSource: data.a2uiSource,
+              actions: Array.isArray(data.actions) ? data.actions : [],
+              history: nextHistory,
+              error: undefined,
+              loading: false,
+              minimized: false,
+            }
+          }),
         )
         setBarLane('window')
         agUiBus.emit({
@@ -597,13 +774,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Generation failed'
         agUiBus.emit({ type: 'RUN_ERROR', runId, label: msg })
-        setAiWindows((prev) => prev.map((w) => (w.id === winId ? { ...w, loading: false } : w)))
+        setAiWindows((prev) =>
+          prev.map((w) => (w.id === winId ? { ...w, loading: false, error: msg } : w)),
+        )
         pushDispatch('ERROR', msg)
       } finally {
         setGeneratingUi(false)
       }
     },
-    [activeVerb.id, aiWindows.length, pushDispatch, ttsEnabled],
+    [activeVerb.id, aiWindows.length, firePulse, pushDispatch, ttsEnabled],
   )
 
   const spawnMcpUiWindow = useCallback(
@@ -642,6 +821,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   const selectWorkspace = useCallback(
     (next: UprizeWorkspaceId) => {
+      if (isNativeSpatialDesktop()) {
+        invokeNativeSpatial('workspace.switch', { id: next })
+      }
       setWorkspace(next)
       setFieldOnly(false)
       setRolodexOpen(false)
@@ -650,7 +832,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (next === 1 || next === 2) {
         if (visibleBasicWindows.length > 0 || visibleAiWindows.length > 0) setStaged(true)
         setBarLane(next === 2 ? 'agents' : 'ring')
-      } else if (next === 4) {
+      } else if (next === 4 && !isNativeSpatialDesktop()) {
         setStaged(false)
         if (aiWindows.length === 0) {
           void spawnOrUpdateDynamicUi('Open a clean personal notes, checklist, and quick-capture workspace', { verb: 'create' })
@@ -675,6 +857,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   // Poll live telemetry + live BeadSpace summary (sanitized to neutral roles)
   useEffect(() => {
+    if (isStaticOnlyHost()) return
     let cancelled = false
     const poll = () => {
       fetch('/api/platform-pulse', { signal: AbortSignal.timeout(4500) })
@@ -722,6 +905,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   // Fetch live global headlines for Planet Earth & Radial (sanitized)
   useEffect(() => {
+    if (isStaticOnlyHost()) return
     let cancelled = false
     fetch(`/api/activity-rings?mode=${encodeURIComponent(activeVerbId)}&device=desktop`, {
       signal: AbortSignal.timeout(4500),
@@ -754,15 +938,16 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   const gpuHubs = useMemo<readonly SwarmHubInput[]>(() => {
     const load = Math.min(1, Math.max(0.25, compute.llmInFlight / 6))
+    const dynamicAppCount = nativeOsState?.a2uiCount ?? aiWindows.length
     return [
       { id: 'compute_a', x: -1.32, y: 0.78, activity: compute.computePct / 100 },
       { id: 'compute_b', x: 1.32, y: 0.78, activity: voiceListening ? 1.0 : 0.6 },
       { id: 'agents', x: -1.42, y: -0.18, activity: Math.min(1, Math.max(0.35, workSummary.activeCount / 4)) },
       { id: 'earth', x: 1.42, y: -0.18, activity: headlines.length > 0 ? 0.88 : 0.45 },
-      { id: 'ai_apps', x: -1.08, y: -0.82, activity: Math.min(1, 0.3 + aiWindows.length * 0.25) },
+      { id: 'ai_apps', x: -1.08, y: -0.82, activity: Math.min(1, 0.3 + dynamicAppCount * 0.25) },
       { id: 'voice', x: 1.08, y: -0.82, activity: generatingUi ? 1.0 : load },
     ]
-  }, [aiWindows.length, compute, generatingUi, headlines.length, voiceListening, workSummary.activeCount])
+  }, [aiWindows.length, compute, generatingUi, headlines.length, nativeOsState?.a2uiCount, voiceListening, workSummary.activeCount])
 
   const walked = useMemo(() => {
     const base = walkActivityPath(activeVerb, path, tasks, liveExtras[activeVerb.id] || [])
@@ -862,7 +1047,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         void spawnOrUpdateDynamicUi(`Generate an interactive workspace for ${item.title}`, { verb: 'create' })
         return
       }
-      window.open(item.target, '_blank', 'noopener,noreferrer')
+      openBasicWindow('browser', item.target)
       pushDispatch('ROLODEX', `Opened ${item.title}`)
     },
     [openBasicWindow, pushDispatch, selectWorkspace, spawnOrUpdateDynamicUi, toggleCopilot],
@@ -934,7 +1119,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (node.appId === 'settings') { openBasicWindow('settings'); return }
       }
       if (node.kind === 'url' && node.url) {
-        window.open(node.url, '_blank', 'noopener,noreferrer')
+        openBasicWindow('browser', node.url)
         pushDispatch(activeVerb.label.toUpperCase(), `Opened ${node.label}`)
         return
       }
@@ -1240,6 +1425,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         for (const act of focusedAiWindow.actions.slice(0, 5)) {
           slots.push(
             mk(slots.length, `a2ui_${act.id}`, '✦', act.label, act.hint, focusedAiWindow.accent, () => {
+              if (focusedAiWindow.htmlSource) {
+                window.dispatchEvent(
+                  new CustomEvent('uprize-invoke-action', {
+                    detail: { windowId: focusedAiWindow.id, action: act.actionName },
+                  }),
+                )
+                return
+              }
               void spawnOrUpdateDynamicUi(focusedAiWindow.prompt, {
                 verb: focusedAiWindow.verb,
                 existingWindowId: focusedAiWindow.id,
@@ -1826,9 +2019,57 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     [aiWindows, basicWindows, focusedAiWindow?.id, focusedBasicWindow?.id, staged],
   )
 
+  const [awdiveStatus, setAwdiveStatus] = useState<AwdiveLiveStatus>(OFFLINE_AWDIVE_STATUS)
+  const refreshAwdiveStatus = useCallback(async () => {
+    const st = await probeAwdiveStatus(1200)
+    setAwdiveStatus(st)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const poll = async () => {
+      const st = await probeAwdiveStatus(1100)
+      if (cancelled) return
+      setAwdiveStatus(st)
+      timer = setTimeout(poll, st.online ? (st.active ? 2000 : 6000) : 25000)
+    }
+    void poll()
+    return () => {
+      cancelled = true
+      if (timer) clearTimeout(timer)
+    }
+  }, [])
+
+  const handleAwdiveToggle = useCallback(() => {
+    void sendAwdiveAction('toggle').then(() => refreshAwdiveStatus())
+  }, [refreshAwdiveStatus])
+
+  const handleAwdiveGuide = useCallback((goal?: string) => {
+    void sendAwdiveAction('guide', goal ? { goal } : {}).then(() => refreshAwdiveStatus())
+  }, [refreshAwdiveStatus])
+
+  const handleAwdiveVoice = useCallback(() => {
+    void sendAwdiveAction('voice').then(() => refreshAwdiveStatus())
+  }, [refreshAwdiveStatus])
+
+  const handleAwdiveStop = useCallback(() => {
+    void sendAwdiveAction('stop').then(() => refreshAwdiveStatus())
+  }, [refreshAwdiveStatus])
+
+  const handleAwdiveRun = useCallback((goal: string, mode: 'drive' | 'guide' = 'drive') => {
+    void sendAwdiveAction(mode === 'guide' ? 'guide' : 'run', { goal, mode }).then(() => refreshAwdiveStatus())
+  }, [refreshAwdiveStatus])
+
+  const handleAwdiveTogglePrivacy = useCallback(() => {
+    void sendAwdiveAction('privacy', { toggle: true }).then(() => refreshAwdiveStatus())
+  }, [refreshAwdiveStatus])
+
   return (
     <div
       id="uprize-desktop-root"
+      data-awdive-bridge={UPRIZE_AWDIVE_BRIDGE_MARKER}
+      data-native-active-app={nativeOsState?.activeApp || undefined}
       className="relative h-full w-full overflow-hidden bg-[#030508] text-slate-100 select-none"
       style={{ fontFamily: 'Inter, system-ui, sans-serif' }}
       onContextMenu={(e) => {
@@ -1884,6 +2125,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         onCycleDensity={cycleDensity}
         onCycleScene={cycleScene}
         onShowDesktop={showDesktop}
+        awdiveStatus={awdiveStatus}
+        onAwdiveToggle={handleAwdiveToggle}
+        onAwdiveGuide={handleAwdiveGuide}
+        onAwdiveVoice={handleAwdiveVoice}
+        onAwdiveStop={handleAwdiveStop}
+        onAwdiveRun={handleAwdiveRun}
+        onAwdiveTogglePrivacy={handleAwdiveTogglePrivacy}
+        onAwdiveRefresh={() => { void refreshAwdiveStatus() }}
       />
 
       {/* LAYER 1: DESKTOP WORKSPACE */}
@@ -2325,6 +2574,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           onMove={(id, x, y) => {
             setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, x, y } : w)))
           }}
+          onResize={(id, width, height) => {
+            setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, w: width, h: height } : w)))
+          }}
           onToggleMaximize={(id) => {
             setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, maximized: !w.maximized } : w)))
           }}
@@ -2334,6 +2586,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           onClose={(id) => {
             setBasicWindows((p) => p.filter((w) => w.id !== id))
             if (activeWinRef?.kind === 'os' && activeWinRef.id === id) setActiveWinRef(null)
+          }}
+          onCustomize={(id, p) => void customizeBasicWindow(id, p)}
+          onUndoCustom={undoBasicCustom}
+          onToggleNative={(id) => {
+            setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, showNative: !w.showNative } : w)))
           }}
           onRunCommand={(cmd) => executeUtterance(cmd, 'keyboard')}
           onGenerateFromText={(prompt) => void spawnOrUpdateDynamicUi(prompt, { verb: 'create' })}
@@ -2356,6 +2613,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           onMove={(id, x, y) => {
             setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, x, y } : w)))
           }}
+          onResize={(id, width, height) => {
+            setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, w: width, h: height } : w)))
+          }}
           onToggleMaximize={(id) => {
             setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, maximized: !w.maximized } : w)))
           }}
@@ -2365,6 +2625,35 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           onClose={(id) => {
             setAiWindows((p) => p.filter((w) => w.id !== id))
             if (activeWinRef?.kind === 'ai' && activeWinRef.id === id) setActiveWinRef(null)
+          }}
+          onUndo={(id) => {
+            setAiWindows((p) =>
+              p.map((w) => {
+                if (w.id !== id || !w.history || w.history.length === 0) return w
+                const hist = [...w.history]
+                const prevSnap = hist.pop()!
+                return {
+                  ...w,
+                  title: prevSnap.title,
+                  subtitle: prevSnap.subtitle,
+                  prompt: prevSnap.prompt,
+                  engine: prevSnap.engine,
+                  htmlSource: prevSnap.htmlSource,
+                  a2uiSource: prevSnap.a2uiSource,
+                  actions: prevSnap.actions,
+                  history: hist,
+                  error: undefined,
+                }
+              }),
+            )
+          }}
+          onRetry={(win) => {
+            void spawnOrUpdateDynamicUi(win.prompt, {
+              verb: win.verb,
+              existingWindowId: win.id,
+              surfaceId: win.surfaceId,
+              previousHtml: win.htmlSource,
+            })
           }}
           onAction={handleDynamicWindowAction}
           onFollowUp={(win, text) => {
@@ -2450,7 +2739,57 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         onOpenChange={(next) => toggleCopilot(next)}
         onPulse={firePulse}
         onToggleVoice={triggerVoice}
-        onPopToWindow={(prompt, verb) => {
+        onPopToWindow={(prompt, verb, prebuilt) => {
+          if (isNativeSpatialDesktop() && invokeNativeSpatial('a2ui.spawn', { prompt })) {
+            setStaged(false)
+            setRolodexOpen(false)
+            setRadialOpen(false)
+            setEarthExpanded(false)
+            setFieldOnly(false)
+            pushDispatch('AI APP', `Spawned ${prompt.slice(0, 48)}`)
+            firePulse()
+            return
+          }
+          if (prebuilt && (prebuilt.htmlSource || prebuilt.a2uiSource)) {
+            const winId = `aiw_${Date.now().toString(36)}`
+            const z = ++nextZRef.current
+            const offset = (aiWindows.length % 5) * 28
+            const compact = typeof window !== 'undefined' && window.innerWidth < 640
+            setStaged(false)
+            setRolodexOpen(false)
+            setRadialOpen(false)
+            setEarthExpanded(false)
+            setFieldOnly(false)
+            setAiWindows((prev) => [
+              ...prev,
+              {
+                id: winId,
+                surfaceId: `up_${verb || 'create'}_${Date.now().toString(36)}`,
+                title: prebuilt.title || prompt.slice(0, 34),
+                subtitle: prebuilt.subtitle || 'Live AI-Generated Interactive App',
+                prompt,
+                verb: verb || activeVerb.id,
+                accent: prebuilt.accent || ACCENT_HEX,
+                engine: prebuilt.engine || (prebuilt.htmlSource ? 'local-html' : 'a2ui-compiler'),
+                htmlSource: prebuilt.htmlSource,
+                a2uiSource: prebuilt.a2uiSource,
+                actions: prebuilt.actions || [],
+                history: [],
+                loading: false,
+                minimized: false,
+                maximized: false,
+                x: compact ? 8 : Math.min(260, 120 + offset),
+                y: compact ? 14 + (aiWindows.length % 3) * 18 : Math.min(120, 36 + offset),
+                w: 680,
+                h: 520,
+                z,
+              },
+            ])
+            setActiveWinRef({ kind: 'ai', id: winId })
+            setBarLane('window')
+            pushDispatch('AI APP', `Popped ${prebuilt.title || 'App'} to Desktop`)
+            return
+          }
           void spawnOrUpdateDynamicUi(prompt, { verb })
         }}
         onMountMcpUi={spawnMcpUiWindow}

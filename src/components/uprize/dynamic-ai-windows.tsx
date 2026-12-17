@@ -21,6 +21,7 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  RotateCcw,
   Sparkles,
   X,
 } from 'lucide-react'
@@ -28,12 +29,30 @@ import { A2uiBlock } from '../a2ui/a2ui-block'
 import type { ActionMessage, ErrorMessage } from '@/lib/a2ui/protocol'
 
 export const UPRIZE_TOUCH_DRAG_V2_MARKER = 'uprize-touch-drag-v2'
+export const UPRIZE_DYNAMIC_EVOLVE_V3_MARKER = 'uprize-dynamic-evolve-v3'
+
+const QUICK_EVOLVE_CHIPS = [
+  '+ Live chart',
+  '+ Search & filter',
+  '+ Compact layout',
+  '+ Export JSON',
+] as const
 
 export interface DynamicAiAction {
   id: string
   label: string
   actionName: string
   hint: string
+}
+
+export interface DynamicAiSnapshot {
+  title: string
+  subtitle: string
+  prompt: string
+  engine: 'local-html' | 'local-llm' | 'a2ui-compiler' | 'mcp-ui'
+  htmlSource?: string
+  a2uiSource?: string
+  actions: DynamicAiAction[]
 }
 
 export interface DynamicAiWindow {
@@ -49,6 +68,8 @@ export interface DynamicAiWindow {
   a2uiSource?: string
   mcpUiUrl?: string
   actions: DynamicAiAction[]
+  history?: DynamicAiSnapshot[]
+  error?: string
   loading?: boolean
   minimized: boolean
   maximized: boolean
@@ -66,9 +87,12 @@ export interface DynamicAiWindowHostProps {
   swept: boolean
   onFocus: (id: string) => void
   onMove: (id: string, x: number, y: number) => void
+  onResize: (id: string, w: number, h: number) => void
   onToggleMaximize: (id: string) => void
   onMinimize: (id: string) => void
   onClose: (id: string) => void
+  onUndo: (id: string) => void
+  onRetry: (win: DynamicAiWindow) => void
   onAction: (win: DynamicAiWindow, msg: ActionMessage | ErrorMessage) => void
   onFollowUp: (win: DynamicAiWindow, followUpPrompt: string) => void
 }
@@ -78,9 +102,12 @@ function DynamicWindowCard({
   focused,
   onFocus,
   onMove,
+  onResize,
   onToggleMaximize,
   onMinimize,
   onClose,
+  onUndo,
+  onRetry,
   onAction,
   onFollowUp,
 }: {
@@ -88,14 +115,19 @@ function DynamicWindowCard({
   focused: boolean
   onFocus: () => void
   onMove: (x: number, y: number) => void
+  onResize: (w: number, h: number) => void
   onToggleMaximize: () => void
   onMinimize: () => void
   onClose: () => void
+  onUndo: () => void
+  onRetry: () => void
   onAction: (msg: ActionMessage | ErrorMessage) => void
   onFollowUp: (text: string) => void
 }) {
   const [followUp, setFollowUp] = useState('')
   const [dragging, setDragging] = useState(false)
+  const [resizing, setResizing] = useState(false)
+  const [elapsedSec, setElapsedSec] = useState(0)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const sectionRef = useRef<HTMLElement | null>(null)
   const dragRef = useRef<{
@@ -107,6 +139,29 @@ function DynamicWindowCard({
     lastX: number
     lastY: number
   } | null>(null)
+  const resizeRef = useRef<{
+    pointerId: number
+    sx: number
+    sy: number
+    ow: number
+    oh: number
+    lw: number
+    lh: number
+  } | null>(null)
+
+  useEffect(() => {
+    if (!win.loading) {
+      setElapsedSec(0)
+      return
+    }
+    const t0 = Date.now()
+    const id = window.setInterval(() => {
+      setElapsedSec(Math.round(((Date.now() - t0) / 1000) * 10) / 10)
+    }, 200)
+    return () => window.clearInterval(id)
+  }, [win.loading])
+
+  const versionNum = (win.history?.length ?? 0) + 1
 
   useEffect(() => {
     const onInvoke = (ev: Event) => {
@@ -245,15 +300,30 @@ function DynamicWindowCard({
             {win.engine === 'mcp-ui'
               ? 'MCP-UI'
               : win.engine === 'local-html'
-                ? 'LIVE APP · AI'
+                ? `LIVE AI v${versionNum}`
                 : win.engine === 'local-llm'
-                  ? 'AI LIVE'
-                  : 'A2UI v0.9'}
+                  ? `AI LIVE v${versionNum}`
+                  : `A2UI v${versionNum}`}
           </span>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {win.loading && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin text-emerald-400" />}
+          {win.loading && (
+            <span className="mr-1 inline-flex items-center gap-1 font-mono text-[10px] text-emerald-300">
+              <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
+              <span>{elapsedSec.toFixed(1)}s</span>
+            </span>
+          )}
+          {(win.history?.length ?? 0) > 0 && !win.mcpUiUrl && (
+            <button
+              type="button"
+              onClick={onUndo}
+              title={`Undo to v${versionNum - 1}`}
+              className="rounded-lg p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          )}
           {win.mcpUiUrl && (
             <button
               type="button"
@@ -293,9 +363,9 @@ function DynamicWindowCard({
 
       {/* Body: Live AI HTML5 App OR A2UI v0.9 Renderer OR MCP-to-UI Sandboxed Frame */}
       <div
-        className={`${
+        className={`relative ${
           win.htmlSource ? 'min-h-0 flex-1 overflow-hidden p-0' : 'min-h-0 flex-1 overflow-y-auto p-3'
-        } ${dragging ? 'pointer-events-none select-none' : ''}`}
+        } ${dragging || resizing ? 'pointer-events-none select-none' : ''}`}
       >
         {win.mcpUiUrl ? (
           <iframe
@@ -318,41 +388,136 @@ function DynamicWindowCard({
             onEvent={(_text, msg) => onAction(msg)}
           />
         ) : (
-          <div className="flex h-full items-center justify-center gap-2 font-mono text-xs text-slate-400">
-            <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
-            <span>Synthesizing interactive UI...</span>
+          <div className="flex h-full flex-col items-center justify-center gap-2 font-mono text-xs text-slate-300">
+            <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />
+            <span>Synthesizing live interactive UI on GPU… {elapsedSec > 0 ? `${elapsedSec.toFixed(1)}s` : ''}</span>
+            <span className="max-w-[380px] truncate text-[10px] text-slate-500">{win.prompt}</span>
+          </div>
+        )}
+        {win.loading && (win.htmlSource || win.a2uiSource) && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#05080F]/70 backdrop-blur-sm">
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-400/35 bg-[#080D16]/95 px-3.5 py-2 font-mono text-xs text-emerald-200 shadow-2xl">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+              <span>Evolving UI live… {elapsedSec.toFixed(1)}s</span>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Inline AI Iteration Footer (Reshape this generated app via keyboard/voice) */}
-      {!win.mcpUiUrl && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            const q = followUp.trim()
-            if (!q) return
-            onFollowUp(q)
-            setFollowUp('')
-          }}
-          className="flex shrink-0 items-center gap-1.5 border-t border-white/[0.07] bg-black/45 px-2.5 py-2"
-        >
-          <input
-            value={followUp}
-            onChange={(e) => setFollowUp(e.target.value)}
-            placeholder="Evolve this app (e.g. 'add a stress test' or 'simplify')..."
-            className="flex-1 rounded-lg border border-white/[0.08] bg-black/50 px-2.5 py-1 text-xs text-white placeholder:text-slate-500 focus:border-white/25 focus:outline-none"
-          />
+      {win.error && (
+        <div className="flex items-center justify-between border-t border-rose-400/25 bg-rose-500/10 px-3 py-1 font-mono text-[10px] text-rose-200">
+          <span className="truncate">{win.error}</span>
           <button
-            type="submit"
-            disabled={win.loading}
-            className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
-            style={{ backgroundColor: win.accent }}
+            type="button"
+            onClick={onRetry}
+            className="ml-2 rounded bg-rose-500/20 px-2 py-0.5 text-rose-100 hover:bg-rose-500/30"
           >
-            <span>Evolve</span>
-            <CornerDownLeft className="h-3 w-3" />
+            Retry
           </button>
-        </form>
+        </div>
+      )}
+
+      {/* Inline AI Iteration Footer (Reshape this generated app via keyboard/voice or 1-click chips) */}
+      {!win.mcpUiUrl && (
+        <div
+          data-evolve-marker={UPRIZE_DYNAMIC_EVOLVE_V3_MARKER}
+          className="shrink-0 border-t border-white/[0.07] bg-black/50 px-2.5 py-1.5"
+        >
+          <div className="mb-1.5 flex items-center gap-1 overflow-x-auto">
+            {QUICK_EVOLVE_CHIPS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                disabled={win.loading}
+                onClick={() => onFollowUp(chip)}
+                className="shrink-0 rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-slate-300 transition hover:border-white/25 hover:text-white disabled:opacity-40"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              const q = followUp.trim()
+              if (!q || win.loading) return
+              onFollowUp(q)
+              setFollowUp('')
+            }}
+            className="flex items-center gap-1.5"
+          >
+            <input
+              value={followUp}
+              onChange={(e) => setFollowUp(e.target.value)}
+              placeholder="Customize this app with a prompt (e.g. 'add a chart' or 'make it kanban')..."
+              className="flex-1 rounded-lg border border-white/[0.08] bg-black/50 px-2.5 py-1 text-xs text-white placeholder:text-slate-500 focus:border-white/25 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={win.loading}
+              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+              style={{ backgroundColor: win.accent }}
+            >
+              <span>Evolve</span>
+              <CornerDownLeft className="h-3 w-3" />
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Corner Resize Handle */}
+      {!win.maximized && (
+        <div
+          aria-label="Resize window"
+          onPointerDown={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            onFocus()
+            resizeRef.current = {
+              pointerId: e.pointerId,
+              sx: e.clientX,
+              sy: e.clientY,
+              ow: sectionRef.current?.offsetWidth ?? win.w,
+              oh: sectionRef.current?.offsetHeight ?? win.h,
+              lw: win.w,
+              lh: win.h,
+            }
+            setResizing(true)
+            try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* ignore */ }
+          }}
+          onPointerMove={(e) => {
+            const r = resizeRef.current
+            if (!r || r.pointerId !== e.pointerId) return
+            e.preventDefault()
+            const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+            const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+            const nw = Math.round(Math.max(360, Math.min(vw - 24, r.ow + (e.clientX - r.sx))))
+            const nh = Math.round(Math.max(280, Math.min(vh - 110, r.oh + (e.clientY - r.sy))))
+            r.lw = nw
+            r.lh = nh
+            if (sectionRef.current) {
+              sectionRef.current.style.width = `${nw}px`
+              sectionRef.current.style.height = `${nh}px`
+            }
+          }}
+          onPointerUp={(e) => {
+            const r = resizeRef.current
+            if (!r || r.pointerId !== e.pointerId) return
+            resizeRef.current = null
+            setResizing(false)
+            try {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId)
+              }
+            } catch { /* ignore */ }
+            if (r.lw !== r.ow || r.lh !== r.oh) onResize(r.lw, r.lh)
+          }}
+          style={{ touchAction: 'none' }}
+          className="absolute bottom-0 right-0 z-20 h-4 w-4 cursor-nwse-resize"
+          title="Drag to resize"
+        >
+          <span className="pointer-events-none absolute bottom-1 right-1 h-2 w-2 rounded-br border-b-2 border-r-2 border-white/25" />
+        </div>
       )}
     </section>
   )
@@ -364,9 +529,12 @@ export function DynamicAiWindowHost({
   swept,
   onFocus,
   onMove,
+  onResize,
   onToggleMaximize,
   onMinimize,
   onClose,
+  onUndo,
+  onRetry,
   onAction,
   onFollowUp,
 }: DynamicAiWindowHostProps) {
@@ -386,9 +554,12 @@ export function DynamicAiWindowHost({
           focused={win.id === focusedId}
           onFocus={() => onFocus(win.id)}
           onMove={(x, y) => onMove(win.id, x, y)}
+          onResize={(w, h) => onResize(win.id, w, h)}
           onToggleMaximize={() => onToggleMaximize(win.id)}
           onMinimize={() => onMinimize(win.id)}
           onClose={() => onClose(win.id)}
+          onUndo={() => onUndo(win.id)}
+          onRetry={() => onRetry(win)}
           onAction={(msg) => onAction(win, msg)}
           onFollowUp={(text) => onFollowUp(win, text)}
         />

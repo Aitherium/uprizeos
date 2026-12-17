@@ -16,6 +16,7 @@ import {
   Bot,
   ChevronDown,
   Compass,
+  Crosshair,
   Download,
   Eye,
   EyeOff,
@@ -28,11 +29,13 @@ import {
   Plus,
   ShieldCheck,
   Sparkles,
+  Square,
   Terminal,
   Volume2,
   VolumeX,
   Wifi,
 } from 'lucide-react'
+import { OFFLINE_AWDIVE_STATUS, type AwdiveLiveStatus } from './awdive-bridge'
 
 export type UprizeWorkspaceId = 1 | 2 | 3 | 4
 export type UprizeShellMode = 'zen' | 'workspace' | 'power'
@@ -84,6 +87,14 @@ export interface WaybarTopBarProps {
   onCycleDensity: () => void
   onCycleScene: () => void
   onShowDesktop: () => void
+  awdiveStatus?: AwdiveLiveStatus
+  onAwdiveToggle?: () => void
+  onAwdiveGuide?: (goal?: string) => void
+  onAwdiveVoice?: () => void
+  onAwdiveStop?: () => void
+  onAwdiveRun?: (goal: string, mode?: 'drive' | 'guide') => void
+  onAwdiveTogglePrivacy?: () => void
+  onAwdiveRefresh?: () => void
 }
 
 const WORKSPACES: readonly { id: UprizeWorkspaceId; title: string }[] = [
@@ -132,9 +143,19 @@ export function WaybarTopBar({
   onCycleDensity,
   onCycleScene,
   onShowDesktop,
+  awdiveStatus = OFFLINE_AWDIVE_STATUS,
+  onAwdiveToggle,
+  onAwdiveGuide,
+  onAwdiveVoice,
+  onAwdiveStop,
+  onAwdiveRun,
+  onAwdiveTogglePrivacy,
+  onAwdiveRefresh,
 }: WaybarTopBarProps) {
   const [sysOpen, setSysOpen] = useState(false)
   const [modeOpen, setModeOpen] = useState(false)
+  const [diveOpen, setDiveOpen] = useState(false)
+  const [diveGoal, setDiveGoal] = useState('')
 
   const modeLabel =
     shellMode === 'zen' ? 'Zen' : shellMode === 'power' ? 'Power' : 'Workspace'
@@ -415,6 +436,198 @@ export function WaybarTopBar({
 
       {/* ── RIGHT WAYBAR GROUPED STATUS CAPSULES ── */}
       <div className="flex shrink-0 items-center gap-1.5">
+        {/* Capsule 0: Shared awdive Real-Time Screen Agent (:9452 — 1:1 parity with native AitherOS/Zen/UprizeOS) */}
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            data-awdive-pill=""
+            onClick={() => {
+              setSysOpen(false)
+              setModeOpen(false)
+              const next = !diveOpen
+              setDiveOpen(next)
+              if (next) onAwdiveRefresh?.()
+            }}
+            title={
+              awdiveStatus.online
+                ? `awdive · ${awdiveStatus.osBrand} (${awdiveStatus.active ? (awdiveStatus.mode === 'guide' ? 'Guiding' : 'Driving') : 'Ready'}) · Ctrl+Space`
+                : 'awdive Real-Time Screen Agent (Ctrl+Space) — Click to drive, guide, or connect local daemon (:9452)'
+            }
+            className={`flex h-[24px] items-center gap-1 rounded-full border px-2 text-[10px] font-semibold transition ${
+              awdiveStatus.pausedTakeover
+                ? 'border-amber-400/55 bg-amber-500/18 text-amber-200'
+                : awdiveStatus.active && awdiveStatus.mode === 'guide'
+                  ? 'border-teal-400/55 bg-teal-500/18 text-teal-200'
+                  : awdiveStatus.active
+                    ? 'border-emerald-400/65 bg-emerald-500/20 text-emerald-200'
+                    : awdiveStatus.online
+                      ? 'border-emerald-400/35 bg-[#0E1520] text-slate-100 hover:border-emerald-400/60'
+                      : 'border-white/[0.11] bg-[#0C1018] text-slate-300 hover:border-white/25 hover:text-white'
+            }`}
+          >
+            <Crosshair
+              className={`h-3 w-3 ${
+                awdiveStatus.active ? 'animate-pulse text-emerald-300' : awdiveStatus.online ? 'text-emerald-400' : 'text-slate-400'
+              }`}
+            />
+            <span>
+              {awdiveStatus.pausedTakeover
+                ? 'Paused'
+                : awdiveStatus.active && awdiveStatus.mode === 'guide'
+                  ? `Guide${awdiveStatus.step ? ` · ${awdiveStatus.step}` : ''}`
+                  : awdiveStatus.active
+                    ? `Dive${awdiveStatus.step ? ` · ${awdiveStatus.step}` : ''}`
+                    : 'Dive'}
+            </span>
+          </button>
+
+          {diveOpen && (
+            <div
+              data-os-hit=""
+              className="absolute right-0 top-[30px] z-[75] w-72 rounded-xl border border-white/[0.12] bg-[#070B12]/97 p-2.5 shadow-2xl backdrop-blur-2xl"
+            >
+              <div className="mb-2 flex items-center justify-between border-b border-white/[0.08] pb-2">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      awdiveStatus.online
+                        ? awdiveStatus.active
+                          ? 'animate-ping bg-emerald-400'
+                          : 'bg-emerald-400'
+                        : 'bg-slate-500'
+                    }`}
+                  />
+                  <span className="text-[11px] font-bold tracking-wide text-white">
+                    AWDIVE · SCREEN AGENT
+                  </span>
+                </div>
+                <span className="rounded border border-white/[0.10] bg-white/[0.04] px-1.5 py-0.5 text-[9px] text-slate-300">
+                  {awdiveStatus.online ? `:9452 · ${awdiveStatus.osBrand}` : 'STANDBY'}
+                </span>
+              </div>
+
+              {awdiveStatus.online ? (
+                <>
+                  <div className="mb-2 grid grid-cols-3 gap-1.5">
+                    {awdiveStatus.active ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAwdiveStop?.()
+                          setDiveOpen(false)
+                        }}
+                        className="col-span-3 flex items-center justify-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-500/20 px-2 py-1.5 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/30"
+                      >
+                        <Square className="h-3 w-3" />
+                        <span>Stop Now (Esc×2)</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAwdiveToggle?.()
+                            setDiveOpen(false)
+                          }}
+                          className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-1.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                        >
+                          ◎ HUD
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAwdiveGuide?.()
+                            setDiveOpen(false)
+                          }}
+                          className="rounded-lg border border-white/[0.10] bg-white/[0.05] px-2 py-1.5 text-[10px] font-semibold text-slate-200 hover:bg-white/[0.10]"
+                        >
+                          ◎ Guide
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAwdiveVoice?.()
+                            setDiveOpen(false)
+                          }}
+                          className="rounded-lg border border-white/[0.10] bg-white/[0.05] px-2 py-1.5 text-[10px] font-semibold text-slate-200 hover:bg-white/[0.10]"
+                        >
+                          🎙 Voice
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      const q = diveGoal.trim()
+                      if (!q) return
+                      onAwdiveRun?.(q, 'drive')
+                      setDiveGoal('')
+                      setDiveOpen(false)
+                    }}
+                    className="mb-2 flex items-center gap-1"
+                  >
+                    <input
+                      value={diveGoal}
+                      onChange={(e) => setDiveGoal(e.target.value)}
+                      placeholder="Drive or guide desktop..."
+                      className="flex-1 rounded-lg border border-white/[0.10] bg-black/55 px-2 py-1 text-[11px] text-white placeholder:text-slate-500 focus:border-emerald-400/45 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-emerald-400 px-2 py-1 text-[10px] font-bold text-slate-950 hover:brightness-110"
+                    >
+                      Go
+                    </button>
+                  </form>
+
+                  <div className="flex items-center justify-between text-[10px] text-slate-400">
+                    <button
+                      type="button"
+                      onClick={() => onAwdiveTogglePrivacy?.()}
+                      className="rounded border border-white/[0.09] bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-200 hover:border-emerald-400/40"
+                    >
+                      Shield: {awdiveStatus.privacyMask ? 'ON' : 'OFF'}
+                    </button>
+                    <span className="truncate pl-2 text-[9.5px] text-slate-500">
+                      Ctrl+Space · Esc×2 abort
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-2 text-[10.5px] text-slate-300">
+                  <p className="leading-relaxed text-slate-400">
+                    Connects directly to the shared <span className="text-emerald-300">awdive</span> real-time voice &amp; vision engine (<span className="text-slate-200">:9452</span>) running under AitherOS, Zen Mode, and UprizeOS.
+                  </p>
+                  <div className="rounded-lg border border-white/[0.08] bg-black/55 px-2 py-1.5 font-mono text-[9.5px] text-emerald-300">
+                    systemctl --user start awdive.service
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onAwdiveRefresh?.()}
+                      className="flex-1 rounded-lg border border-white/[0.12] bg-white/[0.06] px-2 py-1 text-[10px] font-semibold text-white hover:bg-white/[0.12]"
+                    >
+                      Retry :9452
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDiveOpen(false)
+                        onToggleCopilot()
+                      }}
+                      className="flex-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    >
+                      Use Copilot
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Capsule 1: Privacy / Voice Mic / Audio TTS (`[👁 🎤 🔊]`) */}
         <div
           className={`flex h-[24px] items-center gap-1.5 rounded-full border px-2 text-[10px] transition ${

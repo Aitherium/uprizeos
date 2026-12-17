@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Activity, Bot, ChevronRight, RefreshCw, Sparkles, X } from 'lucide-react'
 import { stripVendorCopy } from './uprize-basics'
+import { isStaticOnlyHost } from './static-client-fallback'
 
 export interface RawWorkNode {
   id: string
@@ -79,28 +80,58 @@ export function AgentWorkBeadspace({
   const [live, setLive] = useState(false)
 
   const refresh = useCallback(async () => {
+    const fallbackNodes: RawWorkNode[] = [
+      { id: 'b1', title: 'Coordinate Spatial Desktop & A2UI Windows', cluster: 'orchestrator', status: 'in_progress', source: 'local' },
+      { id: 'b2', title: 'Plan 3-Ring Activity & Workspace Workflows', cluster: 'planner', status: 'in_progress', source: 'local' },
+      { id: 'b3', title: 'Synthesize Interactive HTML5 Tools', cluster: 'builder', status: 'in_progress', source: 'local' },
+      { id: 'b4', title: 'Index Local Docs & Live Sources', cluster: 'researcher', status: 'open', source: 'local' },
+      { id: 'b5', title: 'Monitor Sovereign Daemons & Fleet Health', cluster: 'monitor', status: 'in_progress', source: 'local' },
+      { id: 'b6', title: 'Verify Live Outputs & Security Gates', cluster: 'verifier', status: 'open', source: 'local' },
+    ]
+    const fallbackEdges = [
+      { from: 'b1', to: 'b2', kind: 'delegates' },
+      { from: 'b1', to: 'b3', kind: 'delegates' },
+      { from: 'b2', to: 'b4', kind: 'reads' },
+      { from: 'b3', to: 'b6', kind: 'verifies' },
+      { from: 'b1', to: 'b5', kind: 'watches' },
+    ]
+    const applyGraph = (list: RawWorkNode[], edgeList: Array<{ from: string; to: string; kind: string }>, isLive: boolean) => {
+      setNodes(list)
+      setEdges(edgeList)
+      setLive(isLive)
+      const nextClusters = Array.from(new Set(list.map((n) => cleanAgentRole(n.cluster))))
+      onSummary?.({
+        totalBeads: list.length,
+        activeCount: list.filter((n) => n.status === 'in_progress').length,
+        clusters: nextClusters,
+        sources: { graph: isLive ? 'live' : 'local-preview' },
+        live: isLive,
+      })
+    }
+
+    if (isStaticOnlyHost()) {
+      applyGraph(fallbackNodes, fallbackEdges, false)
+      setLoading(false)
+      return
+    }
+
     try {
       const res = await fetch('/api/agents/graph', { cache: 'no-store' })
-      if (!res.ok) return
+      const ctype = res.headers.get('content-type') || ''
+      if (!res.ok || !ctype.includes('application/json')) {
+        applyGraph(fallbackNodes, fallbackEdges, false)
+        return
+      }
       const data = (await res.json()) as {
         nodes?: RawWorkNode[]
         edges?: Array<{ from: string; to: string; kind: string }>
         live?: boolean
       }
-      const list = Array.isArray(data.nodes) ? data.nodes : []
-      setNodes(list)
-      setEdges(Array.isArray(data.edges) ? data.edges : [])
-      setLive(Boolean(data.live))
-      const clusters = Array.from(new Set(list.map((n) => cleanAgentRole(n.cluster))))
-      onSummary?.({
-        totalBeads: list.length,
-        activeCount: list.filter((n) => n.status === 'in_progress').length,
-        clusters,
-        sources: { graph: data.live ? 'live' : 'local-sim' },
-        live: Boolean(data.live),
-      })
+      const list = Array.isArray(data.nodes) && data.nodes.length > 0 ? data.nodes : fallbackNodes
+      const edgeList = Array.isArray(data.edges) && data.edges.length > 0 ? data.edges : fallbackEdges
+      applyGraph(list, edgeList, Boolean(data.live))
     } catch {
-      // keep existing view resilient
+      applyGraph(fallbackNodes, fallbackEdges, false)
     } finally {
       setLoading(false)
     }

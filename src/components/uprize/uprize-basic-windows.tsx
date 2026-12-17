@@ -21,11 +21,13 @@ import {
   FileText,
   Folder,
   Globe,
+  Loader2,
   Maximize2,
   Minimize2,
   Minus,
   Plus,
   RefreshCw,
+  RotateCcw,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -36,14 +38,29 @@ import {
 import type { AetherSceneId, ParticleDensity } from './aether-particle-field'
 import { AETHER_SCENES } from './aether-particle-field'
 import type { UprizeShellMode } from './waybar-top-bar'
+import { probeUprizeIntegrationsClient } from './static-client-fallback'
 
 export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
 
 export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel'
 
+export interface BasicWindowCustomSnapshot {
+  html: string
+  title: string
+  prompt: string
+}
+
 export interface BasicOsWindow {
   id: BasicWindowId
   title: string
+  initialUrl?: string
+  customHtml?: string
+  customTitle?: string
+  customPrompt?: string
+  customHistory?: BasicWindowCustomSnapshot[]
+  customLoading?: boolean
+  customError?: string
+  showNative?: boolean
   minimized: boolean
   maximized: boolean
   x: number
@@ -112,9 +129,13 @@ export interface BasicWindowHostProps {
   ttsEnabled: boolean
   onFocus: (id: BasicWindowId) => void
   onMove: (id: BasicWindowId, x: number, y: number) => void
+  onResize: (id: BasicWindowId, w: number, h: number) => void
   onToggleMaximize: (id: BasicWindowId) => void
   onMinimize: (id: BasicWindowId) => void
   onClose: (id: BasicWindowId) => void
+  onCustomize: (id: BasicWindowId, prompt: string) => void
+  onUndoCustom: (id: BasicWindowId) => void
+  onToggleNative: (id: BasicWindowId) => void
   onRunCommand: (cmd: string) => void
   onGenerateFromText: (prompt: string) => void
   onChangeShellMode: (m: UprizeShellMode) => void
@@ -123,10 +144,35 @@ export interface BasicWindowHostProps {
   onToggleTts: () => void
 }
 
-function BrowserBody({ accentHex }: { accentHex: string }) {
-  const [urlInput, setUrlInput] = useState('https://en.wikipedia.org/wiki/Special:Random')
-  const [activeUrl, setActiveUrl] = useState('https://en.wikipedia.org/wiki/Operating_system')
+const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
+  browser: ['Distraction-free reader', 'Add bookmark manager', 'Split research notes'],
+  terminal: ['Add live GPU/CPU telemetry', 'Command cheat-sheet rail', 'Script runner deck'],
+  files: ['Kanban board view', 'Tag filter & search', 'Markdown split preview'],
+  settings: ['Audio & visual theme lab', 'Shortcut cheat-sheet', 'Performance profiler'],
+  zeroauthy: ['Live OIDC & MFA audit board', 'Tenant client matrix', 'Token inspector'],
+  salescompel: ['Deal funnel & forecast chart', 'Lead triage kanban', 'Quarterly KPI board'],
+}
+
+function BrowserBody({
+  accentHex,
+  initialUrl,
+  onGenerateFromText,
+}: {
+  accentHex: string
+  initialUrl?: string
+  onGenerateFromText: (prompt: string) => void
+}) {
+  const defaultUrl = initialUrl || 'https://en.wikipedia.org/wiki/Operating_system'
+  const [urlInput, setUrlInput] = useState(defaultUrl)
+  const [activeUrl, setActiveUrl] = useState(defaultUrl)
   const [reloadNonce, setReloadNonce] = useState(0)
+
+  useEffect(() => {
+    if (initialUrl && initialUrl !== activeUrl) {
+      setUrlInput(initialUrl)
+      setActiveUrl(initialUrl)
+    }
+  }, [initialUrl]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const bookmarks = [
     { label: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Operating_system' },
@@ -176,6 +222,19 @@ function BrowserBody({ accentHex }: { accentHex: string }) {
           style={{ backgroundColor: accentHex }}
         >
           Go
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onGenerateFromText(
+              `Build an interactive web reader, summary, and research workspace for ${activeUrl}`,
+            )
+          }
+          title="Remix this page into a live prompt-customizable AI App"
+          className="flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-1 font-mono text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+        >
+          <Sparkles className="h-3 w-3" />
+          <span className="hidden sm:inline">AI Remix</span>
         </button>
         <button
           type="button"
@@ -599,19 +658,14 @@ function ZeroAuthyBody({
 
   const probe = async () => {
     setStatus((s) => ({ ...s, loading: true }))
-    try {
-      const res = await fetch('/api/uprize/integrations', { cache: 'no-store' })
-      const data = await res.json()
-      const za = data?.zeroauthy
-      setStatus({
-        healthy: Boolean(za?.healthy),
-        http: Number(za?.status || 0),
-        detail: String(za?.detail || 'Probe complete'),
-        loading: false,
-      })
-    } catch {
-      setStatus({ healthy: false, http: 0, detail: 'Unable to reach /api/uprize/integrations', loading: false })
-    }
+    const data = await probeUprizeIntegrationsClient({ zeroauthyUrl: endpoint })
+    const za = data.zeroauthy
+    setStatus({
+      healthy: Boolean(za.healthy),
+      http: Number(za.status || 0),
+      detail: String(za.detail || 'Probe complete'),
+      loading: false,
+    })
   }
 
   useEffect(() => {
@@ -754,19 +808,14 @@ function SalesCompelBody({
 
   const probe = async () => {
     setStatus((s) => ({ ...s, loading: true }))
-    try {
-      const res = await fetch('/api/uprize/integrations', { cache: 'no-store' })
-      const data = await res.json()
-      const sc = data?.salescompel
-      setStatus({
-        healthy: Boolean(sc?.healthy),
-        http: Number(sc?.status || 0),
-        detail: String(sc?.detail || 'Probe complete'),
-        loading: false,
-      })
-    } catch {
-      setStatus({ healthy: false, http: 0, detail: 'Unable to reach /api/uprize/integrations', loading: false })
-    }
+    const data = await probeUprizeIntegrationsClient({ salescompelUrl: endpoint })
+    const sc = data.salescompel
+    setStatus({
+      healthy: Boolean(sc.healthy),
+      http: Number(sc.status || 0),
+      detail: String(sc.detail || 'Probe complete'),
+      loading: false,
+    })
   }
 
   useEffect(() => {
@@ -878,9 +927,13 @@ function BasicWindowFrame({
   accentHex,
   onFocus,
   onMove,
+  onResize,
   onToggleMaximize,
   onMinimize,
   onClose,
+  onCustomize,
+  onUndoCustom,
+  onToggleNative,
   children,
 }: {
   win: BasicOsWindow
@@ -888,12 +941,19 @@ function BasicWindowFrame({
   accentHex: string
   onFocus: () => void
   onMove: (x: number, y: number) => void
+  onResize: (w: number, h: number) => void
   onToggleMaximize: () => void
   onMinimize: () => void
   onClose: () => void
+  onCustomize: (prompt: string) => void
+  onUndoCustom: () => void
+  onToggleNative: () => void
   children: React.ReactNode
 }) {
   const [dragging, setDragging] = useState(false)
+  const [resizing, setResizing] = useState(false)
+  const [customPromptInput, setCustomPromptInput] = useState('')
+  const [showCustomBar, setShowCustomBar] = useState(Boolean(win.customHtml))
   const sectionRef = useRef<HTMLElement | null>(null)
   const dragRef = useRef<{
     pointerId: number
@@ -904,6 +964,18 @@ function BasicWindowFrame({
     lx: number
     ly: number
   } | null>(null)
+  const resizeRef = useRef<{
+    pointerId: number
+    sx: number
+    sy: number
+    ow: number
+    oh: number
+    lw: number
+    lh: number
+  } | null>(null)
+  const isCustomActive = Boolean(win.customHtml && !win.showNative)
+  const customVersion = (win.customHistory?.length ?? 0) + (win.customHtml ? 1 : 0)
+  const chips = BASIC_CUSTOMIZE_CHIPS[win.id] || []
   const icon =
     win.id === 'browser' ? (
       <Globe className="h-3.5 w-3.5 text-sky-400" />
@@ -1022,14 +1094,57 @@ function BasicWindowFrame({
         style={{ touchAction: 'none' }}
         className="flex h-10 shrink-0 cursor-grab select-none touch-none items-center justify-between border-b border-white/[0.08] bg-[#0A0F1A]/95 px-3 active:cursor-grabbing"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           {icon}
-          <span className="text-xs font-semibold text-white">{win.title}</span>
-          <span className="rounded-full border border-white/[0.09] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] text-slate-400">
-            OS BASIC
+          <span className="truncate text-xs font-semibold text-white">
+            {isCustomActive && win.customTitle ? win.customTitle : win.title}
+          </span>
+          <span
+            className="hidden rounded-full border px-1.5 py-0.5 font-mono text-[9px] uppercase sm:inline"
+            style={
+              isCustomActive
+                ? { borderColor: `${accentHex}55`, backgroundColor: `${accentHex}18`, color: accentHex }
+                : { borderColor: 'rgba(255,255,255,0.09)', backgroundColor: 'rgba(255,255,255,0.04)', color: '#94A3B8' }
+            }
+          >
+            {isCustomActive ? `AI CUSTOM v${customVersion}` : 'OS BASIC'}
           </span>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
+          {win.customLoading && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin text-emerald-400" />}
+          {win.customHtml && (
+            <button
+              type="button"
+              onClick={onToggleNative}
+              title={isCustomActive ? 'Switch back to native view' : 'Switch to AI-customized view'}
+              className="rounded-lg border border-white/[0.10] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-slate-200 hover:bg-white/[0.10]"
+            >
+              {isCustomActive ? 'Native' : 'Custom AI'}
+            </button>
+          )}
+          {isCustomActive && (win.customHistory?.length ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={onUndoCustom}
+              title="Undo last prompt customization"
+              className="rounded-lg p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowCustomBar((v) => !v)}
+            title="Customize this app's UI with a prompt"
+            className={`flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10px] transition ${
+              showCustomBar || isCustomActive
+                ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+                : 'border-white/[0.10] bg-white/[0.04] text-slate-300 hover:border-emerald-400/40 hover:text-white'
+            }`}
+          >
+            <Sparkles className="h-3 w-3" />
+            <span className="hidden sm:inline">Customize</span>
+          </button>
           <button
             type="button"
             onClick={onMinimize}
@@ -1057,9 +1172,142 @@ function BasicWindowFrame({
         </div>
       </div>
 
-      <div className={`min-h-0 flex-1 overflow-hidden ${dragging ? 'pointer-events-none select-none' : ''}`}>
-        {children}
+      <div className={`relative min-h-0 flex-1 overflow-hidden ${dragging || resizing ? 'pointer-events-none select-none' : ''}`}>
+        {isCustomActive && win.customHtml ? (
+          <iframe
+            srcDoc={win.customHtml}
+            title={win.customTitle || win.title}
+            sandbox="allow-scripts allow-forms"
+            className="h-full w-full border-0 bg-[#070B12]"
+          />
+        ) : (
+          children
+        )}
+        {win.customLoading && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#05080F]/75 backdrop-blur-sm">
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-400/35 bg-[#080D16]/95 px-3.5 py-2 font-mono text-xs text-emerald-200 shadow-2xl">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+              <span>Customizing {win.title} live on GPU…</span>
+            </div>
+          </div>
+        )}
       </div>
+
+      {win.customError && (
+        <div className="flex items-center justify-between border-t border-rose-400/25 bg-rose-500/10 px-3 py-1 font-mono text-[10px] text-rose-200">
+          <span className="truncate">{win.customError}</span>
+          {win.customPrompt && (
+            <button
+              type="button"
+              onClick={() => onCustomize(win.customPrompt!)}
+              className="ml-2 rounded bg-rose-500/20 px-2 py-0.5 text-rose-100 hover:bg-rose-500/30"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
+      {(showCustomBar || isCustomActive) && (
+        <div className="shrink-0 border-t border-white/[0.08] bg-black/55 px-2.5 py-1.5">
+          {chips.length > 0 && (
+            <div className="mb-1.5 flex items-center gap-1 overflow-x-auto">
+              {chips.map((ch) => (
+                <button
+                  key={ch}
+                  type="button"
+                  disabled={win.customLoading}
+                  onClick={() => onCustomize(ch)}
+                  className="shrink-0 rounded-md border border-white/[0.09] bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-slate-300 transition hover:border-emerald-400/45 hover:text-white disabled:opacity-40"
+                >
+                  ✦ {ch}
+                </button>
+              ))}
+            </div>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              const q = customPromptInput.trim()
+              if (!q || win.customLoading) return
+              onCustomize(q)
+              setCustomPromptInput('')
+            }}
+            className="flex items-center gap-1.5"
+          >
+            <input
+              value={customPromptInput}
+              onChange={(e) => setCustomPromptInput(e.target.value)}
+              placeholder={`Customize ${win.title} with a prompt (e.g. 'add a dark chart or filter')...`}
+              className="flex-1 rounded-lg border border-white/[0.09] bg-black/50 px-2.5 py-1 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400/45 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={win.customLoading}
+              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+              style={{ backgroundColor: accentHex }}
+            >
+              <span>Customize</span>
+              <CornerDownLeft className="h-3 w-3" />
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Corner Resize Handle */}
+      {!win.maximized && (
+        <div
+          aria-label="Resize window"
+          onPointerDown={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            onFocus()
+            resizeRef.current = {
+              pointerId: e.pointerId,
+              sx: e.clientX,
+              sy: e.clientY,
+              ow: sectionRef.current?.offsetWidth ?? win.w,
+              oh: sectionRef.current?.offsetHeight ?? win.h,
+              lw: win.w,
+              lh: win.h,
+            }
+            setResizing(true)
+            try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* ignore */ }
+          }}
+          onPointerMove={(e) => {
+            const r = resizeRef.current
+            if (!r || r.pointerId !== e.pointerId) return
+            e.preventDefault()
+            const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+            const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+            const nw = Math.round(Math.max(360, Math.min(vw - 24, r.ow + (e.clientX - r.sx))))
+            const nh = Math.round(Math.max(280, Math.min(vh - 110, r.oh + (e.clientY - r.sy))))
+            r.lw = nw
+            r.lh = nh
+            if (sectionRef.current) {
+              sectionRef.current.style.width = `${nw}px`
+              sectionRef.current.style.height = `${nh}px`
+            }
+          }}
+          onPointerUp={(e) => {
+            const r = resizeRef.current
+            if (!r || r.pointerId !== e.pointerId) return
+            resizeRef.current = null
+            setResizing(false)
+            try {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId)
+              }
+            } catch { /* ignore */ }
+            if (r.lw !== r.ow || r.lh !== r.oh) onResize(r.lw, r.lh)
+          }}
+          style={{ touchAction: 'none' }}
+          className="absolute bottom-0 right-0 z-20 h-4 w-4 cursor-nwse-resize"
+          title="Drag to resize"
+        >
+          <span className="pointer-events-none absolute bottom-1 right-1 h-2 w-2 rounded-br border-b-2 border-r-2 border-white/25" />
+        </div>
+      )}
     </section>
   )
 }
@@ -1075,9 +1323,13 @@ export function UprizeBasicWindowHost({
   ttsEnabled,
   onFocus,
   onMove,
+  onResize,
   onToggleMaximize,
   onMinimize,
   onClose,
+  onCustomize,
+  onUndoCustom,
+  onToggleNative,
   onRunCommand,
   onGenerateFromText,
   onChangeShellMode,
@@ -1102,11 +1354,21 @@ export function UprizeBasicWindowHost({
           accentHex={accentHex}
           onFocus={() => onFocus(win.id)}
           onMove={(x, y) => onMove(win.id, x, y)}
+          onResize={(w, h) => onResize(win.id, w, h)}
           onToggleMaximize={() => onToggleMaximize(win.id)}
           onMinimize={() => onMinimize(win.id)}
           onClose={() => onClose(win.id)}
+          onCustomize={(p) => onCustomize(win.id, p)}
+          onUndoCustom={() => onUndoCustom(win.id)}
+          onToggleNative={() => onToggleNative(win.id)}
         >
-          {win.id === 'browser' && <BrowserBody accentHex={accentHex} />}
+          {win.id === 'browser' && (
+            <BrowserBody
+              accentHex={accentHex}
+              initialUrl={win.initialUrl}
+              onGenerateFromText={onGenerateFromText}
+            />
+          )}
           {win.id === 'terminal' && (
             <TerminalBody
               accentHex={accentHex}

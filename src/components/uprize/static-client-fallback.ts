@@ -13,6 +13,8 @@
    app synthesis when no server backend is present.
    ═══════════════════════════════════════════════════════════════════════════ */
 
+import { hasLocalNodeOptIn, isLoopbackUrl } from '@/lib/local-node-optin'
+
 export interface GeneratedUiAction {
   id: string
   label: string
@@ -63,6 +65,7 @@ export function isStaticOnlyHost(): boolean {
   return (
     h === 'aitherium.com' ||
     h === 'www.aitherium.com' ||
+    h === 'uprize.aitherium.com' ||
     h.endsWith('.github.io') ||
     window.location.protocol === 'file:'
   )
@@ -294,7 +297,11 @@ async function tryDirectLocalLoopbackLlm(
   accent: string,
   previousHtml?: string,
   appContext?: string,
+  allowLocalLlm = false,
 ): Promise<{ html: string; title: string; subtitle: string } | null> {
+  if (!allowLocalLlm && !hasLocalNodeOptIn()) {
+    return null
+  }
   const bases = ['http://127.0.0.1:8150']
   for (const base of bases) {
     try {
@@ -355,6 +362,7 @@ export async function requestUprizeGenerateUi(params: {
   previousHtml?: string
   appContext?: string
   action?: { name?: string; sourceComponentId?: string; context?: Record<string, unknown> }
+  allowLocalLlm?: boolean
 }): Promise<GeneratedUiResult> {
   const prompt = String(params.prompt || '').trim().slice(0, 600)
   const verb = inferVerb(prompt, params.verb)
@@ -394,7 +402,7 @@ export async function requestUprizeGenerateUi(params: {
     }
   }
 
-  // 2. Direct sovereign loopback LLM (127.0.0.1:8150 / :10000) when running on GitHub Pages locally
+  // 2. Direct sovereign loopback LLM (127.0.0.1:8150) only when opted in or on loopback origin
   const direct = await tryDirectLocalLoopbackLlm(
     prompt,
     verb,
@@ -402,6 +410,7 @@ export async function requestUprizeGenerateUi(params: {
     accent,
     params.previousHtml,
     params.appContext,
+    Boolean(params.allowLocalLlm),
   )
   if (direct) {
     return {
@@ -435,9 +444,15 @@ export async function requestUprizeGenerateUi(params: {
 export async function probeUprizeIntegrationsClient(opts?: {
   zeroauthyUrl?: string
   salescompelUrl?: string
+  allowLoopback?: boolean
 }): Promise<{ zeroauthy: IntegrationProbeSummary; salescompel: IntegrationProbeSummary }> {
-  const zaDefault = (opts?.zeroauthyUrl || 'http://127.0.0.1:8443').replace(/\/$/, '')
-  const scDefault = (opts?.salescompelUrl || 'http://127.0.0.1:8080').replace(/\/$/, '')
+  const zaExplicit = opts?.zeroauthyUrl?.trim()
+  const scExplicit = opts?.salescompelUrl?.trim()
+  const zaDefault = (zaExplicit || 'http://127.0.0.1:8443').replace(/\/$/, '')
+  const scDefault = (scExplicit || 'http://127.0.0.1:8080').replace(/\/$/, '')
+  const canProbeLoopback = Boolean(opts?.allowLoopback) || hasLocalNodeOptIn()
+  const shouldProbeZa = !scExplicit || Boolean(zaExplicit)
+  const shouldProbeSc = !zaExplicit || Boolean(scExplicit)
 
   if (!isStaticOnlyHost()) {
     try {
@@ -460,7 +475,24 @@ export async function probeUprizeIntegrationsClient(opts?: {
     }
   }
 
+  const skippedSummary = (url: string, repo: string, name: string, detail: string): IntegrationProbeSummary => ({
+    configured: true,
+    healthy: false,
+    status: 0,
+    url,
+    repo,
+    detail: detail || `${name} not probed`,
+  })
+
   const probeDirect = async (url: string, healthPath: string, repo: string, name: string): Promise<IntegrationProbeSummary> => {
+    if (isLoopbackUrl(url) && !canProbeLoopback) {
+      return skippedSummary(
+        url,
+        repo,
+        name,
+        `Local ${name} probing (${url}) paused — click Probe / Refresh to scan localhost`,
+      )
+    }
     try {
       const res = await fetch(`${url}${healthPath}`, {
         method: 'GET',
@@ -481,14 +513,18 @@ export async function probeUprizeIntegrationsClient(opts?: {
         status: 0,
         url,
         repo,
-        detail: `${name} not running locally at ${url} — launch locally or update endpoint above`,
+        detail: `${name} unreachable at ${url} — launch locally or click Probe after updating endpoint`,
       }
     }
   }
 
   const [zeroauthy, salescompel] = await Promise.all([
-    probeDirect(zaDefault, '/healthz', 'https://github.com/occupysaas/zeroauthy', 'ZeroAuthy'),
-    probeDirect(scDefault, '/', 'https://github.com/occupysaas/salescompel', 'SalesCompel'),
+    shouldProbeZa
+      ? probeDirect(zaDefault, '/healthz', 'https://github.com/occupysaas/zeroauthy', 'ZeroAuthy')
+      : Promise.resolve(skippedSummary(zaDefault, 'https://github.com/occupysaas/zeroauthy', 'ZeroAuthy', 'ZeroAuthy probe skipped')),
+    shouldProbeSc
+      ? probeDirect(scDefault, '/', 'https://github.com/occupysaas/salescompel', 'SalesCompel')
+      : Promise.resolve(skippedSummary(scDefault, 'https://github.com/occupysaas/salescompel', 'SalesCompel', 'SalesCompel probe skipped')),
   ])
   return { zeroauthy, salescompel }
 }
@@ -499,26 +535,87 @@ export function buildClientBootstrapScript(
   track: string,
   ghHandle: string,
 ): string {
+  const cleanWs = workspace.replace(/[^a-zA-Z0-9_-]/g, '') || 'ws_occupysaas'
+  const cleanTrack = track.toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'core'
+  const cleanGh = ghHandle.replace(/^@/, '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 39)
+  const trackRepos: Record<string, string[]> = {
+    core: [
+      'https://github.com/Aitherium/uprizeos.git',
+      'https://github.com/occupysaas/website.git',
+      'https://github.com/occupysaas/zeroauthy.git',
+    ],
+    zeroauthy: [
+      'https://github.com/Aitherium/uprizeos.git',
+      'https://github.com/occupysaas/zeroauthy.git',
+    ],
+    salescompel: [
+      'https://github.com/Aitherium/uprizeos.git',
+      'https://github.com/occupysaas/salescompel.git',
+    ],
+    agents: [
+      'https://github.com/Aitherium/uprizeos.git',
+      'https://github.com/occupysaas/zeroauthy.git',
+      'https://github.com/occupysaas/salescompel.git',
+    ],
+  }
+  const repos = trackRepos[cleanTrack] || trackRepos.core
   const isWin = osKind === 'windows' || osKind === 'ps1' || osKind === 'win'
   if (isWin) {
-    return `# UprizeOS Local Setup (Windows PowerShell)
+    const cloneLines = repos
+      .map((url) => {
+        const name = url.split('/').pop()?.replace(/\.git$/, '') || 'repo'
+        return `if (-not (Test-Path "$WorkDir\\${name}")) { git clone --depth 1 "${url}" "$WorkDir\\${name}" }`
+      })
+      .join('\n')
+    return `# UprizeOS Self-Service Local Bootstrap (Windows PowerShell)
 $ErrorActionPreference = "Stop"
+$UprizeHome = Join-Path $HOME ".uprizeos"
 $WorkDir = Join-Path $HOME "occupysaas-dev"
-New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
-if (-not (Test-Path "$WorkDir\\uprizeos")) { git clone --depth 1 https://github.com/Aitherium/uprizeos.git "$WorkDir\\uprizeos" }
+New-Item -ItemType Directory -Force -Path $UprizeHome, $WorkDir | Out-Null
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+  Write-Error "git is required. Install Git for Windows (winget install Git.Git) and re-run."
+}
+${cloneLines}
+@{
+  workspace = "${cleanWs}"
+  repo      = "https://github.com/Aitherium/uprizeos"
+  host      = "https://occupysaas.aitherium.com"
+  track     = "${cleanTrack}"
+  github    = "${cleanGh}"
+} | ConvertTo-Json | Set-Content -Path (Join-Path $UprizeHome "dev-profile.json")
 Set-Location "$WorkDir\\uprizeos"
 npm install
 npm run dev
 `
   }
+  const cloneLines = repos
+    .map((url) => {
+      const name = url.split('/').pop()?.replace(/\.git$/, '') || 'repo'
+      return `if [ ! -d "$WORK_DIR/${name}" ]; then git clone --depth 1 "${url}" "$WORK_DIR/${name}"; fi`
+    })
+    .join('\n')
   return `#!/usr/bin/env sh
-# UprizeOS Local Setup (${osKind}) · workspace=${workspace} · track=${track} · github=${ghHandle || 'local'}
+# UprizeOS Self-Service Local Bootstrap (${osKind}) · workspace=${cleanWs} · track=${cleanTrack} · github=${cleanGh || 'local'}
 set -eu
+UPRIZE_HOME="\${UPRIZE_HOME:-\$HOME/.uprizeos}"
 WORK_DIR="\${WORK_DIR:-\$HOME/occupysaas-dev}"
-mkdir -p "\$WORK_DIR"
-if [ ! -d "\$WORK_DIR/uprizeos" ]; then
-  git clone --depth 1 https://github.com/Aitherium/uprizeos.git "\$WORK_DIR/uprizeos"
-fi
+mkdir -p "\$UPRIZE_HOME" "\$WORK_DIR"
+for cmd in git curl; do
+  if ! command -v "\$cmd" >/dev/null 2>&1; then
+    echo "Missing required tool: \$cmd — install it and re-run." >&2
+    exit 1
+  fi
+done
+${cloneLines}
+cat > "\$UPRIZE_HOME/dev-profile.json" <<EOF
+{
+  "workspace": "${cleanWs}",
+  "repo": "https://github.com/Aitherium/uprizeos",
+  "host": "https://occupysaas.aitherium.com",
+  "track": "${cleanTrack}",
+  "github": "${cleanGh}"
+}
+EOF
 cd "\$WORK_DIR/uprizeos"
 npm install
 npm run dev

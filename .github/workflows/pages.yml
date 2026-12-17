@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -49,6 +49,8 @@ jobs:
           if [ -f public/CNAME ]; then
             cp public/CNAME out/CNAME
           fi
+          test -f out/install.sh
+          test -f out/install.ps1
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -57,6 +59,44 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: out
+
+      - name: Build fleet bundle (root basePath, local runtime enabled)
+        env:
+          NEXT_PUBLIC_BASE_PATH: ""
+          STATIC_EXPORT: "true"
+          NEXT_PUBLIC_IS_STATIC_EXPORT: "false"
+        run: |
+          rm -rf .next out dist-fleet
+          env -u GITHUB_PAGES node scripts/static-export.mjs
+          mkdir -p dist-fleet/stage
+          cp -a out/. dist-fleet/stage/
+          rm -f dist-fleet/stage/CNAME
+          test -f dist-fleet/stage/index.html
+          (cd dist-fleet/stage && find . -mindepth 1 -maxdepth 1 -printf '%P\0' | tar --null -T - -czf ../uprizeos-web.tar.gz)
+          (cd dist-fleet && sha256sum uprizeos-web.tar.gz > uprizeos-web.tar.gz.sha256)
+          tar -tzf dist-fleet/uprizeos-web.tar.gz | grep -qx 'index.html'
+          cat dist-fleet/uprizeos-web.tar.gz.sha256
+
+      - name: Publish rolling fleet bundle release (uprizeos-web-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view uprizeos-web-latest >/dev/null 2>&1; then
+            gh release upload uprizeos-web-latest \
+              dist-fleet/uprizeos-web.tar.gz \
+              dist-fleet/uprizeos-web.tar.gz.sha256 \
+              --clobber
+            gh release edit uprizeos-web-latest \
+              --title "UprizeOS Prebuilt Web Bundle (Latest)" \
+              --notes "Rolling root-basePath export for awnix-uprize-desktop and awnix-fleet-checkin (commit ${{ github.sha }})."
+          else
+            gh release create uprizeos-web-latest \
+              dist-fleet/uprizeos-web.tar.gz \
+              dist-fleet/uprizeos-web.tar.gz.sha256 \
+              --target "${{ github.sha }}" \
+              --title "UprizeOS Prebuilt Web Bundle (Latest)" \
+              --notes "Rolling root-basePath export for awnix-uprize-desktop and awnix-fleet-checkin (commit ${{ github.sha }})."
+          fi
 
   deploy:
     environment:

@@ -8,9 +8,13 @@
    UprizeOS on awnix / Hyprland Wayland.
    ═══════════════════════════════════════════════════════════════════════════ */
 
+import { enableLocalNodeProbing, hasLocalNodeOptIn, isLoopbackUrl } from '@/lib/local-node-optin'
+
 export const UPRIZE_AWDIVE_BRIDGE_MARKER = 'UPRIZE_AWDIVE_BRIDGE_V1'
 
 const DEFAULT_AWDIVE_BASE = 'http://127.0.0.1:9452'
+
+export { enableLocalNodeProbing, hasLocalNodeOptIn }
 
 export interface AwdiveLiveStatus {
   online: boolean
@@ -46,7 +50,14 @@ export const OFFLINE_AWDIVE_STATUS: AwdiveLiveStatus = {
 export async function probeAwdiveStatus(
   timeoutMs = 1200,
   baseUrl = DEFAULT_AWDIVE_BASE,
+  opts?: { userInitiated?: boolean },
 ): Promise<AwdiveLiveStatus> {
+  if (opts?.userInitiated) {
+    enableLocalNodeProbing()
+  }
+  if (isLoopbackUrl(baseUrl) && !hasLocalNodeOptIn()) {
+    return OFFLINE_AWDIVE_STATUS
+  }
   try {
     const res = await fetch(`${baseUrl}/status`, {
       method: 'GET',
@@ -81,7 +92,14 @@ export async function sendAwdiveAction(
   action: 'toggle' | 'guide' | 'voice' | 'stop' | 'run' | 'privacy' | 'scope' | 'sync-theme',
   payload: Record<string, unknown> = {},
   baseUrl = DEFAULT_AWDIVE_BASE,
+  opts?: { userInitiated?: boolean },
 ): Promise<{ ok: boolean; error?: string; data?: Record<string, unknown> }> {
+  if (opts?.userInitiated) {
+    enableLocalNodeProbing()
+  }
+  if (isLoopbackUrl(baseUrl) && !hasLocalNodeOptIn()) {
+    return { ok: false, error: 'Local awdive probing requires explicit user opt-in' }
+  }
   try {
     const res = await fetch(`${baseUrl}/${action}`, {
       method: 'POST',

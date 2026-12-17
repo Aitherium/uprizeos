@@ -131,6 +131,7 @@ import {
   isStaticOnlyHost,
   requestUprizeGenerateUi,
 } from '../../uprize/static-client-fallback'
+import { useLocalNodeOptIn } from '@/lib/local-node-optin'
 
 export const UPRIZE_OS_NATIVE_APP_MARKER = 'UPRIZE_OS_DEMO_READY_V10'
 
@@ -2019,6 +2020,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     [aiWindows, basicWindows, focusedAiWindow?.id, focusedBasicWindow?.id, staged],
   )
 
+  const localNodeOptIn = useLocalNodeOptIn()
   const [awdiveStatus, setAwdiveStatus] = useState<AwdiveLiveStatus>(OFFLINE_AWDIVE_STATUS)
   const refreshAwdiveStatus = useCallback(async () => {
     const st = await probeAwdiveStatus(1200)
@@ -2026,6 +2028,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   }, [])
 
   useEffect(() => {
+    if (!localNodeOptIn) {
+      setAwdiveStatus(OFFLINE_AWDIVE_STATUS)
+      return
+    }
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | null = null
     const poll = async () => {
@@ -2039,7 +2045,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       cancelled = true
       if (timer) clearTimeout(timer)
     }
-  }, [])
+  }, [localNodeOptIn])
 
   const handleAwdiveToggle = useCallback(() => {
     void sendAwdiveAction('toggle').then(() => refreshAwdiveStatus())

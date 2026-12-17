@@ -146,21 +146,29 @@ export function UprizeOnboardingModal({
     setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800)
   }
 
+  const staticOnly = isStaticOnlyHost()
+  const staticSiteOrigin = 'https://uprize.aitherium.com'
   const origin =
     typeof window !== 'undefined'
-      ? isStaticOnlyHost()
-        ? 'https://api.aitherium.com'
+      ? staticOnly
+        ? staticSiteOrigin
         : window.location.origin
-      : 'https://aitherium.github.io/uprizeos'
+      : staticSiteOrigin
+
+  const cleanGhHandle = profile.github
+    .trim()
+    .replace(/^@/, '')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 39)
 
   const handleDownloadScript = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!isStaticOnlyHost()) return
+    if (!staticOnly) return
     e.preventDefault()
     const content = buildClientBootstrapScript(
       targetOs === 'docker' ? 'linux' : targetOs,
       'ws_occupysaas',
       profile.track,
-      profile.github.trim().replace(/^@/, ''),
+      cleanGhHandle,
     )
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -179,19 +187,25 @@ export function UprizeOnboardingModal({
       workspace: 'ws_occupysaas',
       track: profile.track,
     })
-    if (profile.github.trim()) q.set('github', profile.github.trim().replace(/^@/, ''))
+    if (cleanGhHandle) q.set('github', cleanGhHandle)
     return q.toString()
-  }, [profile.github, profile.track, targetOs])
+  }, [cleanGhHandle, profile.track, targetOs])
 
   const installCommand = useMemo(() => {
     if (targetOs === 'windows') {
+      if (staticOnly) {
+        return `irm "${staticSiteOrigin}/install.ps1" | iex`
+      }
       return `irm "${origin}/api/uprize/bootstrap?${bootstrapParams}" | iex`
     }
     if (targetOs === 'docker') {
       return `git clone https://github.com/Aitherium/uprizeos.git && cd uprizeos && docker compose up --build`
     }
+    if (staticOnly) {
+      return `curl -fsSL "${staticSiteOrigin}/install.sh" | sh`
+    }
     return `curl -fsSL "${origin}/api/uprize/bootstrap?${bootstrapParams}" | sh`
-  }, [bootstrapParams, origin, targetOs])
+  }, [bootstrapParams, origin, staticOnly, targetOs])
 
   const occupysaasConnectCmd = useMemo(() => {
     const repoMap: Record<DevTrack, string> = {
@@ -200,15 +214,38 @@ export function UprizeOnboardingModal({
       salescompel: 'occupysaas/salescompel (Go CRM)',
       agents: 'uprize.os-agent + Hermes × Fusion ($0 local)',
     }
+    let installLine: string
+    if (staticOnly) {
+      if (targetOs === 'windows') {
+        const envParts: string[] = []
+        if (profile.track !== 'core') envParts.push(`$env:TRACK="${profile.track}"`)
+        if (cleanGhHandle) envParts.push(`$env:GH_HANDLE="${cleanGhHandle}"`)
+        installLine =
+          envParts.length > 0
+            ? `${envParts.join('; ')}; irm "${staticSiteOrigin}/install.ps1" | iex`
+            : `irm "${staticSiteOrigin}/install.ps1" | iex`
+      } else {
+        const envParts: string[] = []
+        if (profile.track !== 'core') envParts.push(`TRACK=${profile.track}`)
+        if (cleanGhHandle) envParts.push(`GH_HANDLE=${cleanGhHandle}`)
+        installLine =
+          envParts.length > 0
+            ? `curl -fsSL "${staticSiteOrigin}/install.sh" | ${envParts.join(' ')} sh`
+            : `curl -fsSL "${staticSiteOrigin}/install.sh" | sh`
+      }
+    } else {
+      installLine =
+        targetOs === 'windows'
+          ? `irm "${origin}/api/uprize/bootstrap?${bootstrapParams}" | iex`
+          : `curl -fsSL "${origin}/api/uprize/bootstrap?${bootstrapParams}" | sh`
+    }
     return [
       `# OccupySaaS Dev Track: ${repoMap[profile.track]}`,
-      targetOs === 'windows'
-        ? `irm "${origin}/api/uprize/bootstrap?${bootstrapParams}" | iex`
-        : `curl -fsSL "${origin}/api/uprize/bootstrap?${bootstrapParams}" | sh`,
+      installLine,
       `adk login --host https://occupysaas.aitherium.com --workspace ws_occupysaas`,
       `adk pack subscribe uprize.os-agent && python3 -m adk.packs.hermes.integrate --orchestrator`,
     ].join('\n')
-  }, [bootstrapParams, origin, profile.track, targetOs])
+  }, [bootstrapParams, cleanGhHandle, origin, profile.track, staticOnly, targetOs])
 
   useEffect(() => {
     if (!open) return
@@ -488,7 +525,13 @@ export function UprizeOnboardingModal({
                     </button>
                     {targetOs !== 'docker' && (
                       <a
-                        href={`/api/uprize/bootstrap?${bootstrapParams}&download=1`}
+                        href={
+                          staticOnly
+                            ? targetOs === 'windows'
+                              ? `${staticSiteOrigin}/install.ps1`
+                              : `${staticSiteOrigin}/install.sh`
+                            : `/api/uprize/bootstrap?${bootstrapParams}&download=1`
+                        }
                         onClick={handleDownloadScript}
                         className="flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-950"
                         style={{ backgroundColor: accentHex }}

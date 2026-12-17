@@ -39,6 +39,7 @@ import type { AetherSceneId, ParticleDensity } from './aether-particle-field'
 import { AETHER_SCENES } from './aether-particle-field'
 import type { UprizeShellMode } from './waybar-top-bar'
 import { probeUprizeIntegrationsClient } from './static-client-fallback'
+import { enableLocalNodeProbing, hasLocalNodeOptIn, isLoopbackUrl } from '@/lib/local-node-optin'
 
 export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
 
@@ -656,9 +657,24 @@ function ZeroAuthyBody({
   })
   const [copied, setCopied] = useState(false)
 
-  const probe = async () => {
+  const probe = async (userInitiated = false) => {
+    if (userInitiated) {
+      enableLocalNodeProbing()
+    }
+    if (!userInitiated && isLoopbackUrl(endpoint) && !hasLocalNodeOptIn()) {
+      setStatus({
+        healthy: false,
+        http: 0,
+        detail: `Local ZeroAuthy probing (${endpoint}) paused — click Probe to scan localhost`,
+        loading: false,
+      })
+      return
+    }
     setStatus((s) => ({ ...s, loading: true }))
-    const data = await probeUprizeIntegrationsClient({ zeroauthyUrl: endpoint })
+    const data = await probeUprizeIntegrationsClient({
+      zeroauthyUrl: endpoint,
+      allowLoopback: userInitiated,
+    })
     const za = data.zeroauthy
     setStatus({
       healthy: Boolean(za.healthy),
@@ -669,8 +685,8 @@ function ZeroAuthyBody({
   }
 
   useEffect(() => {
-    void probe()
-  }, [])
+    void probe(false)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveEndpoint = (next: string) => {
     setEndpoint(next)
@@ -706,11 +722,12 @@ function ZeroAuthyBody({
           </span>
           <button
             type="button"
-            onClick={() => void probe()}
-            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10"
-            title="Re-probe ZeroAuthy"
+            onClick={() => void probe(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10"
+            title="Probe / Refresh ZeroAuthy"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${status.loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3 w-3 ${status.loading ? 'animate-spin' : ''}`} />
+            <span>Probe</span>
           </button>
         </div>
       </div>
@@ -806,9 +823,24 @@ function SalesCompelBody({
     loading: true,
   })
 
-  const probe = async () => {
+  const probe = async (userInitiated = false) => {
+    if (userInitiated) {
+      enableLocalNodeProbing()
+    }
+    if (!userInitiated && isLoopbackUrl(endpoint) && !hasLocalNodeOptIn()) {
+      setStatus({
+        healthy: false,
+        http: 0,
+        detail: `Local SalesCompel probing (${endpoint}) paused — click Probe to scan localhost`,
+        loading: false,
+      })
+      return
+    }
     setStatus((s) => ({ ...s, loading: true }))
-    const data = await probeUprizeIntegrationsClient({ salescompelUrl: endpoint })
+    const data = await probeUprizeIntegrationsClient({
+      salescompelUrl: endpoint,
+      allowLoopback: userInitiated,
+    })
     const sc = data.salescompel
     setStatus({
       healthy: Boolean(sc.healthy),
@@ -819,8 +851,8 @@ function SalesCompelBody({
   }
 
   useEffect(() => {
-    void probe()
-  }, [])
+    void probe(false)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveEndpoint = (next: string) => {
     setEndpoint(next)
@@ -853,11 +885,12 @@ function SalesCompelBody({
           </span>
           <button
             type="button"
-            onClick={() => void probe()}
-            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10"
-            title="Re-probe SalesCompel"
+            onClick={() => void probe(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10"
+            title="Probe / Refresh SalesCompel"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${status.loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3 w-3 ${status.loading ? 'animate-spin' : ''}`} />
+            <span>Probe</span>
           </button>
         </div>
       </div>

@@ -36,6 +36,12 @@ import {
   Wifi,
 } from 'lucide-react'
 import { OFFLINE_AWDIVE_STATUS, type AwdiveLiveStatus } from './awdive-bridge'
+import {
+  disableLocalNodeProbing,
+  enableLocalNodeProbing,
+  isLoopbackHostname,
+  useLocalNodeOptIn,
+} from '@/lib/local-node-optin'
 
 export type UprizeWorkspaceId = 1 | 2 | 3 | 4
 export type UprizeShellMode = 'zen' | 'workspace' | 'power'
@@ -156,6 +162,7 @@ export function WaybarTopBar({
   const [modeOpen, setModeOpen] = useState(false)
   const [diveOpen, setDiveOpen] = useState(false)
   const [diveGoal, setDiveGoal] = useState('')
+  const localProbingEnabled = useLocalNodeOptIn()
 
   const modeLabel =
     shellMode === 'zen' ? 'Zen' : shellMode === 'power' ? 'Power' : 'Workspace'
@@ -446,7 +453,7 @@ export function WaybarTopBar({
               setModeOpen(false)
               const next = !diveOpen
               setDiveOpen(next)
-              if (next) onAwdiveRefresh?.()
+              if (next && localProbingEnabled) onAwdiveRefresh?.()
             }}
             title={
               awdiveStatus.online
@@ -600,16 +607,24 @@ export function WaybarTopBar({
                   <p className="leading-relaxed text-slate-400">
                     Connects directly to the shared <span className="text-emerald-300">awdive</span> real-time voice &amp; vision engine (<span className="text-slate-200">:9452</span>) running under AitherOS, Zen Mode, and UprizeOS.
                   </p>
+                  {!localProbingEnabled && (
+                    <p className="rounded-lg border border-amber-400/25 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-200">
+                      Local loopback probing is off by default on public web hosts. Click below to probe <span className="font-mono">127.0.0.1:9452</span>.
+                    </p>
+                  )}
                   <div className="rounded-lg border border-white/[0.08] bg-black/55 px-2 py-1.5 font-mono text-[9.5px] text-emerald-300">
                     systemctl --user start awdive.service
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => onAwdiveRefresh?.()}
+                      onClick={() => {
+                        enableLocalNodeProbing()
+                        onAwdiveRefresh?.()
+                      }}
                       className="flex-1 rounded-lg border border-white/[0.12] bg-white/[0.06] px-2 py-1 text-[10px] font-semibold text-white hover:bg-white/[0.12]"
                     >
-                      Retry :9452
+                      {localProbingEnabled ? 'Retry :9452' : 'Connect :9452'}
                     </button>
                     <button
                       type="button"
@@ -622,6 +637,15 @@ export function WaybarTopBar({
                       Use Copilot
                     </button>
                   </div>
+                  {localProbingEnabled && !isLoopbackHostname() && (
+                    <button
+                      type="button"
+                      onClick={() => disableLocalNodeProbing()}
+                      className="w-full rounded-lg border border-white/[0.08] bg-transparent px-2 py-1 text-[9.5px] text-slate-400 hover:bg-white/[0.05] hover:text-slate-200"
+                    >
+                      Pause local :9452 probing
+                    </button>
+                  )}
                 </div>
               )}
             </div>

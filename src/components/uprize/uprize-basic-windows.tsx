@@ -524,6 +524,36 @@ function FilesBody({
   )
 }
 
+const REDUCE_MOTION_KEY = 'uprizeos.reduce_motion'
+
+interface HostSystemCareSnap {
+  calm?: { enabled?: boolean; daemon_running?: boolean; active_calming?: boolean; reason?: string; calmed_count?: number }
+  security?: { counts?: { enabled?: number; disabled?: number; unknown?: number } }
+  orphans?: { orphan_count?: number; total_mb?: number }
+}
+
+function readReduceMotionPref(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.localStorage.getItem(REDUCE_MOTION_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function applyReduceMotionPref(enabled: boolean): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (enabled) window.localStorage.setItem(REDUCE_MOTION_KEY, '1')
+    else window.localStorage.removeItem(REDUCE_MOTION_KEY)
+  } catch {
+    /* ignore storage failures */
+  }
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.reduceMotion = enabled ? 'true' : 'false'
+  }
+}
+
 function SettingsBody({
   accentHex,
   shellMode,
@@ -545,6 +575,71 @@ function SettingsBody({
   onChangeScene: (s: AetherSceneId) => void
   onToggleTts: () => void
 }) {
+  const [reduceMotion, setReduceMotion] = useState<boolean>(() => readReduceMotionPref())
+  const [careSnap, setCareSnap] = useState<HostSystemCareSnap | null>(null)
+  const [careState, setCareState] = useState<'idle' | 'loading' | 'online' | 'offline'>('idle')
+  const [localOptIn, setLocalOptIn] = useState<boolean>(() => hasLocalNodeOptIn())
+
+  const probeSystemCare = async (userInitiated = false) => {
+    if (userInitiated) {
+      enableLocalNodeProbing()
+      setLocalOptIn(true)
+    }
+    if (!userInitiated && !hasLocalNodeOptIn()) return
+    setCareState('loading')
+    try {
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 2200)
+      const res = await fetch('https://127.0.0.1:9443/api/desktop/system-care', {
+        method: 'GET',
+        cache: 'no-store',
+        signal: ctrl.signal,
+      })
+      clearTimeout(timer)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = (await res.json()) as HostSystemCareSnap
+      setCareSnap(data)
+      setCareState('online')
+    } catch {
+      setCareState('offline')
+    }
+  }
+
+  useEffect(() => {
+    applyReduceMotionPref(reduceMotion)
+  }, [reduceMotion])
+
+  useEffect(() => {
+    if (!localOptIn) return
+    if (typeof document !== 'undefined' && document.hidden) return
+    void probeSystemCare(false)
+  }, [localOptIn])
+
+  const handleToggleReduceMotion = () => {
+    const next = !reduceMotion
+    setReduceMotion(next)
+    applyReduceMotionPref(next)
+    if (hasLocalNodeOptIn()) {
+      void fetch('https://127.0.0.1:9443/api/desktop/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ section: 'motion', reduce_motion: next }),
+      }).catch(() => undefined)
+    }
+  }
+
+  const handleToggleCalm = () => {
+    if (!hasLocalNodeOptIn() || !careSnap?.calm) return
+    const next = !careSnap.calm.enabled
+    void fetch('https://127.0.0.1:9443/api/desktop/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ section: 'calm', enabled: next }),
+    })
+      .then(() => probeSystemCare(false))
+      .catch(() => undefined)
+  }
+
   return (
     <div className="space-y-4 overflow-y-auto p-4 text-xs text-slate-200">
       <div>
@@ -633,6 +728,85 @@ function SettingsBody({
         >
           {ttsEnabled ? 'ON' : 'OFF'}
         </button>
+      </div>
+
+      <div className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-black/40 px-3 py-2.5">
+        <div>
+          <div className="font-medium text-white">Reduce Motion</div>
+          <div className="font-mono text-[10px] text-slate-400">
+            Suppress window transitions & sync with Hyprland animations on local host
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleToggleReduceMotion}
+          className="rounded-lg px-3 py-1 font-mono text-[10px] font-semibold"
+          style={{
+            backgroundColor: reduceMotion ? `${accentHex}28` : 'rgba(255,255,255,0.08)',
+            color: reduceMotion ? accentHex : '#94A3B8',
+          }}
+        >
+          {reduceMotion ? 'ON' : 'OFF'}
+        </button>
+      </div>
+
+      <div className="space-y-2 rounded-xl border border-white/[0.08] bg-black/40 p-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+            <span className="font-medium text-white">System Care &amp; Calm Mode</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void probeSystemCare(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.05] px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:bg-white/[0.1]"
+          >
+            <RefreshCw className={`h-2.5 w-2.5 ${careState === 'loading' ? 'animate-spin' : ''}`} />
+            {localOptIn ? 'Refresh' : 'Connect Host'}
+          </button>
+        </div>
+
+        {!localOptIn && careState === 'idle' && (
+          <div className="font-mono text-[10px] text-slate-400">
+            Static web preview — click Connect Host to probe local awnix Calm Mode, 3-state security posture, and orphan counts.
+          </div>
+        )}
+
+        {careState === 'offline' && (
+          <div className="font-mono text-[10px] text-amber-300/90">
+            Local console (:9443) unreachable from this browser context. On awnix desktops, open awnix-settings --tab care.
+          </div>
+        )}
+
+        {careState === 'online' && careSnap && (
+          <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-[10px]">
+            <button
+              type="button"
+              onClick={handleToggleCalm}
+              className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-2 text-left transition hover:border-emerald-400/40"
+            >
+              <div className="text-[9px] uppercase text-slate-400">Calm Mode</div>
+              <div className={careSnap.calm?.enabled ? 'text-emerald-300' : 'text-slate-400'}>
+                {careSnap.calm?.enabled ? (careSnap.calm?.active_calming ? 'ACTIVE' : 'READY') : 'PAUSED'}
+              </div>
+              <div className="truncate text-[9px] text-slate-500">
+                {careSnap.calm?.reason || (careSnap.calm?.daemon_running ? 'daemon live' : 'idle')}
+              </div>
+            </button>
+            <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-2">
+              <div className="text-[9px] uppercase text-slate-400">Security</div>
+              <div className="text-slate-100">
+                {careSnap.security?.counts?.enabled ?? 0}✓ · {careSnap.security?.counts?.disabled ?? 0}! · {careSnap.security?.counts?.unknown ?? 0}?
+              </div>
+              <div className="text-[9px] text-slate-500">honest 3-state</div>
+            </div>
+            <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-2">
+              <div className="text-[9px] uppercase text-slate-400">Orphans</div>
+              <div className="text-slate-100">{careSnap.orphans?.orphan_count ?? 0} item(s)</div>
+              <div className="text-[9px] text-slate-500">{(careSnap.orphans?.total_mb ?? 0).toFixed(1)} MB</div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

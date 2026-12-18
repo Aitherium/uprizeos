@@ -358,6 +358,16 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [voiceTranscript, setVoiceTranscript] = useState('')
   const [ttsEnabled, setTtsEnabled] = useState(false)
 
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem('uprizeos.reduce_motion') === '1') {
+        document.documentElement.dataset.reduceMotion = 'true'
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [])
+
   const promptRef = useRef<HTMLInputElement | null>(null)
   const taskRef = useRef<HTMLInputElement | null>(null)
   const voiceRef = useRef<BrowserVoiceController | null>(null)

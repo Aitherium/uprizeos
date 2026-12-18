@@ -691,6 +691,17 @@ export function WaybarTopBar({
           </button>
         </div>
 
+        {/* Capsule 2b: Calm & System Care pill (1:1 parity with native awnix custom/calm) */}
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          title="System Care, Calm Mode &amp; Reduce Motion"
+          className="hidden h-[24px] items-center gap-1 rounded-full border border-teal-400/25 bg-teal-500/10 px-2 text-[10px] font-semibold text-teal-300 transition hover:border-teal-300/50 hover:bg-teal-500/18 md:flex"
+        >
+          <ShieldCheck className="h-3 w-3 text-teal-300" />
+          <span>Calm</span>
+        </button>
+
         {/* Capsule 2: Live Agents Working + Compute + Shield (`[🤖 1/24 · 55% · 🛡]`) */}
         <button
           type="button"

@@ -40,6 +40,7 @@ import { AETHER_SCENES } from './aether-particle-field'
 import type { UprizeShellMode } from './waybar-top-bar'
 import { probeUprizeIntegrationsClient } from './static-client-fallback'
 import { enableLocalNodeProbing, hasLocalNodeOptIn, isLoopbackUrl } from '@/lib/local-node-optin'
+import { invokeNativeSpatial, isNativeSpatialDesktop } from './native-bridge'
 
 export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
 
@@ -306,6 +307,13 @@ function TerminalBody({
       return
     }
     if (lower === 'help') {
+      const nativeExtra = isNativeSpatialDesktop()
+        ? [
+            '  awsh / adk / awnode / awstack   Launch native AitherShell, ADK, or aw* stack',
+            '  aitherone / strata / care       Launch AitherOne, AitherStrata, or System Care',
+            '  open <app>                      Also supports aitherone, awsh, awnode, care, awbeam, awcast, microsec, fusion',
+          ]
+        : []
       next.push({
         kind: 'out',
         text: [
@@ -316,8 +324,26 @@ function TerminalBody({
           '  ws <1|2|3|4>       Switch workspace (1 Swarm, 2 Agents, 3 Earth, 4 AI Apps)',
           '  mode <zen|workspace|power>',
           '  uname / date / ls / clear',
+          ...nativeExtra,
         ].join('\n'),
       })
+    } else if (/^(awsh|adk|awdk|awnode|awstack|aitherone|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion)$/i.test(lower)) {
+      if (isNativeSpatialDesktop() && invokeNativeSpatial('app.open', { app: lower })) {
+        next.push({ kind: 'out', text: `Launched native Hyprland app: ${lower}` })
+      } else {
+        next.push({
+          kind: 'out',
+          text: `${lower} is a local host CLI/app — run inside native awnix/Hyprland or open a local terminal.`,
+        })
+      }
+    } else if (/^open\s+(awsh|adk|awdk|awnode|awstack|aitherone|aitherone-sheets|aitherone-slides|aitherone-publish|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion|chat|mail|darkmatters|iris|eusyra|openaw|doctor|calendar)$/i.test(lower)) {
+      const target = lower.split(/\s+/)[1]
+      if (isNativeSpatialDesktop() && invokeNativeSpatial('app.open', { app: target })) {
+        next.push({ kind: 'out', text: `Opened native app: ${target}` })
+      } else {
+        onRunCommand(raw)
+        next.push({ kind: 'out', text: `Dispatched → ${raw}` })
+      }
     } else if (lower === 'uname' || lower === 'uname -a') {
       next.push({ kind: 'out', text: 'UprizeOS 1.0.0 spatial-x86_64 WebGL2 A2UI/0.9 AG-UI' })
     } else if (lower === 'date') {

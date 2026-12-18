@@ -36,6 +36,7 @@ import {
   Wifi,
 } from 'lucide-react'
 import { OFFLINE_AWDIVE_STATUS, type AwdiveLiveStatus } from './awdive-bridge'
+import { invokeNativeSpatial, isNativeSpatialDesktop } from './native-bridge'
 import {
   disableLocalNodeProbing,
   enableLocalNodeProbing,
@@ -272,6 +273,36 @@ export function WaybarTopBar({
                 <span className="text-[9px] text-slate-400">Devs</span>
               </button>
               <div className="my-1 h-px bg-white/[0.08]" />
+              {isNativeSpatialDesktop() && (
+                <>
+                  <div className="px-2 py-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">
+                    Native Host Suite
+                  </div>
+                  {(
+                    [
+                      { id: 'aitherone', label: 'AitherOne Suite', tag: ':8224' },
+                      { id: 'awsh', label: 'AitherShell (awsh)', tag: 'Shell' },
+                      { id: 'awnode', label: 'awdk / awnode Stack', tag: 'aw*' },
+                      { id: 'strata', label: 'AitherStrata Files', tag: ':9445' },
+                      { id: 'care', label: 'System Care & Calm', tag: ':9443' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setSysOpen(false)
+                        invokeNativeSpatial('app.open', { app: item.id })
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-emerald-200 hover:bg-emerald-500/12"
+                    >
+                      <span>{item.label}</span>
+                      <span className="font-mono text-[9px] text-slate-400">{item.tag}</span>
+                    </button>
+                  ))}
+                  <div className="my-1 h-px bg-white/[0.08]" />
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => {

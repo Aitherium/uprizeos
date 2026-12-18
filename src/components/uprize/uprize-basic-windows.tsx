@@ -327,7 +327,7 @@ function TerminalBody({
           ...nativeExtra,
         ].join('\n'),
       })
-    } else if (/^(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|decisions|aitherone|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion)$/i.test(lower)) {
+    } else if (/^(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|decisions|aitherone|aithermail|aitherbrowser|nexus|gobbonet|certtracker|swarm|salescompel|zeroauthy|awcode|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion)$/i.test(lower)) {
       if (isNativeSpatialDesktop() && invokeNativeSpatial('app.open', { app: lower })) {
         next.push({ kind: 'out', text: `Launched native Hyprland app: ${lower}` })
       } else {
@@ -336,7 +336,7 @@ function TerminalBody({
           text: `${lower} is a local host CLI/app — run inside native awnix/Hyprland or open a local terminal.`,
         })
       }
-    } else if (/^open\s+(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|awdesk-overlay|awdesk-fleet|decisions|aither-decisions|aitherone|aitherone-sheets|aitherone-slides|aitherone-publish|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion|chat|mail|darkmatters|iris|eusyra|openaw|doctor|calendar)$/i.test(lower)) {
+    } else if (/^open\s+(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|awdesk-overlay|awdesk-fleet|decisions|aither-decisions|aitherone|aitherone-sheets|aitherone-slides|aitherone-publish|aithermail|aither-mail|aitherbrowser|aither-browser|nexus|aither-nexus|gobbonet|certtracker|swarm|salescompel|zeroauthy|awcode|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion|chat|mail|darkmatters|iris|eusyra|eusyra-studio|openaw|doctor|calendar)$/i.test(lower)) {
       const target = lower.split(/\s+/)[1]
       if (isNativeSpatialDesktop() && invokeNativeSpatial('app.open', { app: target })) {
         next.push({ kind: 'out', text: `Opened native app: ${target}` })

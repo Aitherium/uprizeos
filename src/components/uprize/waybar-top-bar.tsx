@@ -283,10 +283,14 @@ export function WaybarTopBar({
                       { id: 'aitherone', label: 'AitherOne Suite', tag: ':8224' },
                       { id: 'awdesk', label: 'Aither Desk (awdesk)', tag: ':47931' },
                       { id: 'decisions', label: 'Decision Cards', tag: 'Inbox' },
+                      { id: 'aithermail', label: 'AitherMail', tag: ':8205' },
+                      { id: 'aitherbrowser', label: 'AitherBrowser', tag: ':8132' },
+                      { id: 'nexus', label: 'Aither Nexus', tag: 'Docs' },
                       { id: 'awsh', label: 'AitherShell (awsh)', tag: 'Shell' },
                       { id: 'awnode', label: 'awdk / awnode Stack', tag: 'aw*' },
                       { id: 'strata', label: 'AitherStrata Files', tag: ':9445' },
                       { id: 'care', label: 'System Care & Calm', tag: ':9443' },
+                      { id: 'swarm', label: 'Swarm Board', tag: ':9446' },
                     ] as const
                   ).map((item) => (
                     <button

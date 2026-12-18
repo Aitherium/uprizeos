@@ -81,11 +81,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          upload_asset() {
+            local file="$1"
+            local attempt
+            for attempt in 1 2 3 4; do
+              if gh release upload uprizeos-web-latest "$file" --clobber; then
+                return 0
+              fi
+              echo "gh release upload failed for $file (attempt $attempt/4); retrying in $((attempt * 4))s..."
+              sleep $((attempt * 4))
+            done
+            return 1
+          }
           if gh release view uprizeos-web-latest >/dev/null 2>&1; then
-            gh release upload uprizeos-web-latest \
-              dist-fleet/uprizeos-web.tar.gz \
-              dist-fleet/uprizeos-web.tar.gz.sha256 \
-              --clobber
+            upload_asset dist-fleet/uprizeos-web.tar.gz
+            upload_asset dist-fleet/uprizeos-web.tar.gz.sha256
             gh release edit uprizeos-web-latest \
               --title "UprizeOS Prebuilt Web Bundle (Latest)" \
               --notes "Rolling root-basePath export for awnix-uprize-desktop and awnix-fleet-checkin (commit ${{ github.sha }})."

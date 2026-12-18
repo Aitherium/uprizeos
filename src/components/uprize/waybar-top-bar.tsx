@@ -281,6 +281,8 @@ export function WaybarTopBar({
                   {(
                     [
                       { id: 'aitherone', label: 'AitherOne Suite', tag: ':8224' },
+                      { id: 'awdesk', label: 'Aither Desk (awdesk)', tag: ':47931' },
+                      { id: 'decisions', label: 'Decision Cards', tag: 'Inbox' },
                       { id: 'awsh', label: 'AitherShell (awsh)', tag: 'Shell' },
                       { id: 'awnode', label: 'awdk / awnode Stack', tag: 'aw*' },
                       { id: 'strata', label: 'AitherStrata Files', tag: ':9445' },

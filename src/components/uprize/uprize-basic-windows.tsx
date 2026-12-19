@@ -13,6 +13,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import {
+  ArrowRight,
   Briefcase,
   Check,
   Copy,
@@ -21,18 +22,23 @@ import {
   FileText,
   Folder,
   Globe,
+  KeyRound,
   Loader2,
+  LogIn,
+  LogOut,
   Maximize2,
   Minimize2,
   Minus,
   Plus,
   RefreshCw,
   RotateCcw,
+  Server,
   Settings,
   ShieldCheck,
   Sparkles,
   Terminal,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react'
 import type { AetherSceneId, ParticleDensity } from './aether-particle-field'
@@ -41,6 +47,29 @@ import type { UprizeShellMode } from './waybar-top-bar'
 import { probeUprizeIntegrationsClient } from './static-client-fallback'
 import { enableLocalNodeProbing, hasLocalNodeOptIn, isLoopbackUrl } from '@/lib/local-node-optin'
 import { invokeNativeSpatial, isNativeSpatialDesktop } from './native-bridge'
+import {
+  createDeal,
+  DEAL_STAGES,
+  discoverOidc,
+  formatMoney,
+  getEnterpriseStatus,
+  getZeroAuthySession,
+  importSalesforce,
+  isPlatformBridgeAvailable,
+  listAccounts,
+  listDeals,
+  LOCAL_HOST_REQUIRED,
+  logoutZeroAuthy,
+  provisionZeroAuthy,
+  seedSalesDemo,
+  shareDealToCompanyBrain,
+  startZeroAuthyPkce,
+  updateDeal,
+  type Account,
+  type Deal,
+  type EnterpriseStatus,
+  type OidcDiscovery,
+} from './platform-bridge'
 
 export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
 
@@ -845,9 +874,14 @@ function ZeroAuthyBody({
   accentHex: string
   onGenerateFromText: (prompt: string) => void
 }) {
+  const bridge = isPlatformBridgeAvailable()
   const [endpoint, setEndpoint] = useState<string>(() => {
     if (typeof window === 'undefined') return 'https://zeroauthy.aitherium.com'
     return window.localStorage.getItem('uprizeos:zeroauthy-url') || 'https://zeroauthy.aitherium.com'
+  })
+  const [clientId, setClientId] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'uprizeos-desktop'
+    return window.localStorage.getItem('uprizeos:zeroauthy-client-id') || 'uprizeos-desktop'
   })
   const [status, setStatus] = useState<{ healthy: boolean; http: number; detail: string; loading: boolean }>({
     healthy: false,
@@ -856,6 +890,14 @@ function ZeroAuthyBody({
     loading: true,
   })
   const [copied, setCopied] = useState(false)
+  const [discovery, setDiscovery] = useState<OidcDiscovery | null>(null)
+  const [discoLoading, setDiscoLoading] = useState(false)
+  const [session, setSession] = useState<{ active?: boolean; sub?: string; email?: string; name?: string; issuer?: string; expires_at?: number } | null>(null)
+  const [signingIn, setSigningIn] = useState(false)
+  const [provision, setProvision] = useState<{ ok?: boolean; config_dir?: string; files?: Array<{ path: string; kind?: string; status?: string }>; units?: string[]; next_steps?: string[]; dryRun: boolean } | null>(null)
+  const [provBusy, setProvBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const pollRef = useRef<number | null>(null)
 
   const probe = async (userInitiated = false) => {
     if (userInitiated) {
@@ -884,22 +926,88 @@ function ZeroAuthyBody({
     })
   }
 
+  const refreshSession = async () => {
+    if (!bridge) return
+    const r = await getZeroAuthySession()
+    if (r.ok) setSession(r.data)
+    return r.data
+  }
+
   useEffect(() => {
     void probe(false)
+    void refreshSession()
+    return () => {
+      if (pollRef.current) window.clearInterval(pollRef.current)
+    }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveEndpoint = (next: string) => {
     setEndpoint(next)
+    setDiscovery(null)
     try {
       window.localStorage.setItem('uprizeos:zeroauthy-url', next)
     } catch { /* ignore */ }
   }
 
+  const saveClientId = (next: string) => {
+    setClientId(next)
+    try {
+      window.localStorage.setItem('uprizeos:zeroauthy-client-id', next)
+    } catch { /* ignore */ }
+  }
+
+  const inspectDiscovery = async () => {
+    setDiscoLoading(true)
+    setNote('')
+    const r = await discoverOidc(endpoint)
+    setDiscoLoading(false)
+    setDiscovery(r.data && Object.keys(r.data).length > 0 ? r.data : { ok: false, error: r.error })
+  }
+
+  const signIn = async () => {
+    setSigningIn(true)
+    setNote('')
+    const r = await startZeroAuthyPkce(endpoint, clientId, true)
+    if (!r.ok || !r.data.authorize_url) {
+      setSigningIn(false)
+      setNote(`Sign-in could not start: ${r.error || 'unknown error'}`)
+      return
+    }
+    if (!r.data.opened) window.open(r.data.authorize_url, '_blank', 'noopener,noreferrer')
+    setNote('Complete sign-in in the ZeroAuthy window — this panel updates automatically.')
+    const started = Date.now()
+    if (pollRef.current) window.clearInterval(pollRef.current)
+    pollRef.current = window.setInterval(async () => {
+      const s = await refreshSession()
+      if (s?.active || Date.now() - started > 180_000) {
+        if (pollRef.current) window.clearInterval(pollRef.current)
+        pollRef.current = null
+        setSigningIn(false)
+        setNote(s?.active ? 'Signed in with OIDC PKCE (S256) ✓' : 'Sign-in timed out — try again.')
+      }
+    }, 2500)
+  }
+
+  const signOut = async () => {
+    await logoutZeroAuthy()
+    setSession({ active: false })
+  }
+
+  const runProvision = async (dryRun: boolean) => {
+    setProvBusy(true)
+    const r = await provisionZeroAuthy('acme', dryRun)
+    setProvBusy(false)
+    setProvision({ ...(r.data || {}), ok: r.ok, dryRun })
+    if (!r.ok) setNote(`Provisioning ${dryRun ? 'preview' : 'stage'} failed: ${r.error || 'error'}`)
+  }
+
   const dockerSnippet =
     'docker run -d --name zeroauthy -p 8443:8443 -v zeroauthy-data:/data -v "$PWD/certs:/certs:ro" -e ZEROAUTHY_SERVER__LISTEN=:8443 -e ZEROAUTHY_SERVER__SYSTEM_HOST=system.localhost:8443 -e ZEROAUTHY_SERVER__TLS_CERT_FILE=/certs/cert.pem -e ZEROAUTHY_SERVER__TLS_KEY_FILE=/certs/key.pem -e ZEROAUTHY_SECURITY__MASTER_KEY="$(cat master.key)" ghcr.io/occupysaas/zeroauthy:1.0.0-rc.3.2'
 
+  const sessionActive = Boolean(session?.active)
+
   return (
-    <div className="h-full space-y-4 overflow-y-auto p-4 text-xs">
+    <div className="h-full space-y-4 overflow-y-auto p-4 text-xs" data-uprize-zeroauthy-live="true">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/25 bg-emerald-500/8 p-3.5">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
@@ -933,8 +1041,17 @@ function ZeroAuthyBody({
       </div>
 
       <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
-        <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-          OIDC Issuer / ZeroAuthy Endpoint
+        <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
+          <span>OIDC Issuer / ZeroAuthy Endpoint</span>
+          {bridge && (
+            <button
+              type="button"
+              onClick={() => saveEndpoint('https://127.0.0.1:8443')}
+              className="rounded-md border border-white/10 px-1.5 py-0.5 normal-case tracking-normal text-slate-300 hover:bg-white/10"
+            >
+              Use local :8443
+            </button>
+          )}
         </div>
         <div className="flex gap-2">
           <input
@@ -955,6 +1072,149 @@ function ZeroAuthyBody({
           </a>
         </div>
         <div className="font-mono text-[10px] text-slate-400">{status.detail}</div>
+      </div>
+
+      {/* Live OIDC session + PKCE sign-in */}
+      <div className="space-y-2.5 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+        <div className="flex items-center justify-between">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">Session · OIDC PKCE (S256)</span>
+          <span
+            className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
+              sessionActive ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200' : 'border-white/10 text-slate-400'
+            }`}
+          >
+            {sessionActive ? 'SIGNED IN' : 'SIGNED OUT'}
+          </span>
+        </div>
+        {sessionActive ? (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.03] p-2.5 font-mono text-[11px]">
+            <div className="min-w-0">
+              <div className="truncate text-white">{session?.email || session?.name || session?.sub}</div>
+              <div className="truncate text-[10px] text-slate-500">
+                {session?.issuer}
+                {session?.expires_at ? ` · expires ${new Date(session.expires_at * 1000).toLocaleTimeString()}` : ''}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-slate-200 hover:bg-white/10"
+            >
+              <LogOut className="h-3 w-3" />
+              Sign out
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              value={clientId}
+              onChange={(e) => saveClientId(e.target.value)}
+              placeholder="client_id"
+              className="w-40 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-emerald-400/50 focus:outline-none"
+              title="OIDC public client_id registered in ZeroAuthy"
+            />
+            <button
+              type="button"
+              disabled={!bridge || signingIn}
+              onClick={() => void signIn()}
+              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-[11px] font-semibold text-slate-950 disabled:opacity-50"
+              style={{ backgroundColor: accentHex }}
+            >
+              {signingIn ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5" />}
+              Sign in with ZeroAuthy
+            </button>
+          </div>
+        )}
+        {!bridge && <div className="font-mono text-[10px] text-amber-200/80">{LOCAL_HOST_REQUIRED}</div>}
+        {note && <div className="font-mono text-[10px] text-slate-300">{note}</div>}
+      </div>
+
+      {/* OIDC Discovery inspector */}
+      <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+        <div className="flex items-center justify-between">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">OIDC Discovery Inspector</span>
+          <button
+            type="button"
+            disabled={!bridge || discoLoading}
+            onClick={() => void inspectDiscovery()}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10 disabled:opacity-40"
+          >
+            {discoLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <KeyRound className="h-3 w-3" />}
+            Inspect
+          </button>
+        </div>
+        {discovery && (discovery.ok ? (
+          <div className="space-y-1 font-mono text-[10.5px]">
+            {([
+              ['issuer', discovery.issuer],
+              ['authorize', discovery.authorization_endpoint],
+              ['token', discovery.token_endpoint],
+              ['jwks', discovery.jwks_uri],
+              ['userinfo', discovery.userinfo_endpoint],
+            ] as const).filter(([, v]) => v).map(([k, v]) => (
+              <div key={k} className="flex gap-2">
+                <span className="w-16 shrink-0 text-slate-500">{k}</span>
+                <span className="truncate text-slate-200" title={String(v)}>{v}</span>
+              </div>
+            ))}
+            <div className="flex flex-wrap gap-1 pt-1">
+              <span className={`rounded border px-1.5 py-0.5 text-[9.5px] ${discovery.pkce_s256 ? 'border-emerald-400/40 text-emerald-200' : 'border-rose-400/40 text-rose-200'}`}>
+                PKCE S256 {discovery.pkce_s256 ? '✓' : '✗'}
+              </span>
+              {(discovery.scopes_supported || []).slice(0, 8).map((s) => (
+                <span key={s} className="rounded border border-white/10 px-1.5 py-0.5 text-[9.5px] text-slate-400">{s}</span>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="font-mono text-[10.5px] text-rose-200">Discovery failed: {discovery.detail || discovery.error || 'unreachable'}</div>
+        ))}
+      </div>
+
+      {/* Local sovereign appliance provisioning */}
+      <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+        <div className="flex items-center justify-between">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">Local ZeroAuthy Appliance (:8443)</span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={!bridge || provBusy}
+              onClick={() => void runProvision(true)}
+              className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10 disabled:opacity-40"
+            >
+              Preview
+            </button>
+            <button
+              type="button"
+              disabled={!bridge || provBusy}
+              onClick={() => void runProvision(false)}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 font-mono text-[10px] text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+            >
+              {provBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Server className="h-3 w-3" />}
+              Stage Configs
+            </button>
+          </div>
+        </div>
+        <p className="font-mono text-[10px] text-slate-500">
+          Generates internal TLS, a 0600 master key, the 3-principal Postgres DSN config, and user units — staged, never auto-started.
+        </p>
+        {provision && (
+          <div className="space-y-1 rounded-xl bg-white/[0.03] p-2.5 font-mono text-[10px]">
+            <div className={provision.ok ? 'text-emerald-200' : 'text-rose-200'}>
+              {provision.ok ? (provision.dryRun ? 'Preview' : 'Staged') : 'Failed'}
+              {provision.config_dir ? ` · ${provision.config_dir}` : ''}
+            </div>
+            {(provision.files || []).slice(0, 8).map((f) => (
+              <div key={f.path} className="flex justify-between gap-2 text-slate-400">
+                <span className="truncate">{f.path}</span>
+                <span className="shrink-0 text-slate-500">{f.status || f.kind}</span>
+              </div>
+            ))}
+            {(provision.next_steps || []).slice(0, 3).map((s) => (
+              <div key={s} className="text-slate-300">→ {s}</div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -1005,6 +1265,14 @@ function ZeroAuthyBody({
   )
 }
 
+type SalesTab = 'pipeline' | 'accounts' | 'import' | 'connection'
+
+function nextStage(stage?: string): string | null {
+  const order = ['prospecting', 'qualification', 'proposal', 'negotiation', 'closed_won']
+  const i = order.indexOf(String(stage || 'prospecting'))
+  return i >= 0 && i < order.length - 1 ? order[i + 1] : null
+}
+
 function SalesCompelBody({
   accentHex,
   onGenerateFromText,
@@ -1012,6 +1280,8 @@ function SalesCompelBody({
   accentHex: string
   onGenerateFromText: (prompt: string) => void
 }) {
+  const bridge = isPlatformBridgeAvailable()
+  const [tab, setTab] = useState<SalesTab>(bridge ? 'pipeline' : 'connection')
   const [endpoint, setEndpoint] = useState<string>(() => {
     if (typeof window === 'undefined') return 'https://crm.aitherium.com'
     return window.localStorage.getItem('uprizeos:salescompel-url') || 'https://crm.aitherium.com'
@@ -1022,6 +1292,14 @@ function SalesCompelBody({
     detail: 'Checking SalesCompel CRM…',
     loading: true,
   })
+  const [ent, setEnt] = useState<EnterpriseStatus | null>(null)
+  const [deals, setDeals] = useState<Deal[]>([])
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [loading, setLoading] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [note, setNote] = useState<{ tone: 'ok' | 'err' | 'warn'; text: string } | null>(null)
+  const [form, setForm] = useState({ name: '', amount: '', stage: 'prospecting', account_name: '' })
+  const [importText, setImportText] = useState('')
 
   const probe = async (userInitiated = false) => {
     if (userInitiated) {
@@ -1050,8 +1328,20 @@ function SalesCompelBody({
     })
   }
 
+  const refresh = async () => {
+    if (!bridge) return
+    setLoading(true)
+    const [s, d, a] = await Promise.all([getEnterpriseStatus(), listDeals(), listAccounts()])
+    setLoading(false)
+    if (s.ok) setEnt(s.data)
+    setDeals(Array.isArray(d.data?.deals) ? d.data.deals : [])
+    setAccounts(Array.isArray(a.data?.accounts) ? a.data.accounts : [])
+    if (d.data?.available === false) setNote({ tone: 'warn', text: d.data.detail || 'Enterprise stack not installed on this desktop yet' })
+  }
+
   useEffect(() => {
     void probe(false)
+    void refresh()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveEndpoint = (next: string) => {
@@ -1061,94 +1351,339 @@ function SalesCompelBody({
     } catch { /* ignore */ }
   }
 
+  const addDeal = async () => {
+    const name = form.name.trim()
+    if (!name) return
+    setBusy('add')
+    const r = await createDeal({
+      name,
+      amount: form.amount ? Number(form.amount) : undefined,
+      stage: form.stage,
+      account_name: form.account_name.trim() || undefined,
+    })
+    setBusy(null)
+    setNote(r.ok ? { tone: 'ok', text: `Added deal “${name}”` } : { tone: 'err', text: `Add failed: ${r.error}` })
+    if (r.ok) setForm({ name: '', amount: '', stage: form.stage, account_name: '' })
+    void refresh()
+  }
+
+  const advance = async (deal: Deal, stage: string) => {
+    setBusy(`adv:${deal.id}`)
+    const r = await updateDeal(deal.id, { stage })
+    setBusy(null)
+    if (!r.ok) setNote({ tone: 'err', text: `Stage change failed: ${r.error}` })
+    void refresh()
+  }
+
+  const share = async (deal: Deal) => {
+    setBusy(`share:${deal.id}`)
+    const r = await shareDealToCompanyBrain(deal.id)
+    setBusy(null)
+    setNote(r.ok ? { tone: 'ok', text: `“${deal.name}” shared to the Company Brain 🏢` } : { tone: 'err', text: `Share failed: ${r.error}` })
+  }
+
+  const draftProposal = (deal: Deal) => {
+    onGenerateFromText(
+      `Draft a polished sales proposal in AitherOne for the ${deal.name} opportunity with ${deal.account_name || deal.account || 'the customer'} (${formatMoney(deal.amount, deal.currency)}, stage ${deal.stage || 'prospecting'}${deal.close_date ? `, closing ${deal.close_date}` : ''}). Include executive summary, scope, pricing table, timeline, and next steps.`,
+    )
+  }
+
+  const runImport = async (raw: string) => {
+    const text = raw.trim()
+    if (!text) return
+    setBusy('import')
+    const r = await importSalesforce(text.startsWith('[') || text.startsWith('{') ? { json: text } : { csv: text })
+    setBusy(null)
+    setNote(
+      r.ok
+        ? { tone: 'ok', text: `Imported ${r.data.count ?? r.data.received ?? 0} Salesforce record(s)` }
+        : { tone: 'err', text: `Import failed: ${r.error}` },
+    )
+    if (r.ok) {
+      setImportText('')
+      setTab('pipeline')
+    }
+    void refresh()
+  }
+
+  const seed = async () => {
+    setBusy('seed')
+    const r = await seedSalesDemo('acme')
+    setBusy(null)
+    setNote(r.ok ? { tone: 'ok', text: `Seeded ${r.data.count ?? 0} demo record(s) into the sovereign ledger` } : { tone: 'err', text: `Seed failed: ${r.error}` })
+    void refresh()
+  }
+
+  const ledger = ent?.ledger || {}
+  const openDeals = deals.filter((d) => d.stage !== 'closed_won' && d.stage !== 'closed_lost')
+  const pipelineTotal = ledger.pipeline_total ?? openDeals.reduce((s, d) => s + Number(d.amount || 0), 0)
+  const wonTotal = ledger.won_total ?? deals.filter((d) => d.stage === 'closed_won').reduce((s, d) => s + Number(d.amount || 0), 0)
+  const modeLabel = ent?.mode === 'live-salescompel' ? 'LIVE SALESCOMPEL' : ent?.mode === 'local-sovereign-ledger' ? 'SOVEREIGN LEDGER' : bridge ? 'LOCAL' : 'OFFLINE'
+
   return (
-    <div className="h-full space-y-4 overflow-y-auto p-4 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/25 bg-sky-500/8 p-3.5">
+    <div className="flex h-full flex-col text-xs" data-uprize-salescompel-live="true">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] p-3.5">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <Briefcase className="h-4 w-4 text-sky-300" />
             <span>SalesCompel — Sovereign Open-Source CRM</span>
           </div>
-          <p className="mt-0.5 font-mono text-[10px] text-slate-300">
-            Apache-2.0 Go + PostgreSQL Salesforce-compatible CRM by OccupySaaS (OAuth PKCE + REST)
-          </p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
+            <span className="rounded-full border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 text-sky-200">{modeLabel}</span>
+            <span>Pipeline <b className="text-white">{formatMoney(pipelineTotal)}</b></span>
+            <span>Won <b className="text-emerald-300">{formatMoney(wonTotal)}</b></span>
+            <span>{deals.length} deals · {accounts.length} accounts</span>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <span
-            className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
-              status.healthy
-                ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
-                : 'border border-amber-400/40 bg-amber-500/15 text-amber-200'
-            }`}
-          >
-            {status.loading ? 'PROBING…' : status.healthy ? `ONLINE · HTTP ${status.http}` : `OFFLINE · HTTP ${status.http}`}
-          </span>
-          <button
-            type="button"
-            onClick={() => void probe(true)}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10"
-            title="Probe / Refresh SalesCompel"
-          >
-            <RefreshCw className={`h-3 w-3 ${status.loading ? 'animate-spin' : ''}`} />
-            <span>Probe</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
-        <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-          SalesCompel Instance URL
-        </div>
-        <div className="flex gap-2">
-          <input
-            value={endpoint}
-            onChange={(e) => saveEndpoint(e.target.value)}
-            placeholder="https://crm.aitherium.com"
-            className="flex-1 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-sky-400/50 focus:outline-none"
-          />
-          <a
-            href={endpoint}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-[11px] font-semibold text-slate-950"
-            style={{ backgroundColor: accentHex }}
-          >
-            <span>Open CRM</span>
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
-        </div>
-        <div className="font-mono text-[10px] text-slate-400">{status.detail}</div>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={() =>
-            onGenerateFromText(
-              `Build an interactive SalesCompel deal pipeline, lead triage, and revenue forecast workspace connected to ${endpoint}`,
-            )
-          }
-          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 font-mono text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+          onClick={() => void refresh()}
+          disabled={!bridge}
+          className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10 disabled:opacity-40"
         >
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>Spawn A2UI Deal Pipeline</span>
+          <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+          Refresh
         </button>
-        <a
-          href="https://github.com/occupysaas/salescompel"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 font-mono text-[11px] text-slate-200 hover:bg-white/10"
-        >
-          <span>occupysaas/salescompel</span>
-          <ExternalLink className="h-3.5 w-3.5" />
-        </a>
       </div>
 
-      <div className="rounded-2xl border border-white/[0.08] bg-black/45 p-3.5 font-mono text-[10px] leading-relaxed text-slate-300">
-        <div className="mb-1 text-sky-300">Self-Host Architecture (3-Principal PostgreSQL Split)</div>
-        • <span className="text-white">MIGRATION_DATABASE_URL</span>: operator principal for forward-only `salescompel migrate up`<br />
-        • <span className="text-white">DATABASE_URL</span>: non-owner runtime principal for CRM records<br />
-        • <span className="text-white">AUTH_DATABASE_URL</span>: isolated runtime principal for OAuth PKCE &amp; identity
+      <div className="flex gap-1 border-b border-white/[0.06] px-3 py-2">
+        {(['pipeline', 'accounts', 'import', 'connection'] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => setTab(t)}
+            className={`rounded-full px-2.5 py-1 font-mono text-[10.5px] capitalize ${
+              tab === t ? 'font-semibold text-slate-950' : 'border border-white/10 bg-white/[0.04] text-slate-300 hover:text-white'
+            }`}
+            style={tab === t ? { backgroundColor: accentHex } : undefined}
+          >
+            {t === 'import' ? 'Salesforce Import' : t}
+          </button>
+        ))}
+      </div>
+
+      {note && (
+        <div
+          className={`mx-3 mt-2 rounded-xl border px-3 py-1.5 font-mono text-[10.5px] ${
+            note.tone === 'ok' ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200' : note.tone === 'warn' ? 'border-amber-400/35 bg-amber-500/10 text-amber-200' : 'border-rose-400/35 bg-rose-500/10 text-rose-200'
+          }`}
+        >
+          {note.text}
+        </div>
+      )}
+
+      <div className="flex-1 overflow-auto p-3">
+        {!bridge && tab !== 'connection' && (
+          <div className="rounded-xl border border-dashed border-white/10 p-5 text-center font-mono text-[11px] text-slate-500">{LOCAL_HOST_REQUIRED}</div>
+        )}
+
+        {bridge && tab === 'pipeline' && (
+          <div className="space-y-3">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                void addDeal()
+              }}
+              className="flex flex-wrap gap-1.5 rounded-xl border border-white/[0.08] bg-black/40 p-2"
+            >
+              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="New deal name" className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none" />
+              <input value={form.account_name} onChange={(e) => setForm({ ...form, account_name: e.target.value })} placeholder="Account" className="w-28 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none" />
+              <input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="$ Amount" inputMode="decimal" className="w-24 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none" />
+              <select value={form.stage} onChange={(e) => setForm({ ...form, stage: e.target.value })} className="rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none">
+                {DEAL_STAGES.map((s) => (
+                  <option key={s.id} value={s.id}>{s.label}</option>
+                ))}
+              </select>
+              <button type="submit" disabled={busy === 'add' || !form.name.trim()} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-mono text-[11px] font-semibold text-slate-950 disabled:opacity-50" style={{ backgroundColor: accentHex }}>
+                <Plus className="h-3 w-3" />
+                Add
+              </button>
+            </form>
+
+            {deals.length === 0 && !loading && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-white/10 p-4 font-mono text-[11px] text-slate-400">
+                <span>No deals yet — add one above, import from Salesforce, or seed a demo ledger.</span>
+                <button type="button" disabled={busy === 'seed'} onClick={() => void seed()} className="rounded-lg border border-sky-400/35 bg-sky-500/10 px-2.5 py-1 text-sky-200 hover:bg-sky-500/20">
+                  Seed Demo Ledger
+                </button>
+              </div>
+            )}
+
+            <div className="grid auto-cols-[minmax(190px,1fr)] grid-flow-col gap-2 overflow-x-auto pb-1">
+              {DEAL_STAGES.map((stg) => {
+                const col = deals.filter((d) => (d.stage || 'prospecting') === stg.id)
+                const colTotal = col.reduce((s, d) => s + Number(d.amount || 0), 0)
+                return (
+                  <div key={stg.id} className="flex min-h-[160px] flex-col rounded-xl border border-white/[0.07] bg-white/[0.02]">
+                    <div className="flex items-center justify-between border-b border-white/[0.06] px-2.5 py-1.5 font-mono text-[10px]">
+                      <span className="font-semibold uppercase tracking-wider" style={{ color: stg.color }}>{stg.label}</span>
+                      <span className="text-slate-500">{col.length} · {formatMoney(colTotal)}</span>
+                    </div>
+                    <div className="space-y-1.5 p-1.5">
+                      {col.map((d) => {
+                        const nxt = nextStage(d.stage)
+                        return (
+                          <div key={d.id} className="rounded-lg border border-white/[0.07] bg-[#0A0D13] p-2">
+                            <div className="truncate text-[11.5px] font-semibold text-white" title={d.name}>{d.name}</div>
+                            <div className="flex justify-between font-mono text-[10px] text-slate-400">
+                              <span className="truncate">{d.account_name || d.account || '—'}</span>
+                              <span className="shrink-0 text-slate-200">{formatMoney(d.amount, d.currency)}</span>
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {nxt && (
+                                <button type="button" disabled={busy !== null} onClick={() => void advance(d, nxt)} className="inline-flex items-center gap-0.5 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-200 hover:bg-white/10" title={`Advance to ${nxt}`}>
+                                  <ArrowRight className="h-2.5 w-2.5" />
+                                  {DEAL_STAGES.find((s) => s.id === nxt)?.label}
+                                </button>
+                              )}
+                              {d.stage !== 'closed_lost' && d.stage !== 'closed_won' && (
+                                <button type="button" disabled={busy !== null} onClick={() => void advance(d, 'closed_lost')} className="rounded-md border border-rose-400/25 px-1.5 py-0.5 font-mono text-[9.5px] text-rose-200 hover:bg-rose-500/10">
+                                  Lost
+                                </button>
+                              )}
+                              <button type="button" onClick={() => draftProposal(d)} className="inline-flex items-center gap-0.5 rounded-md border border-violet-400/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[9.5px] text-violet-200 hover:bg-violet-500/20" title="Draft Proposal (AitherOne)">
+                                <FileText className="h-2.5 w-2.5" />
+                                Proposal
+                              </button>
+                              <button type="button" disabled={busy !== null} onClick={() => void share(d)} className="inline-flex items-center gap-0.5 rounded-md border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9.5px] text-emerald-200 hover:bg-emerald-500/20" title="Share to Company Brain">
+                                {busy === `share:${d.id}` ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <span>🏢</span>}
+                                Share
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {bridge && tab === 'accounts' && (
+          <div className="overflow-hidden rounded-xl border border-white/[0.08]">
+            <table className="w-full font-mono text-[11px]">
+              <thead className="bg-white/[0.04] text-left text-[10px] uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th className="px-3 py-2">Account</th>
+                  <th className="px-3 py-2">Industry</th>
+                  <th className="px-3 py-2 text-right">Deals</th>
+                </tr>
+              </thead>
+              <tbody>
+                {accounts.map((a) => (
+                  <tr key={a.id} className="border-t border-white/[0.05] text-slate-200">
+                    <td className="px-3 py-2">{a.name}</td>
+                    <td className="px-3 py-2 text-slate-400">{a.industry || '—'}</td>
+                    <td className="px-3 py-2 text-right">{a.deals ?? deals.filter((d) => d.account_id === a.id).length}</td>
+                  </tr>
+                ))}
+                {accounts.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="px-3 py-4 text-center text-slate-500">No accounts yet.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {bridge && tab === 'import' && (
+          <div className="space-y-2">
+            <p className="font-mono text-[10.5px] text-slate-400">
+              Paste a Salesforce Opportunities CSV export (Name, Amount, StageName, CloseDate, Account.Name) or a JSON array of records.
+            </p>
+            <textarea
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              rows={9}
+              placeholder={'Name,Amount,StageName,CloseDate,Account.Name\nGlobex Expansion,48000,Proposal/Price Quote,2027-02-28,Globex'}
+              className="w-full rounded-xl border border-white/10 bg-[#04070D] p-2.5 font-mono text-[10.5px] text-white focus:border-sky-400/50 focus:outline-none"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 font-mono text-[10.5px] text-slate-200 hover:bg-white/10">
+                <Upload className="h-3 w-3" />
+                Choose .csv / .json
+                <input
+                  type="file"
+                  accept=".csv,.json,text/csv,application/json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (!f) return
+                    if (f.size > 900_000) {
+                      setNote({ tone: 'err', text: 'File too large (max ~900 KB)' })
+                      return
+                    }
+                    void f.text().then((t) => setImportText(t))
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={busy === 'import' || !importText.trim()}
+                onClick={() => void runImport(importText)}
+                className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-mono text-[11px] font-semibold text-slate-950 disabled:opacity-50"
+                style={{ backgroundColor: accentHex }}
+              >
+                {busy === 'import' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />}
+                Import Records
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tab === 'connection' && (
+          <div className="space-y-3">
+            <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+              <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                <span>SalesCompel Instance URL</span>
+                <span className="flex items-center gap-2">
+                  <span className={status.healthy ? 'text-emerald-300' : 'text-amber-300'}>
+                    {status.loading ? 'PROBING…' : status.healthy ? `ONLINE · HTTP ${status.http}` : `OFFLINE · HTTP ${status.http}`}
+                  </span>
+                  <button type="button" onClick={() => void probe(true)} className="rounded-md border border-white/10 px-1.5 py-0.5 normal-case tracking-normal text-slate-300 hover:bg-white/10">
+                    Probe
+                  </button>
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={endpoint}
+                  onChange={(e) => saveEndpoint(e.target.value)}
+                  placeholder="https://crm.aitherium.com"
+                  className="flex-1 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-sky-400/50 focus:outline-none"
+                />
+                <a href={endpoint} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-[11px] font-semibold text-slate-950" style={{ backgroundColor: accentHex }}>
+                  <span>Open CRM</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+              <div className="font-mono text-[10px] text-slate-400">{status.detail}</div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => onGenerateFromText(`Build an interactive SalesCompel deal pipeline, lead triage, and revenue forecast workspace connected to ${endpoint}`)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 font-mono text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Spawn A2UI Deal Pipeline</span>
+              </button>
+              <a href="https://github.com/occupysaas/salescompel" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 font-mono text-[11px] text-slate-200 hover:bg-white/10">
+                <span>occupysaas/salescompel</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
+            <div className="rounded-2xl border border-white/[0.08] bg-black/45 p-3.5 font-mono text-[10px] leading-relaxed text-slate-300">
+              <div className="mb-1 text-sky-300">Self-Host Architecture (3-Principal PostgreSQL Split)</div>
+              • <span className="text-white">MIGRATION_DATABASE_URL</span>: operator principal for forward-only `salescompel migrate up`<br />
+              • <span className="text-white">DATABASE_URL</span>: non-owner runtime principal for CRM records<br />
+              • <span className="text-white">AUTH_DATABASE_URL</span>: isolated runtime principal for OAuth PKCE &amp; identity
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

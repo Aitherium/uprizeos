@@ -10,9 +10,10 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, Bot, ChevronRight, RefreshCw, Sparkles, X } from 'lucide-react'
+import { Activity, Bot, Briefcase, Building2, ChevronRight, RefreshCw, Sparkles, X } from 'lucide-react'
 import { stripVendorCopy } from './uprize-basics'
 import { isStaticOnlyHost } from './static-client-fallback'
+import { formatMoney } from './platform-bridge'
 
 export interface RawWorkNode {
   id: string
@@ -23,6 +24,12 @@ export interface RawWorkNode {
   createdAt?: string
   stateStartedAt?: string | null
   source?: string
+  kind?: string
+  scope?: string
+  stage?: string
+  amount?: number
+  account?: string
+  workspace_id?: string
 }
 
 export interface AgentWorkSummary {
@@ -31,6 +38,10 @@ export interface AgentWorkSummary {
   clusters: string[]
   sources: Record<string, string>
   live: boolean
+  deals?: number
+  pipelineTotal?: number
+  companyBrainItems?: number
+  mode?: string
 }
 
 export interface AgentWorkBeadspaceProps {
@@ -39,6 +50,7 @@ export interface AgentWorkBeadspaceProps {
   onAgentFilterChange: (agent: string | null) => void
   onSummary?: (summary: AgentWorkSummary) => void
   onAskAgent?: (agent: string, prompt: string) => void
+  onOpenSalesCompel?: (dealId?: string) => void
 }
 
 const POLL_MS = 12_000
@@ -53,6 +65,11 @@ const ROLE_COLORS: Record<string, string> = {
   creator: '#A78BFA',
   analyst: '#F59E0B',
   reviewer: '#EC4899',
+  salescompel: '#38BDF8',
+  company: '#10B981',
+  workforce: '#22D3EE',
+  enterprise: '#F59E0B',
+  zeroauthy: '#A78BFA',
 }
 
 export function cleanAgentRole(raw: string): string {
@@ -72,12 +89,19 @@ export function AgentWorkBeadspace({
   onAgentFilterChange,
   onSummary,
   onAskAgent,
+  onOpenSalesCompel,
 }: AgentWorkBeadspaceProps) {
   const [nodes, setNodes] = useState<RawWorkNode[]>([])
   const [edges, setEdges] = useState<Array<{ from: string; to: string; kind: string }>>([])
   const [selected, setSelected] = useState<RawWorkNode | null>(null)
   const [loading, setLoading] = useState(true)
   const [live, setLive] = useState(false)
+  const [enterpriseMeta, setEnterpriseMeta] = useState<{
+    deals: number
+    pipelineTotal: number
+    companyBrainItems: number
+    mode: string
+  }>({ deals: 0, pipelineTotal: 0, companyBrainItems: 0, mode: '' })
 
   const refresh = useCallback(async () => {
     const fallbackNodes: RawWorkNode[] = [
@@ -95,10 +119,24 @@ export function AgentWorkBeadspace({
       { from: 'b3', to: 'b6', kind: 'verifies' },
       { from: 'b1', to: 'b5', kind: 'watches' },
     ]
-    const applyGraph = (list: RawWorkNode[], edgeList: Array<{ from: string; to: string; kind: string }>, isLive: boolean) => {
+    const applyGraph = (
+      list: RawWorkNode[],
+      edgeList: Array<{ from: string; to: string; kind: string }>,
+      isLive: boolean,
+      rawSummary?: Record<string, unknown>,
+    ) => {
       setNodes(list)
       setEdges(edgeList)
       setLive(isLive)
+      const dealNodes = list.filter((n) => cleanAgentRole(n.cluster) === 'salescompel' || n.kind === 'deal')
+      const dealsCount = typeof rawSummary?.deals === 'number' ? rawSummary.deals : dealNodes.length
+      const pipeTotal =
+        typeof rawSummary?.pipeline_total === 'number'
+          ? rawSummary.pipeline_total
+          : dealNodes.reduce((acc, n) => acc + Number(n.amount || 0), 0)
+      const brainCount = typeof rawSummary?.company_brain_items === 'number' ? rawSummary.company_brain_items : 0
+      const modeStr = typeof rawSummary?.mode === 'string' ? rawSummary.mode : ''
+      setEnterpriseMeta({ deals: dealsCount, pipelineTotal: pipeTotal, companyBrainItems: brainCount, mode: modeStr })
       const nextClusters = Array.from(new Set(list.map((n) => cleanAgentRole(n.cluster))))
       onSummary?.({
         totalBeads: list.length,
@@ -106,6 +144,10 @@ export function AgentWorkBeadspace({
         clusters: nextClusters,
         sources: { graph: isLive ? 'live' : 'local-preview' },
         live: isLive,
+        deals: dealsCount,
+        pipelineTotal: pipeTotal,
+        companyBrainItems: brainCount,
+        mode: modeStr,
       })
     }
 
@@ -126,10 +168,11 @@ export function AgentWorkBeadspace({
         nodes?: RawWorkNode[]
         edges?: Array<{ from: string; to: string; kind: string }>
         live?: boolean
+        summary?: Record<string, unknown>
       }
       const list = Array.isArray(data.nodes) && data.nodes.length > 0 ? data.nodes : fallbackNodes
       const edgeList = Array.isArray(data.edges) && data.edges.length > 0 ? data.edges : fallbackEdges
-      applyGraph(list, edgeList, Boolean(data.live))
+      applyGraph(list, edgeList, Boolean(data.live), data.summary)
     } catch {
       applyGraph(fallbackNodes, fallbackEdges, false)
     } finally {
@@ -228,6 +271,23 @@ export function AgentWorkBeadspace({
           })}
         </div>
         <div className="flex items-center gap-2">
+          {enterpriseMeta.deals > 0 && (
+            <button
+              type="button"
+              onClick={() => onOpenSalesCompel?.()}
+              className="inline-flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/10 px-2.5 py-0.5 font-mono text-[10px] text-sky-200 hover:bg-sky-500/20"
+              title="Open SalesCompel Deals Pipeline"
+            >
+              <Briefcase className="h-3 w-3" />
+              <span>{enterpriseMeta.deals} Deals · {formatMoney(enterpriseMeta.pipelineTotal)}</span>
+            </button>
+          )}
+          {enterpriseMeta.companyBrainItems > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-200">
+              <Building2 className="h-3 w-3" />
+              <span>{enterpriseMeta.companyBrainItems} Brain</span>
+            </span>
+          )}
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500">
             {live ? 'live feed' : 'local topology'}
           </span>
@@ -315,7 +375,7 @@ export function AgentWorkBeadspace({
 
         {/* Bottom active task strip */}
         <div className="pointer-events-auto absolute inset-x-4 bottom-3 flex gap-2 overflow-x-auto pb-1">
-          {visibleNodes.slice(0, 6).map((n) => (
+          {visibleNodes.slice(0, 8).map((n) => (
             <button
               key={n.id}
               type="button"
@@ -326,7 +386,9 @@ export function AgentWorkBeadspace({
               <div className="max-w-[200px]">
                 <div className="truncate text-xs font-medium text-white">{n.title}</div>
                 <div className="font-mono text-[10px] text-slate-400">
-                  {cleanAgentRole(n.cluster)} · {n.status}
+                  {cleanAgentRole(n.cluster)}
+                  {typeof n.amount === 'number' && n.amount > 0 ? ` · ${formatMoney(n.amount)}` : ''}
+                  {` · ${n.stage || n.status}`}
                 </div>
               </div>
               <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
@@ -339,7 +401,11 @@ export function AgentWorkBeadspace({
           <div className="absolute right-4 top-4 w-80 rounded-2xl border border-white/15 bg-[#0C0E13]/95 p-4 shadow-2xl backdrop-blur-xl">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Bot className="h-4 w-4 text-emerald-400" />
+                {cleanAgentRole(selected.cluster) === 'salescompel' || selected.kind === 'deal' ? (
+                  <Briefcase className="h-4 w-4 text-sky-400" />
+                ) : (
+                  <Bot className="h-4 w-4 text-emerald-400" />
+                )}
                 <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-300">
                   {cleanAgentRole(selected.cluster)}
                 </span>
@@ -353,26 +419,42 @@ export function AgentWorkBeadspace({
               </button>
             </div>
             <h4 className="mt-2 text-sm font-semibold text-white">{selected.title}</h4>
-            <div className="mt-2 flex items-center gap-2 font-mono text-[11px] text-slate-400">
+            <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-400">
               <span className="h-2 w-2 rounded-full" style={{ background: statusColor(selected.status) }} />
-              <span>{selected.status}</span>
+              <span>{selected.stage || selected.status}</span>
+              {typeof selected.amount === 'number' && selected.amount > 0 && (
+                <span className="text-sky-300">· {formatMoney(selected.amount)}</span>
+              )}
+              {selected.account && <span>· {selected.account}</span>}
               {selected.source && <span>· {selected.source}</span>}
             </div>
-            {onAskAgent && (
-              <button
-                type="button"
-                onClick={() =>
-                  onAskAgent(
-                    cleanAgentRole(selected.cluster),
-                    `Inspect and continue work on "${selected.title}"`,
-                  )
-                }
-                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                Open in AI Workspace
-              </button>
-            )}
+            <div className="mt-3 flex flex-col gap-1.5">
+              {(cleanAgentRole(selected.cluster) === 'salescompel' || selected.kind === 'deal') && onOpenSalesCompel && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSalesCompel(selected.id)}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                >
+                  <Briefcase className="h-3.5 w-3.5" />
+                  Open in SalesCompel CRM
+                </button>
+              )}
+              {onAskAgent && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onAskAgent(
+                      cleanAgentRole(selected.cluster),
+                      `Inspect and continue work on "${selected.title}"`,
+                    )
+                  }
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Open in AI Workspace
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

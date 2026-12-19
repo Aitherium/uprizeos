@@ -84,6 +84,8 @@ import {
   type SpatialRolodexDeckFilter,
 } from '../../uprize/spatial-rolodex'
 import { SpatialCopilotDrawer } from '../../uprize/spatial-copilot-drawer'
+import { ExtensionStoreDrawer } from '../../uprize/extension-store-drawer'
+import { AitherBrainDrawer } from '../../uprize/aither-cortana-brain-drawer'
 import {
   RadialQuickMenu,
   SuperAltChordHud,
@@ -159,8 +161,8 @@ const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
   terminal: { w: 680, h: 440 },
   files: { w: 760, h: 500 },
   settings: { w: 560, h: 480 },
-  zeroauthy: { w: 680, h: 520 },
-  salescompel: { w: 680, h: 520 },
+  zeroauthy: { w: 720, h: 560 },
+  salescompel: { w: 860, h: 560 },
 }
 
 const NATIVE_BASIC_APPS: ReadonlySet<BasicWindowId> = new Set([
@@ -255,10 +257,18 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     removeItem: removeRolodexItem,
   } = useRolodex(false)
 
-  const rolodexItems = useMemo(
-    () => mergeCleanRolodexItems(storedRolodexItems),
-    [storedRolodexItems],
-  )
+  const rolodexItems = useMemo(() => {
+    const base = mergeCleanRolodexItems(storedRolodexItems)
+    const seen = new Set(base.map((it) => `${it.kind}:${it.target.toLowerCase()}`))
+    const platformEntries: RolodexItem[] = [
+      { id: 'up_ext_shop', title: 'Extensions & Shop', subtitle: 'Packs, skills, agents & hardware models', kind: 'app', target: 'extensions', deck: 'Ops', favorite: true, order: 90 },
+      { id: 'up_aither_brain', title: 'Aither Brain', subtitle: 'Two-tier Personal ↔ Company memory', kind: 'app', target: 'brain', deck: 'Ops', favorite: true, order: 91 },
+      { id: 'up_salescompel', title: 'SalesCompel CRM', subtitle: 'Sovereign deals pipeline & Salesforce import', kind: 'app', target: 'salescompel', deck: 'Ops', favorite: true, order: 92 },
+      { id: 'up_zeroauthy', title: 'ZeroAuthy Identity', subtitle: 'Sovereign OIDC PKCE & discovery inspector', kind: 'app', target: 'zeroauthy', deck: 'Ops', favorite: false, order: 93 },
+    ]
+    const extras = platformEntries.filter((it) => !seen.has(`${it.kind}:${it.target.toLowerCase()}`))
+    return [...base, ...extras]
+  }, [storedRolodexItems])
 
   // Waybar & Workspace OS State (`1` Swarm, `2` Agents Working, `3` Earth, `4` Dynamic AI Apps)
   const [workspace, setWorkspace] = useState<UprizeWorkspaceId>(1)
@@ -271,6 +281,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [rolodexOpen, setRolodexOpen] = useState(false)
   const [rolodexDeck, setRolodexDeck] = useState<SpatialRolodexDeckFilter>('favorites')
   const [copilotOpen, setCopilotOpen] = useState(false)
+  const [extensionsOpen, setExtensionsOpen] = useState(false)
+  const [brainOpen, setBrainOpen] = useState(false)
   const [radialOpen, setRadialOpen] = useState(false)
   const [earthExpanded, setEarthExpanded] = useState(false)
   const [altHeld, setAltHeld] = useState(false)
@@ -1046,6 +1058,75 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     [barLane, firePulse, hasActiveWindow, workspace],
   )
 
+  const toggleExtensions = useCallback(
+    (force?: boolean) => {
+      setExtensionsOpen((prev) => {
+        const next = force !== undefined ? force : !prev
+        if (next) {
+          setRolodexOpen(false)
+          setRadialOpen(false)
+          setEarthExpanded(false)
+        }
+        return next
+      })
+      firePulse()
+    },
+    [firePulse],
+  )
+
+  const toggleBrain = useCallback(
+    (force?: boolean) => {
+      setBrainOpen((prev) => {
+        const next = force !== undefined ? force : !prev
+        if (next) {
+          setCopilotOpen(false)
+          setRolodexOpen(false)
+          setRadialOpen(false)
+          setEarthExpanded(false)
+        }
+        return next
+      })
+      firePulse()
+    },
+    [firePulse],
+  )
+
+  // Allow native scene triggers (`awnix-uprize-desktop --scene brain|extensions|salescompel|zeroauthy`) & `?open=...`
+  useEffect(() => {
+    const openPanel = (raw: string) => {
+      const k = raw.trim().toLowerCase()
+      if (k === 'brain' || k === 'nexus') {
+        setBrainOpen(true)
+        setCopilotOpen(false)
+        setRolodexOpen(false)
+        setRadialOpen(false)
+        setEarthExpanded(false)
+      } else if (k === 'extensions' || k === 'shop') {
+        setExtensionsOpen(true)
+        setRolodexOpen(false)
+        setRadialOpen(false)
+        setEarthExpanded(false)
+      } else if (k === 'salescompel' || k === 'crm') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        openBasicWindow('salescompel')
+      } else if (k === 'zeroauthy') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        openBasicWindow('zeroauthy')
+      } else if (k === 'close-drawers' || k === 'close') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setCopilotOpen(false)
+      }
+    }
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search).get('open')
+      if (sp) openPanel(sp)
+    }
+    return subscribeNativeScene(openPanel)
+  }, [openBasicWindow])
+
   const launchRolodexItem = useCallback(
     (item: RolodexItem) => {
       setRolodexOpen(false)
@@ -1056,6 +1137,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (item.kind === 'app') {
         const t = item.target.toLowerCase()
         if (t === 'copilot') { toggleCopilot(true); return }
+        if (t === 'extensions' || t === 'shop') { toggleExtensions(true); return }
+        if (t === 'brain' || t === 'nexus') { toggleBrain(true); return }
         if (t === 'agents' || t === 'beadspace') { selectWorkspace(2); return }
         if (t === 'earth' || t === 'shadowbroker') { setEarthExpanded(true); return }
         if (t === 'browser' || t === 'aitherbrowser') { openBasicWindow('browser'); return }
@@ -1070,7 +1153,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       openBasicWindow('browser', item.target)
       pushDispatch('ROLODEX', `Opened ${item.title}`)
     },
-    [openBasicWindow, pushDispatch, selectWorkspace, spawnOrUpdateDynamicUi, toggleCopilot],
+    [openBasicWindow, pushDispatch, selectWorkspace, spawnOrUpdateDynamicUi, toggleBrain, toggleCopilot, toggleExtensions],
   )
 
   const selectVerb = useCallback(
@@ -1890,6 +1973,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (lower === 'v') { e.preventDefault(); triggerVoice(); return }
         if (lower === 'r') { e.preventDefault(); toggleRolodex(); return }
         if (lower === 'c') { e.preventDefault(); toggleCopilot(); return }
+        if (lower === 'x') { e.preventDefault(); toggleExtensions(); return }
+        if (lower === 'b') { e.preventDefault(); toggleBrain(); return }
         if (lower === 'p') {
           e.preventDefault()
           setFieldOnly(false)
@@ -1919,6 +2004,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (e.key === 'Escape') {
         if (showTaskBar) return setShowTaskBar(false)
         if (inInput) return (e.target as HTMLElement).blur()
+        if (brainOpen) return toggleBrain(false)
+        if (extensionsOpen) return toggleExtensions(false)
         if (copilotOpen) return toggleCopilot(false)
         if (fieldOnly) return setFieldOnly(false)
         if (path.length > 0) return popRing()
@@ -1958,10 +2045,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   }, [
     activeVerb.id,
     adaptiveBar.slots,
+    brainOpen,
     closeTopWindow,
     copilotOpen,
     cycleDensity,
     earthExpanded,
+    extensionsOpen,
     fieldOnly,
     firePulse,
     flipBarHorizontal,
@@ -1979,7 +2068,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     selectWorkspace,
     showDesktop,
     showTaskBar,
+    toggleBrain,
     toggleCopilot,
+    toggleExtensions,
     toggleRolodex,
     triggerNode,
     triggerVoice,
@@ -2361,6 +2452,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               onAskAgent={(ag, prompt) => {
                 void spawnOrUpdateDynamicUi(`Agent @${ag} workspace: ${prompt}`, { verb: 'research' })
               }}
+              onOpenSalesCompel={() => openBasicWindow('salescompel')}
             />
           </div>
         )}
@@ -3106,6 +3198,24 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         onFocusDynamicWindow={(id) => focusWindowById(id, 'ai')}
       />
 
+      {/* Extensions & Shop Drawer (Alt+X) */}
+      <ExtensionStoreDrawer
+        open={extensionsOpen}
+        accentHex={ACCENT_HEX}
+        onOpenChange={(next) => toggleExtensions(next)}
+      />
+
+      {/* Aither Two-Tier Personal ↔ Company Brain Drawer (Alt+B) */}
+      <AitherBrainDrawer
+        open={brainOpen}
+        accentHex={ACCENT_HEX}
+        onOpenChange={(next) => toggleBrain(next)}
+        onOpenInWorkspace={(prompt) => {
+          setBrainOpen(false)
+          void spawnOrUpdateDynamicUi(prompt, { verb: 'research' })
+        }}
+      />
+
       {/* Concentric 2-Tier Radial Quick Menu (Alt+Space / Right-Click Desktop) */}
       <RadialQuickMenu
         open={radialOpen}
@@ -3232,6 +3342,59 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           className="rounded-full border border-emerald-400/45 bg-emerald-500/18 px-3 py-1 font-semibold text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.22)]"
         >
           ▲ UprizeOS
+        </button>
+      </div>
+
+      {/* Bottom-Right Platform Quick Pill: Extensions & Shop · Aither Two-Tier Brain · SalesCompel CRM */}
+      <div
+        data-uprize-platform-pill="true"
+        role="group"
+        aria-label="UprizeOS Extensions, Brain and Enterprise CRM"
+        className={`pointer-events-auto fixed right-5 z-30 hidden items-center gap-0.5 rounded-full border border-emerald-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex ${
+          isNativeHost ? 'bottom-4' : 'bottom-[74px]'
+        }`}
+      >
+        <button
+          type="button"
+          aria-pressed={extensionsOpen}
+          onClick={() => toggleExtensions()}
+          title="Extensions, Packs, Skills & Hardware Models (Alt+X)"
+          className={`rounded-full px-3 py-1 font-medium transition ${
+            extensionsOpen
+              ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
+              : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-emerald-200'
+          }`}
+        >
+          ✦ Shop
+        </button>
+        <button
+          type="button"
+          aria-pressed={brainOpen}
+          onClick={() => toggleBrain()}
+          title="Aither Two-Tier Brain — Personal ↔ Company Memory (Alt+B)"
+          className={`rounded-full px-3 py-1 font-medium transition ${
+            brainOpen
+              ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
+              : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-emerald-200'
+          }`}
+        >
+          🔒 Brain
+        </button>
+        <button
+          type="button"
+          onClick={() => openBasicWindow('salescompel')}
+          title="SalesCompel Sovereign CRM & Pipeline"
+          className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-sky-200"
+        >
+          💼 CRM
+        </button>
+        <button
+          type="button"
+          onClick={() => openBasicWindow('zeroauthy')}
+          title="ZeroAuthy Sovereign OIDC Identity"
+          className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-emerald-200"
+        >
+          🛡 Auth
         </button>
       </div>
 

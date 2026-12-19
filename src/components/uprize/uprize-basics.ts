@@ -102,6 +102,14 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     accent: '#38BDF8',
     basicWindowId: 'salescompel',
   },
+  {
+    id: 'basic_proton',
+    label: 'Proton Suite',
+    hint: 'Sovereign Mail, Pass, Drive, VPN & Lumo',
+    icon: '🛡',
+    accent: '#8B5CF6',
+    basicWindowId: 'proton',
+  },
 ]
 
 /** Clean UprizeOS display names for underlying OS window IDs. */

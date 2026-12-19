@@ -156,6 +156,7 @@ const BASIC_TITLES: Record<BasicWindowId, string> = {
   settings: 'Settings',
   zeroauthy: 'ZeroAuthy Identity',
   salescompel: 'SalesCompel CRM',
+  proton: 'Proton Sovereign Suite',
 }
 
 const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
@@ -165,6 +166,7 @@ const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
   settings: { w: 560, h: 480 },
   zeroauthy: { w: 720, h: 560 },
   salescompel: { w: 1180, h: 640 },
+  proton: { w: 1080, h: 640 },
 }
 
 const NATIVE_BASIC_APPS: ReadonlySet<BasicWindowId> = new Set([
@@ -267,6 +269,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       { id: 'up_aither_brain', title: 'Aither Brain', subtitle: 'Two-tier Personal ↔ Company memory', kind: 'app', target: 'brain', deck: 'Ops', favorite: true, order: 91 },
       { id: 'up_salescompel', title: 'SalesCompel CRM', subtitle: 'Sovereign deals pipeline & Salesforce import', kind: 'app', target: 'salescompel', deck: 'Ops', favorite: true, order: 92 },
       { id: 'up_zeroauthy', title: 'ZeroAuthy Identity', subtitle: 'Sovereign OIDC PKCE & discovery inspector', kind: 'app', target: 'zeroauthy', deck: 'Ops', favorite: false, order: 93 },
+      { id: 'up_proton', title: 'Proton Sovereign Suite', subtitle: 'Mail, Bridge, Pass SoD, Drive Escrow, VPN & Lumo AI', kind: 'app', target: 'proton', deck: 'Ops', favorite: true, order: 94 },
     ]
     const extras = platformEntries.filter((it) => !seen.has(`${it.kind}:${it.target.toLowerCase()}`))
     return [...base, ...extras]
@@ -1140,6 +1143,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setExtensionsOpen(false)
         setMcpUiOpen(false)
         openBasicWindow('zeroauthy')
+      } else if (k === 'proton' || k === 'proton-suite') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setMcpUiOpen(false)
+        openBasicWindow('proton')
       } else if (k === 'close-drawers' || k === 'close') {
         setBrainOpen(false)
         setExtensionsOpen(false)
@@ -1173,6 +1181,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (t === 'files' || t === 'aitherone') { openBasicWindow('files'); return }
         if (t === 'zeroauthy') { openBasicWindow('zeroauthy'); return }
         if (t === 'salescompel' || t === 'crm') { openBasicWindow('salescompel'); return }
+        if (t === 'proton' || t === 'proton-suite') { openBasicWindow('proton'); return }
         if (t === 'settings') { openBasicWindow('settings'); return }
         void spawnOrUpdateDynamicUi(`Generate an interactive workspace for ${item.title}`, { verb: 'create' })
         return
@@ -3451,6 +3460,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-emerald-200"
         >
           🛡 Auth
+        </button>
+        <button
+          type="button"
+          onClick={() => openBasicWindow('proton')}
+          title="Proton Sovereign Suite — Mail, Bridge, Pass SoD, Drive Escrow, VPN & Lumo AI"
+          className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-violet-200"
+        >
+          🛡 Proton
         </button>
         <button
           type="button"

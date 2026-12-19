@@ -523,6 +523,118 @@ export const runSkyDiveTask = (target: 'awdive' | 'skydive', task: string, url =
     timeoutMs: 15000,
   })
 
+// ── M7: Proton Sovereign Suite (Mail, Bridge, Pass SoD, Drive Escrow, VPN, Calendar, Lumo AI) ──
+export interface ProtonDoctorCheck {
+  name: string
+  status: 'ok' | 'warn' | 'fail' | string
+  detail: string
+}
+
+export interface ProtonSettings {
+  mirror_vault?: string
+  breakglass_vault?: string
+  escrow_dir?: string
+  drive_credentials_store?: string
+  pat_rotation_days?: number
+  rke004_enabled?: boolean
+  sk004_enabled?: boolean
+  lumo_enabled?: boolean
+  lumo_default_model?: string
+  lumo_base_url?: string
+}
+
+export interface ProtonStatus {
+  ok?: boolean
+  config?: { path?: string; present?: boolean; errors?: string[] }
+  settings?: ProtonSettings
+  vault_separation?: { ok?: boolean; mirror_vault?: string; breakglass_vault?: string; detail?: string }
+  pass_cli?: { installed?: boolean; version?: string; authenticated?: boolean; email?: string | null; error?: string }
+  proton_drive?: { installed?: boolean; version?: string; error?: string }
+  credentials_store?: { configured?: string; ready?: boolean; pass_installed?: boolean; pass_version?: string }
+  mail?: {
+    aithermail_url?: string
+    aithermail_up?: boolean
+    bridge_imap_up?: boolean
+    bridge_smtp_up?: boolean
+    proton_mail_bin?: string | null
+    awnix_proton_mail_bin?: string | null
+  }
+  vpn?: { cli_installed?: boolean; interface?: string | null; connected?: boolean }
+  calendar?: { web_url?: string; bridge_available?: boolean }
+  lumo?: { enabled?: boolean; default_model?: string; base_url?: string }
+  packs?: {
+    proton_suite?: { installed?: boolean; version?: string; status?: string }
+    proton_dev?: { installed?: boolean; version?: string; status?: string }
+  }
+  doctor?: { ok?: boolean; status?: string; checks?: ProtonDoctorCheck[]; warnings?: string[]; errors?: string[] }
+  checked_at?: string
+}
+
+export interface ProtonPassVaults {
+  ok?: boolean
+  authenticated?: boolean
+  auth_required?: boolean
+  vaults?: Array<{ id?: string; name: string; item_count?: number }>
+  excluded_vaults?: string[]
+  error?: string
+}
+
+export interface ProtonDriveList {
+  ok?: boolean
+  authenticated?: boolean
+  auth_required?: boolean
+  path?: string
+  entries?: Array<{ name: string; type?: string; size?: number | string }>
+  error?: string
+}
+
+export interface ProtonMailInbox {
+  ok?: boolean
+  online?: boolean
+  status?: 'ok' | 'offline' | string
+  url?: string
+  messages?: Array<{ id?: string; subject?: string; from?: string; sender?: string; date?: string; snippet?: string }>
+  count?: number
+  error?: string
+}
+
+export interface ProtonDoctorResult {
+  ok?: boolean
+  doctor_ok?: boolean
+  status?: string
+  checks?: ProtonDoctorCheck[]
+  warnings?: string[]
+  errors?: string[]
+  checked_at?: string
+}
+
+export const getProtonStatus = () =>
+  platformFetch<ProtonStatus>('/api/proton/status', { timeoutMs: 8000 })
+
+export const updateProtonSetting = (key: string, value: string | number | boolean) =>
+  platformFetch<{ ok?: boolean; key?: string; value?: unknown; settings?: ProtonSettings; error?: string }>(
+    '/api/proton/settings',
+    { body: { key, value }, timeoutMs: 8000 },
+  )
+
+export const getProtonPassVaults = () =>
+  platformFetch<ProtonPassVaults>('/api/proton/pass/vaults', { timeoutMs: 8000 })
+
+export const getProtonDriveList = (path = '') =>
+  platformFetch<ProtonDriveList>(
+    `/api/proton/drive/list${path ? `?path=${encodeURIComponent(path)}` : ''}`,
+    { timeoutMs: 10000 },
+  )
+
+export const getProtonMailInbox = (limit = 15, query = '') => {
+  const qs = new URLSearchParams({ limit: String(limit) })
+  if (query.trim()) qs.set('q', query.trim())
+  return platformFetch<ProtonMailInbox>(`/api/proton/mail/inbox?${qs}`, { timeoutMs: 8000 })
+}
+
+export const runProtonDoctor = () =>
+  platformFetch<ProtonDoctorResult>('/api/proton/doctor', { body: {}, timeoutMs: 12000 })
+
 export function formatMoney(amount: number | undefined, currency = 'USD'): string {
   const n = Number(amount || 0)
   try {

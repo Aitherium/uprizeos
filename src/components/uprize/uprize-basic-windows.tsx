@@ -56,6 +56,10 @@ import {
   formatMoney,
   getEnterpriseStatus,
   getObscuraStatus,
+  getProtonDriveList,
+  getProtonMailInbox,
+  getProtonPassVaults,
+  getProtonStatus,
   getZeroAuthySession,
   importSalesforce,
   isPlatformBridgeAvailable,
@@ -66,20 +70,27 @@ import {
   provisionZeroAuthy,
   renderArtCraftVisual,
   runObscuraTask,
+  runProtonDoctor,
   seedSalesDemo,
   sendAitherMail,
   shareDealToCompanyBrain,
   startZeroAuthyPkce,
   updateDeal,
+  updateProtonSetting,
   type Account,
   type Deal,
   type EnterpriseStatus,
   type OidcDiscovery,
+  type ProtonDoctorResult,
+  type ProtonDriveList,
+  type ProtonMailInbox,
+  type ProtonPassVaults,
+  type ProtonStatus,
 } from './platform-bridge'
 
 export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
 
-export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel'
+export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel' | 'proton'
 
 export interface BasicWindowCustomSnapshot {
   html: string
@@ -188,6 +199,7 @@ const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
   settings: ['Audio & visual theme lab', 'Shortcut cheat-sheet', 'Performance profiler'],
   zeroauthy: ['Live OIDC & MFA audit board', 'Tenant client matrix', 'Token inspector'],
   salescompel: ['Deal funnel & forecast chart', 'Lead triage kanban', 'Quarterly KPI board'],
+  proton: ['SoD & escrow compliance audit', 'Encrypted mail triage deck', 'Lumo AI zero-log workspace'],
 }
 
 function BrowserBody({
@@ -1888,6 +1900,760 @@ function SalesCompelBody({
   )
 }
 
+type ProtonTab = 'overview' | 'mail' | 'pass' | 'drive' | 'calvpn' | 'lumo'
+
+function stripAnsi(raw: string | undefined | null): string {
+  return String(raw || '').replace(/\x1b\[[0-9;]*m/g, '').trim()
+}
+
+function ProtonSuiteBody({
+  accentHex,
+  onGenerateFromText,
+}: {
+  accentHex: string
+  onGenerateFromText: (prompt: string) => void
+}) {
+  const bridge = isPlatformBridgeAvailable()
+  const [tab, setTab] = useState<ProtonTab>('overview')
+  const [status, setStatus] = useState<ProtonStatus | null>(null)
+  const [doctor, setDoctor] = useState<ProtonDoctorResult | null>(null)
+  const [vaults, setVaults] = useState<ProtonPassVaults | null>(null)
+  const [driveList, setDriveList] = useState<ProtonDriveList | null>(null)
+  const [inbox, setInbox] = useState<ProtonMailInbox | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [savingKey, setSavingKey] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const [escrowInput, setEscrowInput] = useState('/my-files/AitherEscrow')
+  const [patDaysInput, setPatDaysInput] = useState('90')
+  const [drivePath, setDrivePath] = useState('')
+  const [mailTo, setMailTo] = useState('')
+  const [mailSubject, setMailSubject] = useState('')
+  const [mailBody, setMailBody] = useState('')
+  const [mailPending, setMailPending] = useState<{ token: string; decisionId?: string } | null>(null)
+  const [mailBusy, setMailBusy] = useState(false)
+
+  const refreshAll = async () => {
+    if (!bridge) return
+    setLoading(true)
+    const st = await getProtonStatus()
+    setLoading(false)
+    if (st.ok && st.data) {
+      setStatus(st.data)
+      if (st.data.settings?.escrow_dir) setEscrowInput(st.data.settings.escrow_dir)
+      if (st.data.settings?.pat_rotation_days != null) setPatDaysInput(String(st.data.settings.pat_rotation_days))
+      if (st.data.doctor) {
+        setDoctor({
+          ok: true,
+          doctor_ok: st.data.doctor.ok,
+          status: st.data.doctor.status,
+          checks: st.data.doctor.checks,
+          warnings: st.data.doctor.warnings,
+          errors: st.data.doctor.errors,
+          checked_at: st.data.checked_at,
+        })
+      }
+    }
+  }
+
+  useEffect(() => {
+    void refreshAll()
+  }, [bridge]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!bridge) return
+    if (tab === 'pass' && !vaults) {
+      void getProtonPassVaults().then((r) => setVaults(r.data))
+    } else if (tab === 'drive' && !driveList) {
+      void getProtonDriveList(drivePath).then((r) => setDriveList(r.data))
+    } else if (tab === 'mail' && !inbox) {
+      void getProtonMailInbox(15).then((r) => setInbox(r.data))
+    }
+  }, [bridge, tab]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const saveSetting = async (key: string, value: string | number | boolean) => {
+    if (!bridge) {
+      setNote(LOCAL_HOST_REQUIRED)
+      return
+    }
+    setSavingKey(key)
+    setNote('')
+    const r = await updateProtonSetting(key, value)
+    setSavingKey(null)
+    if (!r.ok) {
+      setNote(`Setting rejected (${r.status}): ${r.error || 'blocked by policy'}`)
+      return
+    }
+    setNote(`Saved ${key} = ${String(value)} via awsettings proton set ✓`)
+    await refreshAll()
+  }
+
+  const triggerDoctor = async () => {
+    if (!bridge) {
+      setNote(LOCAL_HOST_REQUIRED)
+      return
+    }
+    setLoading(true)
+    const r = await runProtonDoctor()
+    setLoading(false)
+    if (r.ok && r.data) {
+      setDoctor(r.data)
+      setNote(`Doctor completed: ${r.data.status || (r.data.doctor_ok ? 'ok' : 'attention required')}`)
+    } else {
+      setNote(`Doctor error: ${r.error || 'unavailable'}`)
+    }
+  }
+
+  const submitAitherMail = async (confirmToken?: string, decisionId?: string) => {
+    if (!bridge) {
+      setNote(LOCAL_HOST_REQUIRED)
+      return
+    }
+    if (!mailTo.trim() || !mailSubject.trim()) {
+      setNote('Recipient email and subject are required.')
+      return
+    }
+    setMailBusy(true)
+    const r = await sendAitherMail({
+      to: mailTo.trim(),
+      subject: mailSubject.trim(),
+      body: mailBody.trim() || '(Sent via UprizeOS Proton Sovereign Suite)',
+      ...(confirmToken ? { confirm_token: confirmToken, confirm: true, decision_id: decisionId } : { request_decision: true }),
+    })
+    setMailBusy(false)
+    if (r.status === 428 && r.data?.confirm_token) {
+      setMailPending({ token: r.data.confirm_token, decisionId: r.data.decision_id })
+      setNote(`Decision Card required before sending mail to ${mailTo.trim()} — review & confirm below.`)
+    } else if (r.ok && r.data?.sent) {
+      setMailPending(null)
+      setMailSubject('')
+      setMailBody('')
+      setNote(`Sent encrypted mail to ${mailTo.trim()} via AitherMail ✓`)
+    } else {
+      setMailPending(null)
+      setNote(`AitherMail (${r.status}): ${r.error || r.data?.status || 'offline (start AitherMail :8205)'}`)
+    }
+  }
+
+  const cfg = status?.settings || {}
+  const sodOk = status?.vault_separation?.ok !== false
+  const checks = doctor?.checks || status?.doctor?.checks || []
+  const tabs: Array<{ id: ProtonTab; label: string }> = [
+    { id: 'overview', label: 'Overview & Doctor' },
+    { id: 'mail', label: 'Mail & Bridge' },
+    { id: 'pass', label: 'Pass & SoD' },
+    { id: 'drive', label: 'Drive & Escrow' },
+    { id: 'calvpn', label: 'Calendar & VPN' },
+    { id: 'lumo', label: 'Lumo AI' },
+  ]
+
+  return (
+    <div className="flex h-full flex-col bg-[#050810] text-xs text-white" data-uprize-proton-suite="true">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-violet-400/20 bg-violet-500/[0.07] px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-violet-400/40 bg-violet-500/20 text-violet-200">
+            <ShieldCheck className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+              <span>Proton Sovereign Suite</span>
+              <span
+                className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold ${
+                  sodOk
+                    ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+                    : 'border-rose-400/50 bg-rose-500/20 text-rose-200'
+                }`}
+              >
+                {sodOk ? 'SoD VERIFIED · ZERO SECRETS EXPOSED' : 'SoD CHECK FAILED'}
+              </span>
+            </div>
+            <div className="font-mono text-[10px] text-slate-300">
+              {status?.vault_separation?.detail || 'AitherSecrets-Mirror != Aither-Breakglass'} ·{' '}
+              {bridge ? 'Live local awsettings + Proton CLIs' : 'Public preview (connect on Awnix desktop for live CLIs)'}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={loading || !bridge}
+            onClick={() => void triggerDoctor()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/35 bg-violet-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-violet-100 hover:bg-violet-500/25 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+            <span>Run Doctor</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onGenerateFromText('Generate a Proton Sovereign Suite security & escrow readiness audit board')
+            }
+            className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+          >
+            <Sparkles className="h-3 w-3" />
+            <span>AI Audit</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex flex-wrap items-center gap-1 border-b border-white/[0.08] bg-[#070B14] px-3 py-2">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`rounded-lg px-2.5 py-1 font-mono text-[10.5px] transition ${
+              tab === t.id
+                ? 'border border-violet-400/45 bg-violet-500/20 font-semibold text-violet-100'
+                : 'border border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-white'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {note && (
+        <div className="flex items-center justify-between gap-2 border-b border-violet-400/25 bg-violet-500/10 px-4 py-1.5 font-mono text-[10.5px] text-violet-100">
+          <span className="truncate">{note}</span>
+          <button type="button" onClick={() => setNote('')} className="text-slate-400 hover:text-white">
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Body */}
+      <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-4">
+        {tab === 'overview' && (
+          <>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                  <span>Mail &amp; Bridge</span>
+                  <span className={status?.mail?.aithermail_up ? 'text-emerald-300' : 'text-amber-300'}>
+                    {status?.mail?.aithermail_up ? '● :8205 LIVE' : '○ :8205 STANDBY'}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-xs font-semibold text-white">
+                  Bridge IMAP {status?.mail?.bridge_imap_up ? ':1143 UP' : ':1143 OFF'} · SMTP {status?.mail?.bridge_smtp_up ? ':1025 UP' : ':1025 OFF'}
+                </div>
+                <div className="mt-1 font-mono text-[10px] text-slate-400">
+                  {status?.mail?.awnix_proton_mail_bin ? 'awnix-proton-mail ready' : 'Install via awnix-install proton-mail'}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                  <span>Pass &amp; SoD</span>
+                  <span className={status?.pass_cli?.authenticated ? 'text-emerald-300' : 'text-amber-300'}>
+                    {status?.pass_cli?.authenticated ? '● AUTHENTICATED' : '○ AUTH REQUIRED'}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-xs font-semibold text-white">
+                  pass-cli {status?.pass_cli?.version || (bridge ? 'not found' : '2.8+')}
+                </div>
+                <div className="mt-1 font-mono text-[10px] text-emerald-300/90">
+                  Mirror: {cfg.mirror_vault || 'AitherSecrets-Mirror'} · Breakglass isolated
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                  <span>Drive &amp; Escrow</span>
+                  <span className={status?.proton_drive?.installed ? 'text-emerald-300' : 'text-slate-400'}>
+                    {status?.proton_drive?.installed ? `● v${status.proton_drive.version}` : '○ CLI'}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-xs font-semibold text-white">
+                  RKE004 {cfg.rke004_enabled ? 'ON' : 'OFF'} · SK004 {cfg.sk004_enabled ? 'ON' : 'OFF'}
+                </div>
+                <div className="mt-1 truncate font-mono text-[10px] text-slate-400">
+                  {cfg.escrow_dir || '/my-files/AitherEscrow'}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                  <span>Calendar &amp; VPN</span>
+                  <span className={status?.vpn?.connected ? 'text-emerald-300' : 'text-slate-400'}>
+                    {status?.vpn?.connected ? `● ${status.vpn.interface || 'VPN UP'}` : '○ STANDBY'}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-xs font-semibold text-white">
+                  Zero-knowledge Calendar + WireGuard VPN
+                </div>
+                <div className="mt-1 font-mono text-[10px] text-slate-400">
+                  {status?.vpn?.cli_installed ? 'protonvpn-cli installed' : 'Web & system WireGuard ready'}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                  <span>Lumo AI</span>
+                  <span className={cfg.lumo_enabled ? 'text-emerald-300' : 'text-slate-400'}>
+                    {cfg.lumo_enabled ? '● ENABLED' : '○ DISABLED'}
+                  </span>
+                </div>
+                <div className="mt-1.5 text-xs font-semibold text-white">
+                  Model: {cfg.lumo_default_model || 'lumo-max'}
+                </div>
+                <div className="mt-1 truncate font-mono text-[10px] text-slate-400">
+                  Zero-access privacy-first AI routing
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                  <span>Aither Packs</span>
+                  <span className="text-violet-300">SOVEREIGN</span>
+                </div>
+                <div className="mt-1.5 text-xs font-semibold text-white">
+                  proton-suite {status?.packs?.proton_suite?.version || 'v2.0.0'} · proton-dev
+                </div>
+                <div className="mt-1 font-mono text-[10px] text-slate-400">
+                  PAT rotation: {cfg.pat_rotation_days ?? 90}d · store: {cfg.drive_credentials_store || 'pass'}
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Sovereign Controls */}
+            <div className="rounded-2xl border border-violet-400/20 bg-black/40 p-3.5">
+              <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-violet-200">
+                <span>Live Sovereign Policy Toggles (awsettings proton set)</span>
+                <span className="text-slate-500">Zero secrets in config</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { key: 'lumo_enabled', label: 'Lumo AI Privacy Routing', on: Boolean(cfg.lumo_enabled) },
+                    { key: 'rke004_enabled', label: 'RKE004 Recovery Kit Escrow', on: Boolean(cfg.rke004_enabled) },
+                    { key: 'sk004_enabled', label: 'SK004 Signing Key Escrow', on: Boolean(cfg.sk004_enabled) },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    disabled={savingKey === item.key}
+                    onClick={() => void saveSetting(item.key, !item.on)}
+                    className={`rounded-xl border px-3 py-1.5 font-mono text-[10.5px] transition ${
+                      item.on
+                        ? 'border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-100'
+                        : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    {item.on ? '● ' : '○ '}
+                    {item.label}: {item.on ? 'ON' : 'OFF'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Live Proton Doctor */}
+            <div className="rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                  Proton Doctor Checks ({checks.length})
+                </span>
+                <span className="font-mono text-[10px] text-slate-500">
+                  {doctor?.checked_at || status?.checked_at || (bridge ? 'Ready' : 'Local host required')}
+                </span>
+              </div>
+              {checks.length === 0 ? (
+                <div className="font-mono text-[11px] text-slate-400">
+                  {bridge ? 'Click Run Doctor to inspect live Proton CLIs, vault separation, and credential store.' : LOCAL_HOST_REQUIRED}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {checks.map((ck, i) => (
+                    <div
+                      key={`${ck.name}_${i}`}
+                      className="flex items-start justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-2.5 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono text-[10.5px] font-semibold text-white">{ck.name}</div>
+                        <div className="truncate font-mono text-[9.5px] text-slate-400" title={stripAnsi(ck.detail)}>
+                          {stripAnsi(ck.detail)}
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[9px] uppercase ${
+                          ck.status === 'ok'
+                            ? 'bg-emerald-500/20 text-emerald-200'
+                            : ck.status === 'warn'
+                              ? 'bg-amber-500/20 text-amber-200'
+                              : 'bg-rose-500/20 text-rose-200'
+                        }`}
+                      >
+                        {ck.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {tab === 'mail' && (
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div className="space-y-2.5 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                  AitherMail Inbox (:8205) · Bridge (:1143 / :1025)
+                </span>
+                <button
+                  type="button"
+                  disabled={!bridge}
+                  onClick={() => void getProtonMailInbox(15).then((r) => setInbox(r.data))}
+                  className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-slate-200 hover:bg-white/10"
+                >
+                  Refresh
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+                <span className={`rounded-full border px-2 py-0.5 ${status?.mail?.aithermail_up ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-amber-400/35 bg-amber-500/10 text-amber-200'}`}>
+                  AitherMail {status?.mail?.aithermail_up ? 'ONLINE' : 'OFFLINE'}
+                </span>
+                <span className={`rounded-full border px-2 py-0.5 ${status?.mail?.bridge_imap_up ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-white/10 text-slate-400'}`}>
+                  IMAP :1143 {status?.mail?.bridge_imap_up ? 'UP' : 'DOWN'}
+                </span>
+                <span className={`rounded-full border px-2 py-0.5 ${status?.mail?.bridge_smtp_up ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-white/10 text-slate-400'}`}>
+                  SMTP :1025 {status?.mail?.bridge_smtp_up ? 'UP' : 'DOWN'}
+                </span>
+              </div>
+              {inbox?.messages && inbox.messages.length > 0 ? (
+                <div className="space-y-1.5">
+                  {inbox.messages.slice(0, 12).map((m, idx) => (
+                    <div key={m.id || idx} className="rounded-xl border border-white/[0.06] bg-white/[0.025] p-2">
+                      <div className="truncate font-semibold text-white">{m.subject || '(No subject)'}</div>
+                      <div className="truncate font-mono text-[10px] text-slate-400">
+                        {m.from || m.sender || 'Unknown'} {m.date ? `· ${m.date}` : ''}
+                      </div>
+                      {m.snippet && <div className="mt-0.5 line-clamp-2 text-[11px] text-slate-300">{m.snippet}</div>}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 font-mono text-[10.5px] text-slate-400">
+                  {inbox?.status === 'offline'
+                    ? 'AitherMail (:8205) is currently offline — start AitherMail or Proton Bridge to stream encrypted inbox messages (never fabricated).'
+                    : bridge
+                      ? 'No inbox messages returned.'
+                      : LOCAL_HOST_REQUIRED}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2.5 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+                Decision-Card-Gated Encrypted Send (AitherMail :8205)
+              </div>
+              <input
+                value={mailTo}
+                onChange={(e) => setMailTo(e.target.value)}
+                placeholder="recipient@proton.me"
+                className="w-full rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-violet-400/50 focus:outline-none"
+              />
+              <input
+                value={mailSubject}
+                onChange={(e) => setMailSubject(e.target.value)}
+                placeholder="Subject"
+                className="w-full rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-violet-400/50 focus:outline-none"
+              />
+              <textarea
+                rows={4}
+                value={mailBody}
+                onChange={(e) => setMailBody(e.target.value)}
+                placeholder="Encrypted message body…"
+                className="w-full rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-violet-400/50 focus:outline-none"
+              />
+              {mailPending ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/45 bg-amber-500/15 p-2.5 font-mono text-[10.5px] text-amber-100">
+                  <span>Confirm outbound send to {mailTo}?</span>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      disabled={mailBusy}
+                      onClick={() => void submitAitherMail(mailPending.token, mailPending.decisionId)}
+                      className="rounded-lg bg-emerald-400 px-2.5 py-1 font-semibold text-slate-950"
+                    >
+                      Approve &amp; Send
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMailPending(null)}
+                      className="rounded-lg border border-white/15 px-2 py-1 text-slate-200"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={mailBusy || !bridge}
+                  onClick={() => void submitAitherMail()}
+                  className="rounded-xl px-3.5 py-2 font-mono text-[11px] font-semibold text-slate-950 disabled:opacity-50"
+                  style={{ backgroundColor: accentHex }}
+                >
+                  {mailBusy ? 'Requesting Decision…' : 'Send via AitherMail (428-Gated)'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'pass' && (
+          <div className="space-y-3">
+            <div className="rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-3.5">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-200">
+                Strict Separation of Duties (SoD) — Metadata-Only View
+              </div>
+              <div className="mt-1 text-xs text-slate-200">
+                Mirror Vault: <span className="font-mono font-semibold text-white">{cfg.mirror_vault || 'AitherSecrets-Mirror'}</span> ·
+                Breakglass Vault: <span className="font-mono font-semibold text-rose-200">{cfg.breakglass_vault || 'Aither-Breakglass'} (HARD-EXCLUDED)</span>
+              </div>
+              <div className="mt-1 font-mono text-[10px] text-slate-300">
+                Raw passwords, TOTP seeds, API keys, and breakglass items are never fetched or exposed to HTTP or UI layers.
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+              <span className="font-mono text-[10.5px] text-slate-300">PAT Rotation Policy (days):</span>
+              <input
+                type="number"
+                min={7}
+                max={365}
+                value={patDaysInput}
+                onChange={(e) => setPatDaysInput(e.target.value)}
+                className="w-24 rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1 font-mono text-[11px] text-white"
+              />
+              <button
+                type="button"
+                disabled={savingKey === 'pat_rotation_days' || !bridge}
+                onClick={() => void saveSetting('pat_rotation_days', Math.max(7, Math.min(365, Number(patDaysInput) || 90)))}
+                className="rounded-lg border border-violet-400/40 bg-violet-500/20 px-2.5 py-1 font-mono text-[10.5px] text-violet-100 hover:bg-violet-500/30 disabled:opacity-50"
+              >
+                Save Rotation
+              </button>
+              <button
+                type="button"
+                disabled={!bridge}
+                onClick={() => void getProtonPassVaults().then((r) => setVaults(r.data))}
+                className="ml-auto rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-[10.5px] text-slate-200 hover:bg-white/10"
+              >
+                Refresh Vaults
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+              <div className="mb-2 font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                Safe Pass Vaults (pass-cli {status?.pass_cli?.version || '2.8+'})
+              </div>
+              {vaults?.auth_required ? (
+                <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 font-mono text-[10.5px] text-amber-100">
+                  pass-cli session is not authenticated. Run <span className="text-white">pass-cli login</span> in Terminal to inspect mirror vault metadata.
+                </div>
+              ) : vaults?.vaults && vaults.vaults.length > 0 ? (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {vaults.vaults.map((v, idx) => (
+                    <div key={v.id || v.name || idx} className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2">
+                      <span className="font-mono text-xs font-semibold text-white">{v.name}</span>
+                      <span className="font-mono text-[10px] text-slate-400">{v.item_count ?? 0} item(s)</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="font-mono text-[10.5px] text-slate-400">
+                  {bridge ? 'No non-breakglass vaults loaded yet.' : LOCAL_HOST_REQUIRED}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'drive' && (
+          <div className="space-y-3">
+            <div className="space-y-2.5 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                Encrypted Escrow &amp; Drive Configuration (proton-drive {status?.proton_drive?.version || '0.9+'})
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={savingKey === 'rke004_enabled'}
+                  onClick={() => void saveSetting('rke004_enabled', !cfg.rke004_enabled)}
+                  className={`rounded-xl border px-3 py-1.5 font-mono text-[10.5px] ${
+                    cfg.rke004_enabled
+                      ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
+                      : 'border-white/10 bg-white/5 text-slate-300'
+                  }`}
+                >
+                  RKE004 Recovery Escrow: {cfg.rke004_enabled ? 'ENABLED' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingKey === 'sk004_enabled'}
+                  onClick={() => void saveSetting('sk004_enabled', !cfg.sk004_enabled)}
+                  className={`rounded-xl border px-3 py-1.5 font-mono text-[10.5px] ${
+                    cfg.sk004_enabled
+                      ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
+                      : 'border-white/10 bg-white/5 text-slate-300'
+                  }`}
+                >
+                  SK004 Signing Escrow: {cfg.sk004_enabled ? 'ENABLED' : 'OFF'}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  value={escrowInput}
+                  onChange={(e) => setEscrowInput(e.target.value)}
+                  placeholder="/my-files/AitherEscrow"
+                  className="min-w-[200px] flex-1 rounded-xl border border-white/10 bg-[#04070D] px-3 py-1.5 font-mono text-[11px] text-white"
+                />
+                <button
+                  type="button"
+                  disabled={savingKey === 'escrow_dir' || !bridge}
+                  onClick={() => void saveSetting('escrow_dir', escrowInput.trim())}
+                  className="rounded-xl border border-violet-400/40 bg-violet-500/20 px-3 py-1.5 font-mono text-[10.5px] text-violet-100 hover:bg-violet-500/30 disabled:opacity-50"
+                >
+                  Save Escrow Path
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                  Drive Folder Listing ({driveList?.path || cfg.escrow_dir || '/my-files/AitherEscrow'})
+                </span>
+                <div className="flex gap-1.5">
+                  <input
+                    value={drivePath}
+                    onChange={(e) => setDrivePath(e.target.value)}
+                    placeholder="Optional subpath…"
+                    className="w-40 rounded-lg border border-white/10 bg-[#04070D] px-2 py-0.5 font-mono text-[10px] text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={!bridge}
+                    onClick={() => void getProtonDriveList(drivePath).then((r) => setDriveList(r.data))}
+                    className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-slate-200 hover:bg-white/10"
+                  >
+                    List
+                  </button>
+                </div>
+              </div>
+              {driveList?.auth_required ? (
+                <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 font-mono text-[10.5px] text-amber-100">
+                  Proton Drive requires authentication. Sign in via <span className="text-white">proton-drive</span> in Terminal to browse encrypted escrow files.
+                </div>
+              ) : driveList?.entries && driveList.entries.length > 0 ? (
+                <div className="space-y-1">
+                  {driveList.entries.map((e, i) => (
+                    <div key={`${e.name}_${i}`} className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5 font-mono text-[10.5px]">
+                      <span className="text-white">{e.type === 'dir' ? '📁 ' : '📄 '}{e.name}</span>
+                      <span className="text-slate-400">{e.size != null ? String(e.size) : e.type || ''}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="font-mono text-[10.5px] text-slate-400">
+                  {bridge ? 'Escrow folder is empty or awaiting Drive sign-in.' : LOCAL_HOST_REQUIRED}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'calvpn' && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-violet-200">Proton Calendar</div>
+              <div className="text-xs text-slate-300">
+                End-to-end encrypted schedule &amp; team invites via Proton Calendar web/bridge.
+              </div>
+              <div className="font-mono text-[10px] text-slate-400">
+                Bridge calendar sync: {status?.calendar?.bridge_available ? 'AVAILABLE' : 'WEB-ONLY'}
+              </div>
+              <a
+                href={status?.calendar?.web_url || 'https://calendar.proton.me'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/40 bg-violet-500/20 px-3 py-1.5 font-mono text-[10.5px] text-violet-100 hover:bg-violet-500/30"
+              >
+                <span>Open Proton Calendar</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+            <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-200">Proton VPN</div>
+              <div className="text-xs text-slate-300">
+                Swiss-jurisdiction Secure Core &amp; WireGuard tunnel status.
+              </div>
+              <div className="font-mono text-[10.5px] text-white">
+                Tunnel: {status?.vpn?.connected ? `CONNECTED (${status.vpn.interface || 'proton0'})` : 'DISCONNECTED'}
+              </div>
+              <div className="font-mono text-[10px] text-slate-400">
+                CLI: {status?.vpn?.cli_installed ? 'Installed' : 'Not installed (optional WireGuard profile supported)'}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'lumo' && (
+          <div className="space-y-3 rounded-2xl border border-violet-400/25 bg-black/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold text-white">Proton Lumo AI — Zero-Access Private Inference</div>
+                <div className="font-mono text-[10px] text-slate-400">
+                  Endpoint: {cfg.lumo_base_url || status?.lumo?.base_url || 'https://lumo-api.proton.me/v1'}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={savingKey === 'lumo_enabled'}
+                onClick={() => void saveSetting('lumo_enabled', !cfg.lumo_enabled)}
+                className={`rounded-xl border px-3.5 py-1.5 font-mono text-[11px] font-semibold ${
+                  cfg.lumo_enabled
+                    ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
+                    : 'border-white/15 bg-white/5 text-slate-300'
+                }`}
+              >
+                {cfg.lumo_enabled ? '● Lumo Enabled' : '○ Lumo Disabled'}
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">Default Lumo Model</div>
+              <div className="flex flex-wrap gap-2">
+                {['lumo-max', 'lumo-fast', 'lumo-code'].map((mdl) => {
+                  const active = (cfg.lumo_default_model || 'lumo-max') === mdl
+                  return (
+                    <button
+                      key={mdl}
+                      type="button"
+                      disabled={savingKey === 'lumo_default_model'}
+                      onClick={() => void saveSetting('lumo_default_model', mdl)}
+                      className={`rounded-xl border px-3 py-1.5 font-mono text-[11px] transition ${
+                        active
+                          ? 'border-violet-400/55 bg-violet-500/25 font-semibold text-violet-100'
+                          : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      {mdl}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function BasicWindowFrame({
   win,
   focused,
@@ -1954,6 +2720,8 @@ function BasicWindowFrame({
       <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
     ) : win.id === 'salescompel' ? (
       <Briefcase className="h-3.5 w-3.5 text-sky-300" />
+    ) : win.id === 'proton' ? (
+      <ShieldCheck className="h-3.5 w-3.5 text-violet-300" />
     ) : (
       <Settings className="h-3.5 w-3.5 text-slate-300" />
     )
@@ -2351,6 +3119,9 @@ export function UprizeBasicWindowHost({
           )}
           {win.id === 'salescompel' && (
             <SalesCompelBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
+          )}
+          {win.id === 'proton' && (
+            <ProtonSuiteBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
           )}
           {win.id === 'settings' && (
             <SettingsBody

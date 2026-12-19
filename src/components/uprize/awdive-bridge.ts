@@ -20,9 +20,13 @@ export interface AwdiveLiveStatus {
   online: boolean
   active: boolean
   pausedTakeover: boolean
+  listening?: boolean
   mode: 'drive' | 'guide'
   step: number
   phase: string
+  state?: 'ready' | 'driving' | 'guiding' | 'listening' | 'paused' | 'offline'
+  goal?: string
+  statusText?: string
   osBrand: string
   uiShell: string
   layoutMode: string
@@ -36,9 +40,13 @@ export const OFFLINE_AWDIVE_STATUS: AwdiveLiveStatus = {
   online: false,
   active: false,
   pausedTakeover: false,
+  listening: false,
   mode: 'drive',
   step: 0,
   phase: 'offline',
+  state: 'offline',
+  goal: '',
+  statusText: 'Standby',
   osBrand: 'UprizeOS',
   uiShell: 'uprizeos',
   layoutMode: 'command',
@@ -69,13 +77,29 @@ export async function probeAwdiveStatus(
     const data = (await res.json()) as Record<string, unknown>
     if (!data || data.ok === false) return OFFLINE_AWDIVE_STATUS
     const rawMode = String(data.mode || 'drive').toLowerCase()
+    const active = Boolean(data.active)
+    const pausedTakeover = Boolean(data.paused_takeover)
+    const listening = Boolean(data.listening)
+    const derivedState: AwdiveLiveStatus['state'] = pausedTakeover
+      ? 'paused'
+      : active && rawMode === 'guide'
+        ? 'guiding'
+        : active
+          ? 'driving'
+          : listening
+            ? 'listening'
+            : 'ready'
     return {
       online: true,
-      active: Boolean(data.active),
-      pausedTakeover: Boolean(data.paused_takeover),
+      active,
+      pausedTakeover,
+      listening,
       mode: rawMode === 'guide' ? 'guide' : 'drive',
       step: Number(data.step || 0),
-      phase: String(data.phase || (data.active ? 'running' : 'idle')),
+      phase: String(data.phase || (active ? 'running' : 'idle')),
+      state: derivedState,
+      goal: String(data.goal || ''),
+      statusText: String(data.status_text || ''),
       osBrand: String(data.os_brand || data.kicker_brand || 'UprizeOS'),
       uiShell: String(data.ui_shell || 'uprizeos'),
       layoutMode: String(data.layout_mode || 'command'),
@@ -89,7 +113,7 @@ export async function probeAwdiveStatus(
 }
 
 export async function sendAwdiveAction(
-  action: 'toggle' | 'guide' | 'voice' | 'stop' | 'run' | 'privacy' | 'scope' | 'sync-theme',
+  action: 'drive' | 'toggle' | 'guide' | 'voice' | 'stop' | 'run' | 'privacy' | 'scope' | 'sync-theme',
   payload: Record<string, unknown> = {},
   baseUrl = DEFAULT_AWDIVE_BASE,
   opts?: { userInitiated?: boolean },

@@ -9,6 +9,26 @@
    browser mode 100% unchanged.
    ═══════════════════════════════════════════════════════════════════════════ */
 
+import { isLoopbackHostname } from '@/lib/local-node-optin'
+
+export interface NativeDriveState {
+  up?: boolean
+  state?: 'ready' | 'driving' | 'guiding' | 'listening' | 'paused' | 'offline' | string
+  active?: boolean
+  mode?: 'drive' | 'guide' | 'background' | string
+  step?: number
+  goal?: string
+  port?: number
+  listening?: boolean
+  paused?: boolean
+  paused_takeover?: boolean
+  hud_visible?: boolean
+  ui_shell?: string
+  os_brand?: string
+  accent?: string
+  status_text?: string
+}
+
 export interface NativeOsState {
   workspaces?: Array<{
     id: number
@@ -26,6 +46,7 @@ export interface NativeOsState {
   activeApp?: string
   a2uiCount?: number
   services?: Record<string, boolean>
+  drive?: NativeDriveState
 }
 
 interface UprizeNativeBridge {
@@ -92,5 +113,82 @@ export function subscribeNativeOsState(cb: (state: NativeOsState) => void): () =
   window.addEventListener('uprize:os-state', handler)
   return () => {
     window.removeEventListener('uprize:os-state', handler)
+  }
+}
+
+export type ProgressionStageId = 'hearth' | 'aitheros' | 'uprizeos' | 'zen'
+
+/** Switch desktop progression stage (Home ↔ Pro ↔ Spatial ↔ Zen) via loopback /api/stage or native bridge. */
+export async function switchNativeStage(
+  stage: ProgressionStageId,
+): Promise<{ ok: boolean; via?: 'http' | 'native'; error?: string }> {
+  if (typeof window !== 'undefined' && isLoopbackHostname()) {
+    try {
+      const res = await fetch('/api/stage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stage }),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(2500),
+      })
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+      if (res.ok && data.ok !== false) {
+        return { ok: true, via: 'http' }
+      }
+    } catch {
+      /* fall through to WebKit native bridge */
+    }
+  }
+  if (invokeNativeSpatial('shell.switch', { target: stage })) {
+    return { ok: true, via: 'native' }
+  }
+  return { ok: false, error: 'Stage switching requires local AitherOS desktop host' }
+}
+
+/** Dispatch Drive / Guide / Voice / Stop / Toggle via loopback /api/drive or native bridge. */
+export async function postLocalDriveAction(
+  action: 'drive' | 'guide' | 'voice' | 'toggle' | 'stop' | 'status',
+  prompt?: string,
+): Promise<{ ok: boolean; via?: 'http' | 'native'; data?: Record<string, unknown>; error?: string }> {
+  const cleanPrompt = typeof prompt === 'string' ? prompt.trim() : ''
+  if (typeof window !== 'undefined' && isLoopbackHostname()) {
+    try {
+      const payload: Record<string, unknown> = cleanPrompt ? { action, prompt: cleanPrompt } : { action }
+      const res = await fetch('/api/drive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(3500),
+      })
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+      if (res.ok && data.ok !== false) {
+        return { ok: true, via: 'http', data }
+      }
+      return { ok: false, via: 'http', data, error: String(data.error || `HTTP ${res.status}`) }
+    } catch {
+      /* fall through to WebKit native bridge */
+    }
+  }
+  if (action !== 'status' && invokeNativeSpatial(`awdive.${action}`, cleanPrompt ? { prompt: cleanPrompt } : {})) {
+    return { ok: true, via: 'native' }
+  }
+  return { ok: false, error: 'Local Drive endpoint unavailable' }
+}
+
+/** Fetch live telemetry (including drive status) from same-origin loopback /api/telemetry. */
+export async function fetchLocalTelemetry(): Promise<{ ok?: boolean; drive?: NativeDriveState } | null> {
+  if (typeof window === 'undefined' || !isLoopbackHostname()) return null
+  try {
+    const res = await fetch('/api/telemetry', {
+      method: 'GET',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(1500),
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as { ok?: boolean; drive?: NativeDriveState }
+    return data && typeof data === 'object' ? data : null
+  } catch {
+    return null
   }
 }

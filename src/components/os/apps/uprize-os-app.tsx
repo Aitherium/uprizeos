@@ -27,7 +27,6 @@ import {
   Layers,
   Loader2,
   Mic,
-  MicOff,
   Rocket,
   Sparkles,
   Users,
@@ -69,11 +68,16 @@ import {
   type AwdiveLiveStatus,
 } from '../../uprize/awdive-bridge'
 import {
+  fetchLocalTelemetry,
   invokeNativeSpatial,
   isNativeSpatialDesktop,
+  postLocalDriveAction,
   subscribeNativeOsState,
   subscribeNativeScene,
+  switchNativeStage,
+  type NativeDriveState,
   type NativeOsState,
+  type ProgressionStageId,
 } from '../../uprize/native-bridge'
 import {
   SpatialRolodex,
@@ -349,6 +353,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   // Voice + Command Capsule + Tasks
   const [promptInput, setPromptInput] = useState('')
+  const [composerMode, setComposerMode] = useState<'spatial' | 'drive' | 'guide'>('spatial')
+  const [stageSwitching, setStageSwitching] = useState<ProgressionStageId | null>(null)
+  const [driveWhisperNote, setDriveWhisperNote] = useState('')
+  const [isNativeHost, setIsNativeHost] = useState(false)
   const [taskInput, setTaskInput] = useState('')
   const [showTaskBar, setShowTaskBar] = useState(false)
   const [tasks, setTasks] = useState<ActivityTask[]>(() => readStoredTasks())
@@ -500,6 +508,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   // Subscribe to live native spatial desktop OS state (`uprize:os-state`)
   useEffect(() => {
+    setIsNativeHost(isNativeSpatialDesktop())
     return subscribeNativeOsState((state) => {
       setNativeOsState(state)
     })
@@ -1254,17 +1263,6 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       toggleRolodex,
       ttsEnabled,
     ],
-  )
-
-  const handlePromptSubmit = useCallback(
-    (e?: React.FormEvent) => {
-      if (e) e.preventDefault()
-      const q = promptInput.trim()
-      if (!q) return
-      setPromptInput('')
-      executeUtterance(q, 'keyboard')
-    },
-    [executeUtterance, promptInput],
   )
 
   const handleAddTask = useCallback(
@@ -2032,10 +2030,69 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   const localNodeOptIn = useLocalNodeOptIn()
   const [awdiveStatus, setAwdiveStatus] = useState<AwdiveLiveStatus>(OFFLINE_AWDIVE_STATUS)
+
+  const applyNativeDriveTelemetry = useCallback((d?: NativeDriveState | null) => {
+    if (!d || typeof d !== 'object') return
+    const up = Boolean(d.up)
+    if (!up) {
+      setAwdiveStatus((prev) => ({
+        ...prev,
+        online: false,
+        active: false,
+        pausedTakeover: false,
+        listening: false,
+        state: 'offline',
+        statusText: String(d.status_text || 'Standby'),
+      }))
+      return
+    }
+    const rawState = String(d.state || '').toLowerCase()
+    const rawMode = String(d.mode || 'drive').toLowerCase()
+    const active = Boolean(d.active) || rawState === 'driving' || rawState === 'guiding'
+    const pausedTakeover = Boolean(d.paused || d.paused_takeover) || rawState === 'paused'
+    const listening = Boolean(d.listening) || rawState === 'listening'
+    const state: AwdiveLiveStatus['state'] = pausedTakeover
+      ? 'paused'
+      : active && (rawMode === 'guide' || rawState === 'guiding')
+        ? 'guiding'
+        : active
+          ? 'driving'
+          : listening
+            ? 'listening'
+            : 'ready'
+    setAwdiveStatus((prev) => ({
+      ...prev,
+      online: true,
+      active,
+      pausedTakeover,
+      listening,
+      mode: rawMode === 'guide' || rawState === 'guiding' ? 'guide' : 'drive',
+      step: Number(d.step || 0),
+      phase: rawState || (active ? 'running' : 'idle'),
+      state,
+      goal: String(d.goal || ''),
+      statusText: String(d.status_text || ''),
+      osBrand: String(d.os_brand || prev.osBrand || 'UprizeOS'),
+      uiShell: String(d.ui_shell || prev.uiShell || 'uprizeos'),
+    }))
+  }, [])
+
+  // Mirror live Drive status pushed from native LayerShell `uprize:os-state`
+  useEffect(() => {
+    if (nativeOsState?.drive) {
+      applyNativeDriveTelemetry(nativeOsState.drive)
+    }
+  }, [nativeOsState?.drive, applyNativeDriveTelemetry])
+
   const refreshAwdiveStatus = useCallback(async () => {
+    const tel = await fetchLocalTelemetry()
+    if (tel?.drive) {
+      applyNativeDriveTelemetry(tel.drive)
+      return
+    }
     const st = await probeAwdiveStatus(1200)
     setAwdiveStatus(st)
-  }, [])
+  }, [applyNativeDriveTelemetry])
 
   useEffect(() => {
     if (!localNodeOptIn) {
@@ -2045,41 +2102,159 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | null = null
     const poll = async () => {
-      const st = await probeAwdiveStatus(1100)
+      let nextMs = 6000
+      const tel = await fetchLocalTelemetry()
       if (cancelled) return
-      setAwdiveStatus(st)
-      timer = setTimeout(poll, st.online ? (st.active ? 2000 : 6000) : 25000)
+      if (tel?.drive) {
+        applyNativeDriveTelemetry(tel.drive)
+        const dState = String(tel.drive.state || '')
+        const isBusy =
+          Boolean(tel.drive.active) ||
+          Boolean(tel.drive.listening) ||
+          dState === 'driving' ||
+          dState === 'guiding' ||
+          dState === 'listening'
+        nextMs = tel.drive.up ? (isBusy ? 1800 : 5000) : 12000
+      } else {
+        const st = await probeAwdiveStatus(1100)
+        if (cancelled) return
+        setAwdiveStatus(st)
+        nextMs = st.online ? (st.active || st.listening ? 2000 : 6000) : 25000
+      }
+      timer = setTimeout(poll, nextMs)
     }
     void poll()
     return () => {
       cancelled = true
       if (timer) clearTimeout(timer)
     }
-  }, [localNodeOptIn])
+  }, [localNodeOptIn, applyNativeDriveTelemetry])
+
+  const dispatchDriveModeAction = useCallback(
+    async (action: 'drive' | 'guide' | 'voice' | 'toggle' | 'stop', prompt?: string) => {
+      const clean = (prompt || '').trim()
+      const localRes = await postLocalDriveAction(action, clean || undefined)
+      if (!localRes.ok) {
+        const mapped = action === 'drive' ? 'drive' : action
+        await sendAwdiveAction(
+          mapped,
+          clean ? { prompt: clean, goal: clean } : {},
+          undefined,
+          { userInitiated: true },
+        )
+      }
+      void refreshAwdiveStatus()
+    },
+    [refreshAwdiveStatus],
+  )
 
   const handleAwdiveToggle = useCallback(() => {
-    void sendAwdiveAction('toggle').then(() => refreshAwdiveStatus())
-  }, [refreshAwdiveStatus])
+    void dispatchDriveModeAction('toggle')
+  }, [dispatchDriveModeAction])
 
   const handleAwdiveGuide = useCallback((goal?: string) => {
-    void sendAwdiveAction('guide', goal ? { goal } : {}).then(() => refreshAwdiveStatus())
-  }, [refreshAwdiveStatus])
+    void dispatchDriveModeAction('guide', goal)
+  }, [dispatchDriveModeAction])
 
   const handleAwdiveVoice = useCallback(() => {
-    void sendAwdiveAction('voice').then(() => refreshAwdiveStatus())
-  }, [refreshAwdiveStatus])
+    setDriveWhisperNote('🎙 Listening for Drive voice command…')
+    pushDispatch('DRIVE', 'Voice barge-in toggled')
+    firePulse()
+    void dispatchDriveModeAction('voice')
+    setTimeout(() => setDriveWhisperNote(''), 4000)
+  }, [dispatchDriveModeAction, firePulse, pushDispatch])
 
   const handleAwdiveStop = useCallback(() => {
-    void sendAwdiveAction('stop').then(() => refreshAwdiveStatus())
-  }, [refreshAwdiveStatus])
+    setDriveWhisperNote('')
+    pushDispatch('DRIVE', 'Stopped active Drive session')
+    void dispatchDriveModeAction('stop')
+  }, [dispatchDriveModeAction, pushDispatch])
 
   const handleAwdiveRun = useCallback((goal: string, mode: 'drive' | 'guide' = 'drive') => {
-    void sendAwdiveAction(mode === 'guide' ? 'guide' : 'run', { goal, mode }).then(() => refreshAwdiveStatus())
-  }, [refreshAwdiveStatus])
+    const clean = goal.trim()
+    setDriveWhisperNote(
+      mode === 'guide'
+        ? clean
+          ? `◎ Guiding · ${clean}`
+          : '◎ Opening Guide on screen…'
+        : clean
+          ? `◎ Driving · ${clean}`
+          : '◎ Opening Drive HUD…',
+    )
+    pushDispatch(mode === 'guide' ? 'GUIDE' : 'DRIVE', clean || `Opened ${mode} HUD`)
+    firePulse()
+    void dispatchDriveModeAction(mode, clean || undefined)
+    setTimeout(() => setDriveWhisperNote(''), 4500)
+  }, [dispatchDriveModeAction, firePulse, pushDispatch])
+
+  const handlePromptSubmit = useCallback(
+    (e?: React.FormEvent) => {
+      if (e) e.preventDefault()
+      const q = promptInput.trim()
+      if (composerMode === 'drive' || composerMode === 'guide') {
+        setPromptInput('')
+        handleAwdiveRun(q, composerMode)
+        return
+      }
+      if (!q) return
+      setPromptInput('')
+      executeUtterance(q, 'keyboard')
+    },
+    [composerMode, executeUtterance, handleAwdiveRun, promptInput],
+  )
+
+  const composerPlaceholder =
+    composerMode === 'drive'
+      ? 'Tell Drive what to do on your screen...'
+      : composerMode === 'guide'
+        ? 'Ask Guide to walk you through anything...'
+        : "Speak (Alt+V) or type any app to generate live, or 'open terminal'..."
+
+  const handleSwitchStage = useCallback(
+    async (target: ProgressionStageId) => {
+      if (target === 'uprizeos') return
+      setStageSwitching(target)
+      pushDispatch(
+        'STAGE',
+        target === 'hearth'
+          ? 'Switching to ✿ Hearth (Home · Seed)'
+          : target === 'aitheros'
+            ? 'Switching to ◈ AitherOS (Pro · Expanded)'
+            : 'Switching to ✦ Zen Mode',
+      )
+      firePulse()
+      await switchNativeStage(target)
+      setTimeout(() => setStageSwitching(null), 1600)
+    },
+    [firePulse, pushDispatch],
+  )
 
   const handleAwdiveTogglePrivacy = useCallback(() => {
     void sendAwdiveAction('privacy', { toggle: true }).then(() => refreshAwdiveStatus())
   }, [refreshAwdiveStatus])
+
+  const driveBusy = Boolean(
+    awdiveStatus.active || awdiveStatus.listening || awdiveStatus.pausedTakeover,
+  )
+  const driveWhisperText = (() => {
+    if (awdiveStatus.pausedTakeover) {
+      return '⏸ Drive Paused (Mouse Takeover)'
+    }
+    if (awdiveStatus.active && awdiveStatus.mode === 'guide') {
+      const stepPart = awdiveStatus.step ? `Step ${awdiveStatus.step}` : 'Active'
+      const goalPart = awdiveStatus.goal ? ` · ${awdiveStatus.goal}` : ''
+      return `◎ Guiding · ${stepPart}${goalPart}`
+    }
+    if (awdiveStatus.active) {
+      const stepPart = awdiveStatus.step ? `Step ${awdiveStatus.step}` : 'Active'
+      const goalPart = awdiveStatus.goal ? ` · ${awdiveStatus.goal}` : ''
+      return `◎ Driving · ${stepPart}${goalPart}`
+    }
+    if (awdiveStatus.listening) {
+      return '🎙 Drive Listening · Speak your request…'
+    }
+    return driveWhisperNote
+  })()
 
   return (
     <div
@@ -2296,41 +2471,70 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 className="shrink-0 rounded-2xl border bg-[#06090F]/86 shadow-2xl backdrop-blur-2xl"
                 style={{ borderColor: voiceListening ? '#34D399' : `${ACCENT_HEX}55` }}
               >
-                <div className="flex items-center justify-between border-b border-white/[0.07] px-3 py-1.5 font-mono text-[10px]">
-                  <div className="flex items-center gap-1.5 truncate">
-                    {walked.depth > 0 && (
-                      <button
-                        type="button"
-                        onClick={popRing}
-                        className="flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300"
-                      >
-                        <ArrowLeft className="h-2.5 w-2.5" />
-                        <span>Back</span>
-                      </button>
-                    )}
-                    <Sparkles className="h-3 w-3 shrink-0" style={{ color: ACCENT_HEX }} />
-                    <span className="truncate font-semibold text-white">
-                      {walked.breadcrumb.map((b) => b.label.toUpperCase()).join(' › ')}
-                    </span>
+                <div className="flex items-center justify-between gap-1.5 border-b border-white/[0.07] px-2.5 py-1.5 font-mono text-[10px]">
+                  <div className="flex items-center gap-0.5 rounded-full border border-white/[0.09] bg-black/55 p-0.5">
+                    {(
+                      [
+                        { id: 'spatial', label: '✦ Spatial' },
+                        { id: 'drive', label: '◎ Drive' },
+                        { id: 'guide', label: '◎ Guide' },
+                      ] as const
+                    ).map((m) => {
+                      const isAct = composerMode === m.id
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setComposerMode(m.id)}
+                          className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
+                            isAct
+                              ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                              : 'border border-transparent text-slate-400 hover:text-slate-100'
+                          }`}
+                        >
+                          {m.id === 'drive' && (
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                awdiveStatus.online ? 'bg-emerald-400 shadow-[0_0_6px_#10b981]' : 'bg-slate-600'
+                              }`}
+                            />
+                          )}
+                          <span>{m.label}</span>
+                        </button>
+                      )
+                    })}
                   </div>
                   <button
                     type="button"
-                    onClick={triggerVoice}
-                    className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] ${
-                      voiceListening
+                    onClick={handleAwdiveVoice}
+                    title="Drive Voice barge-in (Ctrl+Alt+Space)"
+                    className={`flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] ${
+                      awdiveStatus.listening
                         ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100 animate-pulse'
                         : 'border-white/[0.14] bg-white/[0.05] text-slate-200'
                     }`}
                   >
-                    {voiceListening ? <Mic className="h-3 w-3" /> : <MicOff className="h-3 w-3" />}
-                    <span>{voiceListening ? 'Listening' : 'Voice'}</span>
+                    <Mic className="h-3 w-3" />
+                    <span>{awdiveStatus.listening ? 'Listening' : 'Voice'}</span>
                   </button>
                 </div>
+                {(driveBusy || driveWhisperText) && (
+                  <div className="flex items-center justify-between gap-2 border-b border-emerald-400/20 bg-emerald-500/[0.08] px-3 py-1 font-mono text-[10px] text-emerald-200">
+                    <span className="truncate">{driveWhisperText}</span>
+                    <button
+                      type="button"
+                      onClick={handleAwdiveStop}
+                      className="shrink-0 rounded-full border border-emerald-400/40 bg-black/50 px-2 py-0.5 text-[9px] font-semibold text-emerald-200 hover:border-rose-400/60 hover:text-rose-200"
+                    >
+                      Stop
+                    </button>
+                  </div>
+                )}
                 <form onSubmit={handlePromptSubmit} className="flex items-center gap-1.5 p-2">
                   <input
                     value={promptInput}
                     onChange={(e) => setPromptInput(e.target.value)}
-                    placeholder="Speak or describe any app to generate..."
+                    placeholder={composerPlaceholder}
                     className="flex-1 rounded-xl border border-white/[0.10] bg-black/50 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400/50 focus:outline-none"
                   />
                   <button
@@ -2339,7 +2543,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     className="flex items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-950 disabled:opacity-50"
                     style={{ backgroundColor: ACCENT_HEX }}
                   >
-                    <span>{generatingUi ? '...' : 'Go'}</span>
+                    <span>
+                      {generatingUi ? '...' : composerMode === 'drive' ? 'Drive' : composerMode === 'guide' ? 'Guide' : 'Go'}
+                    </span>
                     <CornerDownLeft className="h-3 w-3" />
                   </button>
                 </form>
@@ -2484,17 +2690,45 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 )
               })}
 
-            {/* Center Voice + Dynamic AI App Generator Capsule (Desktop) */}
+            {/* Center Voice + Drive + Dynamic AI App Generator Capsule (Desktop) */}
             <div
-              className="pointer-events-auto absolute top-1/2 z-20 hidden w-[min(390px,52vw)] -translate-x-1/2 -translate-y-1/2 md:block"
+              className="pointer-events-auto absolute top-1/2 z-20 hidden w-[min(488px,58vw)] -translate-x-1/2 -translate-y-1/2 md:block"
               style={{ left: shellMode === 'zen' ? '50%' : '46%' }}
             >
+              {/* Calm live Drive / Guide status whisper (hidden when idle) */}
+              {(driveBusy || driveWhisperText) && (
+                <div
+                  data-uprize-drive-whisper="true"
+                  role="status"
+                  aria-live="polite"
+                  className="mb-2 flex items-center justify-between gap-2 rounded-full border border-emerald-400/35 bg-[#060B0E]/92 px-3 py-1 font-mono text-[11px] text-emerald-200 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981] animate-pulse" />
+                    <span className="truncate">{driveWhisperText}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAwdiveStop}
+                    title="Stop Drive immediately (Esc×2)"
+                    className="shrink-0 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-100 transition hover:border-rose-400/60 hover:bg-rose-500/20 hover:text-rose-100"
+                  >
+                    Stop
+                  </button>
+                </div>
+              )}
+
               <div
-                className="rounded-2xl border bg-[#06090F]/80 shadow-2xl backdrop-blur-2xl"
-                style={{ borderColor: voiceListening ? '#34D399' : `${ACCENT_HEX}55` }}
+                className="rounded-2xl border bg-[#06090F]/86 shadow-2xl backdrop-blur-2xl"
+                style={{
+                  borderColor:
+                    voiceListening || awdiveStatus.listening || driveBusy
+                      ? '#34D399'
+                      : `${ACCENT_HEX}55`,
+                }}
               >
-                <div className="flex items-center justify-between border-b border-white/[0.07] px-3 py-1.5 font-mono text-[10px]">
-                  <div className="flex items-center gap-2 truncate">
+                <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] px-3 py-1.5 font-mono text-[10px]">
+                  <div className="flex min-w-0 items-center gap-1.5 truncate">
                     {walked.depth > 0 && (
                       <button
                         type="button"
@@ -2510,23 +2744,68 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     ) : (
                       <Sparkles className="h-3 w-3 shrink-0" style={{ color: ACCENT_HEX }} />
                     )}
-                    <span className="font-semibold text-white">
+                    <span className="truncate font-semibold text-white">
                       {walked.breadcrumb.map((b) => b.label.toUpperCase()).join(' › ')}
                     </span>
-                    <span className="hidden text-[9px] text-slate-500 sm:inline">· AI UI READY</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={triggerVoice}
-                    className={`flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[9px] transition ${
-                      voiceListening
-                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 animate-pulse'
-                        : 'border-white/[0.10] text-slate-300 hover:border-emerald-400/50 hover:text-white'
-                    }`}
+
+                  {/* Inline Spatial / Drive / Guide Mode Pill */}
+                  <div
+                    role="tablist"
+                    aria-label="Prompt mode"
+                    data-uprize-composer-modes="true"
+                    className="flex shrink-0 items-center gap-0.5 rounded-full border border-white/[0.09] bg-black/55 p-0.5"
                   >
-                    {voiceListening ? <Mic className="h-2.5 w-2.5" /> : <MicOff className="h-2.5 w-2.5" />}
-                    <span>{voiceListening ? 'LISTENING' : 'Alt+V'}</span>
-                  </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={composerMode === 'spatial'}
+                      onClick={() => setComposerMode('spatial')}
+                      title="Spatial — generate Dynamic AI Windows or run UprizeOS commands"
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
+                        composerMode === 'spatial'
+                          ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]'
+                          : 'border border-transparent text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      ✦ Spatial
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={composerMode === 'drive'}
+                      onClick={() => setComposerMode('drive')}
+                      title="Drive — let Aither handle tasks on your screen hands-free (Ctrl+Space)"
+                      className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
+                        composerMode === 'drive'
+                          ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]'
+                          : 'border border-transparent text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          awdiveStatus.online
+                            ? 'bg-emerald-400 shadow-[0_0_6px_#10b981]'
+                            : 'bg-slate-600'
+                        }`}
+                      />
+                      <span>◎ Drive</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={composerMode === 'guide'}
+                      onClick={() => setComposerMode('guide')}
+                      title="Guide — highlight and walk you through steps without moving your mouse (Ctrl+Shift+Space)"
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
+                        composerMode === 'guide'
+                          ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]'
+                          : 'border border-transparent text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      ◎ Guide
+                    </button>
+                  </div>
                 </div>
 
                 {(voiceTranscript || dispatches.length > 0) && (
@@ -2554,16 +2833,31 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     ref={promptRef}
                     value={promptInput}
                     onChange={(e) => setPromptInput(e.target.value)}
-                    placeholder="Speak (Alt+V) or type any app to generate live, or 'open terminal'..."
-                    className="flex-1 rounded-xl border border-white/[0.08] bg-black/45 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-white/25 focus:outline-none"
+                    placeholder={composerPlaceholder}
+                    className="flex-1 rounded-xl border border-white/[0.08] bg-black/45 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400/45 focus:outline-none"
                   />
+                  <button
+                    type="button"
+                    onClick={handleAwdiveVoice}
+                    title="Drive Voice barge-in (Ctrl+Alt+Space)"
+                    aria-label="Drive Voice"
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition ${
+                      awdiveStatus.listening
+                        ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.45)] animate-pulse'
+                        : 'border-white/[0.12] bg-black/50 text-slate-300 hover:border-emerald-400/50 hover:text-emerald-200'
+                    }`}
+                  >
+                    <Mic className="h-3.5 w-3.5" />
+                  </button>
                   <button
                     type="submit"
                     disabled={generatingUi}
-                    className="flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+                    className="flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
                     style={{ backgroundColor: ACCENT_HEX }}
                   >
-                    <span>{generatingUi ? '...' : 'Go'}</span>
+                    <span>
+                      {generatingUi ? '...' : composerMode === 'drive' ? 'Drive' : composerMode === 'guide' ? 'Guide' : 'Go'}
+                    </span>
                     <CornerDownLeft className="h-3 w-3" />
                   </button>
                 </form>
@@ -2894,6 +3188,52 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           <span>Setup</span>
         </button>
       </nav>
+
+      {/* Bottom-Left Symmetric Progression Pill: Home (Hearth) ↔ Pro (AitherOS) ↔ Spatial (UprizeOS) */}
+      <div
+        data-uprize-stage-pill="true"
+        role="group"
+        aria-label="Workspace progression: Home, Pro, Spatial"
+        className={`pointer-events-auto fixed left-5 z-30 hidden items-center gap-0.5 rounded-full border border-emerald-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex ${
+          isNativeHost ? 'bottom-4' : 'bottom-[74px]'
+        }`}
+      >
+        <button
+          type="button"
+          disabled={stageSwitching !== null}
+          onClick={() => void handleSwitchStage('hearth')}
+          title="Hearth — Home · Start with a seed"
+          className={`rounded-full px-3 py-1 font-medium transition ${
+            stageSwitching === 'hearth'
+              ? 'border border-amber-400/50 bg-amber-500/20 text-amber-200 animate-pulse'
+              : 'border border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-amber-200'
+          }`}
+        >
+          ✿ Hearth
+        </button>
+        <button
+          type="button"
+          disabled={stageSwitching !== null}
+          onClick={() => void handleSwitchStage('aitheros')}
+          title="AitherOS — Pro · Expanded Command"
+          className={`rounded-full px-3 py-1 font-medium transition ${
+            stageSwitching === 'aitheros'
+              ? 'border border-cyan-400/50 bg-cyan-500/20 text-cyan-200 animate-pulse'
+              : 'border border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-cyan-200'
+          }`}
+        >
+          ◈ AitherOS
+        </button>
+        <button
+          type="button"
+          aria-pressed="true"
+          onClick={() => void handleSwitchStage('uprizeos')}
+          title="UprizeOS — Spatial · 3D Workspace (Active)"
+          className="rounded-full border border-emerald-400/45 bg-emerald-500/18 px-3 py-1 font-semibold text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.22)]"
+        >
+          ▲ UprizeOS
+        </button>
+      </div>
 
       {/* Desktop Bottom OS Taskbar + Open Windows Tray + 2-Axis Adaptive Action Bar */}
       <div className="hidden md:block">

@@ -337,7 +337,7 @@ export function AitherBrainDrawer({
     <aside
       data-uprize-brain-drawer="true"
       aria-label="Aither Two-Tier Brain and Local Intelligence"
-      className="pointer-events-auto fixed bottom-[86px] right-3 top-[48px] z-[58] flex w-[min(510px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-emerald-400/25 bg-[#05080D]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.7)] backdrop-blur-2xl"
+      className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+26px)] right-3 top-[calc(var(--awnix-top-inset,34px)+10px)] z-[58] flex w-[min(510px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-emerald-400/25 bg-[#05080D]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.7)] backdrop-blur-2xl"
     >
       <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
         <div>

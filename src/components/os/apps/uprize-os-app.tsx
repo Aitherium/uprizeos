@@ -84,9 +84,10 @@ import {
   type SpatialRolodexDeckFilter,
 } from '../../uprize/spatial-rolodex'
 import { SpatialCopilotDrawer } from '../../uprize/spatial-copilot-drawer'
-import { ExtensionStoreDrawer } from '../../uprize/extension-store-drawer'
+import { ExtensionStoreDrawer, type StoreTab } from '../../uprize/extension-store-drawer'
 import { AitherBrainDrawer, type BrainDrawerTab } from '../../uprize/aither-cortana-brain-drawer'
 import { McpUiProjectorCard } from '../../a2ui/a2ui-block'
+import { isPlatformBridgeAvailable, listBackends, type BackendsSnapshot } from '../../uprize/platform-bridge'
 import {
   RadialQuickMenu,
   SuperAltChordHud,
@@ -287,6 +288,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [rolodexDeck, setRolodexDeck] = useState<SpatialRolodexDeckFilter>('favorites')
   const [copilotOpen, setCopilotOpen] = useState(false)
   const [extensionsOpen, setExtensionsOpen] = useState(false)
+  const [extensionsTab, setExtensionsTab] = useState<StoreTab>('packs')
+  const [backendSnap, setBackendSnap] = useState<BackendsSnapshot | null>(null)
   const [brainOpen, setBrainOpen] = useState(false)
   const [brainTab, setBrainTab] = useState<BrainDrawerTab>('memory')
   const [mcpUiOpen, setMcpUiOpen] = useState(false)
@@ -304,6 +307,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       }
     } catch {
       /* ignore */
+    }
+    if (isPlatformBridgeAvailable()) {
+      void listBackends(false).then((r) => {
+        if (r.ok && r.data) setBackendSnap(r.data)
+      })
     }
   }, [])
 
@@ -1128,7 +1136,25 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setRadialOpen(false)
         setEarthExpanded(false)
       } else if (k === 'extensions' || k === 'shop') {
+        setExtensionsTab('packs')
         setExtensionsOpen(true)
+        setMcpUiOpen(false)
+        setRolodexOpen(false)
+        setRadialOpen(false)
+        setEarthExpanded(false)
+      } else if (k === 'backends' || k === 'backend' || k === 'routing') {
+        setExtensionsTab('backends')
+        setExtensionsOpen(true)
+        setBrainOpen(false)
+        setMcpUiOpen(false)
+        setCopilotOpen(false)
+        setRolodexOpen(false)
+        setRadialOpen(false)
+        setEarthExpanded(false)
+      } else if (k === 'models') {
+        setExtensionsTab('models')
+        setExtensionsOpen(true)
+        setBrainOpen(false)
         setMcpUiOpen(false)
         setRolodexOpen(false)
         setRadialOpen(false)
@@ -2455,33 +2481,34 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         onAwdiveRefresh={() => { void refreshAwdiveStatus() }}
       />
 
-      {/* LAYER 1: DESKTOP WORKSPACE */}
-      <div className="absolute inset-x-0 bottom-[62px] top-[34px] overflow-hidden">
-        {/* 1A. Blazing 1M-Particle Living Swarm Wallpaper */}
-        <div
-          className={`absolute inset-0 transition-opacity duration-500 ${
-            workspace !== 2 ? 'opacity-100' : 'opacity-0 pointer-events-none'
-          }`}
-        >
-          <AetherParticleField
-            scene={sceneId}
-            particleCount={density}
-            accentHex={ACCENT_HEX}
-            secondaryHex={SECONDARY_HEX}
-            intensity={hasActiveWindow ? 0.38 : fieldOnly ? 1.18 : 1.0}
-            interactive={!hasActiveWindow}
-            hoverField={!hasActiveWindow}
-            dragMode="push"
-            pulseNonce={pulseNonce}
-            hubs={gpuHubs}
-            swarmActivity={voiceListening || generatingUi ? 0.96 : Math.min(1, 0.3 + compute.llmInFlight * 0.14)}
-            onStats={setGpuStats}
-          />
-        </div>
+      {/* LAYER 0: FULL-BLEED 1M-PARTICLE LIVING SWARM WALLPAPER (0..1920 x 0..1200, ZERO HOLES) */}
+      <div
+        data-uprize-fullbleed-canvas="true"
+        className={`pointer-events-auto absolute inset-0 z-0 transition-opacity duration-500 ${
+          workspace !== 2 ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+      >
+        <AetherParticleField
+          scene={sceneId}
+          particleCount={density}
+          accentHex={ACCENT_HEX}
+          secondaryHex={SECONDARY_HEX}
+          intensity={hasActiveWindow ? 0.38 : fieldOnly ? 1.18 : 1.0}
+          interactive={!hasActiveWindow}
+          hoverField={!hasActiveWindow}
+          dragMode="push"
+          pulseNonce={pulseNonce}
+          hubs={gpuHubs}
+          swarmActivity={voiceListening || generatingUi ? 0.96 : Math.min(1, 0.3 + compute.llmInFlight * 0.14)}
+          onStats={setGpuStats}
+        />
+      </div>
 
+      {/* LAYER 1: DESKTOP WORKSPACE (Safe-area inset clears native Waybar 0..32px & MMO Hotbar bottom 56px) */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-[var(--awnix-bottom-inset,60px)] top-[var(--awnix-top-inset,34px)] z-[4] overflow-hidden">
         {/* 1B. Live Agents Working Universe (Workspace 2) */}
         {workspace === 2 && (
-          <div className="absolute inset-0 z-[5]">
+          <div className="pointer-events-auto absolute inset-0 z-[5]">
             <AgentWorkBeadspace
               agentFilter={agentFilter}
               accentHex={ACCENT_HEX}
@@ -3239,8 +3266,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {/* Extensions & Shop Drawer (Alt+X) */}
       <ExtensionStoreDrawer
         open={extensionsOpen}
+        initialTab={extensionsTab}
         accentHex={ACCENT_HEX}
         onOpenChange={(next) => toggleExtensions(next)}
+        onBackendChanged={(snap) => setBackendSnap(snap)}
       />
 
       {/* Aither Two-Tier Personal ↔ Company Brain & Local Intelligence Hub (Alt+B) */}
@@ -3259,7 +3288,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {mcpUiOpen && (
         <div
           data-uprize-mcp-ui-panel="true"
-          className="pointer-events-auto fixed bottom-20 right-5 z-[48] w-[min(460px,92vw)]"
+          className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+58px)] right-5 z-[48] w-[min(460px,92vw)]"
         >
           <div className="relative">
             <button
@@ -3369,9 +3398,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         data-uprize-stage-pill="true"
         role="group"
         aria-label="Workspace progression: Home, Pro, Spatial"
-        className={`pointer-events-auto fixed left-5 z-30 hidden items-center gap-0.5 rounded-full border border-emerald-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex ${
-          isNativeHost ? 'bottom-4' : 'bottom-[74px]'
-        }`}
+        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] left-5 z-30 hidden items-center gap-0.5 rounded-full border border-emerald-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
       >
         <button
           type="button"
@@ -3415,17 +3442,43 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         data-uprize-platform-pill="true"
         role="group"
         aria-label="UprizeOS Extensions, Brain and Enterprise CRM"
-        className={`pointer-events-auto fixed right-5 z-30 hidden items-center gap-0.5 rounded-full border border-emerald-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex ${
-          isNativeHost ? 'bottom-4' : 'bottom-[74px]'
-        }`}
+        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] right-5 z-30 hidden items-center gap-0.5 rounded-full border border-emerald-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
       >
         <button
           type="button"
-          aria-pressed={extensionsOpen}
-          onClick={() => toggleExtensions()}
+          aria-pressed={extensionsOpen && extensionsTab === 'backends'}
+          onClick={() => {
+            setExtensionsTab('backends')
+            toggleExtensions(true)
+          }}
+          title="AI Backends & Routing Mode — Local ($0), Hybrid Fusion & Cloud/BYOK"
+          data-uprize-backend-pill="true"
+          className={`rounded-full px-3 py-1 font-mono text-[11px] font-medium transition ${
+            extensionsOpen && extensionsTab === 'backends'
+              ? 'border border-emerald-400/55 bg-emerald-500/20 font-semibold text-emerald-200'
+              : backendSnap?.routing_mode === 'cloud_primary'
+                ? 'border border-sky-400/35 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20'
+                : backendSnap?.routing_mode === 'hybrid_fusion'
+                  ? 'border border-violet-400/35 bg-violet-500/10 text-violet-200 hover:bg-violet-500/20'
+                  : 'border border-emerald-400/25 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
+          }`}
+        >
+          {backendSnap?.routing_mode === 'cloud_primary'
+            ? '☁ Cloud'
+            : backendSnap?.routing_mode === 'hybrid_fusion'
+              ? '⇄ Hybrid'
+              : '⚡ Local $0'}
+        </button>
+        <button
+          type="button"
+          aria-pressed={extensionsOpen && extensionsTab !== 'backends'}
+          onClick={() => {
+            setExtensionsTab('packs')
+            toggleExtensions()
+          }}
           title="Extensions, Packs, Skills & Hardware Models (Alt+X)"
           className={`rounded-full px-3 py-1 font-medium transition ${
-            extensionsOpen
+            extensionsOpen && extensionsTab !== 'backends'
               ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
               : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-emerald-200'
           }`}

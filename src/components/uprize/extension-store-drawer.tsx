@@ -1,32 +1,60 @@
 'use client'
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   EXTENSIONS & SHOP DRAWER — Dark Glass emerald (Apache-2.0)
+   EXTENSIONS, MODELS & BACKENDS DRAWER — Dark Glass emerald (Apache-2.0)
 
-   Packs · Skills · Agents · Shop · Hardware Models, backed by the same-origin
-   local desktop bridge (`/api/extensions`, `/api/posture`). On public static
-   hosts it renders an honest "local desktop required" state — no localhost
-   probing, no fabricated catalog.
+   Packs · Skills · Agents · Shop · Hardware Models · Backends, backed by the
+   same-origin local desktop bridge (`/api/extensions`, `/api/posture`,
+   `/api/backends`). On public static hosts it renders an honest "local desktop
+   required" state — no localhost probing, no fabricated catalog, and zero
+   secrets ever stored in browser localStorage.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Bot, Cpu, Loader2, Package, RefreshCw, Search, ShoppingBag, Sparkles, Wand2, X, Zap } from 'lucide-react'
+import {
+  Bot,
+  Cloud,
+  Cpu,
+  KeyRound,
+  Loader2,
+  Package,
+  Plus,
+  RefreshCw,
+  Search,
+  Server,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+  Trash2,
+  Wand2,
+  X,
+  Zap,
+} from 'lucide-react'
 import {
   applyPosture,
+  configureBackend,
+  deleteCustomBackend,
   getPosturePlan,
   isPlatformBridgeAvailable,
+  listBackends,
   listExtensions,
   LOCAL_HOST_REQUIRED,
+  probeBackend,
   runExtensionAction,
+  switchBackend,
+  type BackendEntry,
+  type BackendsSnapshot,
   type ExtensionAction,
   type ExtensionItem,
   type ExtensionKind,
+  type FusionPreset,
   type PosturePlan,
+  type RoutingMode,
 } from './platform-bridge'
 
-export const EXTENSION_STORE_DRAWER_MARKER = 'uprize-extension-store-drawer-v1'
+export const EXTENSION_STORE_DRAWER_MARKER = 'uprize-extension-store-drawer-v2'
 
-type StoreTab = Exclude<ExtensionKind, 'all'> | 'models'
+export type StoreTab = Exclude<ExtensionKind, 'all'> | 'models' | 'backends'
 
 const TABS: readonly { id: StoreTab; label: string; icon: typeof Package }[] = [
   { id: 'packs', label: 'Packs', icon: Package },
@@ -34,7 +62,17 @@ const TABS: readonly { id: StoreTab; label: string; icon: typeof Package }[] = [
   { id: 'agents', label: 'Agents', icon: Bot },
   { id: 'shop', label: 'Shop', icon: ShoppingBag },
   { id: 'models', label: 'Hardware Models', icon: Cpu },
+  { id: 'backends', label: 'Backends', icon: Server },
 ]
+
+const ROUTING_MODES: readonly { id: RoutingMode; label: string; sub: string }[] = [
+  { id: 'local_only', label: 'Local Only ($0)', sub: 'AITHER_OFFLINE=1' },
+  { id: 'local_first', label: 'Local First', sub: 'Local → Cloud fallback' },
+  { id: 'hybrid_fusion', label: 'Hybrid Fusion', sub: 'Local + Cloud mix' },
+  { id: 'cloud_primary', label: 'Cloud Primary', sub: 'BYOK / Cloud lead' },
+]
+
+const FUSION_PRESETS: readonly FusionPreset[] = ['sovereign', 'balanced', 'max']
 
 const ACTION_ORDER: readonly ExtensionAction[] = ['install', 'enable', 'disable', 'update', 'remove']
 const ALLOWED_ACTIONS: Record<Exclude<ExtensionKind, 'all'>, readonly ExtensionAction[]> = {
@@ -49,6 +87,7 @@ export interface ExtensionStoreDrawerProps {
   accentHex: string
   onOpenChange: (open: boolean) => void
   initialTab?: StoreTab
+  onBackendChanged?: (snap: BackendsSnapshot) => void
 }
 
 function statusTone(status?: string): string {
@@ -68,7 +107,18 @@ function itemActions(kind: Exclude<ExtensionKind, 'all'>, item: ExtensionItem): 
   return ACTION_ORDER.filter((a) => allowed.includes(a) && offered.includes(a))
 }
 
-export function ExtensionStoreDrawer({ open, accentHex, onOpenChange, initialTab = 'packs' }: ExtensionStoreDrawerProps) {
+function isLocalKind(b: BackendEntry): boolean {
+  const k = String(b.kind || b.category || '').toLowerCase()
+  return k === 'local' || k === 'mesh' || k === 'lan'
+}
+
+export function ExtensionStoreDrawer({
+  open,
+  accentHex,
+  onOpenChange,
+  initialTab = 'packs',
+  onBackendChanged,
+}: ExtensionStoreDrawerProps) {
   const [tab, setTab] = useState<StoreTab>(initialTab)
   const [query, setQuery] = useState('')
   const [items, setItems] = useState<ExtensionItem[]>([])
@@ -77,9 +127,25 @@ export function ExtensionStoreDrawer({ open, accentHex, onOpenChange, initialTab
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [plan, setPlan] = useState<PosturePlan | null>(null)
+  const [backends, setBackends] = useState<BackendsSnapshot | null>(null)
+  const [keyEditId, setKeyEditId] = useState<string | null>(null)
+  const [keyInput, setKeyInput] = useState('')
+  const [modelDrafts, setModelDrafts] = useState<Record<string, string>>({})
+  const [showCustomForm, setShowCustomForm] = useState(false)
+  const [customId, setCustomId] = useState('')
+  const [customLabel, setCustomLabel] = useState('')
+  const [customUrl, setCustomUrl] = useState('')
+  const [customModel, setCustomModel] = useState('')
+  const [customKey, setCustomKey] = useState('')
   const bridge = isPlatformBridgeAvailable()
 
-  const refresh = useCallback(async () => {
+  useEffect(() => {
+    if (open && initialTab) {
+      setTab(initialTab)
+    }
+  }, [open, initialTab])
+
+  const refresh = useCallback(async (probeAll = false) => {
     if (!open) return
     setLoading(true)
     if (tab === 'models') {
@@ -88,6 +154,17 @@ export function ExtensionStoreDrawer({ open, accentHex, onOpenChange, initialTab
       if (!r.ok && r.offline) setNotice({ tone: 'warn', text: r.error || LOCAL_HOST_REQUIRED })
       else if (r.data?.available === false) setNotice({ tone: 'warn', text: r.data.detail || 'Hardware posture helper not installed yet' })
       else setNotice(null)
+    } else if (tab === 'backends') {
+      const r = await listBackends(probeAll)
+      if (r.ok && r.data) {
+        setBackends(r.data)
+        onBackendChanged?.(r.data)
+        setNotice(null)
+      } else if (r.offline) {
+        setNotice({ tone: 'warn', text: r.error || LOCAL_HOST_REQUIRED })
+      } else {
+        setNotice({ tone: 'err', text: r.error || 'Could not load backends' })
+      }
     } else {
       const r = await listExtensions(tab, query.trim())
       setItems(Array.isArray(r.data?.items) ? r.data.items : [])
@@ -99,16 +176,16 @@ export function ExtensionStoreDrawer({ open, accentHex, onOpenChange, initialTab
       else setNotice(null)
     }
     setLoading(false)
-  }, [open, tab, query])
+  }, [open, tab, query, onBackendChanged])
 
   useEffect(() => {
     if (!open) return
-    const t = window.setTimeout(() => void refresh(), query ? 260 : 0)
+    const t = window.setTimeout(() => void refresh(false), query && tab !== 'models' && tab !== 'backends' ? 260 : 0)
     return () => window.clearTimeout(t)
-  }, [open, refresh, query])
+  }, [open, refresh, query, tab])
 
   const doAction = async (item: ExtensionItem, action: ExtensionAction) => {
-    if (tab === 'models') return
+    if (tab === 'models' || tab === 'backends') return
     const key = `${item.id}:${action}`
     setBusyKey(key)
     const r = await runExtensionAction(tab, item.id, action)
@@ -118,7 +195,7 @@ export function ExtensionStoreDrawer({ open, accentHex, onOpenChange, initialTab
         ? { tone: 'ok', text: `${action} ${item.name || item.id} ✓` }
         : { tone: 'err', text: `${action} ${item.name || item.id} failed: ${r.error || 'error'}` },
     )
-    void refresh()
+    void refresh(false)
   }
 
   const doPosture = async (posture: string, dryRun = false) => {
@@ -131,7 +208,128 @@ export function ExtensionStoreDrawer({ open, accentHex, onOpenChange, initialTab
         ? { tone: 'ok', text: dryRun ? `Preview: ${out.posture || posture}` : `Applied posture ${out.posture || posture}` }
         : { tone: 'err', text: `Posture ${posture} failed: ${r.error || 'error'}` },
     )
-    void refresh()
+    void refresh(false)
+  }
+
+  const doSwitch = async (payload: {
+    backend_id?: string
+    model?: string
+    routing_mode?: RoutingMode
+    fallback_backend_id?: string
+    fusion_preset?: FusionPreset
+  }) => {
+    if (!bridge) {
+      setNotice({ tone: 'warn', text: LOCAL_HOST_REQUIRED })
+      return
+    }
+    const key = `switch:${payload.backend_id || payload.routing_mode || payload.fallback_backend_id || payload.fusion_preset || 'mode'}`
+    setBusyKey(key)
+    const r = await switchBackend(payload)
+    setBusyKey(null)
+    if (!r.ok) {
+      setNotice({ tone: 'err', text: `Switch failed (${r.status}): ${r.error || 'configure API key first'}` })
+      return
+    }
+    setNotice({
+      tone: 'ok',
+      text: `Active routing updated: ${r.data.active_backend_id || payload.backend_id || backends?.active_backend_id || 'local'} (${r.data.routing_mode || payload.routing_mode || backends?.routing_mode || 'local_only'}) ✓`,
+    })
+    void refresh(false)
+  }
+
+  const doProbe = async (backendId: string) => {
+    if (!bridge) return
+    setBusyKey(`probe:${backendId}`)
+    const r = await probeBackend(backendId)
+    setBusyKey(null)
+    if (r.ok && r.data) {
+      const ms = typeof r.data.latency_ms === 'number' ? `${r.data.latency_ms}ms` : ''
+      const mods = Array.isArray(r.data.discovered_models) ? r.data.discovered_models : []
+      setNotice({
+        tone: r.data.reachable ? 'ok' : 'warn',
+        text: r.data.reachable
+          ? `${backendId} online ${ms}${mods.length ? ` · ${mods.length} model(s)` : ''}`
+          : `${backendId} unreachable: ${r.data.error || `HTTP ${r.data.status_code || 0}`}`,
+      })
+      setBackends((prev) => {
+        if (!prev?.backends) return prev
+        return {
+          ...prev,
+          backends: prev.backends.map((b) =>
+            b.id === backendId
+              ? {
+                  ...b,
+                  reachable: Boolean(r.data.reachable),
+                  latency_ms: r.data.latency_ms ?? b.latency_ms,
+                  discovered_models: mods.length > 0 ? mods : b.discovered_models,
+                }
+              : b,
+          ),
+        }
+      })
+    } else {
+      setNotice({ tone: 'err', text: `Probe ${backendId} failed: ${r.error || 'offline'}` })
+    }
+  }
+
+  const saveBackendKey = async (backendId: string) => {
+    const secretVal = keyInput.trim()
+    setKeyInput('') // Clear immediately from React state — never persist in browser storage
+    if (!secretVal) return
+    setBusyKey(`key:${backendId}`)
+    const r = await configureBackend({ backend_id: backendId, api_key: secretVal })
+    setBusyKey(null)
+    setKeyEditId(null)
+    if (r.ok) {
+      setNotice({ tone: 'ok', text: `Stored key for ${backendId} in OS keyring (${r.data.secret_key_name || 'adk secret'}) ✓` })
+      void refresh(false)
+    } else {
+      setNotice({ tone: 'err', text: `Key save failed: ${r.error || 'rejected'}` })
+    }
+  }
+
+  const saveCustomBackend = async () => {
+    const id = customId.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-')
+    const url = customUrl.trim()
+    if (!id || !url) {
+      setNotice({ tone: 'warn', text: 'Custom backend ID and OpenAI-compatible base URL are required.' })
+      return
+    }
+    const secretVal = customKey.trim()
+    setCustomKey('') // Clear write-only secret immediately
+    setBusyKey('custom:add')
+    const r = await configureBackend({
+      backend_id: id,
+      label: customLabel.trim() || id,
+      base_url: url,
+      model: customModel.trim() || 'default',
+      kind: 'custom',
+      ...(secretVal ? { api_key: secretVal } : {}),
+    })
+    setBusyKey(null)
+    if (!r.ok) {
+      setNotice({ tone: 'err', text: `Add custom endpoint failed (${r.status}): ${r.error || 'invalid URL'}` })
+      return
+    }
+    setCustomId('')
+    setCustomLabel('')
+    setCustomUrl('')
+    setCustomModel('')
+    setShowCustomForm(false)
+    setNotice({ tone: 'ok', text: `Added custom OpenAI-compatible backend “${id}” ✓` })
+    void refresh(false)
+  }
+
+  const doDeleteCustom = async (backendId: string) => {
+    setBusyKey(`del:${backendId}`)
+    const r = await deleteCustomBackend(backendId)
+    setBusyKey(null)
+    setNotice(
+      r.ok
+        ? { tone: 'ok', text: `Deleted custom backend ${backendId}` }
+        : { tone: 'err', text: `Delete failed: ${r.error || 'built-in preset cannot be deleted'}` },
+    )
+    void refresh(false)
   }
 
   const hw = plan?.hardware || {}
@@ -141,29 +339,195 @@ export function ExtensionStoreDrawer({ open, accentHex, onOpenChange, initialTab
       skills: counts.skills,
       agents: counts.agents,
       shop: counts.shop,
+      backends: backends?.backends?.length,
     }
     return map
-  }, [counts])
+  }, [counts, backends?.backends?.length])
+
+  const allBackends = useMemo(() => backends?.backends || [], [backends?.backends])
+  const localBackends = useMemo(() => allBackends.filter(isLocalKind), [allBackends])
+  const cloudBackends = useMemo(() => allBackends.filter((b) => !isLocalKind(b)), [allBackends])
 
   if (!open) return null
+
+  const renderBackendCard = (b: BackendEntry) => {
+    const isActive = backends?.active_backend_id === b.id || b.active === true
+    const modelsList = Array.from(
+      new Set([...(b.discovered_models || []), ...(b.models || []), ...(b.model ? [b.model] : [])].filter(Boolean)),
+    )
+    const selectedModel = modelDrafts[b.id] ?? b.model ?? modelsList[0] ?? ''
+    const isCustom = b.is_custom === true || b.builtin === false || b.kind === 'custom'
+    const isLocal = isLocalKind(b)
+
+    return (
+      <div
+        key={b.id}
+        data-uprize-backend-card={b.id}
+        className={`rounded-xl border p-3 transition ${
+          isActive
+            ? 'border-emerald-400/55 bg-emerald-500/[0.09]'
+            : 'border-white/[0.08] bg-white/[0.02] hover:border-white/20'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  b.reachable ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-slate-600'
+                }`}
+              />
+              <span className="truncate text-xs font-semibold text-white">{b.label || b.name || b.id}</span>
+              <span
+                className={`rounded px-1.5 py-0.5 font-mono text-[9px] uppercase ${
+                  isLocal
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : 'bg-sky-500/15 text-sky-200'
+                }`}
+              >
+                {isLocal ? '$0 LOCAL' : b.cost_tier === 'metered' ? 'CLOUD' : 'BYOK'}
+              </span>
+              {b.key_configured && !isLocal && (
+                <span className="rounded bg-violet-500/20 px-1.5 py-0.5 font-mono text-[9px] text-violet-200">
+                  Key ✓
+                </span>
+              )}
+              {typeof b.latency_ms === 'number' && (
+                <span className="font-mono text-[9.5px] text-slate-400">{b.latency_ms}ms</span>
+              )}
+            </div>
+            {b.base_url && (
+              <div className="mt-0.5 truncate font-mono text-[9.5px] text-slate-400" title={b.base_url}>
+                {b.base_url}
+              </div>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              disabled={!bridge || busyKey !== null}
+              onClick={() => void doProbe(b.id)}
+              className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[9.5px] text-slate-200 hover:bg-white/10 disabled:opacity-40"
+              title="Probe endpoint & discover models"
+            >
+              {busyKey === `probe:${b.id}` ? '…' : 'Probe'}
+            </button>
+            <button
+              type="button"
+              disabled={!bridge || busyKey !== null}
+              onClick={() => void doSwitch({ backend_id: b.id, ...(selectedModel ? { model: selectedModel } : {}) })}
+              className={`rounded-lg px-2 py-1 font-mono text-[9.5px] font-semibold disabled:opacity-40 ${
+                isActive
+                  ? 'border border-emerald-400/50 bg-emerald-500/25 text-emerald-100'
+                  : 'text-slate-950'
+              }`}
+              style={!isActive ? { backgroundColor: accentHex } : undefined}
+            >
+              {busyKey === `switch:${b.id}` ? '…' : isActive ? 'Active' : 'Activate'}
+            </button>
+          </div>
+        </div>
+
+        {/* Model picker & Keyring controls */}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {modelsList.length > 1 ? (
+            <select
+              value={selectedModel}
+              onChange={(e) => setModelDrafts((prev) => ({ ...prev, [b.id]: e.target.value }))}
+              className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1 font-mono text-[10px] text-slate-200 focus:border-emerald-400/50 focus:outline-none"
+            >
+              {modelsList.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              value={selectedModel}
+              onChange={(e) => setModelDrafts((prev) => ({ ...prev, [b.id]: e.target.value }))}
+              placeholder="Model ID…"
+              className="min-w-[130px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1 font-mono text-[10px] text-slate-200 placeholder:text-slate-600 focus:border-emerald-400/50 focus:outline-none"
+            />
+          )}
+          {!isLocal && (
+            <button
+              type="button"
+              disabled={!bridge}
+              onClick={() => {
+                setKeyEditId((cur) => (cur === b.id ? null : b.id))
+                setKeyInput('')
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[9.5px] text-slate-200 hover:bg-white/10 disabled:opacity-40"
+              title="Store API key write-only in OS keyring (adk secret set)"
+            >
+              <KeyRound className="h-3 w-3 text-violet-300" />
+              <span>{b.key_configured ? 'Update Key' : 'Set Key'}</span>
+            </button>
+          )}
+          {isCustom && (
+            <button
+              type="button"
+              disabled={!bridge || busyKey !== null}
+              onClick={() => void doDeleteCustom(b.id)}
+              className="rounded-lg border border-rose-400/30 bg-rose-500/10 p-1 text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+              title="Delete custom endpoint"
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+
+        {keyEditId === b.id && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void saveBackendKey(b.id)
+            }}
+            className="mt-2 flex items-center gap-1.5 rounded-lg border border-violet-400/30 bg-violet-500/10 p-2"
+          >
+            <input
+              type="password"
+              autoComplete="off"
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value)}
+              placeholder={`Write-only ${b.secret_key_name || 'API_KEY'} (keyring)…`}
+              className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/60 px-2 py-1 font-mono text-[10px] text-white placeholder:text-slate-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!keyInput.trim() || busyKey === `key:${b.id}`}
+              className="rounded-md bg-violet-400 px-2 py-1 font-mono text-[10px] font-semibold text-slate-950 disabled:opacity-40"
+            >
+              Save
+            </button>
+          </form>
+        )}
+      </div>
+    )
+  }
 
   return (
     <aside
       data-uprize-extension-store="true"
-      aria-label="Extensions and Shop"
-      className="pointer-events-auto fixed bottom-[86px] left-3 top-[48px] z-[58] flex w-[min(440px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-emerald-400/25 bg-[#05080D]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.7)] backdrop-blur-2xl"
+      aria-label="Extensions, Models and Backends"
+      className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+26px)] left-3 top-[calc(var(--awnix-top-inset,34px)+10px)] z-[58] flex w-[min(470px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-emerald-400/25 bg-[#05080D]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.7)] backdrop-blur-2xl"
     >
       <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
         <div>
-          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-emerald-300">▲ UprizeOS // Extensions</div>
-          <div className="text-sm font-semibold">Extensions &amp; Shop</div>
+          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-emerald-300">
+            ▲ UprizeOS // {tab === 'backends' ? 'AI Backends' : tab === 'models' ? 'Hardware Models' : 'Extensions'}
+          </div>
+          <div className="text-sm font-semibold">
+            {tab === 'backends' ? 'Local ↔ Cloud AI Backends' : 'Extensions, Models & Shop'}
+          </div>
         </div>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => void refresh()}
+            onClick={() => void refresh(tab === 'backends')}
             className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10"
-            title="Refresh"
+            title={tab === 'backends' ? 'Probe all backends' : 'Refresh'}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -200,7 +564,7 @@ export function ExtensionStoreDrawer({ open, accentHex, onOpenChange, initialTab
         })}
       </div>
 
-      {tab !== 'models' && (
+      {tab !== 'models' && tab !== 'backends' && (
         <div className="px-3 pt-2.5">
           <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 focus-within:border-emerald-400/50">
             <Search className="h-3.5 w-3.5 text-slate-500" />
@@ -228,8 +592,196 @@ export function ExtensionStoreDrawer({ open, accentHex, onOpenChange, initialTab
         </div>
       )}
 
-      <div className="flex-1 space-y-2 overflow-y-auto p-3">
-        {tab === 'models' ? (
+      <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
+        {tab === 'backends' ? (
+          <div className="space-y-3" data-uprize-backends-tab="true">
+            {/* Active routing banner + 4-way Routing Mode selector */}
+            <div className="space-y-2.5 rounded-2xl border border-emerald-400/20 bg-black/45 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>{backends?.billing_badge || '$0 Sovereign Local'}</span>
+                  </div>
+                  <div className="mt-0.5 truncate font-mono text-[11px] text-white">
+                    {backends?.active_backend_id || 'awzeal-local'}
+                    {backends?.active_model ? ` · ${backends.active_model}` : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {backends?.local_only_enforced && (
+                    <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[9px] text-emerald-200">
+                      OFFLINE LOCK
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!bridge || loading}
+                    onClick={() => void refresh(true)}
+                    className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10 disabled:opacity-40"
+                  >
+                    Probe All
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {ROUTING_MODES.map((m) => {
+                  const active = (backends?.routing_mode || 'local_only') === m.id
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      disabled={!bridge || busyKey !== null}
+                      onClick={() => void doSwitch({ routing_mode: m.id })}
+                      className={`rounded-xl border px-2.5 py-2 text-left transition disabled:opacity-40 ${
+                        active
+                          ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
+                          : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'
+                      }`}
+                    >
+                      <div className="font-mono text-[10.5px] font-semibold">{m.label}</div>
+                      <div className="font-mono text-[9px] text-slate-400">{m.sub}</div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* Fallback & Fusion Preset */}
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <label className="grid gap-1 font-mono text-[9.5px] text-slate-400">
+                  <span>Fallback Backend</span>
+                  <select
+                    disabled={!bridge || busyKey !== null}
+                    value={backends?.fallback_backend_id || ''}
+                    onChange={(e) => void doSwitch({ fallback_backend_id: e.target.value })}
+                    className="rounded-lg border border-white/10 bg-[#04070D] px-2 py-1 font-mono text-[10px] text-white focus:outline-none"
+                  >
+                    <option value="">None (Fail Closed)</option>
+                    {allBackends.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.label || b.name || b.id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-1 font-mono text-[9.5px] text-slate-400">
+                  <span>Fusion Preset</span>
+                  <select
+                    disabled={!bridge || busyKey !== null}
+                    value={String(backends?.fusion_preset || 'sovereign')}
+                    onChange={(e) => void doSwitch({ fusion_preset: e.target.value as FusionPreset })}
+                    className="rounded-lg border border-white/10 bg-[#04070D] px-2 py-1 font-mono text-[10px] text-white focus:outline-none"
+                  >
+                    {FUSION_PRESETS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            {/* Local & Mesh ($0) Group */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between px-0.5 font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+                <span>Local &amp; Mesh ($0 Sovereign)</span>
+                <span className="text-slate-500">{localBackends.length} runtime(s)</span>
+              </div>
+              {localBackends.map(renderBackendCard)}
+            </div>
+
+            {/* Cloud / BYOK & Custom Group */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between px-0.5 font-mono text-[10px] uppercase tracking-wider text-sky-300">
+                <span className="inline-flex items-center gap-1">
+                  <Cloud className="h-3 w-3" />
+                  <span>Cloud / BYOK &amp; Custom</span>
+                </span>
+                <button
+                  type="button"
+                  disabled={!bridge}
+                  onClick={() => setShowCustomForm((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[9.5px] normal-case text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Add Custom</span>
+                </button>
+              </div>
+
+              {showCustomForm && (
+                <div className="space-y-2 rounded-xl border border-emerald-400/30 bg-black/50 p-3">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-200">
+                    + Custom OpenAI-Compatible Endpoint
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      value={customId}
+                      onChange={(e) => setCustomId(e.target.value)}
+                      placeholder="id (e.g. my-vllm)"
+                      className="rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1.5 font-mono text-[10.5px] text-white"
+                    />
+                    <input
+                      value={customLabel}
+                      onChange={(e) => setCustomLabel(e.target.value)}
+                      placeholder="Label (optional)"
+                      className="rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1.5 font-mono text-[10.5px] text-white"
+                    />
+                  </div>
+                  <input
+                    value={customUrl}
+                    onChange={(e) => setCustomUrl(e.target.value)}
+                    placeholder="https://host:port/v1 (http/https, SSRF protected)"
+                    className="w-full rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1.5 font-mono text-[10.5px] text-white"
+                  />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      value={customModel}
+                      onChange={(e) => setCustomModel(e.target.value)}
+                      placeholder="Default model"
+                      className="rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1.5 font-mono text-[10.5px] text-white"
+                    />
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      value={customKey}
+                      onChange={(e) => setCustomKey(e.target.value)}
+                      placeholder="Optional API key (keyring)"
+                      className="rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1.5 font-mono text-[10.5px] text-white"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomForm(false)}
+                      className="rounded-lg border border-white/10 px-2.5 py-1 font-mono text-[10px] text-slate-300"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyKey === 'custom:add'}
+                      onClick={() => void saveCustomBackend()}
+                      className="rounded-lg px-3 py-1 font-mono text-[10px] font-semibold text-slate-950"
+                      style={{ backgroundColor: accentHex }}
+                    >
+                      Save Endpoint
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {cloudBackends.map(renderBackendCard)}
+            </div>
+
+            {allBackends.length === 0 && !loading && (
+              <div className="rounded-xl border border-dashed border-white/10 p-4 text-center font-mono text-[11px] text-slate-400">
+                {bridge ? 'No inference backends detected yet — click Probe All.' : LOCAL_HOST_REQUIRED}
+              </div>
+            )}
+          </div>
+        ) : tab === 'models' ? (
           <>
             <div className="rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
               <div className="mb-2 flex items-center justify-between">

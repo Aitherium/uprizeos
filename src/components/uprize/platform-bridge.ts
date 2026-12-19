@@ -635,6 +635,99 @@ export const getProtonMailInbox = (limit = 15, query = '') => {
 export const runProtonDoctor = () =>
   platformFetch<ProtonDoctorResult>('/api/proton/doctor', { body: {}, timeoutMs: 12000 })
 
+// ── M8: Seamless Local ↔ Cloud / BYOK Backend Configuration & Switching ──
+export type RoutingMode = 'local_only' | 'local_first' | 'hybrid_fusion' | 'cloud_primary'
+export type FusionPreset = 'sovereign' | 'balanced' | 'max'
+
+export interface BackendEntry {
+  id: string
+  label?: string
+  name?: string
+  kind?: 'local' | 'mesh' | 'cloud' | 'byok' | 'custom' | string
+  category?: string
+  base_url?: string
+  model?: string
+  models?: string[]
+  discovered_models?: string[]
+  reachable?: boolean
+  latency_ms?: number | null
+  key_configured?: boolean
+  secret_key_name?: string
+  requires_key?: boolean
+  builtin?: boolean
+  is_custom?: boolean
+  enabled?: boolean
+  cost_tier?: string
+  description?: string
+  active?: boolean
+}
+
+export interface BackendsSnapshot {
+  ok?: boolean
+  active_backend_id?: string
+  active_model?: string
+  fallback_backend_id?: string | null
+  routing_mode?: RoutingMode | string
+  fusion_preset?: FusionPreset | string
+  billing_badge?: string
+  local_only_enforced?: boolean
+  backends?: BackendEntry[]
+  error?: string
+}
+
+export interface BackendProbeResult {
+  ok?: boolean
+  backend_id?: string
+  reachable?: boolean
+  status_code?: number
+  latency_ms?: number | null
+  discovered_models?: string[]
+  error?: string
+}
+
+export const listBackends = (probe = false) =>
+  platformFetch<BackendsSnapshot>(`/api/backends${probe ? '?probe=1' : ''}`, { timeoutMs: probe ? 12000 : 6000 })
+
+export const switchBackend = (payload: {
+  backend_id?: string
+  model?: string
+  routing_mode?: RoutingMode
+  fallback_backend_id?: string
+  fusion_preset?: FusionPreset
+  dry_run?: boolean
+  allow_unconfigured?: boolean
+}) =>
+  platformFetch<BackendsSnapshot & { dry_run?: boolean }>('/api/backends/switch', {
+    body: payload,
+    timeoutMs: 8000,
+  })
+
+export const configureBackend = (payload: {
+  backend_id: string
+  base_url?: string
+  model?: string
+  api_key?: string
+  label?: string
+  kind?: string
+  enabled?: boolean
+}) =>
+  platformFetch<{ ok?: boolean; backend_id?: string; key_configured?: boolean; secret_key_name?: string; backend?: BackendEntry; error?: string }>(
+    '/api/backends/configure',
+    { body: payload, timeoutMs: 10000 },
+  )
+
+export const probeBackend = (backendId: string) =>
+  platformFetch<BackendProbeResult>('/api/backends/probe', {
+    body: { backend_id: backendId },
+    timeoutMs: 8000,
+  })
+
+export const deleteCustomBackend = (backendId: string) =>
+  platformFetch<{ ok?: boolean; deleted?: string; error?: string }>('/api/backends/delete', {
+    body: { backend_id: backendId },
+    timeoutMs: 6000,
+  })
+
 export function formatMoney(amount: number | undefined, currency = 'USD'): string {
   const n = Number(amount || 0)
   try {

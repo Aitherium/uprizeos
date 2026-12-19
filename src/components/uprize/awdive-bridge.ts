@@ -10,7 +10,68 @@
 
 import { enableLocalNodeProbing, hasLocalNodeOptIn, isLoopbackUrl } from '@/lib/local-node-optin'
 
-export const UPRIZE_AWDIVE_BRIDGE_MARKER = 'UPRIZE_AWDIVE_BRIDGE_V1'
+export const UPRIZE_AWDIVE_BRIDGE_MARKER = 'UPRIZE_AWDIVE_BRIDGE_V2'
+
+export type ComputerUseTarget = 'awdive' | 'skydive'
+
+const COMPUTER_USE_TARGET_KEY = 'uprizeos:computer-use-target:v1'
+
+export function getSavedComputerUseTarget(): ComputerUseTarget {
+  if (typeof window === 'undefined') return 'awdive'
+  try {
+    return window.localStorage.getItem(COMPUTER_USE_TARGET_KEY) === 'skydive' ? 'skydive' : 'awdive'
+  } catch {
+    return 'awdive'
+  }
+}
+
+export function setSavedComputerUseTarget(target: ComputerUseTarget): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(COMPUTER_USE_TARGET_KEY, target)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Dispatch unified Computer Use task: Local Screen (`awdive :9452`) vs Sandboxed Display (`AitherSkyDive 4B-Omni / Obscura`). */
+export async function dispatchComputerUse(
+  target: ComputerUseTarget,
+  task: string,
+  opts?: { url?: string; userInitiated?: boolean },
+): Promise<{ ok: boolean; target: ComputerUseTarget; error?: string; data?: Record<string, unknown> }> {
+  const cleanTask = String(task || '').trim()
+  if (!cleanTask) return { ok: false, target, error: 'Task prompt required' }
+  if (typeof window !== 'undefined' && isLoopbackUrl(window.location.origin)) {
+    try {
+      const res = await fetch('/api/skydive/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target, task: cleanTask, ...(opts?.url ? { url: opts.url } : {}) }),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8000),
+      })
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+      if (res.ok && data.ok !== false) {
+        return { ok: true, target, data }
+      }
+      if (target === 'skydive') {
+        return { ok: false, target, error: String(data.detail || data.error || `HTTP ${res.status}`), data }
+      }
+    } catch {
+      if (target === 'skydive') {
+        return { ok: false, target, error: 'Local desktop bridge unreachable for AitherSkyDive' }
+      }
+    }
+  }
+  if (target === 'awdive') {
+    const res = await sendAwdiveAction('drive', { prompt: cleanTask, goal: cleanTask }, DEFAULT_AWDIVE_BASE, {
+      userInitiated: opts?.userInitiated ?? true,
+    })
+    return { ...res, target: 'awdive' }
+  }
+  return { ok: false, target: 'skydive', error: 'AitherSkyDive requires the local desktop host (127.0.0.1)' }
+}
 
 const DEFAULT_AWDIVE_BASE = 'http://127.0.0.1:9452'
 

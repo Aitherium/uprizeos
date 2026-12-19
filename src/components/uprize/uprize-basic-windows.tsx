@@ -47,12 +47,15 @@ import type { UprizeShellMode } from './waybar-top-bar'
 import { probeUprizeIntegrationsClient } from './static-client-fallback'
 import { enableLocalNodeProbing, hasLocalNodeOptIn, isLoopbackUrl } from '@/lib/local-node-optin'
 import { invokeNativeSpatial, isNativeSpatialDesktop } from './native-bridge'
+import { resolveBasicAppUrl } from './uprize-basics'
 import {
+  createAitherOneProposal,
   createDeal,
   DEAL_STAGES,
   discoverOidc,
   formatMoney,
   getEnterpriseStatus,
+  getObscuraStatus,
   getZeroAuthySession,
   importSalesforce,
   isPlatformBridgeAvailable,
@@ -61,7 +64,10 @@ import {
   LOCAL_HOST_REQUIRED,
   logoutZeroAuthy,
   provisionZeroAuthy,
+  renderArtCraftVisual,
+  runObscuraTask,
   seedSalesDemo,
+  sendAitherMail,
   shareDealToCompanyBrain,
   startZeroAuthyPkce,
   updateDeal,
@@ -197,6 +203,10 @@ function BrowserBody({
   const [urlInput, setUrlInput] = useState(defaultUrl)
   const [activeUrl, setActiveUrl] = useState(defaultUrl)
   const [reloadNonce, setReloadNonce] = useState(0)
+  const [obscuraOnline, setObscuraOnline] = useState<boolean | null>(null)
+  const [obscuraBusy, setObscuraBusy] = useState(false)
+  const [obscuraNote, setObscuraNote] = useState('')
+  const bridge = isPlatformBridgeAvailable()
 
   useEffect(() => {
     if (initialUrl && initialUrl !== activeUrl) {
@@ -205,12 +215,31 @@ function BrowserBody({
     }
   }, [initialUrl]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!bridge) return
+    void getObscuraStatus().then((r) => setObscuraOnline(Boolean(r.ok && (r.data.reachable || r.data.online))))
+  }, [bridge])
+
+  const artcraftUrl = resolveBasicAppUrl({ url: 'https://getartcraft.com/', nativeUrl: 'http://127.0.0.1:12345' }) || 'https://getartcraft.com/'
+
   const bookmarks = [
     { label: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Operating_system' },
     { label: 'Hacker News', url: 'https://news.ycombinator.com/' },
-    { label: 'ArtCraft', url: 'https://getartcraft.com/' },
+    { label: 'ArtCraft', url: artcraftUrl },
     { label: 'MDN Docs', url: 'https://developer.mozilla.org/' },
   ]
+
+  const runObscuraExtract = async () => {
+    setObscuraBusy(true)
+    setObscuraNote('')
+    const r = await runObscuraTask(activeUrl, 'extract_text')
+    setObscuraBusy(false)
+    setObscuraNote(
+      r.ok
+        ? `Obscura extracted ${(r.data.text || '').slice(0, 140) || 'page snapshot'} (${r.data.engine || 'obscura'})`
+        : `Obscura: ${r.error || 'offline'}`,
+    )
+  }
 
   const navigate = (raw: string) => {
     const trimmed = raw.trim()
@@ -254,6 +283,21 @@ function BrowserBody({
         >
           Go
         </button>
+        {bridge && (
+          <button
+            type="button"
+            disabled={obscuraBusy}
+            onClick={() => void runObscuraExtract()}
+            title="Extract active page via local Obscura (:3000) with zero cloud cookies"
+            className={`rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
+              obscuraOnline
+                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+            }`}
+          >
+            {obscuraBusy ? 'Obscura…' : obscuraOnline ? '● Obscura' : '○ Obscura'}
+          </button>
+        )}
         <button
           type="button"
           onClick={() =>
@@ -276,6 +320,23 @@ function BrowserBody({
           <ExternalLink className="h-3.5 w-3.5" />
         </button>
       </form>
+
+      {obscuraNote && (
+        <div
+          data-uprize-obscura-note="true"
+          className="flex items-center justify-between gap-2 border-b border-emerald-400/20 bg-emerald-500/10 px-3 py-1 font-mono text-[10px] text-emerald-200"
+        >
+          <span className="truncate">{obscuraNote}</span>
+          <button
+            type="button"
+            onClick={() => setObscuraNote('')}
+            className="shrink-0 text-slate-400 hover:text-white"
+            aria-label="Dismiss Obscura output"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       <div className="flex items-center gap-1.5 border-b border-white/[0.06] bg-[#060911] px-2.5 py-1.5">
         {bookmarks.map((b) => (
@@ -1300,6 +1361,10 @@ function SalesCompelBody({
   const [note, setNote] = useState<{ tone: 'ok' | 'err' | 'warn'; text: string } | null>(null)
   const [form, setForm] = useState({ name: '', amount: '', stage: 'prospecting', account_name: '' })
   const [importText, setImportText] = useState('')
+  const [obscuraUrl, setObscuraUrl] = useState('https://login.salesforce.com')
+  const [obscuraOnline, setObscuraOnline] = useState(false)
+  const [showLost, setShowLost] = useState(false)
+  const [pendingMail, setPendingMail] = useState<{ deal: Deal; to: string; subject: string; body: string; token: string } | null>(null)
 
   const probe = async (userInitiated = false) => {
     if (userInitiated) {
@@ -1331,9 +1396,10 @@ function SalesCompelBody({
   const refresh = async () => {
     if (!bridge) return
     setLoading(true)
-    const [s, d, a] = await Promise.all([getEnterpriseStatus(), listDeals(), listAccounts()])
+    const [s, d, a, ob] = await Promise.all([getEnterpriseStatus(), listDeals(), listAccounts(), getObscuraStatus()])
     setLoading(false)
     if (s.ok) setEnt(s.data)
+    setObscuraOnline(Boolean(ob.ok && (ob.data.reachable || ob.data.online)))
     setDeals(Array.isArray(d.data?.deals) ? d.data.deals : [])
     setAccounts(Array.isArray(a.data?.accounts) ? a.data.accounts : [])
     if (d.data?.available === false) setNote({ tone: 'warn', text: d.data.detail || 'Enterprise stack not installed on this desktop yet' })
@@ -1382,10 +1448,93 @@ function SalesCompelBody({
     setNote(r.ok ? { tone: 'ok', text: `“${deal.name}” shared to the Company Brain 🏢` } : { tone: 'err', text: `Share failed: ${r.error}` })
   }
 
-  const draftProposal = (deal: Deal) => {
+  const draftProposal = async (deal: Deal) => {
+    setBusy(`prop:${deal.id}`)
+    const r = await createAitherOneProposal(deal.id, {
+      deal_name: deal.name,
+      account: deal.account_name || deal.account || '',
+      amount: deal.amount || 0,
+      stage: deal.stage || 'prospecting',
+    })
+    setBusy(null)
+    if (r.ok) {
+      setNote({
+        tone: 'ok',
+        text: `AitherOne proposal ready: “${r.data.title || deal.name}” (${r.data.aitherone_live ? 'live :8224' : 'local draft'})`,
+      })
+      if (r.data.url && r.data.aitherone_live) {
+        window.open(r.data.url, '_blank', 'noopener,noreferrer')
+      }
+      return
+    }
     onGenerateFromText(
-      `Draft a polished sales proposal in AitherOne for the ${deal.name} opportunity with ${deal.account_name || deal.account || 'the customer'} (${formatMoney(deal.amount, deal.currency)}, stage ${deal.stage || 'prospecting'}${deal.close_date ? `, closing ${deal.close_date}` : ''}). Include executive summary, scope, pricing table, timeline, and next steps.`,
+      `Draft a polished sales proposal in AitherOne for the ${deal.name} opportunity with ${deal.account_name || deal.account || 'the customer'} (${formatMoney(deal.amount, deal.currency)}, stage ${deal.stage || 'prospecting'}${deal.close_date ? `, closing ${deal.close_date}` : ''}).`,
     )
+  }
+
+  const renderVisual = async (deal: Deal) => {
+    setBusy(`vis:${deal.id}`)
+    const r = await renderArtCraftVisual(
+      `Executive slide hero visual for ${deal.name} (${deal.account_name || deal.account || 'Enterprise'}) in dark obsidian emerald glass`,
+      true,
+      false,
+    )
+    setBusy(null)
+    if (r.ok) {
+      const leaseTxt = r.data.lease_yielded
+        ? r.data.lease_restored
+          ? 'VRAM lease yielded → restored ✓'
+          : 'VRAM lease yielded'
+        : r.data.vram_lease || 'standby'
+      setNote({
+        tone: 'ok',
+        text: `ArtCraft (:12345 ${r.data.reachable ? 'online' : 'staged'}) · ${leaseTxt}`,
+      })
+    } else {
+      setNote({ tone: 'warn', text: `ArtCraft visual: ${r.error || 'offline'}` })
+    }
+  }
+
+  const requestEmail = async (deal: Deal) => {
+    const to = `sales@${(deal.account_name || deal.account || 'customer').toLowerCase().replace(/[^a-z0-9]+/g, '') || 'customer'}.example`
+    const subject = `Proposal Update · ${deal.name}`
+    const body = `Sharing latest proposal and timeline for ${deal.name} (${formatMoney(deal.amount, deal.currency)}).`
+    setBusy(`mail:${deal.id}`)
+    const r = await sendAitherMail({ to, subject, body, request_decision: true })
+    setBusy(null)
+    if (r.status === 428 && r.data.confirm_token) {
+      setPendingMail({ deal, to, subject, body, token: r.data.confirm_token })
+      return
+    }
+    setNote(r.ok ? { tone: 'ok', text: `Sent update via AitherMail to ${to} ✓` } : { tone: 'warn', text: `AitherMail: ${r.error || `HTTP ${r.status}`}` })
+  }
+
+  const confirmEmail = async () => {
+    if (!pendingMail) return
+    setBusy(`mail-confirm:${pendingMail.deal.id}`)
+    const r = await sendAitherMail({
+      to: pendingMail.to,
+      subject: pendingMail.subject,
+      body: pendingMail.body,
+      confirm_token: pendingMail.token,
+      confirm: true,
+    })
+    setBusy(null)
+    setPendingMail(null)
+    setNote(r.ok ? { tone: 'ok', text: `AitherMail sent to ${pendingMail.to} ✓` } : { tone: 'warn', text: `AitherMail send: ${r.error || `HTTP ${r.status}`}` })
+  }
+
+  const extractViaObscura = async () => {
+    setBusy('obscura')
+    const r = await runObscuraTask(obscuraUrl.trim() || 'https://login.salesforce.com', 'extract_salesforce')
+    setBusy(null)
+    const recs = r.data.extracted_records || r.data.extracted || []
+    if (r.ok && recs.length > 0) {
+      setImportText(JSON.stringify(recs, null, 2))
+      setNote({ tone: 'ok', text: `Obscura extracted ${recs.length} legacy Salesforce record(s) — review & click Import Records` })
+    } else {
+      setNote({ tone: 'warn', text: `Obscura (${r.data.engine || 'local'}): ${r.error || 'No records extracted from current session'}` })
+    }
   }
 
   const runImport = async (raw: string) => {
@@ -1509,43 +1658,58 @@ function SalesCompelBody({
               </div>
             )}
 
-            <div className="grid auto-cols-[minmax(190px,1fr)] grid-flow-col gap-2 overflow-x-auto pb-1">
-              {DEAL_STAGES.map((stg) => {
+            {pendingMail && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-2 font-mono text-[10.5px] text-amber-100">
+                <span>Confirm AitherMail send to <b>{pendingMail.to}</b> (“{pendingMail.subject}”)?</span>
+                <div className="flex gap-1.5">
+                  <button type="button" onClick={() => void confirmEmail()} className="rounded-lg px-2.5 py-1 font-semibold text-slate-950" style={{ backgroundColor: accentHex }}>
+                    Approve &amp; Send
+                  </button>
+                  <button type="button" onClick={() => setPendingMail(null)} className="rounded-lg border border-white/15 px-2 py-1 text-slate-300">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-5 gap-2 pb-1" data-salescompel-kanban-5col="true">
+              {DEAL_STAGES.filter((s) => s.id !== 'closed_lost').map((stg) => {
                 const col = deals.filter((d) => (d.stage || 'prospecting') === stg.id)
                 const colTotal = col.reduce((s, d) => s + Number(d.amount || 0), 0)
                 return (
-                  <div key={stg.id} className="flex min-h-[160px] flex-col rounded-xl border border-white/[0.07] bg-white/[0.02]">
-                    <div className="flex items-center justify-between border-b border-white/[0.06] px-2.5 py-1.5 font-mono text-[10px]">
-                      <span className="font-semibold uppercase tracking-wider" style={{ color: stg.color }}>{stg.label}</span>
-                      <span className="text-slate-500">{col.length} · {formatMoney(colTotal)}</span>
+                  <div key={stg.id} className="flex min-h-[180px] min-w-0 flex-col rounded-xl border border-white/[0.07] bg-white/[0.02]">
+                    <div className="flex items-center justify-between gap-1 border-b border-white/[0.06] px-2 py-1.5 font-mono text-[9.5px]">
+                      <span className="truncate font-semibold uppercase tracking-wider" style={{ color: stg.color }}>{stg.label}</span>
+                      <span className="shrink-0 text-slate-500">{col.length} · {formatMoney(colTotal)}</span>
                     </div>
                     <div className="space-y-1.5 p-1.5">
                       {col.map((d) => {
                         const nxt = nextStage(d.stage)
                         return (
                           <div key={d.id} className="rounded-lg border border-white/[0.07] bg-[#0A0D13] p-2">
-                            <div className="truncate text-[11.5px] font-semibold text-white" title={d.name}>{d.name}</div>
-                            <div className="flex justify-between font-mono text-[10px] text-slate-400">
+                            <div className="truncate text-[11px] font-semibold text-white" title={d.name}>{d.name}</div>
+                            <div className="flex justify-between font-mono text-[9.5px] text-slate-400">
                               <span className="truncate">{d.account_name || d.account || '—'}</span>
                               <span className="shrink-0 text-slate-200">{formatMoney(d.amount, d.currency)}</span>
                             </div>
                             <div className="mt-1.5 flex flex-wrap gap-1">
                               {nxt && (
-                                <button type="button" disabled={busy !== null} onClick={() => void advance(d, nxt)} className="inline-flex items-center gap-0.5 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-200 hover:bg-white/10" title={`Advance to ${nxt}`}>
+                                <button type="button" disabled={busy !== null} onClick={() => void advance(d, nxt)} className="inline-flex items-center gap-0.5 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[9px] text-slate-200 hover:bg-white/10" title={`Advance to ${nxt}`}>
                                   <ArrowRight className="h-2.5 w-2.5" />
                                   {DEAL_STAGES.find((s) => s.id === nxt)?.label}
                                 </button>
                               )}
-                              {d.stage !== 'closed_lost' && d.stage !== 'closed_won' && (
-                                <button type="button" disabled={busy !== null} onClick={() => void advance(d, 'closed_lost')} className="rounded-md border border-rose-400/25 px-1.5 py-0.5 font-mono text-[9.5px] text-rose-200 hover:bg-rose-500/10">
-                                  Lost
-                                </button>
-                              )}
-                              <button type="button" onClick={() => draftProposal(d)} className="inline-flex items-center gap-0.5 rounded-md border border-violet-400/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[9.5px] text-violet-200 hover:bg-violet-500/20" title="Draft Proposal (AitherOne)">
+                              <button type="button" disabled={busy !== null} onClick={() => void draftProposal(d)} className="inline-flex items-center gap-0.5 rounded-md border border-violet-400/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[9px] text-violet-200 hover:bg-violet-500/20" title="Create Proposal in AitherOne (:8224)">
                                 <FileText className="h-2.5 w-2.5" />
                                 Proposal
                               </button>
-                              <button type="button" disabled={busy !== null} onClick={() => void share(d)} className="inline-flex items-center gap-0.5 rounded-md border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9.5px] text-emerald-200 hover:bg-emerald-500/20" title="Share to Company Brain">
+                              <button type="button" disabled={busy !== null} onClick={() => void renderVisual(d)} className="inline-flex items-center gap-0.5 rounded-md border border-pink-400/30 bg-pink-500/10 px-1.5 py-0.5 font-mono text-[9px] text-pink-200 hover:bg-pink-500/20" title="Render Visual in ArtCraft (:12345) with VRAM lease">
+                                ◈ Visual
+                              </button>
+                              <button type="button" disabled={busy !== null} onClick={() => void requestEmail(d)} className="inline-flex items-center gap-0.5 rounded-md border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 hover:bg-sky-500/20" title="Send Update via AitherMail (Decision Card gated)">
+                                ✉ Email
+                              </button>
+                              <button type="button" disabled={busy !== null} onClick={() => void share(d)} className="inline-flex items-center gap-0.5 rounded-md border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200 hover:bg-emerald-500/20" title="Share to Company Brain">
                                 {busy === `share:${d.id}` ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <span>🏢</span>}
                                 Share
                               </button>
@@ -1558,6 +1722,22 @@ function SalesCompelBody({
                 )
               })}
             </div>
+            {deals.some((d) => d.stage === 'closed_lost') && (
+              <div className="pt-1 font-mono text-[10px] text-slate-500">
+                <button type="button" onClick={() => setShowLost((v) => !v)} className="hover:text-rose-300">
+                  {showLost ? '▾' : '▸'} Closed Lost ({deals.filter((d) => d.stage === 'closed_lost').length})
+                </button>
+                {showLost && (
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {deals.filter((d) => d.stage === 'closed_lost').map((d) => (
+                      <span key={d.id} className="rounded border border-rose-400/25 bg-rose-500/10 px-2 py-0.5 text-rose-200">
+                        {d.name} · {formatMoney(d.amount, d.currency)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -1590,9 +1770,28 @@ function SalesCompelBody({
         )}
 
         {bridge && tab === 'import' && (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-emerald-400/25 bg-emerald-500/[0.05] p-2.5">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                {obscuraOnline ? '● Obscura (:3000) Live' : '○ Obscura (:3000)'}
+              </span>
+              <input
+                value={obscuraUrl}
+                onChange={(e) => setObscuraUrl(e.target.value)}
+                placeholder="Legacy Salesforce URL for local Obscura extraction"
+                className="min-w-[180px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1 font-mono text-[10.5px] text-white focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={busy === 'obscura'}
+                onClick={() => void extractViaObscura()}
+                className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+              >
+                {busy === 'obscura' ? 'Extracting…' : 'Extract via Obscura'}
+              </button>
+            </div>
             <p className="font-mono text-[10.5px] text-slate-400">
-              Paste a Salesforce Opportunities CSV export (Name, Amount, StageName, CloseDate, Account.Name) or a JSON array of records.
+              Or paste a Salesforce Opportunities CSV export (Name, Amount, StageName, CloseDate, Account.Name) or JSON array.
             </p>
             <textarea
               value={importText}

@@ -277,7 +277,74 @@ export function ExtensionStoreDrawer({ open, accentHex, onOpenChange, initialTab
                 </button>
               </div>
             </div>
-            {(plan?.candidates || []).map((c) => (
+            {plan?.specialists && plan.specialists.length > 0 && (
+              <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.04] p-2.5">
+                <div className="mb-1.5 font-mono text-[9.5px] uppercase tracking-wider text-emerald-300">
+                  AitherCore-14B MoLoRA Specialists (Hot-Swap)
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {plan.specialists.map((sp) => (
+                    <span
+                      key={sp.id}
+                      title={sp.role || sp.id}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
+                        sp.available
+                          ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-100'
+                          : 'border-white/10 bg-white/[0.03] text-slate-400'
+                      }`}
+                    >
+                      <span>{sp.label || sp.id}</span>
+                      {sp.verifier_lora_present && <span className="text-amber-300">★</span>}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(plan?.aither_family && plan.aither_family.length > 0 ? plan.aither_family : []).map((m) => (
+              <div
+                key={`af:${m.id || m.posture}`}
+                className={`flex items-center justify-between gap-2 rounded-xl border p-3 ${
+                  m.selected ? 'border-emerald-400/50 bg-emerald-500/[0.09]' : 'border-white/[0.08] bg-white/[0.02]'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-xs font-semibold text-white">{m.tier_label || m.posture}</span>
+                    <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[9px] text-emerald-300">{m.family}</span>
+                    {m.license && <span className="font-mono text-[9px] text-slate-500">{m.license}</span>}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                    {typeof m.needs_vram_mb === 'number' && m.needs_vram_mb > 0
+                      ? `${(m.needs_vram_mb / 1024).toFixed(1)} GB VRAM`
+                      : 'CPU / 0 VRAM'}
+                    {typeof m.needs_ram_gb === 'number' && ` · ${m.needs_ram_gb} GB RAM`}
+                    {typeof m.size_mb === 'number' && m.size_mb > 0 && ` · ${(m.size_mb / 1024).toFixed(2)} GiB GGUF`}
+                    {m.gguf && ` · ${m.gguf_present ? 'on disk ✓' : 'downloadable'}`}
+                  </div>
+                  {m.headroom_note && <div className="mt-0.5 truncate font-mono text-[9.5px] text-emerald-200/80">{m.headroom_note}</div>}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span
+                    className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
+                      m.fits ? 'border-emerald-400/40 text-emerald-200' : 'border-rose-400/35 text-rose-200'
+                    }`}
+                  >
+                    {m.fits ? 'FITS' : 'TOO BIG'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!bridge || busyKey !== null || !m.fits}
+                    onClick={() => void doPosture(m.posture)}
+                    className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10 disabled:opacity-40"
+                  >
+                    {busyKey === `posture:${m.posture}` ? '…' : m.selected ? 'Active' : 'Apply'}
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {(!plan?.aither_family || plan.aither_family.length === 0) && (plan?.candidates || []).map((c) => (
               <div
                 key={c.posture}
                 className={`flex items-center justify-between gap-2 rounded-xl border p-3 ${
@@ -311,7 +378,7 @@ export function ExtensionStoreDrawer({ open, accentHex, onOpenChange, initialTab
                 </div>
               </div>
             ))}
-            {!plan?.candidates?.length && !loading && (
+            {!plan?.aither_family?.length && !plan?.candidates?.length && !loading && (
               <div className="rounded-xl border border-dashed border-white/10 p-4 text-center font-mono text-[11px] text-slate-500">
                 No local model postures detected yet.
               </div>

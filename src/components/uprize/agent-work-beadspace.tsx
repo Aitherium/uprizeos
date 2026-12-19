@@ -10,10 +10,16 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, Bot, Briefcase, Building2, ChevronRight, RefreshCw, Sparkles, X } from 'lucide-react'
+import { Activity, Bot, Briefcase, Building2, ChevronRight, RefreshCw, Send, Sparkles, X } from 'lucide-react'
 import { stripVendorCopy } from './uprize-basics'
 import { isStaticOnlyHost } from './static-client-fallback'
-import { formatMoney } from './platform-bridge'
+import { delegateA2aTask, formatMoney, isPlatformBridgeAvailable } from './platform-bridge'
+import {
+  dispatchComputerUse,
+  getSavedComputerUseTarget,
+  setSavedComputerUseTarget,
+  type ComputerUseTarget,
+} from './awdive-bridge'
 
 export interface RawWorkNode {
   id: string
@@ -70,7 +76,14 @@ const ROLE_COLORS: Record<string, string> = {
   workforce: '#22D3EE',
   enterprise: '#F59E0B',
   zeroauthy: '#A78BFA',
+  atlas: '#00E5FF',
+  demi: '#F472B6',
+  lyra: '#A78BFA',
+  iris: '#F59E0B',
+  'salescompel-agent': '#38BDF8',
 }
+
+const A2A_SPECIALISTS = ['atlas', 'demi', 'lyra', 'iris', 'salescompel-agent'] as const
 
 export function cleanAgentRole(raw: string): string {
   return stripVendorCopy(raw || 'agent').toLowerCase().trim() || 'agent'
@@ -102,6 +115,46 @@ export function AgentWorkBeadspace({
     companyBrainItems: number
     mode: string
   }>({ deals: 0, pipelineTotal: 0, companyBrainItems: 0, mode: '' })
+  const [a2aAgent, setA2aAgent] = useState<string>('atlas')
+  const [a2aPrompt, setA2aPrompt] = useState('')
+  const [a2aBusy, setA2aBusy] = useState(false)
+  const [a2aNote, setA2aNote] = useState('')
+  const [cuTarget, setCuTarget] = useState<ComputerUseTarget>(() => getSavedComputerUseTarget())
+  const bridge = isPlatformBridgeAvailable()
+
+  const switchCuTarget = (next: ComputerUseTarget) => {
+    setCuTarget(next)
+    setSavedComputerUseTarget(next)
+  }
+
+  const runA2a = async () => {
+    const p = a2aPrompt.trim()
+    if (!p) return
+    setA2aBusy(true)
+    setA2aNote('')
+    const r = await delegateA2aTask(a2aAgent, p)
+    setA2aBusy(false)
+    if (r.ok) {
+      setA2aPrompt('')
+      setA2aNote(`Delegated to @${a2aAgent} ✓`)
+      void refresh()
+    } else {
+      setA2aNote(`Delegate failed: ${r.error || 'offline'}`)
+    }
+  }
+
+  const runCu = async () => {
+    const p = a2aPrompt.trim() || `Inspect active ${a2aAgent} workflow`
+    setA2aBusy(true)
+    setA2aNote('')
+    const r = await dispatchComputerUse(cuTarget, p)
+    setA2aBusy(false)
+    setA2aNote(
+      r.ok
+        ? `Dispatched via ${cuTarget === 'skydive' ? 'AitherSkyDive (4B-Omni/Obscura)' : 'awdive (Local Screen)'} ✓`
+        : `${cuTarget} failed: ${r.error || 'offline'}`,
+    )
+  }
 
   const refresh = useCallback(async () => {
     const fallbackNodes: RawWorkNode[] = [
@@ -300,6 +353,86 @@ export function AgentWorkBeadspace({
             Refresh
           </button>
         </div>
+      </div>
+
+      {/* Live A2A Specialist Delegation + Unified Computer Use (awdive ↔ AitherSkyDive) strip */}
+      <div
+        data-uprize-a2a-skydive="true"
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#06090F]/90 px-4 py-2 text-[11px]"
+      >
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-slate-400">A2A:</span>
+          {A2A_SPECIALISTS.map((sp) => (
+            <button
+              key={sp}
+              type="button"
+              onClick={() => setA2aAgent(sp)}
+              className={`rounded-full px-2 py-0.5 font-mono text-[10px] transition ${
+                a2aAgent === sp
+                  ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
+                  : 'border border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+              }`}
+            >
+              @{sp}
+            </button>
+          ))}
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void runA2a()
+          }}
+          className="flex min-w-[240px] flex-1 items-center gap-1.5"
+        >
+          <input
+            value={a2aPrompt}
+            onChange={(e) => setA2aPrompt(e.target.value)}
+            placeholder={`Ask @${a2aAgent} or run ${cuTarget === 'skydive' ? 'AitherSkyDive' : 'awdive'} task…`}
+            className="flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1 font-mono text-[11px] text-white placeholder:text-slate-600 focus:border-emerald-400/50 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!bridge || a2aBusy || !a2aPrompt.trim()}
+            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[10.5px] font-semibold text-slate-950 disabled:opacity-40"
+            style={{ backgroundColor: accentHex }}
+          >
+            <Send className="h-3 w-3" />
+            Delegate
+          </button>
+        </form>
+        <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/40 p-0.5 font-mono text-[10px]" role="group" aria-label="Computer use engine">
+          <button
+            type="button"
+            aria-pressed={cuTarget === 'awdive'}
+            onClick={() => switchCuTarget('awdive')}
+            className={`rounded-full px-2 py-0.5 transition ${
+              cuTarget === 'awdive' ? 'bg-emerald-500/25 font-semibold text-emerald-200' : 'text-slate-400 hover:text-white'
+            }`}
+            title="awdive — Local Wayland screen (:9452)"
+          >
+            ◎ awdive (Local)
+          </button>
+          <button
+            type="button"
+            aria-pressed={cuTarget === 'skydive'}
+            onClick={() => switchCuTarget('skydive')}
+            className={`rounded-full px-2 py-0.5 transition ${
+              cuTarget === 'skydive' ? 'bg-sky-500/25 font-semibold text-sky-200' : 'text-slate-400 hover:text-white'
+            }`}
+            title="AitherSkyDive — 4B-Omni / Obscura sandboxed display"
+          >
+            ✦ SkyDive (4B-Omni)
+          </button>
+          <button
+            type="button"
+            disabled={a2aBusy}
+            onClick={() => void runCu()}
+            className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-slate-200 hover:bg-white/10"
+          >
+            Run
+          </button>
+        </div>
+        {a2aNote && <span className="font-mono text-[10px] text-emerald-300">{a2aNote}</span>}
       </div>
 
       {/* Main orbital SVG swarm canvas */}

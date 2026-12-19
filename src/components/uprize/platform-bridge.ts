@@ -71,6 +71,33 @@ export interface PostureCandidate {
   selected?: boolean
 }
 
+export interface AitherFamilyModel {
+  id: string
+  family: string
+  tier_label?: string
+  posture: string
+  gguf?: string
+  gguf_present?: boolean
+  size_mb?: number
+  needs_vram_mb?: number
+  needs_ram_gb?: number
+  fits?: boolean
+  selected?: boolean
+  license?: string
+  loras_present?: string[]
+  specialists?: string[]
+  headroom_note?: string
+}
+
+export interface AitherSpecialist {
+  id: string
+  label?: string
+  role?: string
+  base_posture?: string
+  available?: boolean
+  verifier_lora_present?: boolean
+}
+
 export interface PosturePlan {
   ok?: boolean
   available?: boolean
@@ -86,6 +113,10 @@ export interface PosturePlan {
   }
   gpu_lease_active?: boolean
   candidates?: PostureCandidate[]
+  aither_family?: AitherFamilyModel[]
+  on_disk_ggufs?: Array<{ name: string; size_mb?: number; kind?: string }>
+  on_disk_loras?: string[]
+  specialists?: AitherSpecialist[]
   detail?: string
 }
 
@@ -333,6 +364,164 @@ export const importSalesforce = (payload: { csv?: string; json?: string; records
 
 export const seedSalesDemo = (org = 'acme') =>
   platformFetch<{ ok?: boolean; count?: number }>('/api/enterprise/salescompel/seed', { body: { org }, timeoutMs: 20000 })
+
+// ── M4B: Unified Local Intelligence (AitherSearch, Deep Research, awm, awgraph, Obscura Browse) ──
+export interface WebSearchResult {
+  title?: string
+  url?: string
+  snippet?: string
+  score?: number
+  provider?: string
+  source?: string
+  source_kind?: string
+  scope?: string
+  provenance?: string
+}
+
+export const searchWeb = (query: string, limit = 8) =>
+  platformFetch<{ ok?: boolean; query?: string; source?: string; results?: WebSearchResult[]; count?: number }>('/api/search/web', {
+    body: { query, limit },
+    timeoutMs: 20000,
+  })
+
+export const searchUnified = (query: string, scopes: BrainScope[] = ['personal', 'company'], include = ['nexus', 'awm', 'awgraph', 'web'], limit = 12) =>
+  platformFetch<{
+    ok?: boolean
+    query?: string
+    sources_used?: string[]
+    results?: WebSearchResult[]
+    count?: number
+  }>('/api/search/unified', { body: { query, scopes, include, limit }, timeoutMs: 20000 })
+
+export interface ResearchJob {
+  ok?: boolean
+  job_id?: string
+  id?: string
+  status?: 'running' | 'completed' | 'failed' | string
+  question?: string
+  depth?: string
+  report_md?: string
+  summary?: string
+  citations?: Array<{ title?: string; url?: string; snippet?: string }>
+  started_at?: string
+  completed_at?: string
+  error?: string
+}
+
+export const startDeepResearch = (question: string, depth: 'standard' | 'deep' | 'peer' | 'writing' = 'standard') =>
+  platformFetch<ResearchJob>('/api/research/start', { body: { question, depth }, timeoutMs: 15000 })
+
+export const getDeepResearchStatus = (jobId: string) =>
+  platformFetch<ResearchJob>(`/api/research/status/${enc(jobId)}`, { timeoutMs: 10000 })
+
+export const saveResearchToBrain = (payload: {
+  job_id?: string
+  title?: string
+  report_md?: string
+  citations?: Array<{ title?: string; url?: string; snippet?: string }>
+  scope: BrainScope
+  promote_token?: string
+  confirm?: boolean
+  decision_id?: string
+  request_decision?: boolean
+}) => platformFetch<PromoteResponse>('/api/research/save-to-brain', { body: payload, timeoutMs: 12000 })
+
+export const browseUrl = (url: string, screenshot = false) =>
+  platformFetch<{ ok?: boolean; url?: string; engine?: string; title?: string; text?: string; links?: Array<{ text?: string; href?: string }>; screenshot_b64?: string }>(
+    '/api/browse',
+    { body: { url, screenshot }, timeoutMs: 25000 },
+  )
+
+export const awmRecall = (query = '', scope = '', limit = 12) =>
+  platformFetch<{ ok?: boolean; source?: string; scope?: string; items?: Array<Record<string, unknown>>; count?: number }>('/api/awm/recall', {
+    body: { query, ...(scope ? { scope } : {}), limit },
+    timeoutMs: 10000,
+  })
+
+export const awmRemember = (scope: string, key: string, value: string) =>
+  platformFetch<{ ok?: boolean; saved?: boolean }>('/api/awm/remember', { body: { scope, key, value }, timeoutMs: 10000 })
+
+export const queryCodeGraph = (query: string, path = '', k = 10) =>
+  platformFetch<{ ok?: boolean; source?: string; query?: string; results?: Array<Record<string, unknown>>; matches?: Array<Record<string, unknown>>; count?: number }>(
+    '/api/graph/query',
+    { body: { query, ...(path ? { path } : {}), k }, timeoutMs: 12000 },
+  )
+
+export const getCodeGraphStats = (path = '') =>
+  platformFetch<{ ok?: boolean; source?: string; stats?: Record<string, unknown>; nodes?: number; edges?: number }>(
+    `/api/graph/stats${path ? `?path=${enc(path)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+// ── M4A: Sovereign App Suite (AitherOne, ArtCraft, Obscura, AitherMail) ──
+export const createAitherOneProposal = (dealId: string, context?: Record<string, unknown>) =>
+  platformFetch<{ ok?: boolean; doc_id?: string; title?: string; url?: string; aitherone_live?: boolean; content_md?: string }>(
+    '/api/apps/aitherone/create-proposal',
+    { body: { deal_id: dealId, ...(context ? { context } : {}) }, timeoutMs: 15000 },
+  )
+
+export const getArtCraftStatus = () =>
+  platformFetch<{ ok?: boolean; reachable?: boolean; online?: boolean; url?: string; lease_yielded?: boolean; lease_restored?: boolean; vram_lease?: string }>(
+    '/api/apps/artcraft/status',
+    { timeoutMs: 6000 },
+  )
+
+export const renderArtCraftVisual = (prompt: string, leaseVram = true, dryRun = false) =>
+  platformFetch<{ ok?: boolean; reachable?: boolean; url?: string; lease_yielded?: boolean; lease_restored?: boolean; lease_info?: Record<string, unknown>; render_submitted?: boolean; vram_lease?: string }>(
+    '/api/apps/artcraft/render',
+    { body: { prompt, lease_vram: leaseVram, dry_run: dryRun }, timeoutMs: 30000 },
+  )
+
+export const getObscuraStatus = () =>
+  platformFetch<{ ok?: boolean; reachable?: boolean; online?: boolean; url?: string; engine?: string; session_active?: boolean }>(
+    '/api/apps/obscura/status',
+    { timeoutMs: 6000 },
+  )
+
+export const runObscuraTask = (url: string, action: 'status' | 'navigate' | 'extract_text' | 'extract_salesforce' = 'extract_salesforce') =>
+  platformFetch<{ ok?: boolean; reachable?: boolean; url?: string; action?: string; engine?: string; text?: string; extracted_records?: Record<string, unknown>[]; extracted?: Record<string, unknown>[] }>(
+    '/api/apps/obscura/task',
+    { body: { url, action }, timeoutMs: 25000 },
+  )
+
+export const sendAitherMail = (payload: { to: string; subject: string; body: string; confirm_token?: string; confirm?: boolean; decision_id?: string; request_decision?: boolean }) =>
+  platformFetch<{ ok?: boolean; status?: string; confirm_token?: string; decision_id?: string; preview?: Record<string, unknown>; sent?: boolean; receipt?: Record<string, unknown>; error?: string }>(
+    '/api/apps/aithermail/send',
+    { body: payload, timeoutMs: 12000 },
+  )
+
+// ── M5: A2A Workforce Delegation · Dynamic MCP-to-UI · SkyDive ──
+export const delegateA2aTask = (agent: string, prompt: string, workspace = 'default') =>
+  platformFetch<{ ok?: boolean; task_id?: string; agent?: string; bead?: Record<string, unknown> }>('/api/a2a/delegate', {
+    body: { agent, prompt, workspace },
+    timeoutMs: 10000,
+  })
+
+export interface McpUiProjection {
+  ok?: boolean
+  via?: string
+  pack?: string
+  tool?: string
+  surfaceId?: string
+  a2uiSource?: string
+  a2ui_messages?: Array<Record<string, unknown>>
+  hotbar_actions?: Array<{ key?: string; id?: string; label?: string; actionName?: string }>
+}
+
+export const projectMcpUi = (payload: { pack?: string; tool_name?: string; schema?: Record<string, unknown>; skin?: string }) =>
+  platformFetch<McpUiProjection>('/api/mcp-ui/project', { body: { skin: 'uprizeos', ...payload }, timeoutMs: 12000 })
+
+export const getSkyDiveStatus = () =>
+  platformFetch<{ ok?: boolean; targets?: string[]; awdive?: Record<string, unknown>; skydive?: { model?: string; obscura_online?: boolean } }>(
+    '/api/skydive/status',
+    { timeoutMs: 5000 },
+  )
+
+export const runSkyDiveTask = (target: 'awdive' | 'skydive', task: string, url = '') =>
+  platformFetch<{ ok?: boolean; target?: string; task?: string; status?: string; detail?: string }>('/api/skydive/run', {
+    body: { target, task, ...(url ? { url } : {}) },
+    timeoutMs: 15000,
+  })
 
 export function formatMoney(amount: number | undefined, currency = 'USD'): string {
   const n = Number(amount || 0)

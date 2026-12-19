@@ -20,7 +20,19 @@ export interface UprizeBasicApp {
   accent: string
   basicWindowId?: BasicWindowId
   url?: string
+  nativeUrl?: string
   dynamicPrompt?: string
+}
+
+/** Resolve live local loopback URL on sovereign desktop hosts while keeping public web Apache-2.0 clean. */
+export function resolveBasicAppUrl(app: Pick<UprizeBasicApp, 'url' | 'nativeUrl'>): string | undefined {
+  if (typeof window !== 'undefined' && app.nativeUrl) {
+    const h = window.location?.hostname?.toLowerCase() || ''
+    if (h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '[::1]') {
+      return app.nativeUrl
+    }
+  }
+  return app.url
 }
 
 /** The 6 simple OS basics shipped out-of-the-box with UprizeOS. */
@@ -72,6 +84,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     icon: '◈',
     accent: '#F472B6',
     url: 'https://getartcraft.com/',
+    nativeUrl: 'http://127.0.0.1:12345',
   },
   {
     id: 'basic_zeroauthy',

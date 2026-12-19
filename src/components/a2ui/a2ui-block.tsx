@@ -6,7 +6,7 @@
  * surface's data model; a Button sends an `action` message back through onEvent; validation
  * problems show inline with a button that sends them back as `error` messages.
  */
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   type A2uiComponent, type A2uiError, type ActionMessage, type ErrorMessage, type Json, type Surface,
   absolutePath, buildAction, failedChecks, getAt, isPathRef, load, resolve, resolveText,
@@ -251,6 +251,147 @@ function TabsView({ c, ...p }: NodeProps & { c: A2uiComponent }) {
         ))}
       </div>
       {cur?.child ? <Node {...p} id={cur.child} depth={p.depth + 1} /> : null}
+    </div>
+  )
+}
+
+export interface McpUiProjectorProps {
+  pack?: string
+  toolName?: string
+  schema?: Record<string, unknown>
+  accentHex?: string
+  autoProject?: boolean
+  onActionResult?: (label: string, msg: ActionMessage | ErrorMessage) => void
+}
+
+/**
+ * Dynamic MCP-to-UI Auto-Projection card: calls `POST /api/mcp-ui/project` on the local
+ * desktop host (`:47940` -> `awnix-a2ui-host :9454`) and renders the synthesized A2UI v0.9
+ * interactive form with F1–F10 hotbar action hints.
+ */
+export function McpUiProjectorCard({
+  pack: initialPack = 'salescompel',
+  toolName: initialTool = 'deals.list',
+  schema,
+  accentHex = '#10B981',
+  autoProject = false,
+  onActionResult,
+}: McpUiProjectorProps) {
+  const [pack, setPack] = useState(initialPack)
+  const [tool, setTool] = useState(initialTool)
+  const [source, setSource] = useState('')
+  const [via, setVia] = useState('')
+  const [hotbar, setHotbar] = useState<Array<{ key?: string; label?: string; actionName?: string }>>([])
+  const [loading, setLoading] = useState(false)
+  const [lastEvent, setLastEvent] = useState('')
+  const [error, setError] = useState('')
+
+  const project = useCallback(async (pName = pack, tName = tool) => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await fetch('/api/mcp-ui/project', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pack: pName, tool_name: tName, skin: 'uprizeos', ...(schema ? { schema } : {}) }),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10000),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        via?: string
+        a2uiSource?: string
+        a2ui_messages?: Array<Record<string, unknown>>
+        hotbar_actions?: Array<{ key?: string; label?: string; actionName?: string }>
+        error?: string
+      }
+      const src =
+        typeof data.a2uiSource === 'string' && data.a2uiSource.trim()
+          ? data.a2uiSource
+          : Array.isArray(data.a2ui_messages)
+            ? data.a2ui_messages.map((m) => JSON.stringify(m)).join('\n')
+            : ''
+      if (!src) {
+        setError(data.error || 'No A2UI surface returned')
+      } else {
+        setSource(src)
+        setVia(String(data.via || 'a2ui-host'))
+        setHotbar(Array.isArray(data.hotbar_actions) ? data.hotbar_actions : [])
+      }
+    } catch {
+      setError('Local MCP-to-UI projector unavailable (requires local desktop host)')
+    } finally {
+      setLoading(false)
+    }
+  }, [pack, schema, tool])
+
+  useEffect(() => {
+    if (!autoProject) return
+    void project(initialPack, initialTool)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoProject])
+
+  return (
+    <div data-uprize-mcp-ui="true" className="rounded-2xl border border-emerald-400/25 bg-[#070B12]/95 p-3.5 text-xs text-white shadow-xl backdrop-blur-xl">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-300">
+            MCP-to-UI · Dynamic A2UI Projection
+          </div>
+          <div className="text-[11px] text-slate-400">
+            Synthesizes interactive forms &amp; F1–F10 hotbar actions from any awpack / MCP tool schema
+          </div>
+        </div>
+        {via && (
+          <span className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] text-emerald-200">
+            {via}
+          </span>
+        )}
+      </div>
+      <div className="mb-2.5 flex flex-wrap gap-1.5">
+        <input
+          value={pack}
+          onChange={(e) => setPack(e.target.value)}
+          placeholder="awpack (e.g. salescompel)"
+          className="w-36 rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-emerald-400/50 focus:outline-none"
+        />
+        <input
+          value={tool}
+          onChange={(e) => setTool(e.target.value)}
+          placeholder="tool_name (e.g. deals.list)"
+          className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-emerald-400/50 focus:outline-none"
+        />
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => void project(pack, tool)}
+          className="rounded-lg px-3 py-1.5 font-mono text-[11px] font-semibold text-slate-950 disabled:opacity-50"
+          style={{ backgroundColor: accentHex }}
+        >
+          {loading ? 'Projecting…' : 'Project MCP UI'}
+        </button>
+      </div>
+      {error && <div className="mb-2 rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 font-mono text-[10.5px] text-amber-200">{error}</div>}
+      {source && (
+        <A2uiBlock
+          source={source}
+          onEvent={(txt, msg) => {
+            setLastEvent(`Dispatched: ${txt.slice(0, 120)}`)
+            onActionResult?.(txt, msg)
+          }}
+        />
+      )}
+      {hotbar.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2 font-mono text-[10px]">
+          <span className="text-slate-500">Hotbar:</span>
+          {hotbar.slice(0, 6).map((h, i) => (
+            <span key={i} className="rounded border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-200">
+              {h.key || `F${i + 1}`} · {h.label || h.actionName}
+            </span>
+          ))}
+        </div>
+      )}
+      {lastEvent && <div className="mt-1.5 font-mono text-[10px] text-emerald-300">{lastEvent}</div>}
     </div>
   )
 }

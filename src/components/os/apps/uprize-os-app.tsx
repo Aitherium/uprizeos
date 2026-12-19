@@ -85,7 +85,8 @@ import {
 } from '../../uprize/spatial-rolodex'
 import { SpatialCopilotDrawer } from '../../uprize/spatial-copilot-drawer'
 import { ExtensionStoreDrawer } from '../../uprize/extension-store-drawer'
-import { AitherBrainDrawer } from '../../uprize/aither-cortana-brain-drawer'
+import { AitherBrainDrawer, type BrainDrawerTab } from '../../uprize/aither-cortana-brain-drawer'
+import { McpUiProjectorCard } from '../../a2ui/a2ui-block'
 import {
   RadialQuickMenu,
   SuperAltChordHud,
@@ -130,6 +131,7 @@ import {
 import {
   UPRIZE_BASIC_APPS,
   mergeCleanRolodexItems,
+  resolveBasicAppUrl,
   sanitizeVerbForUprize,
   stripVendorCopy,
 } from '../../uprize/uprize-basics'
@@ -162,7 +164,7 @@ const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
   files: { w: 760, h: 500 },
   settings: { w: 560, h: 480 },
   zeroauthy: { w: 720, h: 560 },
-  salescompel: { w: 860, h: 560 },
+  salescompel: { w: 1180, h: 640 },
 }
 
 const NATIVE_BASIC_APPS: ReadonlySet<BasicWindowId> = new Set([
@@ -283,6 +285,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [copilotOpen, setCopilotOpen] = useState(false)
   const [extensionsOpen, setExtensionsOpen] = useState(false)
   const [brainOpen, setBrainOpen] = useState(false)
+  const [brainTab, setBrainTab] = useState<BrainDrawerTab>('memory')
+  const [mcpUiOpen, setMcpUiOpen] = useState(false)
   const [radialOpen, setRadialOpen] = useState(false)
   const [earthExpanded, setEarthExpanded] = useState(false)
   const [altHeld, setAltHeld] = useState(false)
@@ -1091,33 +1095,56 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     [firePulse],
   )
 
-  // Allow native scene triggers (`awnix-uprize-desktop --scene brain|extensions|salescompel|zeroauthy`) & `?open=...`
+  // Allow native scene triggers (`awnix-uprize-desktop --scene brain|search|research|graph|browse|mcp-ui|extensions|salescompel|zeroauthy`) & `?open=...`
   useEffect(() => {
     const openPanel = (raw: string) => {
       const k = raw.trim().toLowerCase()
-      if (k === 'brain' || k === 'nexus') {
+      if (k === 'brain' || k === 'nexus' || k === 'memory') {
+        setBrainTab('memory')
         setBrainOpen(true)
+        setMcpUiOpen(false)
+        setCopilotOpen(false)
+        setRolodexOpen(false)
+        setRadialOpen(false)
+        setEarthExpanded(false)
+      } else if (k === 'search' || k === 'research' || k === 'graph' || k === 'browse') {
+        setBrainTab(k as BrainDrawerTab)
+        setBrainOpen(true)
+        setMcpUiOpen(false)
+        setCopilotOpen(false)
+        setRolodexOpen(false)
+        setRadialOpen(false)
+        setEarthExpanded(false)
+      } else if (k === 'mcp-ui' || k === 'mcp' || k === 'skydive') {
+        setWorkspace(2)
+        setMcpUiOpen(true)
+        setBrainOpen(false)
+        setExtensionsOpen(false)
         setCopilotOpen(false)
         setRolodexOpen(false)
         setRadialOpen(false)
         setEarthExpanded(false)
       } else if (k === 'extensions' || k === 'shop') {
         setExtensionsOpen(true)
+        setMcpUiOpen(false)
         setRolodexOpen(false)
         setRadialOpen(false)
         setEarthExpanded(false)
       } else if (k === 'salescompel' || k === 'crm') {
         setBrainOpen(false)
         setExtensionsOpen(false)
+        setMcpUiOpen(false)
         openBasicWindow('salescompel')
       } else if (k === 'zeroauthy') {
         setBrainOpen(false)
         setExtensionsOpen(false)
+        setMcpUiOpen(false)
         openBasicWindow('zeroauthy')
       } else if (k === 'close-drawers' || k === 'close') {
         setBrainOpen(false)
         setExtensionsOpen(false)
         setCopilotOpen(false)
+        setMcpUiOpen(false)
       }
     }
     if (typeof window !== 'undefined') {
@@ -1501,7 +1528,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           ...UPRIZE_BASIC_APPS.map((app, i) =>
             mk(i, app.id, app.icon, app.label, app.hint, app.accent, () => {
               if (app.dynamicPrompt) void spawnOrUpdateDynamicUi(app.dynamicPrompt, { verb: 'create' })
-              else openBasicWindow(app.basicWindowId, app.url)
+              else openBasicWindow(app.basicWindowId, resolveBasicAppUrl(app))
             }),
           ),
           mk(6, 'wl_earth', '◎', 'Planet Earth', '3D Globe (Workspace 3)', '#F97316', () => setEarthExpanded(true)),
@@ -1705,7 +1732,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         const b = UPRIZE_BASIC_APPS[slots.length % UPRIZE_BASIC_APPS.length]
         slots.push(mk(slots.length, `pad_${b.id}_${slots.length}`, b.icon, b.label, b.hint, b.accent, () => {
           if (b.dynamicPrompt) void spawnOrUpdateDynamicUi(b.dynamicPrompt, { verb: 'create' })
-          else openBasicWindow(b.basicWindowId, b.url)
+          else openBasicWindow(b.basicWindowId, resolveBasicAppUrl(b))
         }))
       }
       slots.push(mk(slots.length, 'r_rol', '▤', 'Rolodex', '3D Rolodex (Alt+R)', '#FACC15', () => toggleRolodex(true)))
@@ -1827,7 +1854,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           { id: 'b-terminal', label: 'Terminal', hint: 'OS Window', icon: '>_', onRun: () => openBasicWindow('terminal') },
           { id: 'b-files', label: 'Files', hint: 'OS Window', icon: '▤', onRun: () => openBasicWindow('files') },
           { id: 'b-notes', label: 'Notes', hint: 'Dynamic AI', icon: '✎', onRun: () => void spawnOrUpdateDynamicUi('Open a clean personal notes, checklist, and quick-capture workspace', { verb: 'create' }) },
-          { id: 'b-artcraft', label: 'ArtCraft', hint: 'Fix Pictures', icon: '◈', onRun: () => openBasicWindow(undefined, 'https://getartcraft.com/') },
+          { id: 'b-artcraft', label: 'ArtCraft', hint: 'Fix Pictures', icon: '◈', onRun: () => openBasicWindow(undefined, resolveBasicAppUrl({ url: 'https://getartcraft.com/', nativeUrl: 'http://127.0.0.1:12345' })) },
           { id: 'b-rolodex', label: 'Rolodex', hint: 'Alt+R', icon: '★', onRun: () => toggleRolodex(true) },
         ],
       },
@@ -2004,6 +2031,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (e.key === 'Escape') {
         if (showTaskBar) return setShowTaskBar(false)
         if (inInput) return (e.target as HTMLElement).blur()
+        if (mcpUiOpen) return setMcpUiOpen(false)
         if (brainOpen) return toggleBrain(false)
         if (extensionsOpen) return toggleExtensions(false)
         if (copilotOpen) return toggleCopilot(false)
@@ -2057,6 +2085,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     flipBarVertical,
     focusIdx,
     hasActiveWindow,
+    mcpUiOpen,
     openBasicWindow,
     openTaskComposer,
     orbitNodes,
@@ -3205,9 +3234,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         onOpenChange={(next) => toggleExtensions(next)}
       />
 
-      {/* Aither Two-Tier Personal ↔ Company Brain Drawer (Alt+B) */}
+      {/* Aither Two-Tier Personal ↔ Company Brain & Local Intelligence Hub (Alt+B) */}
       <AitherBrainDrawer
         open={brainOpen}
+        initialTab={brainTab}
         accentHex={ACCENT_HEX}
         onOpenChange={(next) => toggleBrain(next)}
         onOpenInWorkspace={(prompt) => {
@@ -3215,6 +3245,32 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           void spawnOrUpdateDynamicUi(prompt, { verb: 'research' })
         }}
       />
+
+      {/* Dynamic MCP-to-UI Auto-Projection Floating Panel (M5) */}
+      {mcpUiOpen && (
+        <div
+          data-uprize-mcp-ui-panel="true"
+          className="pointer-events-auto fixed bottom-20 right-5 z-[48] w-[min(460px,92vw)]"
+        >
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMcpUiOpen(false)}
+              aria-label="Close MCP-to-UI projector"
+              className="absolute right-2.5 top-2.5 z-10 rounded-lg border border-white/10 bg-black/50 p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+            <McpUiProjectorCard
+              pack="salescompel"
+              toolName="deals.list"
+              accentHex={ACCENT_HEX}
+              autoProject
+              onActionResult={(label) => pushDispatch('MCP-UI', label)}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Concentric 2-Tier Radial Quick Menu (Alt+Space / Right-Click Desktop) */}
       <RadialQuickMenu
@@ -3395,6 +3451,19 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-emerald-200"
         >
           🛡 Auth
+        </button>
+        <button
+          type="button"
+          aria-pressed={mcpUiOpen}
+          onClick={() => setMcpUiOpen((v) => !v)}
+          title="Dynamic MCP-to-UI A2UI Projector"
+          className={`rounded-full px-3 py-1 font-medium transition ${
+            mcpUiOpen
+              ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
+              : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-emerald-200'
+          }`}
+        >
+          ⚙ MCP-UI
         </button>
       </div>
 

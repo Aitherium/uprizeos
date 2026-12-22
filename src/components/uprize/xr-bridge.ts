@@ -1,21 +1,27 @@
 'use client'
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   UPRIZEOS XREAL AR GLASSES BRIDGE — Loopback-Gated awnix-xr (:9455) Client
+   UPRIZEOS XREAL AR GLASSES BRIDGE — Loopback & Paired-Tailnet awnix-xr Client
 
-   Strictly gated by `isLoopbackHostname()` so public static deploys
-   (`uprize.aitherium.com`) NEVER issue loopback probes or trigger Chrome LNA
-   prompts. On native `awnix` desktops (`127.0.0.1` / `localhost`), syncs
-   Optical-See-Through OLED Glass mode and spatial gesture dispatches live.
+   Privacy invariant preserved:
+     • Automatic probing runs ONLY on loopback (`isLoopbackHostname()`).
+     • On non-loopback origins (e.g. XREAL Aura Android XR browsing
+       `uprize.aitherium.com/?xr=1`), requests fire ONLY after the owner
+       explicitly pairs a private `aither://xr?...` or `http://100.64.x.x:9455`
+       host + token in the XR Spatial HUD.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { isLoopbackHostname } from '@/lib/local-node-optin'
+import { isPrivateXrHost, loadXrOpticsConfig } from '@/lib/xr-gestures'
 
-const XR_BASE = 'http://127.0.0.1:9455'
+const LOOPBACK_XR_BASE = 'http://127.0.0.1:9455'
 
 export interface XrHostStatus {
   ok: boolean
+  hostname?: string
+  mesh_ip?: string
   glasses_mode?: boolean
+  virtual_pointer?: { ok?: boolean; backend?: string }
   hardware?: {
     connected?: boolean
     usb?: Array<{ model?: string }>
@@ -23,16 +29,45 @@ export interface XrHostStatus {
   }
 }
 
-export function canReachLocalXrHub(): boolean {
-  return typeof window !== 'undefined' && isLoopbackHostname()
+export function resolveXrTarget(explicitBase?: string, explicitToken?: string): { base: string; token: string } | null {
+  if (typeof window === 'undefined') return null
+  const cfg = loadXrOpticsConfig()
+  const rawBase = (explicitBase ?? cfg.remoteHostUrl ?? '').trim().replace(/\/+$/, '')
+  const token = (explicitToken ?? cfg.remoteToken ?? '').trim()
+  if (rawBase) {
+    try {
+      const u = new URL(rawBase)
+      if (isPrivateXrHost(u.hostname)) {
+        return { base: `${u.protocol}//${u.host}`, token }
+      }
+    } catch {
+      /* invalid custom URL */
+    }
+  }
+  if (isLoopbackHostname()) {
+    return { base: LOOPBACK_XR_BASE, token }
+  }
+  return null
 }
 
-export async function fetchLocalXrStatus(): Promise<XrHostStatus | null> {
-  if (!canReachLocalXrHub()) return null
+export function canReachLocalXrHub(): boolean {
+  return resolveXrTarget() !== null
+}
+
+function xrHeaders(token: string): HeadersInit {
+  const h: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (token) h['X-Aither-XR-Token'] = token
+  return h
+}
+
+export async function fetchLocalXrStatus(explicitBase?: string, explicitToken?: string): Promise<XrHostStatus | null> {
+  const target = resolveXrTarget(explicitBase, explicitToken)
+  if (!target) return null
   try {
-    const res = await fetch(`${XR_BASE}/api/xr/status`, {
+    const res = await fetch(`${target.base}/api/xr/status`, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(1500),
+      headers: target.token ? { 'X-Aither-XR-Token': target.token } : undefined,
+      signal: AbortSignal.timeout(1800),
     })
     if (!res.ok) return null
     return (await res.json()) as XrHostStatus
@@ -41,15 +76,19 @@ export async function fetchLocalXrStatus(): Promise<XrHostStatus | null> {
   }
 }
 
-export async function setLocalXrDisplayMode(enable: boolean): Promise<boolean> {
-  if (!canReachLocalXrHub()) return false
+export async function setLocalXrDisplayMode(
+  mode: 'apply' | 'restore' | 'virtual-add' | 'virtual-remove' | boolean,
+): Promise<boolean> {
+  const target = resolveXrTarget()
+  if (!target) return false
+  const resolved = typeof mode === 'boolean' ? (mode ? 'apply' : 'restore') : mode
   try {
-    const res = await fetch(`${XR_BASE}/api/xr/display`, {
+    const res = await fetch(`${target.base}/api/xr/display`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode: enable ? 'apply' : 'restore' }),
+      headers: xrHeaders(target.token),
+      body: JSON.stringify({ mode: resolved }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(2000),
+      signal: AbortSignal.timeout(2200),
     })
     return res.ok
   } catch {
@@ -61,14 +100,89 @@ export async function sendLocalXrGesture(
   action: string,
   extra?: Record<string, unknown>,
 ): Promise<boolean> {
-  if (!canReachLocalXrHub()) return false
+  const target = resolveXrTarget()
+  if (!target) return false
   try {
-    const res = await fetch(`${XR_BASE}/api/xr/gesture`, {
+    const res = await fetch(`${target.base}/api/xr/gesture`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: xrHeaders(target.token),
       body: JSON.stringify({ action, ...(extra ?? {}) }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(1500),
+      signal: AbortSignal.timeout(1600),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+export async function sendLocalXrRune(
+  points: readonly (readonly [number, number])[],
+  opts?: { teach?: boolean; id?: string; name?: string; glyph?: string; cmd?: string; execute?: boolean },
+): Promise<{ ok: boolean; matched?: boolean; name?: string; score?: number }> {
+  const target = resolveXrTarget()
+  if (!target) return { ok: false }
+  try {
+    const res = await fetch(`${target.base}/api/xr/rune`, {
+      method: 'POST',
+      headers: xrHeaders(target.token),
+      body: JSON.stringify({ points, execute: opts?.execute ?? true, ...(opts ?? {}) }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(1800),
+    })
+    if (!res.ok) return { ok: false }
+    return (await res.json()) as { ok: boolean; matched?: boolean; name?: string; score?: number }
+  } catch {
+    return { ok: false }
+  }
+}
+
+export async function sendLocalXrStratagem(
+  payload: { dir?: string; bank?: string; reset?: boolean },
+): Promise<boolean> {
+  const target = resolveXrTarget()
+  if (!target) return false
+  try {
+    const res = await fetch(`${target.base}/api/xr/stratagem`, {
+      method: 'POST',
+      headers: xrHeaders(target.token),
+      body: JSON.stringify({ execute: true, ...payload }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(1600),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+export async function sendLocalXrMacro(id: string): Promise<boolean> {
+  const target = resolveXrTarget()
+  if (!target) return false
+  try {
+    const res = await fetch(`${target.base}/api/xr/macro`, {
+      method: 'POST',
+      headers: xrHeaders(target.token),
+      body: JSON.stringify({ id }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(2200),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+export async function sendLocalXrImu(payload: { yaw?: number; pitch?: number; roll?: number; recenter?: boolean }): Promise<boolean> {
+  const target = resolveXrTarget()
+  if (!target) return false
+  try {
+    const res = await fetch(`${target.base}/api/xr/imu`, {
+      method: 'POST',
+      headers: xrHeaders(target.token),
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(1200),
     })
     return res.ok
   } catch {

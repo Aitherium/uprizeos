@@ -88,7 +88,17 @@ import { ExtensionStoreDrawer, type StoreTab } from '../../uprize/extension-stor
 import { AitherBrainDrawer, type BrainDrawerTab } from '../../uprize/aither-cortana-brain-drawer'
 import { McpUiProjectorCard } from '../../a2ui/a2ui-block'
 import { isPlatformBridgeAvailable, listBackends, type BackendsSnapshot } from '../../uprize/platform-bridge'
-import { fetchLocalXrStatus, setLocalXrDisplayMode } from '../../uprize/xr-bridge'
+import { fetchLocalXrStatus, sendLocalXrGesture, setLocalXrDisplayMode, type XrHostStatus } from '../../uprize/xr-bridge'
+import { XrSpatialHud, type XrHudTab } from '../../uprize/xr-spatial-hud'
+import {
+  DEFAULT_XR_OPTICS,
+  classifyMultiSwipe,
+  detectXrLaunchHint,
+  loadXrOpticsConfig,
+  saveXrOpticsConfig,
+  type XrBackdropMode,
+  type XrOpticsConfig,
+} from '@/lib/xr-gestures'
 import {
   RadialQuickMenu,
   SuperAltChordHud,
@@ -294,14 +304,51 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [brainOpen, setBrainOpen] = useState(false)
   const [brainTab, setBrainTab] = useState<BrainDrawerTab>('memory')
   const [mcpUiOpen, setMcpUiOpen] = useState(false)
-  const [xrGlassMode, setXrGlassMode] = useState(false)
-  const [xrConnected, setXrConnected] = useState(false)
+  const [xrOptics, setXrOptics] = useState<XrOpticsConfig>(DEFAULT_XR_OPTICS)
+  const [xrHudOpen, setXrHudOpen] = useState(false)
+  const [xrHudTab, setXrHudTab] = useState<XrHudTab>('pad')
+  const [xrHostStatus, setXrHostStatus] = useState<XrHostStatus | null>(null)
+  const xrGlassMode = xrOptics.enabled
+  const xrConnected = Boolean(xrHostStatus?.hardware?.connected)
   const [radialOpen, setRadialOpen] = useState(false)
   const [earthExpanded, setEarthExpanded] = useState(false)
   const [altHeld, setAltHeld] = useState(false)
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [onboardingTab, setOnboardingTab] = useState<OnboardingTab>('tour')
   const [showWelcomePill, setShowWelcomePill] = useState(false)
+
+  const applyXrDomAttrs = useCallback((cfg: XrOpticsConfig) => {
+    if (typeof document === 'undefined') return
+    const ds = document.documentElement.dataset
+    if (cfg.enabled) {
+      ds.xrGlass = 'true'
+      ds.xrFovSafe = cfg.fovSafeMargin ? 'true' : 'false'
+      ds.xrContrast = cfg.contrast
+      ds.xrPinch = cfg.pinchTargets ? 'true' : 'false'
+      ds.xrScale = String(cfg.scalePct)
+    } else {
+      delete ds.xrGlass
+      delete ds.xrFovSafe
+      delete ds.xrContrast
+      delete ds.xrPinch
+      delete ds.xrScale
+    }
+  }, [])
+
+  const updateXrOptics = useCallback(
+    (patch: Partial<XrOpticsConfig>) => {
+      setXrOptics((prev) => {
+        const next: XrOpticsConfig = { ...prev, ...patch }
+        saveXrOpticsConfig(next)
+        applyXrDomAttrs(next)
+        if (patch.enabled !== undefined && patch.enabled !== prev.enabled) {
+          void setLocalXrDisplayMode(next.enabled)
+        }
+        return next
+      })
+    },
+    [applyXrDomAttrs],
+  )
 
   useEffect(() => {
     try {
@@ -316,44 +363,31 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (r.ok && r.data) setBackendSnap(r.data)
       })
     }
-    try {
-      const sp = new URLSearchParams(window.location.search)
-      const wantXr = sp.get('xr') === '1' || window.localStorage.getItem('uprize:xr-glass') === '1'
-      if (wantXr) {
-        setXrGlassMode(true)
-        document.documentElement.dataset.xrGlass = 'true'
-      }
-    } catch {
-      /* ignore */
+    const stored = loadXrOpticsConfig()
+    const hinted = detectXrLaunchHint()
+    const initial: XrOpticsConfig = hinted ? { ...stored, enabled: true } : stored
+    setXrOptics(initial)
+    applyXrDomAttrs(initial)
+    if (hinted) {
+      saveXrOpticsConfig(initial)
     }
-    void fetchLocalXrStatus().then((st) => {
+    void fetchLocalXrStatus(initial.remoteHostUrl, initial.remoteToken).then((st) => {
       if (!st) return
-      setXrConnected(Boolean(st.hardware?.connected))
-      if (st.glasses_mode) {
-        setXrGlassMode(true)
-        document.documentElement.dataset.xrGlass = 'true'
+      setXrHostStatus(st)
+      if (st.glasses_mode || st.hardware?.connected) {
+        setXrOptics((cur) => {
+          const next = { ...cur, enabled: true }
+          saveXrOpticsConfig(next)
+          applyXrDomAttrs(next)
+          return next
+        })
       }
     })
-  }, [])
+  }, [applyXrDomAttrs])
 
   const toggleXrGlassMode = useCallback(() => {
-    setXrGlassMode((prev) => {
-      const next = !prev
-      try {
-        if (next) {
-          document.documentElement.dataset.xrGlass = 'true'
-          window.localStorage.setItem('uprize:xr-glass', '1')
-        } else {
-          delete document.documentElement.dataset.xrGlass
-          window.localStorage.removeItem('uprize:xr-glass')
-        }
-      } catch {
-        /* ignore */
-      }
-      void setLocalXrDisplayMode(next)
-      return next
-    })
-  }, [])
+    updateXrOptics({ enabled: !xrOptics.enabled })
+  }, [updateXrOptics, xrOptics.enabled])
 
   const openOnboarding = useCallback((tab: OnboardingTab = 'tour') => {
     setOnboardingTab(tab)
@@ -2428,6 +2462,153 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     void sendAwdiveAction('privacy', { toggle: true }).then(() => refreshAwdiveStatus())
   }, [refreshAwdiveStatus])
 
+  // Arrange all open UprizeOS windows into a clean 70° FOV spatial arc (zero overlap)
+  const spreadWindowsInXrArc = useCallback(() => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1920
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 1200
+    const safeX = xrOptics.fovSafeMargin ? 38 : 16
+    const safeTop = 18
+    const availW = Math.max(640, vw - safeX * 2)
+    const availH = Math.max(420, vh - 160)
+    const openBasic = basicWindows.filter((w) => !w.minimized)
+    const openAi = aiWindows.filter((w) => !w.minimized)
+    const total = openBasic.length + openAi.length
+    if (total === 0) {
+      openBasicWindow('terminal')
+      return
+    }
+    const cols = Math.min(3, total)
+    const gap = 14
+    const colW = Math.floor((availW - gap * (cols - 1)) / cols)
+    let idx = 0
+    setBasicWindows((prev) =>
+      prev.map((w) => {
+        if (w.minimized) return w
+        const col = idx % cols
+        const row = Math.floor(idx / cols)
+        idx++
+        return {
+          ...w,
+          maximized: false,
+          x: safeX + col * (colW + gap),
+          y: safeTop + row * 48,
+          w: Math.max(360, colW),
+          h: Math.min(availH - row * 48, 660),
+        }
+      }),
+    )
+    setAiWindows((prev) =>
+      prev.map((w) => {
+        if (w.minimized) return w
+        const col = idx % cols
+        const row = Math.floor(idx / cols)
+        idx++
+        return {
+          ...w,
+          maximized: false,
+          x: safeX + col * (colW + gap),
+          y: safeTop + row * 48,
+          w: Math.max(360, colW),
+          h: Math.min(availH - row * 48, 660),
+        }
+      }),
+    )
+    firePulse()
+  }, [aiWindows, basicWindows, firePulse, openBasicWindow, xrOptics.fovSafeMargin])
+
+  const executeXrAction = useCallback(
+    (action: string, payload?: Record<string, unknown>) => {
+      if (action === 'uprize.copilot') { setCopilotOpen(true); firePulse(); return }
+      if (action === 'uprize.voice') { triggerVoice(); return }
+      if (action === 'uprize.radial') { setRolodexOpen(false); setRadialOpen((v) => !v); firePulse(); return }
+      if (action === 'uprize.brain') { setBrainOpen(true); firePulse(); return }
+      if (action === 'uprize.files') { openBasicWindow('files'); return }
+      if (action === 'uprize.terminal') { openBasicWindow('terminal'); return }
+      if (action === 'uprize.browser') { openBasicWindow('browser'); return }
+      if (action === 'uprize.settings') { openBasicWindow('settings'); return }
+      if (action === 'uprize.crm') { openBasicWindow('salescompel'); return }
+      if (action === 'uprize.proton') { openBasicWindow('proton'); return }
+      if (action === 'uprize.mcp_ui') { setMcpUiOpen(true); return }
+      if (action === 'uprize.ws1') { selectWorkspace(1); return }
+      if (action === 'uprize.ws2') { selectWorkspace(2); return }
+      if (action === 'uprize.ws3') { selectWorkspace(3); return }
+      if (action === 'uprize.ws4') { selectWorkspace(4); return }
+      if (action === 'uprize.spread_arc') { spreadWindowsInXrArc(); return }
+      if (action === 'uprize.agent_do') {
+        const prompt = typeof payload?.prompt === 'string' ? payload.prompt : ''
+        if (prompt) {
+          handleAwdiveRun(prompt, 'drive')
+        } else {
+          setCopilotOpen(true)
+          void sendLocalXrGesture('agent.do')
+        }
+        firePulse()
+        return
+      }
+      if (action === 'uprize.macro.focus_code') {
+        openBasicWindow('terminal')
+        setCopilotOpen(true)
+        spreadWindowsInXrArc()
+        return
+      }
+      if (action === 'xr.void_focus') {
+        updateXrOptics({ enabled: true, backdrop: 'void_focus' })
+        return
+      }
+      if (action === 'xr.cycle_backdrop') {
+        const order: XrBackdropMode[] = ['prism_clear', 'spatial_swarm', 'void_focus']
+        const next = order[(order.indexOf(xrOptics.backdrop) + 1) % order.length]
+        updateXrOptics({ enabled: true, backdrop: next })
+        return
+      }
+      if (action === 'host.virtual_monitor_add') {
+        void setLocalXrDisplayMode('virtual-add')
+        return
+      }
+      if (action.startsWith('host.')) {
+        void sendLocalXrGesture(action.slice(5))
+      }
+    },
+    [
+      firePulse,
+      handleAwdiveRun,
+      openBasicWindow,
+      selectWorkspace,
+      spreadWindowsInXrArc,
+      triggerVoice,
+      updateXrOptics,
+      xrOptics.backdrop,
+    ],
+  )
+
+  // Global 3F/4F touch swipe recognizer on the spatial canvas when XR Glass Mode is active
+  const xrCanvasTouchRef = useRef<{ count: number; x: number; y: number } | null>(null)
+  const onXrCanvasTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (!xrOptics.enabled || e.touches.length < 3) return
+      const t = e.touches[0]
+      xrCanvasTouchRef.current = { count: e.touches.length, x: t.clientX, y: t.clientY }
+    },
+    [xrOptics.enabled],
+  )
+  const onXrCanvasTouchEnd = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      const start = xrCanvasTouchRef.current
+      if (!xrOptics.enabled || !start || e.touches.length > 0) return
+      xrCanvasTouchRef.current = null
+      const t = e.changedTouches[0]
+      if (!t) return
+      const swipe = classifyMultiSwipe(start.count, t.clientX - start.x, t.clientY - start.y)
+      if (!swipe) return
+      if (swipe === 'workspace.next') selectWorkspace((workspace === 4 ? 1 : workspace + 1) as UprizeWorkspaceId)
+      else if (swipe === 'workspace.prev') selectWorkspace((workspace === 1 ? 4 : workspace - 1) as UprizeWorkspaceId)
+      else if (swipe === 'mission_control') spreadWindowsInXrArc()
+      else if (swipe === 'stage.toggle') setRadialOpen((v) => !v)
+      void sendLocalXrGesture(swipe)
+    },
+    [selectWorkspace, spreadWindowsInXrArc, workspace, xrOptics.enabled],
+  )
+
   const driveBusy = Boolean(
     awdiveStatus.active || awdiveStatus.listening || awdiveStatus.pausedTakeover,
   )
@@ -2456,6 +2637,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       id="uprize-desktop-root"
       data-awdive-bridge={UPRIZE_AWDIVE_BRIDGE_MARKER}
       data-native-active-app={nativeOsState?.activeApp || undefined}
+      data-xr-glass-active={xrGlassMode ? 'true' : undefined}
+      onTouchStart={onXrCanvasTouchStart}
+      onTouchEnd={onXrCanvasTouchEnd}
       className="relative h-full w-full overflow-hidden bg-[#030508] text-slate-100 select-none"
       style={{ fontFamily: 'Inter, system-ui, sans-serif' }}
       onContextMenu={(e) => {
@@ -2525,15 +2709,27 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       <div
         data-uprize-fullbleed-canvas="true"
         className={`pointer-events-auto absolute inset-0 z-0 transition-opacity duration-500 ${
-          workspace !== 2 ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          workspace !== 2 && !(xrGlassMode && xrOptics.backdrop === 'void_focus')
+            ? 'opacity-100'
+            : 'opacity-0 pointer-events-none'
         }`}
       >
         <AetherParticleField
           scene={sceneId}
           particleCount={density}
-          accentHex={ACCENT_HEX}
+          accentHex={xrGlassMode ? '#00E5FF' : ACCENT_HEX}
           secondaryHex={SECONDARY_HEX}
-          intensity={hasActiveWindow ? 0.38 : fieldOnly ? 1.18 : 1.0}
+          intensity={
+            xrGlassMode && xrOptics.backdrop === 'prism_clear'
+              ? 0.34
+              : hasActiveWindow
+                ? 0.38
+                : fieldOnly
+                  ? 1.18
+                  : xrGlassMode
+                    ? 0.85
+                    : 1.0
+          }
           interactive={!hasActiveWindow}
           hoverField={!hasActiveWindow}
           dragMode="push"
@@ -2544,8 +2740,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         />
       </div>
 
-      {/* LAYER 1: DESKTOP WORKSPACE (Safe-area inset clears native Waybar 0..32px & MMO Hotbar bottom 56px) */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-[var(--awnix-bottom-inset,60px)] top-[var(--awnix-top-inset,34px)] z-[4] overflow-hidden">
+      {/* LAYER 1: DESKTOP WORKSPACE (Safe-area inset clears native Waybar 0..32px, MMO Hotbar bottom 56px & 70° FOV XR edge margins) */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-[var(--awnix-bottom-inset,60px)] top-[var(--awnix-top-inset,34px)] z-[4] overflow-hidden"
+        style={{
+          paddingLeft: 'var(--xr-safe-x, 0px)',
+          paddingRight: 'var(--xr-safe-x, 0px)',
+        }}
+      >
         {/* 1B. Live Agents Working Universe (Workspace 2) */}
         {workspace === 2 && (
           <div className="pointer-events-auto absolute inset-0 z-[5]">
@@ -3589,7 +3791,45 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         >
           {xrConnected ? '🥽 XREAL' : '🥽 XR'}
         </button>
+        <button
+          type="button"
+          aria-pressed={xrHudOpen}
+          onClick={() => {
+            if (!xrOptics.enabled) updateXrOptics({ enabled: true })
+            setXrHudOpen((v) => !v)
+          }}
+          data-uprize-xr-deck-pill="true"
+          title="Open Spatial XR Command Deck (Air-Pad, $1 Air-Runes, 4-Bank Stratagems, Optics & Macros)"
+          className={`rounded-full px-3 py-1 font-medium transition ${
+            xrHudOpen
+              ? 'border border-cyan-400/60 bg-cyan-500/20 font-semibold text-cyan-200'
+              : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-cyan-200'
+          }`}
+        >
+          ✋ XR Deck
+        </button>
       </div>
+
+      {/* XREAL Spatial XR Command Deck & Floating Pinch-First Quick Rail */}
+      <XrSpatialHud
+        optics={xrOptics}
+        open={xrHudOpen}
+        initialTab={xrHudTab}
+        workspace={workspace}
+        hostStatus={xrHostStatus}
+        onClose={() => setXrHudOpen(false)}
+        onOpenTab={(t) => {
+          setXrHudTab(t)
+          setXrHudOpen(true)
+        }}
+        onUpdateOptics={updateXrOptics}
+        onExecuteAction={executeXrAction}
+        onSelectWorkspace={selectWorkspace}
+        onOpenRadial={() => { setRolodexOpen(false); setRadialOpen((v) => !v); firePulse() }}
+        onToggleVoice={triggerVoice}
+        onSpreadWindowsArc={spreadWindowsInXrArc}
+        onHostStatusChange={setXrHostStatus}
+      />
 
       {/* Desktop Bottom OS Taskbar + Open Windows Tray + 2-Axis Adaptive Action Bar */}
       <div className="hidden md:block">

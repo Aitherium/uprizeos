@@ -2,7 +2,7 @@
   "name": "uprizeos",
   "version": "1.0.0",
   "description": "UprizeOS — Voice + keyboard spatial AI operating system with clean OS basics, dynamic A2UI v0.9 / MCP-to-UI apps, 1M-particle WebGL2 swarm, and OccupySaaS integration.",
-  "license": "Apache-2.0",
+  "license": "SEE LICENSE IN LICENSE",
   "private": false,
   "scripts": {
     "dev": "next dev -p 3000",

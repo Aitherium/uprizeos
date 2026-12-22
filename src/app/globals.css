@@ -47,3 +47,19 @@ body {
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+/* Optical-See-Through Micro-OLED XR Glass Mode (XREAL Aura / Air / One / 1S):
+   True #000000 pixels emit zero light through AR optical prisms, making non-window canvas transparent. */
+[data-xr-glass="true"] {
+  --uprize-bg: #000000;
+  --uprize-surface: #000000;
+  --uprize-card: rgba(4, 8, 16, 0.92);
+  --uprize-accent: #00e5ff;
+}
+
+[data-xr-glass="true"] body,
+[data-xr-glass="true"] main,
+[data-xr-glass="true"] [data-uprize-fullbleed-canvas="true"] {
+  background-color: #000000 !important;
+  background-image: none !important;
+}

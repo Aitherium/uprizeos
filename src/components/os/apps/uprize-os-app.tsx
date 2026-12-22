@@ -88,6 +88,7 @@ import { ExtensionStoreDrawer, type StoreTab } from '../../uprize/extension-stor
 import { AitherBrainDrawer, type BrainDrawerTab } from '../../uprize/aither-cortana-brain-drawer'
 import { McpUiProjectorCard } from '../../a2ui/a2ui-block'
 import { isPlatformBridgeAvailable, listBackends, type BackendsSnapshot } from '../../uprize/platform-bridge'
+import { fetchLocalXrStatus, setLocalXrDisplayMode } from '../../uprize/xr-bridge'
 import {
   RadialQuickMenu,
   SuperAltChordHud,
@@ -293,6 +294,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [brainOpen, setBrainOpen] = useState(false)
   const [brainTab, setBrainTab] = useState<BrainDrawerTab>('memory')
   const [mcpUiOpen, setMcpUiOpen] = useState(false)
+  const [xrGlassMode, setXrGlassMode] = useState(false)
+  const [xrConnected, setXrConnected] = useState(false)
   const [radialOpen, setRadialOpen] = useState(false)
   const [earthExpanded, setEarthExpanded] = useState(false)
   const [altHeld, setAltHeld] = useState(false)
@@ -313,6 +316,43 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (r.ok && r.data) setBackendSnap(r.data)
       })
     }
+    try {
+      const sp = new URLSearchParams(window.location.search)
+      const wantXr = sp.get('xr') === '1' || window.localStorage.getItem('uprize:xr-glass') === '1'
+      if (wantXr) {
+        setXrGlassMode(true)
+        document.documentElement.dataset.xrGlass = 'true'
+      }
+    } catch {
+      /* ignore */
+    }
+    void fetchLocalXrStatus().then((st) => {
+      if (!st) return
+      setXrConnected(Boolean(st.hardware?.connected))
+      if (st.glasses_mode) {
+        setXrGlassMode(true)
+        document.documentElement.dataset.xrGlass = 'true'
+      }
+    })
+  }, [])
+
+  const toggleXrGlassMode = useCallback(() => {
+    setXrGlassMode((prev) => {
+      const next = !prev
+      try {
+        if (next) {
+          document.documentElement.dataset.xrGlass = 'true'
+          window.localStorage.setItem('uprize:xr-glass', '1')
+        } else {
+          delete document.documentElement.dataset.xrGlass
+          window.localStorage.removeItem('uprize:xr-glass')
+        }
+      } catch {
+        /* ignore */
+      }
+      void setLocalXrDisplayMode(next)
+      return next
+    })
   }, [])
 
   const openOnboarding = useCallback((tab: OnboardingTab = 'tour') => {
@@ -3534,6 +3574,20 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           }`}
         >
           ⚙ MCP-UI
+        </button>
+        <button
+          type="button"
+          aria-pressed={xrGlassMode}
+          onClick={toggleXrGlassMode}
+          data-uprize-xr-glass-pill="true"
+          title="XREAL AR Optical-See-Through OLED Glass Mode (#000000 true-transparent background)"
+          className={`rounded-full px-3 py-1 font-medium transition ${
+            xrGlassMode
+              ? 'border border-cyan-400/60 bg-cyan-500/20 font-semibold text-cyan-200'
+              : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-cyan-200'
+          }`}
+        >
+          {xrConnected ? '🥽 XREAL' : '🥽 XR'}
         </button>
       </div>
 

@@ -16,10 +16,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Camera,
+  CameraOff,
   Compass,
   Cpu,
   Crosshair,
   Eye,
+  FlipHorizontal,
   Hand,
   Layers,
   Link2,
@@ -61,9 +64,16 @@ import {
   setLocalXrDisplayMode,
   type XrHostStatus,
 } from './xr-bridge'
+import {
+  HAND_SKELETON_EDGES,
+  HandCamGestureEngine,
+  loadBrowserHandLandmarker,
+  type HandCamEvent,
+  type MediaPipeHandLandmarker,
+} from '@/lib/xr-hand-cam'
 import type { UprizeWorkspaceId } from './waybar-top-bar'
 
-export type XrHudTab = 'pad' | 'runes' | 'strat' | 'optics' | 'macros'
+export type XrHudTab = 'pad' | 'cam' | 'runes' | 'strat' | 'optics' | 'macros'
 
 export interface XrSpatialHudProps {
   optics: XrOpticsConfig
@@ -153,6 +163,26 @@ export function XrSpatialHud({
   // Pairing & Agent-Do inputs
   const [pairInput, setPairInput] = useState('')
   const [agentPrompt, setAgentPrompt] = useState('')
+
+  // Opt-In Webcam / Phone-Cam Hand Tracking state (Tier A — 100% client-side MediaPipe WASM)
+  const [camActive, setCamActive] = useState(false)
+  const [camLoading, setCamLoading] = useState(false)
+  const [camFacing, setCamFacing] = useState<'user' | 'environment'>('user')
+  const [camMirror, setCamMirror] = useState(true)
+  const [camPose, setCamPose] = useState('idle')
+  const [camFps, setCamFps] = useState(0)
+  const [camLastAction, setCamLastAction] = useState('')
+  const camVideoRef = useRef<HTMLVideoElement | null>(null)
+  const camCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const camStreamRef = useRef<MediaStream | null>(null)
+  const camLandmarkerRef = useRef<MediaPipeHandLandmarker | null>(null)
+  const camEngineRef = useRef<HandCamGestureEngine | null>(null)
+  const camRafRef = useRef<number>(0)
+  const camRunningRef = useRef<boolean>(false)
+  const camMirrorRef = useRef<boolean>(true)
+  useEffect(() => {
+    camMirrorRef.current = camMirror
+  }, [camMirror])
 
   // Sync external initialTab requests
   useEffect(() => {
@@ -448,6 +478,201 @@ export function XrSpatialHud({
     setPairInput('')
   }
 
+  const dispatchHandCamEvent = useCallback(
+    (ev: HandCamEvent) => {
+      switch (ev.kind) {
+        case 'pointer.rel':
+          void sendLocalXrGesture('pointer.rel', { dx: ev.dx, dy: ev.dy })
+          return
+        case 'pointer.scroll':
+          void sendLocalXrGesture('pointer.scroll', { dx: ev.dx, dy: ev.dy })
+          return
+        case 'pointer.click':
+        case 'pointer.dblclick':
+        case 'pointer.rclick':
+        case 'pointer.down':
+        case 'pointer.up':
+        case 'window.maximize':
+        case 'window.minimize':
+        case 'window.resize_begin':
+        case 'window.resize_end':
+          void sendLocalXrGesture(ev.kind)
+          setCamLastAction(ev.kind)
+          notify(`✋ ${ev.kind}`)
+          return
+        case 'window.resize_update':
+          void sendLocalXrGesture('window.resize_update', { scale: ev.scale })
+          return
+        case 'workspace.next': {
+          const nextWs = (workspace === 4 ? 1 : workspace + 1) as UprizeWorkspaceId
+          onSelectWorkspace(nextWs)
+          void sendLocalXrGesture('workspace.next')
+          setCamLastAction(`workspace.next → WS ${nextWs}`)
+          notify(`✋ Palm Flick → WS ${nextWs}`)
+          return
+        }
+        case 'workspace.prev': {
+          const prevWs = (workspace === 1 ? 4 : workspace - 1) as UprizeWorkspaceId
+          onSelectWorkspace(prevWs)
+          void sendLocalXrGesture('workspace.prev')
+          setCamLastAction(`workspace.prev → WS ${prevWs}`)
+          notify(`✋ Palm Flick → WS ${prevWs}`)
+          return
+        }
+        case 'voice.dictate':
+          onToggleVoice()
+          void sendLocalXrGesture('voice.dictate')
+          setCamLastAction('voice.dictate')
+          notify('🤙 Shaka → Aither Voice')
+          return
+        case 'stratagem.dir':
+          pushStratDir(ev.dir)
+          setCamLastAction(`stratagem ${ARROW_GLYPH[ev.dir]}`)
+          return
+        case 'rune.stroke': {
+          const hit = recognizeAirRune(ev.points, runes, 0.66)
+          if (hit.matched && hit.rune) {
+            onExecuteAction(hit.rune.action)
+            setCamLastAction(`rune ${hit.rune.glyph} ${hit.rune.name}`)
+            notify(`✧ Air-Rune: ${hit.rune.glyph} ${hit.rune.name}`)
+          }
+          void sendLocalXrRune(ev.points, { execute: true })
+          return
+        }
+      }
+    },
+    [notify, onExecuteAction, onSelectWorkspace, onToggleVoice, pushStratDir, runes, workspace],
+  )
+
+  const stopHandCam = useCallback(() => {
+    camRunningRef.current = false
+    if (camRafRef.current) {
+      cancelAnimationFrame(camRafRef.current)
+      camRafRef.current = 0
+    }
+    if (camStreamRef.current) {
+      for (const track of camStreamRef.current.getTracks()) track.stop()
+      camStreamRef.current = null
+    }
+    if (camVideoRef.current) camVideoRef.current.srcObject = null
+    camEngineRef.current?.reset()
+    setCamActive(false)
+    setCamLoading(false)
+    setCamPose('idle')
+    setCamFps(0)
+  }, [])
+
+  const startHandCam = useCallback(
+    async (facingOverride?: 'user' | 'environment') => {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        notify('Camera API unavailable in this browser context (requires HTTPS or localhost)')
+        return
+      }
+      const targetFacing = facingOverride ?? camFacing
+      stopHandCam()
+      setCamLoading(true)
+      notify('Loading on-device MediaPipe HandLandmarker…')
+      try {
+        if (!camLandmarkerRef.current) {
+          camLandmarkerRef.current = await loadBrowserHandLandmarker()
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: targetFacing,
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+            frameRate: { ideal: 60 },
+          },
+          audio: false,
+        })
+        camStreamRef.current = stream
+        const video = camVideoRef.current
+        if (!video) {
+          for (const t of stream.getTracks()) t.stop()
+          camStreamRef.current = null
+          setCamLoading(false)
+          return
+        }
+        video.srcObject = stream
+        await video.play()
+        camEngineRef.current = new HandCamGestureEngine({ mirrorX: camMirrorRef.current })
+        camRunningRef.current = true
+        setCamActive(true)
+        setCamLoading(false)
+        notify('📷 Hand Cam LIVE (640×480 on-device)')
+
+        let frames = 0
+        let fpsAt = performance.now()
+        const tick = () => {
+          if (!camRunningRef.current) return
+          camRafRef.current = requestAnimationFrame(tick)
+          const v = camVideoRef.current
+          const c = camCanvasRef.current
+          const lm = camLandmarkerRef.current
+          const eng = camEngineRef.current
+          if (!v || !lm || !eng || v.readyState < 2) return
+          const nowMs = performance.now()
+          const det = lm.detectForVideo(v, nowMs)
+          const hands = det.landmarks ?? []
+
+          // Draw faint video + crisp cyan/emerald 21-landmark wireframe on #000000 canvas (only when HUD Cam tab is mounted)
+          const ctx = c ? c.getContext('2d') : null
+          if (ctx && c) {
+            ctx.clearRect(0, 0, c.width, c.height)
+            const mir = camMirrorRef.current
+            ctx.save()
+            ctx.globalAlpha = 0.28
+            if (mir) {
+              ctx.translate(c.width, 0)
+              ctx.scale(-1, 1)
+            }
+            ctx.drawImage(v, 0, 0, c.width, c.height)
+            ctx.restore()
+            for (const h of hands) {
+              ctx.strokeStyle = '#00E5FF'
+              ctx.lineWidth = 2.5
+              for (const [a, b] of HAND_SKELETON_EDGES) {
+                const pa = h[a]
+                const pb = h[b]
+                if (!pa || !pb) continue
+                ctx.beginPath()
+                ctx.moveTo((mir ? 1 - pa.x : pa.x) * c.width, pa.y * c.height)
+                ctx.lineTo((mir ? 1 - pb.x : pb.x) * c.width, pb.y * c.height)
+                ctx.stroke()
+              }
+              ctx.fillStyle = '#34D399'
+              for (const pt of h) {
+                ctx.beginPath()
+                ctx.arc((mir ? 1 - pt.x : pt.x) * c.width, pt.y * c.height, 3.5, 0, Math.PI * 2)
+                ctx.fill()
+              }
+            }
+          }
+
+          const out = eng.processFrame(hands, nowMs / 1000)
+          setCamPose(out.pinchFrozen ? `${out.pose} [freeze]` : out.pose)
+          for (const ev of out.events) dispatchHandCamEvent(ev)
+
+          frames += 1
+          if (nowMs - fpsAt >= 1000) {
+            setCamFps(frames)
+            frames = 0
+            fpsAt = nowMs
+          }
+        }
+        camRafRef.current = requestAnimationFrame(tick)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        notify(`✕ Hand Cam error: ${msg}`)
+        stopHandCam()
+      }
+    },
+    [camFacing, dispatchHandCamEvent, notify, stopHandCam],
+  )
+
+  // Always release webcam hardware tracks cleanly on unmount
+  useEffect(() => () => stopHandCam(), [stopHandCam])
+
   const dispatchAgentBar = (forceType: boolean) => {
     const clean = agentPrompt.trim()
     if (!clean) return
@@ -465,6 +690,13 @@ export function XrSpatialHud({
 
   return (
     <>
+      {/* Persistent hidden video element so Hand Cam keeps tracking even after closing the HUD */}
+      <video
+        ref={camVideoRef}
+        playsInline
+        muted
+        className="pointer-events-none fixed -left-[9999px] top-0 h-px w-px opacity-0"
+      />
       {/* ── FLOATING PINCH-FIRST XR QUICK RAIL (visible whenever XR Glass Mode is ON) ── */}
       {optics.enabled && (
         <div
@@ -499,6 +731,18 @@ export function XrSpatialHud({
             title="Spatial Air-Pad & Host Pointer"
           >
             <Hand className="h-3.5 w-3.5 text-cyan-300" /> Pad
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenTab('cam')}
+            className={`flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+              camActive
+                ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                : 'border-white/15 bg-white/[0.05] text-slate-100 hover:border-cyan-400/50'
+            }`}
+            title="Opt-In Webcam / Phone-Cam 21-Landmark Hand Tracking"
+          >
+            <Camera className="h-3.5 w-3.5 text-emerald-300" /> {camActive ? 'Cam LIVE' : 'Hand Cam'}
           </button>
           <button
             type="button"
@@ -562,6 +806,7 @@ export function XrSpatialHud({
               {(
                 [
                   ['pad', '✋ Air-Pad'],
+                  ['cam', camActive ? '📷 Cam LIVE' : '📷 Hand Cam'],
                   ['runes', '✧ Runes'],
                   ['strat', '⚡ Stratagems'],
                   ['optics', '⚙ Optics'],
@@ -1001,6 +1246,105 @@ export function XrSpatialHud({
             )}
 
             {/* TAB 5: COMPUTER-USE AUTOMATIONS */}
+            {tab === 'cam' && (
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={camLoading}
+                    onClick={() => {
+                      if (camActive) stopHandCam()
+                      else void startHandCam()
+                    }}
+                    className={`flex min-h-[42px] items-center gap-1.5 rounded-xl border px-4 text-xs font-extrabold transition ${
+                      camActive
+                        ? 'border-rose-400/60 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
+                        : 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                    }`}
+                  >
+                    {camActive ? <CameraOff className="h-4 w-4" /> : <Camera className="h-4 w-4" />}
+                    {camLoading ? 'Loading HandLandmarker…' : camActive ? 'Stop Hand Cam' : 'Start Webcam / Phone Hand Cam'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = camFacing === 'user' ? 'environment' : 'user'
+                      setCamFacing(next)
+                      if (camActive) void startHandCam(next)
+                      else notify(`Camera: ${next === 'user' ? 'Front / Selfie' : 'Rear / World'}`)
+                    }}
+                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#050B14] px-3 text-xs font-bold text-slate-100 hover:border-cyan-400/60"
+                  >
+                    <FlipHorizontal className="h-3.5 w-3.5 text-cyan-300" />
+                    {camFacing === 'user' ? 'Front Cam' : 'Rear Cam'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !camMirror
+                      setCamMirror(next)
+                      if (camEngineRef.current) {
+                        camEngineRef.current = new HandCamGestureEngine({ mirrorX: next })
+                      }
+                    }}
+                    className="min-h-[42px] rounded-xl border border-white/15 bg-[#050B14] px-3 text-xs font-bold text-slate-200"
+                  >
+                    Mirror: {camMirror ? 'ON' : 'OFF'}
+                  </button>
+                  <span className="rounded-full border border-cyan-400/40 bg-black px-2.5 py-1 font-mono text-[11px] text-cyan-300">
+                    pose: {camPose}
+                  </span>
+                  <span className="rounded-full border border-white/15 bg-black px-2.5 py-1 font-mono text-[11px] text-slate-300">
+                    {camFps} fps
+                  </span>
+                  {camLastAction && (
+                    <span className="rounded-full border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-300">
+                      {camLastAction}
+                    </span>
+                  )}
+                </div>
+
+                <div className="relative flex h-[280px] w-full items-center justify-center overflow-hidden rounded-2xl border border-cyan-400/40 bg-black">
+                  <canvas
+                    ref={camCanvasRef}
+                    width={640}
+                    height={480}
+                    className="relative h-full w-full object-contain"
+                  />
+                  {!camActive && (
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
+                      <span className="font-mono text-xs font-bold tracking-wider text-cyan-300">
+                        100% ON-DEVICE MEDIAPIPE HAND TRACKING · ZERO FRAMES LEAVE DEVICE
+                      </span>
+                      <p className="max-w-xl text-xs leading-5 text-slate-400">
+                        Works on your laptop webcam or any propped phone browser. One-Euro smoothing +
+                        90ms Vision-Pro Pinch-Freeze + rest-zone clutch guard.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-300 sm:grid-cols-4">
+                  <div className="rounded-xl border border-white/10 bg-[#040912] p-2.5">
+                    <div className="font-bold text-cyan-300">☝ Point + 🤏 Pinch</div>
+                    <div className="text-slate-400">Air-mouse move, tap click, double-pinch, hold drag</div>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#040912] p-2.5">
+                    <div className="font-bold text-cyan-300">✌ Peace / ✋ Flick</div>
+                    <div className="text-slate-400">Peace drifts scroll; palm flicks WS / Max / Min</div>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#040912] p-2.5">
+                    <div className="font-bold text-violet-300">💍 Ring Pinch / ✊ Fist</div>
+                    <div className="text-slate-400">Ring pinch draws $1 Air-Runes; fist flicks Stratagems</div>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#040912] p-2.5">
+                    <div className="font-bold text-emerald-300">🤙 Shaka / 🤏🤏 Spread</div>
+                    <div className="text-slate-400">Shaka triggers Aither Voice; 2-hand pinch resizes</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {tab === 'macros' && (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {AUTOMATION_MACROS.map((m) => (

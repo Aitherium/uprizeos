@@ -250,7 +250,7 @@ export function isPlatformBridgeAvailable(): boolean {
 
 export async function platformFetch<T = Record<string, unknown>>(
   path: string,
-  opts: { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown; timeoutMs?: number } = {},
+  opts: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; timeoutMs?: number } = {},
 ): Promise<PlatformResult<T>> {
   if (!isPlatformBridgeAvailable()) {
     return { ok: false, status: 0, offline: true, data: {} as T, error: LOCAL_HOST_REQUIRED }
@@ -759,6 +759,20 @@ export interface WorkOsBrickStatus {
   path?: string | null
   version?: string | null
   healthy?: boolean
+  initialized?: boolean
+  store_initialized?: boolean
+  store_path?: string
+  store_exists?: boolean
+  log_path?: string
+  log_exists?: boolean
+  policy_path?: string
+  policy_exists?: boolean
+  key_path?: string
+  key_exists?: boolean
+  bundles_dir?: string
+  bundles_exists?: boolean
+  permits_dir?: string
+  permits_exists?: boolean
   detail?: string
 }
 
@@ -774,6 +788,24 @@ export interface WorkOsStatusResponse {
     secrets_reachable?: boolean
     status?: string
     error?: string
+    identity?: {
+      url?: string
+      reachable?: boolean
+      live?: boolean
+      http_status?: number | null
+      tls_verified?: boolean
+      error?: string
+      status?: Record<string, unknown>
+    }
+    secrets?: {
+      url?: string
+      reachable?: boolean
+      live?: boolean
+      http_status?: number | null
+      tls_verified?: boolean
+      error?: string
+      health?: Record<string, unknown>
+    }
   }
   server?: {
     reachable?: boolean
@@ -782,6 +814,21 @@ export interface WorkOsStatusResponse {
     error?: string
   }
   bricks?: Record<string, WorkOsBrickStatus>
+  bricks_ready?: number
+  bricks_total?: number
+  bricks_initialized?: number | string[] | Record<string, boolean>
+  enrolled?: boolean
+  enrollment?: {
+    enrolled?: boolean
+    tenant_id?: string
+    org_name?: string
+    org_pubkey?: string | null
+    workstation_pubkey?: string | null
+    enrolled_device_id?: string | null
+    enrolled_at?: string | null
+    mode?: string
+  }
+  summary?: Record<string, number>
   counts?: {
     connections?: number
     sso_connections?: number
@@ -1195,3 +1242,365 @@ export const getWorkOsSecretsMetadata = () =>
     source?: string
     detail?: string
   }>('/api/workos/secrets/metadata', { timeoutMs: 8000 })
+
+// ── M9.1: Workstation Enrollment (P0-3), AuthKit (P1-1), and Radar (P1-2) ──
+export interface WorkOsEnrollStep {
+  brick?: string
+  step?: string
+  name?: string
+  status?: string
+  ok?: boolean
+  available?: boolean
+  detail?: string
+}
+
+export interface WorkOsEnrollResponse {
+  ok?: boolean
+  mode?: string
+  enrolled?: boolean
+  tenant_id?: string
+  org_name?: string
+  org_pubkey?: string | null
+  workstation_pubkey?: string | null
+  signature_alg?: string | null
+  enrolled_device_id?: string | null
+  enrolled_at?: string | null
+  bricks_initialized?: number | string[] | Record<string, boolean>
+  bricks_initialized_count?: number
+  bricks_ready?: number
+  bricks_total?: number
+  steps?: WorkOsEnrollStep[] | Record<string, unknown>
+  posture?: WorkOsStatusResponse
+  detail?: string
+  error?: string
+}
+
+export interface WorkOsAuthKitMfaPolicy {
+  role: string
+  required: boolean
+  policy?: string
+  methods?: string[]
+  grace_period_days?: number
+  enforced?: boolean
+  updated_at?: string | null
+}
+
+export interface WorkOsAuthKitStatusResponse {
+  ok?: boolean
+  mode?: string
+  tenant_id?: string
+  source?: string
+  webauthn?: {
+    enabled?: boolean
+    supported?: boolean
+    available?: boolean
+    has_credentials?: boolean
+    rp_id?: string
+    rp_name?: string
+    origin?: string
+    passkeys_count?: number
+    credentials_count?: number
+    credentials?: Array<{ id?: string; name?: string; label?: string; created_at?: string; last_used_at?: string }>
+    detail?: string
+  }
+  passkeys?: {
+    enabled?: boolean
+    count?: number
+    registered?: number
+  }
+  passkeys_enabled?: boolean
+  passkeys_count?: number
+  mfa_policies?: WorkOsAuthKitMfaPolicy[] | Record<string, { required?: boolean; methods?: string[] }>
+  policies?: WorkOsAuthKitMfaPolicy[] | Record<string, { required?: boolean; methods?: string[] }>
+  sessions_count?: number
+  active_sessions?: number
+  invites_count?: number
+  pending_invites?: number
+  checked_at?: string
+  detail?: string
+  error?: string
+}
+
+export interface WorkOsAuthKitSession {
+  id?: string
+  session_id?: string
+  user_id?: string
+  subject?: string
+  actor?: string
+  email?: string
+  device?: string
+  user_agent?: string
+  ip_address?: string
+  ip?: string
+  mfa_verified?: boolean
+  auth_method?: string
+  is_current?: boolean
+  source?: string
+  status?: 'active' | 'revoked' | 'expired' | string
+  active?: boolean
+  revoked?: boolean
+  created_at?: string
+  last_active?: string
+  last_seen_at?: string
+  expires_at?: string
+}
+
+export interface WorkOsAuthKitInvite {
+  id?: string
+  invite_id?: string
+  tenant_id?: string
+  email: string
+  role?: string
+  roles?: string[]
+  status?: 'pending' | 'accepted' | 'expired' | 'revoked' | string
+  note?: string
+  consumable?: boolean
+  invited_by?: string
+  created_at?: string
+  expires_at?: string
+}
+
+export type WorkOsRadarBlocklistType = 'ip' | 'domain' | 'email' | 'user_agent'
+
+export interface WorkOsRadarPolicy {
+  tenant_id?: string
+  brute_force_max_attempts?: number
+  brute_force_window_s?: number
+  impossible_travel_enabled?: boolean
+  bot_protection_enabled?: boolean
+  block_disposable_email?: boolean
+  updated_at?: string | null
+}
+
+export interface WorkOsAwwallStatus {
+  available?: boolean
+  installed?: boolean
+  active?: boolean
+  enabled?: boolean
+  path?: string | null
+  default_action?: string
+  allow_rules?: number
+  deny_rules?: number
+  hosts_sinkhole_active?: boolean
+  systemd_active?: boolean
+  mode?: string
+  detail?: string
+}
+
+export interface WorkOsRadarPolicyResponse {
+  ok?: boolean
+  mode?: string
+  source?: string
+  policy?: WorkOsRadarPolicy
+  brute_force_max_attempts?: number
+  brute_force_window_s?: number
+  impossible_travel_enabled?: boolean
+  bot_protection_enabled?: boolean
+  block_disposable_email?: boolean
+  awwall?: WorkOsAwwallStatus
+  awwall_available?: boolean
+  detail?: string
+  error?: string
+}
+
+export interface WorkOsRadarEvent {
+  id?: string
+  event_id?: string
+  timestamp?: string
+  created_at?: string
+  ts?: string
+  event_type?: string
+  category?: string
+  type?: string
+  action?: string
+  verdict?: string
+  risk_score?: number
+  severity?: 'low' | 'medium' | 'high' | 'critical' | string
+  actor?: string
+  email?: string
+  domain?: string
+  ip_address?: string
+  ip?: string
+  user_agent?: string
+  target?: string
+  reason?: string
+  detail?: string
+}
+
+export interface WorkOsRadarBlocklistEntry {
+  id?: string
+  entry_id?: string
+  entry_type?: WorkOsRadarBlocklistType | string
+  type?: WorkOsRadarBlocklistType | string
+  value: string
+  reason?: string
+  created_at?: string
+  created_by?: string
+  source?: string
+}
+
+export const enrollWorkOsWorkstation = (payload: { tenant_id?: string; org_name?: string } = {}) =>
+  platformFetch<WorkOsEnrollResponse>('/api/workos/enroll', {
+    body: payload,
+    timeoutMs: 20000,
+  })
+
+export const getWorkOsAuthKitStatus = (tenantId = '') =>
+  platformFetch<WorkOsAuthKitStatusResponse>(
+    `/api/workos/authkit/status${tenantId ? `?tenant_id=${enc(tenantId)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const listWorkOsAuthKitSessions = (tenantId = '') =>
+  platformFetch<{
+    ok?: boolean
+    mode?: string
+    source?: string
+    sessions?: WorkOsAuthKitSession[]
+    items?: WorkOsAuthKitSession[]
+    count?: number
+    error?: string
+  }>(
+    `/api/workos/authkit/sessions${tenantId ? `?tenant_id=${enc(tenantId)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const revokeWorkOsAuthKitSession = (payload: { session_id: string; tenant_id?: string }) =>
+  platformFetch<{ ok?: boolean; mode?: string; tenant_id?: string; revoked?: boolean; revoked_count?: number; session_id?: string; detail?: string; error?: string }>(
+    '/api/workos/authkit/sessions/revoke',
+    { body: payload, timeoutMs: 8000 },
+  )
+
+export const listWorkOsAuthKitInvites = (tenantId = '') =>
+  platformFetch<{
+    ok?: boolean
+    mode?: string
+    tenant_id?: string
+    source?: string
+    invites?: WorkOsAuthKitInvite[]
+    items?: WorkOsAuthKitInvite[]
+    count?: number
+    error?: string
+  }>(
+    `/api/workos/authkit/invites${tenantId ? `?tenant_id=${enc(tenantId)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const createWorkOsAuthKitInvite = (payload: {
+  email: string
+  role: string
+  tenant_id?: string
+  expires_hours?: number
+  note?: string
+}) =>
+  platformFetch<{ ok?: boolean; mode?: string; tenant_id?: string; invite?: WorkOsAuthKitInvite; item?: WorkOsAuthKitInvite; detail?: string; error?: string }>(
+    '/api/workos/authkit/invites',
+    { body: payload, timeoutMs: 8000 },
+  )
+
+export const revokeWorkOsAuthKitInvite = (payload: { invite_id: string; tenant_id?: string }) =>
+  platformFetch<{ ok?: boolean; mode?: string; tenant_id?: string; revoked?: boolean; invite?: WorkOsAuthKitInvite; detail?: string; error?: string }>(
+    '/api/workos/authkit/invites',
+    { body: { action: 'revoke', ...payload }, timeoutMs: 8000 },
+  )
+
+export const getWorkOsAuthKitMfaPolicy = (tenantId = '') =>
+  platformFetch<{
+    ok?: boolean
+    mode?: string
+    source?: string
+    policies?: WorkOsAuthKitMfaPolicy[] | Record<string, { required?: boolean; methods?: string[] }>
+    mfa_policies?: WorkOsAuthKitMfaPolicy[] | Record<string, { required?: boolean; methods?: string[] }>
+    items?: WorkOsAuthKitMfaPolicy[]
+    error?: string
+  }>(
+    `/api/workos/authkit/mfa-policy${tenantId ? `?tenant_id=${enc(tenantId)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const updateWorkOsAuthKitMfaPolicy = (payload: {
+  role: string
+  required: boolean
+  methods?: string[]
+  tenant_id?: string
+}) =>
+  platformFetch<{
+    ok?: boolean
+    policy?: WorkOsAuthKitMfaPolicy
+    policies?: WorkOsAuthKitMfaPolicy[] | Record<string, { required?: boolean; methods?: string[] }>
+    detail?: string
+    error?: string
+  }>('/api/workos/authkit/mfa-policy', { body: payload, timeoutMs: 8000 })
+
+export const getWorkOsRadarPolicy = (tenantId = '') =>
+  platformFetch<WorkOsRadarPolicyResponse>(
+    `/api/workos/radar/policy${tenantId ? `?tenant_id=${enc(tenantId)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const updateWorkOsRadarPolicy = (payload: WorkOsRadarPolicy & { tenant_id?: string }) =>
+  platformFetch<WorkOsRadarPolicyResponse>('/api/workos/radar/policy', {
+    body: payload,
+    timeoutMs: 8000,
+  })
+
+export const listWorkOsRadarEvents = (limit = 50, tenantId = '') => {
+  const qs = new URLSearchParams({ limit: String(limit) })
+  if (tenantId.trim()) qs.set('tenant_id', tenantId.trim())
+  return platformFetch<{
+    ok?: boolean
+    mode?: string
+    source?: string
+    events?: WorkOsRadarEvent[]
+    items?: WorkOsRadarEvent[]
+    count?: number
+    error?: string
+  }>(`/api/workos/radar/events?${qs}`, { timeoutMs: 8000 })
+}
+
+export const listWorkOsRadarBlocklist = (tenantId = '') =>
+  platformFetch<{
+    ok?: boolean
+    mode?: string
+    source?: string
+    entries?: WorkOsRadarBlocklistEntry[]
+    blocklist?: WorkOsRadarBlocklistEntry[]
+    items?: WorkOsRadarBlocklistEntry[]
+    count?: number
+    error?: string
+  }>(
+    `/api/workos/radar/blocklist${tenantId ? `?tenant_id=${enc(tenantId)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const addWorkOsRadarBlocklistEntry = (payload: {
+  entry_type: WorkOsRadarBlocklistType
+  value: string
+  reason?: string
+  tenant_id?: string
+}) =>
+  platformFetch<{
+    ok?: boolean
+    entry?: WorkOsRadarBlocklistEntry
+    item?: WorkOsRadarBlocklistEntry
+    detail?: string
+    error?: string
+  }>('/api/workos/radar/blocklist', {
+    body: payload,
+    timeoutMs: 8000,
+  })
+
+export const removeWorkOsRadarBlocklistEntry = (payload: {
+  id?: string
+  entry_id?: string
+  entry_type?: WorkOsRadarBlocklistType | string
+  value?: string
+  tenant_id?: string
+}) =>
+  platformFetch<{ ok?: boolean; removed?: boolean; deleted?: boolean; detail?: string; error?: string }>(
+    '/api/workos/radar/blocklist',
+    {
+      body: { action: 'remove', ...payload },
+      timeoutMs: 8000,
+    },
+  )

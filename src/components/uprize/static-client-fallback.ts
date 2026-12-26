@@ -629,6 +629,9 @@ export interface WorkOsStaticPreviewSnapshot {
   enrollmentHint: string
   bricks: ReadonlyArray<{ id: string; role: string; available: false }>
   portalIntents: ReadonlyArray<{ id: string; label: string }>
+  authKitNote: string
+  radarNote: string
+  defaultMfaRoles: ReadonlyArray<'admin' | 'operator' | 'member'>
 }
 
 /**
@@ -660,5 +663,10 @@ export function getWorkOsStaticPreviewState(): WorkOsStaticPreviewSnapshot {
       { id: 'domain_verification', label: 'Domain Verification (DNS TXT)' },
       { id: 'certificate_renewal', label: 'SAML Certificate Renewal' },
     ],
+    authKitNote:
+      'Passkeys/WebAuthn status, role MFA policies, organization invites, and active sessions require a live loopback bridge or FAIRIES Server OS session.',
+    radarNote:
+      'Radar bot/brute-force policies, local awwall egress posture, blocklist rules, and live security events require a live loopback bridge or FAIRIES Server OS session.',
+    defaultMfaRoles: ['admin', 'operator', 'member'],
   }
 }

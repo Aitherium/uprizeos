@@ -12,9 +12,9 @@ const UPRIZE_FAVICON_SVG =
   )
 
 export const metadata: Metadata = {
-  title: 'UprizeOS — Spatial AI Operating System',
+  title: 'UprizeOS — Enterprise Workstation OS (FAIRIES Server OS)',
   description:
-    'Voice + keyboard spatial AI operating system with clean OS basics, live A2UI v0.9 / MCP-to-UI dynamic apps, 1M-particle WebGL2 swarm, and OccupySaaS integration.',
+    'Enterprise Workstation OS enrolled in FAIRIES Server OS — full WorkOS parity (SSO/SAML/OIDC, Domain Verification, Admin Portal, SCIM/awiam, RBAC/FGA, AitherSecrets/awseal, awdit SIEM), live A2UI v0.9 / MCP-to-UI apps, and 1M-particle spatial shell.',
   icons: {
     icon: UPRIZE_FAVICON_SVG,
     shortcut: UPRIZE_FAVICON_SVG,

@@ -110,6 +110,14 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     accent: '#8B5CF6',
     basicWindowId: 'proton',
   },
+  {
+    id: 'basic_workos',
+    label: 'Enterprise Trust',
+    hint: 'WorkOS Parity · SSO, IAM, RBAC, Vault & Audit',
+    icon: '🏛',
+    accent: '#10B981',
+    basicWindowId: 'workos',
+  },
 ]
 
 /** Clean UprizeOS display names for underlying OS window IDs. */
@@ -206,6 +214,16 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     deck: 'Ops',
     favorite: true,
     order: 6,
+  },
+  {
+    id: 'up_basic_workos',
+    title: 'Enterprise Identity & Trust',
+    subtitle: 'WorkOS Parity · FAIRIES Server OS enrollment',
+    kind: 'app',
+    target: 'workos',
+    deck: 'Ops',
+    favorite: true,
+    order: 7,
   },
   {
     id: 'up_basic_salescompel',

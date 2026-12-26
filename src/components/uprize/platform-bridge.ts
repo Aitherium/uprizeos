@@ -740,3 +740,458 @@ export function formatMoney(amount: number | undefined, currency = 'USD'): strin
 export function hitText(hit: BrainHit): string {
   return String(hit.snippet || hit.text || hit.content || '').trim()
 }
+
+// ── M9: Enterprise Identity & Trust (WorkOS Parity + Sovereign aw* Bricks ↔ FAIRIES Server OS) ──
+export type WorkOsPortalIntent =
+  | 'sso'
+  | 'dsync'
+  | 'audit_logs'
+  | 'log_streams'
+  | 'domain_verification'
+  | 'certificate_renewal'
+
+export type WorkOsLiveMode = 'fairies_live' | 'local_bricks' | 'static_preview'
+
+export interface WorkOsBrickStatus {
+  name?: string
+  available?: boolean
+  installed?: boolean
+  path?: string | null
+  version?: string | null
+  healthy?: boolean
+  detail?: string
+}
+
+export interface WorkOsStatusResponse {
+  ok?: boolean
+  mode?: string
+  server_url?: string | null
+  fairies_reachable?: boolean
+  fairies_server?: {
+    reachable?: boolean
+    url?: string
+    identity_reachable?: boolean
+    secrets_reachable?: boolean
+    status?: string
+    error?: string
+  }
+  server?: {
+    reachable?: boolean
+    url?: string
+    status?: Record<string, unknown>
+    error?: string
+  }
+  bricks?: Record<string, WorkOsBrickStatus>
+  counts?: {
+    connections?: number
+    sso_connections?: number
+    domains?: number
+    verified_domains?: number
+    directories?: number
+    principals?: number
+    warrants?: number
+    log_streams?: number
+    secrets?: number
+    bundles?: number
+  }
+  log_streams?: WorkOsLogStream[]
+  permits?: WorkOsPermitGrant[]
+  checked_at?: string
+  error?: string
+  detail?: string
+}
+
+export interface WorkOsDomain {
+  id?: string
+  domain_id?: string
+  tenant_id?: string
+  domain: string
+  status?: 'verified' | 'pending' | 'failed' | string
+  verified?: boolean
+  txt_host?: string
+  txt_value?: string
+  txt_record?: string
+  verification_token?: string
+  token?: string
+  verified_at?: string | null
+  created_at?: string | null
+}
+
+export interface WorkOsSsoConnection {
+  id?: string
+  connection_id?: string
+  tenant_id?: string
+  name: string
+  protocol?: 'saml' | 'oidc' | string
+  connection_type?: string
+  state?: 'active' | 'inactive' | 'draft' | string
+  issuer?: string
+  metadata_url?: string
+  sso_url?: string
+  client_id?: string
+  domains?: string[]
+  created_at?: string
+}
+
+export interface WorkOsPortalLinkResponse {
+  ok?: boolean
+  link?: string
+  url?: string
+  token?: string
+  intent?: WorkOsPortalIntent | string
+  tenant_id?: string
+  expires_at?: string | number
+  ttl_seconds?: number
+  error?: string
+  detail?: string
+}
+
+export interface WorkOsIamPrincipal {
+  id?: string
+  principal_id?: string
+  name?: string
+  display_name?: string
+  email?: string
+  role?: string
+  roles?: string[]
+  groups?: string[]
+  status?: 'active' | 'revoked' | 'inactive' | string
+  active?: boolean
+  source?: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface WorkOsRbacExplainResponse {
+  ok?: boolean
+  allowed?: boolean
+  decision?: 'allow' | 'deny' | string
+  subject?: string
+  action?: string
+  resource?: string
+  reason?: string
+  matched_policy?: string
+  matched_rule?: string
+  source?: string
+  permits?: WorkOsPermitGrant[]
+  trace?: Array<Record<string, unknown>>
+  error?: string
+  detail?: string
+}
+
+export interface WorkOsFgaWarrant {
+  id?: string
+  warrant_id?: string
+  tenant_id?: string
+  object?: string
+  resource_type?: string
+  object_type?: string
+  resource_id?: string
+  object_id?: string
+  relation: string
+  subject_type?: string
+  subject_id?: string
+  subject?: string
+  created_at?: string
+}
+
+export interface WorkOsPermitGrant {
+  id?: string
+  permit_id?: string
+  subject?: string
+  action?: string
+  resource?: string
+  scope?: string
+  status?: string
+  expires_at?: string
+}
+
+export interface WorkOsAuditEntry {
+  seq?: number
+  id?: string
+  timestamp?: string
+  ts?: string
+  actor?: string
+  subject?: string
+  action?: string
+  event?: string
+  target?: string
+  resource?: string
+  outcome?: string
+  status?: string
+  hash?: string
+  prev_hash?: string
+  format?: string
+  detail?: string
+  metadata?: Record<string, unknown>
+}
+
+export interface WorkOsAuditVerifyResponse {
+  ok?: boolean
+  verified?: boolean
+  valid?: boolean
+  status?: 'verified' | 'tampered' | 'missing' | 'empty' | string
+  entries?: number
+  count?: number
+  head_hash?: string
+  detail?: string
+  error?: string
+}
+
+export interface WorkOsLogStream {
+  id?: string
+  name?: string
+  destination?: string
+  type?: string
+  format?: 'ocsf' | 'cef' | string
+  endpoint?: string
+  status?: string
+  enabled?: boolean
+}
+
+export interface WorkOsTrustStatusResponse {
+  ok?: boolean
+  org_pubkey?: string | null
+  org_key_exists?: boolean
+  awseal_available?: boolean
+  awshare_available?: boolean
+  policy_seal?: { verified?: boolean; status?: string; detail?: string } | null
+  bundles_count?: number
+  awseal?: {
+    available?: boolean
+    verified?: boolean
+    public_key?: string
+    key_id?: string
+    algorithm?: string
+    last_verified?: string
+    detail?: string
+  }
+  awshare?: {
+    available?: boolean
+    bundles?: Array<{
+      id?: string
+      name?: string
+      path?: string
+      digest?: string
+      sha256?: string
+      signed?: boolean
+      created_at?: string
+      size_bytes?: number
+    }>
+    detail?: string
+  }
+  bundles?: Array<{
+    id?: string
+    name?: string
+    path?: string
+    digest?: string
+    sha256?: string
+    signed?: boolean
+    created_at?: string
+    size_bytes?: number
+  }>
+  error?: string
+  detail?: string
+}
+
+export interface WorkOsSealVerifyResponse {
+  ok?: boolean
+  verified?: boolean
+  valid?: boolean
+  path?: string
+  algorithm?: string
+  signer?: string
+  key_id?: string
+  digest?: string
+  detail?: string
+  output?: string
+  error?: string
+}
+
+export interface WorkOsSecretMetadata {
+  name?: string
+  key?: string
+  id?: string
+  scope?: string
+  namespace?: string
+  version?: string | number
+  rotated_at?: string | null
+  updated_at?: string | null
+  expires_at?: string | null
+  rotation_status?: 'healthy' | 'due' | 'overdue' | 'unknown' | string
+  status?: string
+  backend?: string
+}
+
+export const getWorkOsStatus = (tenantId = '') =>
+  platformFetch<WorkOsStatusResponse>(
+    `/api/workos/status${tenantId ? `?tenant_id=${enc(tenantId)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const listWorkOsDomains = (tenantId = '') =>
+  platformFetch<{ ok?: boolean; domains?: WorkOsDomain[]; items?: WorkOsDomain[]; source?: string }>(
+    `/api/workos/domains${tenantId ? `?tenant_id=${enc(tenantId)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const createWorkOsDomain = (payload: { tenant_id?: string; domain: string }) =>
+  platformFetch<{ ok?: boolean; domain?: WorkOsDomain; item?: WorkOsDomain; error?: string }>(
+    '/api/workos/domains',
+    { body: payload, timeoutMs: 8000 },
+  )
+
+export const verifyWorkOsDomain = (payload: { tenant_id?: string; domain_id?: string; domain?: string }) =>
+  platformFetch<{ ok?: boolean; verified?: boolean; status?: string; domain?: WorkOsDomain; detail?: string; error?: string }>(
+    '/api/workos/domains/verify',
+    { body: payload, timeoutMs: 10000 },
+  )
+
+export const generateWorkOsPortalLink = (payload: {
+  tenant_id?: string
+  intent: WorkOsPortalIntent
+  return_url?: string
+  ttl_seconds?: number
+}) =>
+  platformFetch<WorkOsPortalLinkResponse>('/api/workos/portal/link', {
+    body: payload,
+    timeoutMs: 8000,
+  })
+
+export const listWorkOsSsoConnections = (tenantId = '') =>
+  platformFetch<{ ok?: boolean; connections?: WorkOsSsoConnection[]; items?: WorkOsSsoConnection[]; source?: string }>(
+    `/api/workos/sso/connections${tenantId ? `?tenant_id=${enc(tenantId)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const createWorkOsSsoConnection = (payload: {
+  tenant_id?: string
+  name: string
+  protocol: 'saml' | 'oidc'
+  issuer?: string
+  metadata_url?: string
+  client_id?: string
+  domains?: string[]
+}) =>
+  platformFetch<{ ok?: boolean; connection?: WorkOsSsoConnection; item?: WorkOsSsoConnection; error?: string }>(
+    '/api/workos/sso/connections',
+    { body: payload, timeoutMs: 8000 },
+  )
+
+export const listWorkOsIamPrincipals = () =>
+  platformFetch<{
+    ok?: boolean
+    principals?: WorkOsIamPrincipal[]
+    items?: WorkOsIamPrincipal[]
+    directories?: Array<Record<string, unknown>>
+    synced_users?: Array<Record<string, unknown>>
+    synced_groups?: Array<Record<string, unknown>>
+    source?: string
+  }>('/api/workos/iam/principals', { timeoutMs: 8000 })
+
+export const mutateWorkOsIamPrincipal = (payload: {
+  action?: 'add' | 'create' | 'revoke' | 'deactivate' | 'issue'
+  id?: string
+  principal_id?: string
+  name?: string
+  email?: string
+  role?: string
+  groups?: string[]
+}) =>
+  platformFetch<{ ok?: boolean; principal?: WorkOsIamPrincipal; detail?: string; error?: string }>(
+    '/api/workos/iam/principals',
+    { body: payload, timeoutMs: 10000 },
+  )
+
+export const syncWorkOsIam = (payload: { tenant_id?: string; directory_id?: string } = {}) =>
+  platformFetch<{
+    ok?: boolean
+    synced?: number
+    added?: number
+    created?: number
+    updated?: number
+    deactivated?: number
+    unchanged?: number
+    total_users?: number
+    total_groups?: number
+    detail?: string
+    error?: string
+  }>(
+    '/api/workos/iam/sync',
+    { body: payload, timeoutMs: 15000 },
+  )
+
+export const explainWorkOsRbac = (payload: { subject: string; action: string; resource: string; tenant_id?: string }) =>
+  platformFetch<WorkOsRbacExplainResponse>('/api/workos/rbac/explain', {
+    body: payload,
+    timeoutMs: 8000,
+  })
+
+export const listWorkOsFgaWarrants = (tenantId = '') =>
+  platformFetch<{
+    ok?: boolean
+    warrants?: WorkOsFgaWarrant[]
+    items?: WorkOsFgaWarrant[]
+    permits?: WorkOsPermitGrant[]
+    source?: string
+  }>(`/api/workos/fga/warrants${tenantId ? `?tenant_id=${enc(tenantId)}` : ''}`, { timeoutMs: 8000 })
+
+export const createWorkOsFgaWarrant = (payload: {
+  tenant_id?: string
+  resource_type: string
+  resource_id: string
+  relation: string
+  subject_type?: string
+  subject_id: string
+}) =>
+  platformFetch<{ ok?: boolean; warrant?: WorkOsFgaWarrant; item?: WorkOsFgaWarrant; error?: string }>(
+    '/api/workos/fga/warrants',
+    { body: payload, timeoutMs: 8000 },
+  )
+
+export const getWorkOsAuditTail = (limit = 50, query = '') => {
+  const qs = new URLSearchParams({ limit: String(limit) })
+  if (query.trim()) qs.set('q', query.trim())
+  return platformFetch<{
+    ok?: boolean
+    entries?: WorkOsAuditEntry[]
+    events?: WorkOsAuditEntry[]
+    items?: WorkOsAuditEntry[]
+    log_streams?: WorkOsLogStream[]
+    source?: string
+  }>(`/api/workos/audit/tail?${qs}`, { timeoutMs: 8000 })
+}
+
+export const verifyWorkOsAudit = () =>
+  platformFetch<WorkOsAuditVerifyResponse>('/api/workos/audit/verify', { timeoutMs: 10000 })
+
+export const appendWorkOsAudit = (payload: {
+  action: string
+  actor?: string
+  target?: string
+  outcome?: string
+  metadata?: Record<string, unknown>
+}) =>
+  platformFetch<{ ok?: boolean; entry?: WorkOsAuditEntry; detail?: string; error?: string }>(
+    '/api/workos/audit/append',
+    { body: payload, timeoutMs: 8000 },
+  )
+
+export const getWorkOsTrustStatus = () =>
+  platformFetch<WorkOsTrustStatusResponse>('/api/workos/trust/status', { timeoutMs: 8000 })
+
+export const verifyWorkOsSeal = (payload: { path: string }) =>
+  platformFetch<WorkOsSealVerifyResponse>('/api/workos/trust/verify-seal', {
+    body: payload,
+    timeoutMs: 12000,
+  })
+
+export const getWorkOsSecretsMetadata = () =>
+  platformFetch<{
+    ok?: boolean
+    secrets?: WorkOsSecretMetadata[]
+    items?: WorkOsSecretMetadata[]
+    metadata?: WorkOsSecretMetadata[]
+    source?: string
+    detail?: string
+  }>('/api/workos/secrets/metadata', { timeoutMs: 8000 })

@@ -350,13 +350,13 @@ export function UprizeOnboardingModal({
             </span>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-white">UprizeOS Orientation & Dev Setup</h2>
+                <h2 className="text-sm font-semibold text-white">UprizeOS — Enterprise Workstation OS</h2>
                 <span className="hidden rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 font-mono text-[10px] text-emerald-300 sm:inline">
                   {doneCount}/5 Tour
                 </span>
               </div>
               <p className="font-mono text-[10px] text-slate-400">
-                Self-service download · OccupySaaS dev workspace (ws_occupysaas) · live walkthrough
+                Connected to FAIRIES Server OS · WorkOS Parity (SSO, SCIM/awiam, RBAC/FGA, Vault, awdit) · ws_occupysaas
               </p>
             </div>
           </div>

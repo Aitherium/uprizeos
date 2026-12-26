@@ -189,16 +189,20 @@ export function WaybarTopBar({
               backgroundColor: `${accentHex}14`,
               color: accentHex,
             }}
-            title="UprizeOS System Menu"
+            title="UprizeOS Enterprise Workstation OS · Enrolled in FAIRIES Server OS"
           >
             <span>▲</span>
             <span>uprizeos</span>
+            <span className="hidden rounded bg-emerald-500/15 px-1 text-[9px] uppercase tracking-wider text-emerald-300/90 lg:inline">
+              Workstation
+            </span>
           </button>
 
           {sysOpen && (
             <div className="absolute left-0 top-[30px] z-[65] w-56 rounded-xl border border-white/[0.12] bg-[#070B12]/96 p-1.5 shadow-2xl backdrop-blur-2xl">
               <div className="px-2 py-1 text-[9px] uppercase tracking-wider text-slate-500">
-                UprizeOS Shell
+                UprizeOS · Enterprise Workstation
+                <div className="text-[8.5px] normal-case text-emerald-400/80">Enrolled in FAIRIES Server OS</div>
               </div>
               <button
                 type="button"

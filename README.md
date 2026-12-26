@@ -1,11 +1,24 @@
-# UprizeOS
+# UprizeOS — Enterprise Workstation OS
 
-**Voice + keyboard spatial AI operating system** — clean OS basics out of the box, dynamic **A2UI v0.9 / MCP-to-UI** apps generated on demand, 1M-particle WebGL2 swarm canvas, interactive 3D Planet Earth globe, live Agent Swarm view, and built-in **OccupySaaS** dev onboarding.
+**Enterprise Workstation OS enrolled in FAIRIES Server OS** — delivering full **WorkOS Parity** (SSO/SAML/OIDC, Organization Domain Verification, Self-Serve IT Admin Portal, Directory Sync + `awiam`, RBAC/FGA + `awbac`/`awpermit`, `AitherSecrets` Vault + `awseal`/`awshare`, and `awdit` OCSF/CEF Audit & SIEM Log Streams) alongside clean OS basics, dynamic **A2UI v0.9 / MCP-to-UI** apps generated on demand, 1M-particle WebGL2 swarm canvas, interactive 3D Planet Earth globe, live Agent Swarm view, and built-in **OccupySaaS** dev onboarding.
 
+- **Edition Role:** UprizeOS = Enterprise Workstation OS · FAIRIES = Server OS (Control Plane + Compute/Cluster) · AitherOS = Developers · HomeOS = Families
 - **License:** Apache-2.0 (100% clean-room open source, zero proprietary backend dependencies)
 - **Live Demo:** https://uprize.aitherium.com/
 - **OccupySaaS Workspace:** https://occupysaas.aitherium.com/
 - **Community Discord:** https://discord.gg/zSvECrMjE
+
+---
+
+## Enterprise Identity & Trust (WorkOS Parity)
+
+UprizeOS ships a first-class **Enterprise Identity & Trust** console wired to the local loopback desktop bridge (`:47940`, `/api/workos/*`) and enrolled **FAIRIES Server OS** (`AitherIdentity` + `AitherSecrets` + `RBAC`), with seamless offline fallback to local sovereign `aw*` bricks:
+
+- **SSO & Admin Portal:** SAML 2.0 / OIDC connection management, `_aither-verify` DNS TXT Organization Domain Verification, and 1-click signed Self-Serve IT Admin Portal links (`sso`, `dsync`, `domain_verification`, `audit_logs`, `log_streams`, `certificate_renewal`).
+- **Directory & IAM (`SCIM` + `awiam`):** Directory Sync snapshots into the local offline-capable `awiam` principal store with live Sync / Add / Revoke controls.
+- **RBAC & FGA (`awbac` + `awpermit`):** Interactive `awbac explain` policy evaluator, Fine-Grained Authorization (ReBAC) relationship warrants, and active time-bound `awpermit` capability grants.
+- **Vault & Trust (`AitherSecrets` + `awseal` + `awshare`):** Zero-secret-leak scoped metadata & rotation status, Ed25519 `awseal` directory/artifact signature verification, and `awshare` sealed bundle snapshots.
+- **Audit & SIEM (`awdit` + OCSF/CEF):** Live `awdit verify` hash-chain integrity attestation, searchable audit log tail, and SIEM log streams status.
 
 ---
 

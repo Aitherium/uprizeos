@@ -48,6 +48,7 @@ import { probeUprizeIntegrationsClient } from './static-client-fallback'
 import { enableLocalNodeProbing, hasLocalNodeOptIn, isLoopbackUrl } from '@/lib/local-node-optin'
 import { invokeNativeSpatial, isNativeSpatialDesktop } from './native-bridge'
 import { resolveBasicAppUrl } from './uprize-basics'
+import { EnterpriseWorkOsWindow } from './enterprise-workos-window'
 import {
   createAitherOneProposal,
   createDeal,
@@ -90,7 +91,7 @@ import {
 
 export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
 
-export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel' | 'proton'
+export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos'
 
 export interface BasicWindowCustomSnapshot {
   html: string
@@ -200,6 +201,7 @@ const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
   zeroauthy: ['Live OIDC & MFA audit board', 'Tenant client matrix', 'Token inspector'],
   salescompel: ['Deal funnel & forecast chart', 'Lead triage kanban', 'Quarterly KPI board'],
   proton: ['SoD & escrow compliance audit', 'Encrypted mail triage deck', 'Lumo AI zero-log workspace'],
+  workos: ['Executive SOC2 & audit summary', 'SSO & domain readiness matrix', 'RBAC policy simulator'],
 }
 
 function BrowserBody({
@@ -2722,6 +2724,8 @@ function BasicWindowFrame({
       <Briefcase className="h-3.5 w-3.5 text-sky-300" />
     ) : win.id === 'proton' ? (
       <ShieldCheck className="h-3.5 w-3.5 text-violet-300" />
+    ) : win.id === 'workos' ? (
+      <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
     ) : (
       <Settings className="h-3.5 w-3.5 text-slate-300" />
     )
@@ -3122,6 +3126,9 @@ export function UprizeBasicWindowHost({
           )}
           {win.id === 'proton' && (
             <ProtonSuiteBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
+          )}
+          {win.id === 'workos' && (
+            <EnterpriseWorkOsWindow accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
           )}
           {win.id === 'settings' && (
             <SettingsBody

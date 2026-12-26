@@ -186,6 +186,9 @@ export function parseShellCommand(raw: string): ShellIntent {
   if (/^(?:open|show)?\s*(?:urbot|discord\s+bot)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'onboarding', tab: 'urbot', force: true }
   }
+  if (/^(?:open|launch|show)?\s*(?:workos|enterprise(?:\s+identity|\s+trust)?|admin\s+portal|audit\s+log|fga|rbac|awiam|awdit)$/.test(lower)) {
+    return { kind: 'open_app', appId: 'workos', label: 'Enterprise Identity & Trust' }
+  }
   if (/^(?:open|launch|show)?\s*(?:zeroauthy|zero\s*authy|identity|oidc|sso|auth\s+provider)$/.test(lower)) {
     return { kind: 'open_app', appId: 'zeroauthy', label: 'ZeroAuthy' }
   }

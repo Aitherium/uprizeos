@@ -621,3 +621,44 @@ npm install
 npm run dev
 `
 }
+
+export interface WorkOsStaticPreviewSnapshot {
+  mode: 'static_preview'
+  label: string
+  reason: string
+  enrollmentHint: string
+  bricks: ReadonlyArray<{ id: string; role: string; available: false }>
+  portalIntents: ReadonlyArray<{ id: string; label: string }>
+}
+
+/**
+ * Honest static/offline preview descriptor for the Enterprise Identity & Trust
+ * window when running outside a loopback `awnix-uprize-desktop` (:47940) host.
+ * Zero fabricated live counts, sessions, secrets, or audit events.
+ */
+export function getWorkOsStaticPreviewState(): WorkOsStaticPreviewSnapshot {
+  return {
+    mode: 'static_preview',
+    label: 'Static Preview',
+    reason:
+      'Running in browser/static preview without a local awnix-uprize-desktop (:47940) loopback bridge or live FAIRIES Server OS connection.',
+    enrollmentHint:
+      'Launch UprizeOS on an enrolled Enterprise Workstation (http://127.0.0.1:47940) to inspect live FAIRIES Server OS (AitherIdentity / AitherSecrets) and local sovereign aw* bricks.',
+    bricks: [
+      { id: 'awiam', role: 'Offline principal store & SCIM sync', available: false },
+      { id: 'awbac', role: 'Local RBAC / FGA policy explainer', available: false },
+      { id: 'awpermit', role: 'Time-bound capability grants', available: false },
+      { id: 'awseal', role: 'Ed25519 artifact & directory signing', available: false },
+      { id: 'awshare', role: 'Sealed snapshot bundle transport', available: false },
+      { id: 'awdit', role: 'Hash-chained OCSF/CEF audit log', available: false },
+    ],
+    portalIntents: [
+      { id: 'sso', label: 'Single Sign-On (SAML / OIDC)' },
+      { id: 'dsync', label: 'Directory Sync (SCIM)' },
+      { id: 'audit_logs', label: 'Audit Logs' },
+      { id: 'log_streams', label: 'SIEM Log Streams (OCSF / CEF)' },
+      { id: 'domain_verification', label: 'Domain Verification (DNS TXT)' },
+      { id: 'certificate_renewal', label: 'SAML Certificate Renewal' },
+    ],
+  }
+}

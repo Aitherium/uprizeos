@@ -19,49 +19,80 @@ import {
   Copy,
   ExternalLink,
   FileCheck2,
+  Fingerprint,
   Globe,
   KeyRound,
+  Laptop,
   Link2,
   Loader2,
   Lock,
+  LogOut,
+  MailPlus,
   Plus,
+  Radar,
   RefreshCw,
+  Rocket,
+  Save,
   Scale,
   ScrollText,
   Search,
   Server,
   Shield,
   ShieldAlert,
+  ShieldBan,
   ShieldCheck,
   Sparkles,
+  Trash2,
   UserCheck,
   Users,
   XCircle,
 } from 'lucide-react'
 import {
+  addWorkOsRadarBlocklistEntry,
   appendWorkOsAudit,
+  createWorkOsAuthKitInvite,
   createWorkOsDomain,
   createWorkOsFgaWarrant,
   createWorkOsSsoConnection,
+  enrollWorkOsWorkstation,
   explainWorkOsRbac,
   generateWorkOsPortalLink,
   getWorkOsAuditTail,
+  getWorkOsAuthKitMfaPolicy,
+  getWorkOsAuthKitStatus,
+  getWorkOsRadarPolicy,
   getWorkOsSecretsMetadata,
   getWorkOsStatus,
   getWorkOsTrustStatus,
   isPlatformBridgeAvailable,
+  listWorkOsAuthKitInvites,
+  listWorkOsAuthKitSessions,
   listWorkOsDomains,
   listWorkOsFgaWarrants,
   listWorkOsIamPrincipals,
+  listWorkOsRadarBlocklist,
+  listWorkOsRadarEvents,
   listWorkOsSsoConnections,
   mutateWorkOsIamPrincipal,
+  removeWorkOsRadarBlocklistEntry,
+  revokeWorkOsAuthKitInvite,
+  revokeWorkOsAuthKitSession,
   syncWorkOsIam,
+  updateWorkOsAuthKitMfaPolicy,
+  updateWorkOsRadarPolicy,
   verifyWorkOsAudit,
   verifyWorkOsDomain,
   verifyWorkOsSeal,
   type WorkOsAuditEntry,
   type WorkOsAuditVerifyResponse,
+  type WorkOsAuthKitInvite,
+  type WorkOsAuthKitMfaPolicy,
+  type WorkOsAuthKitSession,
+  type WorkOsAuthKitStatusResponse,
+  type WorkOsAwwallStatus,
+  type WorkOsBrickStatus,
   type WorkOsDomain,
+  type WorkOsEnrollResponse,
   type WorkOsFgaWarrant,
   type WorkOsIamPrincipal,
   type WorkOsLiveMode,
@@ -69,6 +100,9 @@ import {
   type WorkOsPermitGrant,
   type WorkOsPortalIntent,
   type WorkOsPortalLinkResponse,
+  type WorkOsRadarBlocklistEntry,
+  type WorkOsRadarBlocklistType,
+  type WorkOsRadarEvent,
   type WorkOsRbacExplainResponse,
   type WorkOsSealVerifyResponse,
   type WorkOsSecretMetadata,
@@ -78,7 +112,17 @@ import {
 } from './platform-bridge'
 import { getWorkOsStaticPreviewState } from './static-client-fallback'
 
-type WorkOsTab = 'sso' | 'iam' | 'rbac' | 'vault' | 'audit'
+type WorkOsTab = 'sso' | 'iam' | 'rbac' | 'vault' | 'audit' | 'authkit' | 'radar'
+
+const DEFAULT_MFA_ROLES = ['admin', 'operator', 'member'] as const
+const DEFAULT_MFA_METHODS = ['webauthn', 'totp'] as const
+
+const BLOCKLIST_TYPES: ReadonlyArray<{ id: WorkOsRadarBlocklistType; label: string; placeholder: string }> = [
+  { id: 'ip', label: 'IP Address', placeholder: '203.0.113.42 or 198.51.100.0/24' },
+  { id: 'domain', label: 'Domain', placeholder: 'disposable-mail.example' },
+  { id: 'email', label: 'Email', placeholder: 'abuser@example.com' },
+  { id: 'user_agent', label: 'User Agent', placeholder: 'Scrapy/2.11 or BadBot' },
+]
 
 const PORTAL_INTENTS: ReadonlyArray<{ id: WorkOsPortalIntent; label: string; hint: string }> = [
   { id: 'sso', label: 'Single Sign-On', hint: 'Configure SAML 2.0 / OIDC IdP' },
@@ -102,12 +146,76 @@ function resolveLiveMode(bridgeAvailable: boolean, status: WorkOsStatusResponse 
   const fairiesUp = Boolean(
     status.fairies_reachable ||
       status.fairies_server?.reachable ||
+      status.fairies_server?.identity?.live ||
       status.server?.reachable ||
       rawMode.includes('fairies') ||
       rawMode === 'server_live',
   )
   if (fairiesUp) return 'fairies_live'
   return 'local_bricks'
+}
+
+function isBrickStoreInitialized(name: string, info?: WorkOsBrickStatus): boolean {
+  if (!info) return false
+  if (typeof info.initialized === 'boolean') return info.initialized
+  if (typeof info.store_initialized === 'boolean') return info.store_initialized
+  if (name === 'awiam') return Boolean(info.store_exists)
+  if (name === 'awdit') return Boolean(info.log_exists)
+  if (name === 'awbac') return Boolean(info.policy_exists)
+  if (name === 'awseal') return Boolean(info.key_exists)
+  if (name === 'awshare') return Boolean(info.bundles_exists)
+  if (name === 'awpermit') return Boolean(info.permits_exists)
+  return Boolean(
+    info.store_exists ||
+      info.log_exists ||
+      info.policy_exists ||
+      info.key_exists ||
+      info.bundles_exists ||
+      info.permits_exists,
+  )
+}
+
+function normalizeMfaPolicies(
+  raw: WorkOsAuthKitMfaPolicy[] | Record<string, { required?: boolean; methods?: string[]; enforced?: boolean; updated_at?: string | null }> | undefined,
+): WorkOsAuthKitMfaPolicy[] {
+  const byRole = new Map<string, WorkOsAuthKitMfaPolicy>()
+  for (const r of DEFAULT_MFA_ROLES) {
+    byRole.set(r, { role: r, required: r === 'admin', methods: [...DEFAULT_MFA_METHODS] })
+  }
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!item || !item.role) continue
+      const role = String(item.role).trim().toLowerCase()
+      if (!role) continue
+      byRole.set(role, {
+        role,
+        required: Boolean(item.required ?? item.enforced),
+        methods: Array.isArray(item.methods) && item.methods.length > 0 ? item.methods : [...DEFAULT_MFA_METHODS],
+        updated_at: item.updated_at ?? null,
+      })
+    }
+  } else if (raw && typeof raw === 'object') {
+    for (const [roleKey, val] of Object.entries(raw)) {
+      const role = roleKey.trim().toLowerCase()
+      if (!role || !val || typeof val !== 'object') continue
+      byRole.set(role, {
+        role,
+        required: Boolean(val.required ?? val.enforced),
+        methods: Array.isArray(val.methods) && val.methods.length > 0 ? val.methods : [...DEFAULT_MFA_METHODS],
+        updated_at: val.updated_at ?? null,
+      })
+    }
+  }
+  const ordered: WorkOsAuthKitMfaPolicy[] = []
+  for (const r of DEFAULT_MFA_ROLES) {
+    const found = byRole.get(r)
+    if (found) ordered.push(found)
+    byRole.delete(r)
+  }
+  for (const extra of byRole.values()) {
+    ordered.push(extra)
+  }
+  return ordered
 }
 
 export function EnterpriseWorkOsWindow({
@@ -170,6 +278,35 @@ export function EnterpriseWorkOsWindow({
   const [auditQuery, setAuditQuery] = useState('')
   const [logStreams, setLogStreams] = useState<WorkOsLogStream[]>([])
 
+  // Workstation Enrollment (P0-3)
+  const [enrollOrgName, setEnrollOrgName] = useState('')
+  const [enrollResult, setEnrollResult] = useState<WorkOsEnrollResponse | null>(null)
+
+  // Tab 6: AuthKit (Passkeys, MFA, Invites & Sessions) (P1-1)
+  const [authKitStatus, setAuthKitStatus] = useState<WorkOsAuthKitStatusResponse | null>(null)
+  const [authKitSessions, setAuthKitSessions] = useState<WorkOsAuthKitSession[]>([])
+  const [authKitInvites, setAuthKitInvites] = useState<WorkOsAuthKitInvite[]>([])
+  const [mfaPolicies, setMfaPolicies] = useState<WorkOsAuthKitMfaPolicy[]>(() => normalizeMfaPolicies(undefined))
+  const [mfaPoliciesLoaded, setMfaPoliciesLoaded] = useState(false)
+  const [newInviteEmail, setNewInviteEmail] = useState('')
+  const [newInviteRole, setNewInviteRole] = useState('member')
+
+  // Tab 7: Radar (Bot, Brute-Force & Egress Defense) (P1-2)
+  const [radarMaxAttempts, setRadarMaxAttempts] = useState(5)
+  const [radarWindowS, setRadarWindowS] = useState(900)
+  const [radarImpossibleTravel, setRadarImpossibleTravel] = useState(true)
+  const [radarBotProtection, setRadarBotProtection] = useState(true)
+  const [radarBlockDisposable, setRadarBlockDisposable] = useState(true)
+  const [radarPolicyLoaded, setRadarPolicyLoaded] = useState(false)
+  const [radarSource, setRadarSource] = useState<string | null>(null)
+  const [awwallStatus, setAwwallStatus] = useState<WorkOsAwwallStatus | null>(null)
+  const [radarEvents, setRadarEvents] = useState<WorkOsRadarEvent[]>([])
+  const [radarEventQuery, setRadarEventQuery] = useState('')
+  const [radarBlocklist, setRadarBlocklist] = useState<WorkOsRadarBlocklistEntry[]>([])
+  const [newBlockType, setNewBlockType] = useState<WorkOsRadarBlocklistType>('ip')
+  const [newBlockValue, setNewBlockValue] = useState('')
+  const [newBlockReason, setNewBlockReason] = useState('')
+
   const liveMode = resolveLiveMode(bridgeAvailable, status, statusOffline)
 
   const flash = useCallback((kind: 'ok' | 'err' | 'info', text: string) => {
@@ -206,7 +343,23 @@ export function EnterpriseWorkOsWindow({
     if (Array.isArray(st.data?.log_streams)) setLogStreams(st.data.log_streams)
     if (Array.isArray(st.data?.permits)) setPermits(st.data.permits)
 
-    const [connsR, domsR, iamR, warR, secR, trustR, tailR, verR] = await Promise.all([
+    const [
+      connsR,
+      domsR,
+      iamR,
+      warR,
+      secR,
+      trustR,
+      tailR,
+      verR,
+      akStatusR,
+      akSessR,
+      akInvR,
+      akMfaR,
+      radPolR,
+      radEvR,
+      radBlkR,
+    ] = await Promise.all([
       listWorkOsSsoConnections(tid),
       listWorkOsDomains(tid),
       listWorkOsIamPrincipals(),
@@ -215,6 +368,13 @@ export function EnterpriseWorkOsWindow({
       getWorkOsTrustStatus(),
       getWorkOsAuditTail(50),
       verifyWorkOsAudit(),
+      getWorkOsAuthKitStatus(tid),
+      listWorkOsAuthKitSessions(tid),
+      listWorkOsAuthKitInvites(tid),
+      getWorkOsAuthKitMfaPolicy(tid),
+      getWorkOsRadarPolicy(tid),
+      listWorkOsRadarEvents(50, tid),
+      listWorkOsRadarBlocklist(tid),
     ])
 
     if (connsR.ok) setConnections(connsR.data.connections || connsR.data.items || [])
@@ -235,6 +395,40 @@ export function EnterpriseWorkOsWindow({
       if (Array.isArray(tailR.data.log_streams)) setLogStreams(tailR.data.log_streams)
     }
     if (verR.ok || verR.status > 0) setAuditVerify(verR.data)
+
+    // AuthKit hydration
+    if (akStatusR.ok) {
+      setAuthKitStatus(akStatusR.data)
+      if (!akMfaR.ok && (akStatusR.data.mfa_policies || akStatusR.data.policies)) {
+        setMfaPolicies(normalizeMfaPolicies(akStatusR.data.mfa_policies || akStatusR.data.policies))
+        setMfaPoliciesLoaded(true)
+      }
+    }
+    if (akSessR.ok) setAuthKitSessions(akSessR.data.sessions || akSessR.data.items || [])
+    if (akInvR.ok) setAuthKitInvites(akInvR.data.invites || akInvR.data.items || [])
+    if (akMfaR.ok) {
+      setMfaPolicies(normalizeMfaPolicies(akMfaR.data.policies || akMfaR.data.mfa_policies || akMfaR.data.items))
+      setMfaPoliciesLoaded(true)
+    }
+
+    // Radar hydration
+    if (radPolR.ok) {
+      const pol = radPolR.data.policy || radPolR.data
+      if (typeof pol.brute_force_max_attempts === 'number') setRadarMaxAttempts(pol.brute_force_max_attempts)
+      if (typeof pol.brute_force_window_s === 'number') setRadarWindowS(pol.brute_force_window_s)
+      if (typeof pol.impossible_travel_enabled === 'boolean') setRadarImpossibleTravel(pol.impossible_travel_enabled)
+      if (typeof pol.bot_protection_enabled === 'boolean') setRadarBotProtection(pol.bot_protection_enabled)
+      if (typeof pol.block_disposable_email === 'boolean') setRadarBlockDisposable(pol.block_disposable_email)
+      setRadarPolicyLoaded(true)
+      setRadarSource(radPolR.data.source || radPolR.data.mode || null)
+      if (radPolR.data.awwall) {
+        setAwwallStatus(radPolR.data.awwall)
+      } else if (typeof radPolR.data.awwall_available === 'boolean') {
+        setAwwallStatus({ available: radPolR.data.awwall_available })
+      }
+    }
+    if (radEvR.ok) setRadarEvents(radEvR.data.events || radEvR.data.items || [])
+    if (radBlkR.ok) setRadarBlocklist(radBlkR.data.entries || radBlkR.data.blocklist || radBlkR.data.items || [])
 
     setLoading(false)
   }, [bridgeAvailable, tenantId])
@@ -471,6 +665,177 @@ export function EnterpriseWorkOsWindow({
     }
   }
 
+  // ── Workstation Enrollment (P0-3) ──
+  const handleEnrollWorkstation = async () => {
+    setBusyAction('enroll_workstation')
+    const r = await enrollWorkOsWorkstation({
+      tenant_id: tenantId.trim() || 'default',
+      org_name: enrollOrgName.trim() || undefined,
+    })
+    setBusyAction(null)
+    if (r.ok) {
+      setEnrollResult(r.data)
+      if (r.data.posture) {
+        setStatus(r.data.posture)
+      }
+      const modeLabel = r.data.mode || (liveMode === 'fairies_live' ? 'fairies-live' : 'local-sovereign')
+      flash(
+        'ok',
+        r.data.detail || `Workstation enrolled (${modeLabel}) — local aw* trust & policy stores bootstrapped`,
+      )
+      void refreshAll()
+    } else {
+      flash('err', r.error || r.data.detail || 'Workstation enrollment failed')
+    }
+  }
+
+  // ── AuthKit Actions (P1-1) ──
+  const handleToggleMfaPolicy = async (policy: WorkOsAuthKitMfaPolicy) => {
+    const nextRequired = !policy.required
+    setBusyAction(`mfa:${policy.role}`)
+    const r = await updateWorkOsAuthKitMfaPolicy({
+      role: policy.role,
+      required: nextRequired,
+      methods: policy.methods && policy.methods.length > 0 ? policy.methods : [...DEFAULT_MFA_METHODS],
+      tenant_id: tenantId.trim() || 'default',
+    })
+    setBusyAction(null)
+    if (r.ok) {
+      if (r.data.policies) {
+        setMfaPolicies(normalizeMfaPolicies(r.data.policies))
+      } else {
+        setMfaPolicies((prev) =>
+          prev.map((p) => (p.role === policy.role ? { ...p, required: nextRequired } : p)),
+        )
+      }
+      flash('ok', `MFA policy for "${policy.role}" set to ${nextRequired ? 'Required' : 'Optional'}`)
+      void refreshAll()
+    } else {
+      flash('err', r.error || `Failed to update MFA policy for ${policy.role}`)
+    }
+  }
+
+  const handleSendInvite = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const email = newInviteEmail.trim().toLowerCase()
+    if (!email) return
+    setBusyAction('authkit_invite')
+    const r = await createWorkOsAuthKitInvite({
+      email,
+      role: newInviteRole.trim() || 'member',
+      tenant_id: tenantId.trim() || 'default',
+    })
+    setBusyAction(null)
+    if (r.ok) {
+      setNewInviteEmail('')
+      flash('ok', `Organization invite issued for ${email} (${newInviteRole})`)
+      void refreshAll()
+    } else {
+      flash('err', r.error || `Failed to invite ${email}`)
+    }
+  }
+
+  const handleRevokeSession = async (s: WorkOsAuthKitSession) => {
+    const sid = s.session_id || s.id || ''
+    if (!sid) return
+    setBusyAction(`revoke_session:${sid}`)
+    const r = await revokeWorkOsAuthKitSession({
+      session_id: sid,
+      tenant_id: tenantId.trim() || 'default',
+    })
+    setBusyAction(null)
+    if (r.ok) {
+      flash('ok', `Revoked session ${sid}`)
+      void refreshAll()
+    } else {
+      flash('err', r.error || `Failed to revoke session ${sid}`)
+    }
+  }
+
+  const handleRevokeInvite = async (inv: WorkOsAuthKitInvite) => {
+    const iid = inv.id || inv.invite_id || ''
+    if (!iid) return
+    setBusyAction(`revoke_invite:${iid}`)
+    const r = await revokeWorkOsAuthKitInvite({
+      invite_id: iid,
+      tenant_id: tenantId.trim() || 'default',
+    })
+    setBusyAction(null)
+    if (r.ok) {
+      flash('ok', `Revoked invite for ${inv.email}`)
+      void refreshAll()
+    } else {
+      flash('err', r.error || `Failed to revoke invite for ${inv.email}`)
+    }
+  }
+
+  // ── Radar Actions (P1-2) ──
+  const handleSaveRadarPolicy = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusyAction('radar_policy')
+    const maxAttempts = Math.max(1, Math.min(100, Math.round(Number(radarMaxAttempts) || 5)))
+    const windowS = Math.max(30, Math.min(86400, Math.round(Number(radarWindowS) || 900)))
+    const r = await updateWorkOsRadarPolicy({
+      tenant_id: tenantId.trim() || 'default',
+      brute_force_max_attempts: maxAttempts,
+      brute_force_window_s: windowS,
+      impossible_travel_enabled: radarImpossibleTravel,
+      bot_protection_enabled: radarBotProtection,
+      block_disposable_email: radarBlockDisposable,
+    })
+    setBusyAction(null)
+    if (r.ok) {
+      setRadarMaxAttempts(maxAttempts)
+      setRadarWindowS(windowS)
+      setRadarPolicyLoaded(true)
+      flash('ok', 'Saved Radar security policy')
+      void refreshAll()
+    } else {
+      flash('err', r.error || 'Failed to save Radar policy')
+    }
+  }
+
+  const handleAddBlocklist = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const val = newBlockValue.trim()
+    if (!val) return
+    setBusyAction('radar_block_add')
+    const r = await addWorkOsRadarBlocklistEntry({
+      entry_type: newBlockType,
+      value: val,
+      reason: newBlockReason.trim() || undefined,
+      tenant_id: tenantId.trim() || 'default',
+    })
+    setBusyAction(null)
+    if (r.ok) {
+      setNewBlockValue('')
+      setNewBlockReason('')
+      flash('ok', `Added ${newBlockType} "${val}" to Radar blocklist`)
+      void refreshAll()
+    } else {
+      flash('err', r.error || 'Failed to add blocklist entry')
+    }
+  }
+
+  const handleRemoveBlocklist = async (entry: WorkOsRadarBlocklistEntry) => {
+    const key = entry.id || entry.entry_id || `${entry.entry_type || entry.type || 'entry'}:${entry.value}`
+    setBusyAction(`radar_block_rm:${key}`)
+    const r = await removeWorkOsRadarBlocklistEntry({
+      id: entry.id || entry.entry_id,
+      entry_id: entry.entry_id || entry.id,
+      entry_type: entry.entry_type || entry.type,
+      value: entry.value,
+      tenant_id: tenantId.trim() || 'default',
+    })
+    setBusyAction(null)
+    if (r.ok) {
+      flash('ok', `Removed "${entry.value}" from Radar blocklist`)
+      void refreshAll()
+    } else {
+      flash('err', r.error || `Failed to remove "${entry.value}"`)
+    }
+  }
+
   const filteredAudit = useMemo(() => {
     const q = auditQuery.trim().toLowerCase()
     if (!q) return auditEntries
@@ -478,6 +843,48 @@ export function EnterpriseWorkOsWindow({
       JSON.stringify(e).toLowerCase().includes(q),
     )
   }, [auditEntries, auditQuery])
+
+  const filteredRadarEvents = useMemo(() => {
+    const q = radarEventQuery.trim().toLowerCase()
+    if (!q) return radarEvents
+    return radarEvents.filter((ev) => JSON.stringify(ev).toLowerCase().includes(q))
+  }, [radarEvents, radarEventQuery])
+
+  const brickStats = useMemo(() => {
+    const total = status?.bricks_total ?? SOVEREIGN_BRICKS.length
+    const ready =
+      typeof status?.bricks_ready === 'number'
+        ? status.bricks_ready
+        : SOVEREIGN_BRICKS.filter((b) => {
+            const info = status?.bricks?.[b]
+            return Boolean(info?.available ?? info?.installed ?? info?.healthy)
+          }).length
+    let initialized = 0
+    if (typeof status?.bricks_initialized === 'number') {
+      initialized = status.bricks_initialized
+    } else if (Array.isArray(status?.bricks_initialized)) {
+      initialized = status.bricks_initialized.length
+    } else if (status?.bricks_initialized && typeof status.bricks_initialized === 'object') {
+      initialized = Object.values(status.bricks_initialized).filter(Boolean).length
+    } else {
+      initialized = SOVEREIGN_BRICKS.filter((b) => isBrickStoreInitialized(b, status?.bricks?.[b])).length
+    }
+    return { total, ready, initialized }
+  }, [status])
+
+  const fairiesServerUrl =
+    status?.server_url ||
+    status?.fairies_server?.identity?.url ||
+    status?.fairies_server?.url ||
+    status?.server?.url ||
+    null
+
+  const isWorkstationEnrolled = Boolean(
+    status?.enrolled ||
+      status?.enrollment?.enrolled ||
+      enrollResult?.enrolled ||
+      (liveMode !== 'static_preview' && brickStats.initialized >= brickStats.total && brickStats.total > 0),
+  )
 
   const auditChainState: 'verified' | 'tampered' | 'missing' = useMemo(() => {
     if (!auditVerify) return 'missing'
@@ -512,6 +919,22 @@ export function EnterpriseWorkOsWindow({
           }
 
   const bundles = trustStatus?.awshare?.bundles || trustStatus?.bundles || []
+
+  const activeSessionsCount = useMemo(
+    () =>
+      authKitSessions.filter(
+        (s) => !s.revoked && s.active !== false && String(s.status || 'active').toLowerCase() !== 'revoked',
+      ).length,
+    [authKitSessions],
+  )
+
+  const pendingInvitesCount = useMemo(
+    () => authKitInvites.filter((i) => String(i.status || 'pending').toLowerCase() === 'pending').length,
+    [authKitInvites],
+  )
+
+  const awwallAvailable = Boolean(awwallStatus?.available ?? awwallStatus?.installed ?? awwallStatus?.active)
+  const selectedBlocklistMeta = BLOCKLIST_TYPES.find((t) => t.id === newBlockType) || BLOCKLIST_TYPES[0]
 
   return (
     <div
@@ -552,7 +975,7 @@ export function EnterpriseWorkOsWindow({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <label className="flex items-center gap-1 rounded-lg border border-white/[0.10] bg-black/40 px-2 py-1 font-mono text-[10px] text-slate-400">
               <span>tenant:</span>
               <input
@@ -562,6 +985,22 @@ export function EnterpriseWorkOsWindow({
                 placeholder="default"
               />
             </label>
+            <button
+              type="button"
+              data-workos-enroll-btn="true"
+              disabled={liveMode === 'static_preview' || busyAction === 'enroll_workstation'}
+              onClick={() => void handleEnrollWorkstation()}
+              className="flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-45"
+              style={{ backgroundColor: accentHex }}
+              title="Bootstrap local awiam, awbac, awdit, awseal stores and FAIRIES trust in 1 click"
+            >
+              {busyAction === 'enroll_workstation' ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Rocket className="h-3 w-3" />
+              )}
+              <span>{isWorkstationEnrolled ? 'Re-Enroll Workstation' : 'Enroll Workstation'}</span>
+            </button>
             <button
               type="button"
               disabled={loading}
@@ -588,32 +1027,55 @@ export function EnterpriseWorkOsWindow({
           </div>
         </div>
 
-        {/* Sovereign Brick Health Pills */}
+        {/* Sovereign Brick Health & Store Initialization Summary */}
         <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-          <span className="text-slate-500">Bricks:</span>
+          <span
+            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 ${
+              liveMode === 'static_preview'
+                ? 'border-white/[0.08] bg-white/[0.03] text-slate-500'
+                : brickStats.initialized >= brickStats.total
+                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                  : 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+            }`}
+            data-workos-stores-summary="true"
+          >
+            <Laptop className="h-3 w-3" />
+            <span>
+              {liveMode === 'static_preview'
+                ? `Stores: —/${SOVEREIGN_BRICKS.length} · Ready: —/${SOVEREIGN_BRICKS.length}`
+                : `Stores: ${brickStats.initialized}/${brickStats.total} init · ${brickStats.ready}/${brickStats.total} ready`}
+            </span>
+          </span>
           {SOVEREIGN_BRICKS.map((b) => {
             const info = status?.bricks?.[b]
             const ok = Boolean(info?.available ?? info?.installed ?? info?.healthy)
+            const inited = isBrickStoreInitialized(b, info)
+            const tooltip =
+              liveMode === 'static_preview'
+                ? `${b}: static preview (no local bridge)`
+                : `${b}: binary ${ok ? 'ready' : 'missing'}${info?.path ? ` (${info.path})` : ''} · store ${inited ? 'initialized' : 'uninitialized'}`
             return (
               <span
                 key={b}
-                title={info?.path || info?.detail || `${b} status`}
+                title={tooltip}
                 className={`rounded-md border px-1.5 py-0.5 ${
                   liveMode === 'static_preview'
                     ? 'border-white/[0.08] bg-white/[0.03] text-slate-500'
-                    : ok
+                    : ok && inited
                       ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
-                      : 'border-white/[0.09] bg-white/[0.04] text-slate-400'
+                      : ok
+                        ? 'border-sky-400/35 bg-sky-500/10 text-sky-200'
+                        : 'border-white/[0.09] bg-white/[0.04] text-slate-400'
                 }`}
               >
-                {liveMode === 'static_preview' ? '○' : ok ? '●' : '○'} {b}
+                {liveMode === 'static_preview' ? '○' : ok && inited ? '●' : ok ? '◐' : '○'} {b}
               </span>
             )
           })}
-          {status?.server_url && (
+          {fairiesServerUrl && (
             <span className="ml-auto hidden items-center gap-1 text-[10px] text-slate-400 md:inline-flex">
               <Server className="h-3 w-3 text-emerald-400" />
-              <span>FAIRIES: {status.server_url}</span>
+              <span>FAIRIES: {fairiesServerUrl}</span>
             </span>
           )}
         </div>
@@ -627,6 +1089,77 @@ export function EnterpriseWorkOsWindow({
             <div>
               <span className="font-semibold text-amber-200">{staticPreview.label}:</span>{' '}
               {staticPreview.reason} {staticPreview.enrollmentHint}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Workstation Enrollment Banner (P0-3) ── */}
+      {liveMode !== 'static_preview' && (brickStats.initialized < brickStats.total || Boolean(enrollResult)) && (
+        <div
+          className={`shrink-0 border-b px-4 py-2 font-mono text-[10.5px] ${
+            enrollResult?.enrolled && brickStats.initialized >= brickStats.total
+              ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-100'
+              : 'border-sky-400/25 bg-sky-500/10 text-sky-100'
+          }`}
+          data-workos-enroll-banner="true"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {enrollResult?.enrolled && brickStats.initialized >= brickStats.total ? (
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+              ) : (
+                <Rocket className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+              )}
+              <div>
+                {enrollResult?.enrolled ? (
+                  <span>
+                    <span className="font-semibold text-emerald-200">Workstation Enrolled</span> ({enrollResult.mode || liveMode}) ·{' '}
+                    {brickStats.initialized}/{brickStats.total} local stores initialized
+                    {enrollResult.org_pubkey ? ` · org pubkey ${String(enrollResult.org_pubkey).slice(0, 28)}…` : ''}
+                  </span>
+                ) : (
+                  <span>
+                    <span className="font-semibold text-sky-200">Workstation Bootstrap Recommended:</span>{' '}
+                    {brickStats.initialized}/{brickStats.total} local `aw*` brick stores initialized ({brickStats.ready}/{brickStats.total} binaries ready). Enroll in 1 click to bootstrap `awiam`, `awbac`, `awdit`, `awseal`, and FAIRIES trust.
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {brickStats.initialized < brickStats.total && (
+                <>
+                  <input
+                    value={enrollOrgName}
+                    onChange={(e) => setEnrollOrgName(e.target.value)}
+                    placeholder="Org name (optional)"
+                    className="w-36 rounded-md border border-white/[0.12] bg-black/45 px-2 py-0.5 text-[10px] text-white placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyAction === 'enroll_workstation'}
+                    onClick={() => void handleEnrollWorkstation()}
+                    className="flex items-center gap-1 rounded-md border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-45"
+                  >
+                    {busyAction === 'enroll_workstation' ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Rocket className="h-3 w-3" />
+                    )}
+                    <span>Enroll Now</span>
+                  </button>
+                </>
+              )}
+              {enrollResult && (
+                <button
+                  type="button"
+                  onClick={() => setEnrollResult(null)}
+                  className="text-slate-400 hover:text-white"
+                  aria-label="Dismiss enrollment receipt"
+                >
+                  ✕
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -655,7 +1188,7 @@ export function EnterpriseWorkOsWindow({
         </div>
       )}
 
-      {/* ── 5-Tab Bar ── */}
+      {/* ── 7-Tab Bar ── */}
       <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-white/[0.08] bg-[#070B14] px-3 py-1.5 font-mono text-[11px]">
         {(
           [
@@ -664,6 +1197,8 @@ export function EnterpriseWorkOsWindow({
             { id: 'rbac' as WorkOsTab, label: 'RBAC & FGA', icon: Scale },
             { id: 'vault' as WorkOsTab, label: 'Vault & Trust', icon: Lock },
             { id: 'audit' as WorkOsTab, label: 'Audit & SIEM', icon: ScrollText },
+            { id: 'authkit' as WorkOsTab, label: 'AuthKit', icon: Fingerprint },
+            { id: 'radar' as WorkOsTab, label: 'Radar', icon: Radar },
           ] as const
         ).map((t) => {
           const Icon = t.icon
@@ -1553,6 +2088,751 @@ export function EnterpriseWorkOsWindow({
                       </span>
                     </div>
                   ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* TAB 6: AUTHKIT (PASSKEYS, MFA, INVITES & SESSIONS) (P1-1) */}
+        {tab === 'authkit' && (
+          <div className="space-y-4" data-workos-tab-panel="authkit">
+            {/* WebAuthn / Passkey Status Card */}
+            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Fingerprint className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>AuthKit · WebAuthn / Passkeys &amp; Identity Posture</span>
+                  </h3>
+                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                    {liveMode === 'static_preview'
+                      ? staticPreview.authKitNote
+                      : authKitStatus?.webauthn?.detail ||
+                        'Hardware-backed FIDO2/WebAuthn passkeys, role-scoped MFA enforcement, invites, and session revocation.'}
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold ${
+                    liveMode === 'static_preview'
+                      ? 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+                      : authKitStatus?.webauthn?.available ||
+                          authKitStatus?.webauthn?.enabled ||
+                          authKitStatus?.passkeys_enabled
+                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                        : 'border-white/10 bg-white/5 text-slate-400'
+                  }`}
+                >
+                  {liveMode === 'static_preview'
+                    ? 'Static Preview'
+                    : authKitStatus?.webauthn?.has_credentials || (authKitStatus?.webauthn?.passkeys_count ?? 0) > 0
+                      ? 'Passkeys Enrolled'
+                      : authKitStatus?.webauthn?.available ||
+                          authKitStatus?.webauthn?.enabled ||
+                          authKitStatus?.passkeys_enabled
+                        ? 'WebAuthn Ready'
+                        : 'WebAuthn Unavailable'}
+                </span>
+              </div>
+
+              <div className="mt-3 grid gap-2 sm:grid-cols-4 font-mono">
+                <div className="rounded-xl border border-white/[0.07] bg-black/40 p-2.5">
+                  <div className="text-[9.5px] uppercase text-slate-400">Passkeys</div>
+                  <div className="mt-1 text-sm font-semibold text-white">
+                    {liveMode === 'static_preview'
+                      ? '—'
+                      : authKitStatus?.webauthn?.passkeys_count ??
+                        authKitStatus?.webauthn?.credentials_count ??
+                        authKitStatus?.webauthn?.credentials?.length ??
+                        authKitStatus?.passkeys_count ??
+                        0}
+                  </div>
+                  <div className="text-[9.5px] text-slate-500">
+                    {authKitStatus?.webauthn?.rp_id || (liveMode === 'static_preview' ? 'not probed' : 'FIDO2 / WebAuthn')}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-white/[0.07] bg-black/40 p-2.5">
+                  <div className="text-[9.5px] uppercase text-slate-400">MFA Enforced Roles</div>
+                  <div className="mt-1 text-sm font-semibold text-emerald-300">
+                    {liveMode === 'static_preview'
+                      ? '—'
+                      : `${mfaPolicies.filter((p) => p.required).length}/${mfaPolicies.length}`}
+                  </div>
+                  <div className="text-[9.5px] text-slate-500">admin / operator / member</div>
+                </div>
+                <div className="rounded-xl border border-white/[0.07] bg-black/40 p-2.5">
+                  <div className="text-[9.5px] uppercase text-slate-400">Active Sessions</div>
+                  <div className="mt-1 text-sm font-semibold text-sky-300">
+                    {liveMode === 'static_preview'
+                      ? '—'
+                      : authKitStatus?.sessions_count ?? authKitStatus?.active_sessions ?? activeSessionsCount}
+                  </div>
+                  <div className="text-[9.5px] text-slate-500">live revocation enabled</div>
+                </div>
+                <div className="rounded-xl border border-white/[0.07] bg-black/40 p-2.5">
+                  <div className="text-[9.5px] uppercase text-slate-400">Org Invites</div>
+                  <div className="mt-1 text-sm font-semibold text-violet-300">
+                    {liveMode === 'static_preview'
+                      ? '—'
+                      : authKitStatus?.invites_count ?? authKitStatus?.pending_invites ?? pendingInvitesCount}
+                  </div>
+                  <div className="text-[9.5px] text-slate-500">tenant: {tenantId || 'default'}</div>
+                </div>
+              </div>
+            </section>
+
+            {/* Role 2FA / MFA Policy Toggles (admin, operator, member) */}
+            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
+                    <span>Role 2FA / MFA Enforcement Policies</span>
+                  </h3>
+                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                    Toggle mandatory multi-factor authentication per organization role (`admin`, `operator`, `member`).
+                  </p>
+                </div>
+                {liveMode === 'static_preview' && (
+                  <span className="font-mono text-[9.5px] text-amber-300">Read-only in Static Preview</span>
+                )}
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                {mfaPolicies.map((pol) => {
+                  const busy = busyAction === `mfa:${pol.role}`
+                  const methods = pol.methods && pol.methods.length > 0 ? pol.methods : [...DEFAULT_MFA_METHODS]
+                  return (
+                    <div
+                      key={pol.role}
+                      className="flex flex-col justify-between gap-2.5 rounded-xl border border-white/[0.08] bg-black/40 p-3 font-mono"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold uppercase tracking-wide text-white">
+                          {pol.role}
+                        </span>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[9.5px] font-semibold ${
+                            liveMode === 'static_preview' || !mfaPoliciesLoaded
+                              ? 'border-white/10 bg-white/5 text-slate-400'
+                              : pol.required
+                                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                                : 'border-slate-500/35 bg-slate-500/10 text-slate-300'
+                          }`}
+                        >
+                          {liveMode === 'static_preview'
+                            ? 'Preview'
+                            : pol.required
+                              ? 'MFA Required'
+                              : 'Optional'}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1 text-[9.5px] text-slate-400">
+                        {methods.map((m) => (
+                          <span
+                            key={m}
+                            className="rounded border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-slate-300"
+                          >
+                            {m}
+                          </span>
+                        ))}
+                        {typeof pol.grace_period_days === 'number' && pol.grace_period_days > 0 && (
+                          <span className="ml-auto text-slate-500">{pol.grace_period_days}d grace</span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={liveMode === 'static_preview' || busy}
+                        onClick={() => void handleToggleMfaPolicy(pol)}
+                        className={`flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10.5px] font-semibold transition disabled:opacity-40 ${
+                          pol.required
+                            ? 'border-amber-400/35 bg-amber-500/12 text-amber-200 hover:bg-amber-500/20'
+                            : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                        }`}
+                      >
+                        {busy && <Loader2 className="h-3 w-3 animate-spin" />}
+                        <span>{pol.required ? 'Switch to Optional' : 'Require 2FA / MFA'}</span>
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+
+            {/* Organization Invites + Inline Send Invite Form */}
+            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <MailPlus className="h-3.5 w-3.5 text-violet-400" />
+                  <span>Organization Invites</span>
+                </h3>
+                <span className="font-mono text-[10px] text-slate-400">{authKitInvites.length} total</span>
+              </div>
+
+              <form
+                onSubmit={(e) => void handleSendInvite(e)}
+                className="mb-3 grid gap-2 rounded-xl border border-white/[0.07] bg-black/35 p-2.5 sm:grid-cols-4"
+              >
+                <input
+                  type="email"
+                  value={newInviteEmail}
+                  onChange={(e) => setNewInviteEmail(e.target.value)}
+                  placeholder="member@acme.com"
+                  className="sm:col-span-2 rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-violet-400/50 focus:outline-none"
+                />
+                <select
+                  value={newInviteRole}
+                  onChange={(e) => setNewInviteRole(e.target.value)}
+                  className="rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white focus:outline-none"
+                >
+                  <option value="member" className="bg-[#090F1B]">member</option>
+                  <option value="operator" className="bg-[#090F1B]">operator</option>
+                  <option value="admin" className="bg-[#090F1B]">admin</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={liveMode === 'static_preview' || busyAction === 'authkit_invite' || !newInviteEmail.trim()}
+                  className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-45"
+                  style={{ backgroundColor: accentHex }}
+                >
+                  {busyAction === 'authkit_invite' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <MailPlus className="h-3.5 w-3.5" />
+                  )}
+                  <span>Send Invite</span>
+                </button>
+              </form>
+
+              {authKitInvites.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/[0.09] p-5 text-center font-mono text-[10.5px] text-slate-500">
+                  {liveMode === 'static_preview'
+                    ? 'Organization invites are unavailable in Static Preview.'
+                    : 'No organization invites issued for this tenant yet.'}
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-white/[0.07]">
+                  <table className="w-full text-left font-mono text-[10.5px]">
+                    <thead className="border-b border-white/[0.07] bg-black/40 text-[9.5px] uppercase text-slate-400">
+                      <tr>
+                        <th className="px-3 py-2">Email</th>
+                        <th className="px-3 py-2">Role</th>
+                        <th className="px-3 py-2">Status</th>
+                        <th className="px-3 py-2">Expires</th>
+                        <th className="px-3 py-2 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.05]">
+                      {authKitInvites.map((inv, idx) => {
+                        const iid = inv.id || inv.invite_id || `${inv.email}-${idx}`
+                        const st = String(inv.status || 'pending').toLowerCase()
+                        const canRevoke = st === 'pending' && Boolean(inv.id || inv.invite_id)
+                        return (
+                          <tr key={iid} className="hover:bg-white/[0.02]">
+                            <td className="px-3 py-2">
+                              <div className="font-semibold text-white">{inv.email}</div>
+                              {inv.note && <div className="text-[9.5px] text-slate-500">{inv.note}</div>}
+                            </td>
+                            <td className="px-3 py-2 text-slate-300">
+                              {inv.role || (inv.roles && inv.roles.join(', ')) || 'member'}
+                            </td>
+                            <td className="px-3 py-2">
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
+                                  st === 'accepted'
+                                    ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                                    : st === 'revoked' || st === 'expired'
+                                      ? 'border-rose-400/35 bg-rose-500/12 text-rose-200'
+                                      : 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+                                }`}
+                              >
+                                {inv.status || 'pending'}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-slate-400">{inv.expires_at || inv.created_at || '—'}</td>
+                            <td className="px-3 py-2 text-right">
+                              {canRevoke && (
+                                <button
+                                  type="button"
+                                  disabled={busyAction === `revoke_invite:${inv.id || inv.invite_id}`}
+                                  onClick={() => void handleRevokeInvite(inv)}
+                                  className="rounded-md border border-rose-400/35 bg-rose-500/10 px-2 py-0.5 text-[9.5px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+                                >
+                                  Revoke
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {/* Active Sessions Table + Per-Session Revoke Button */}
+            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <LogOut className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Active Sessions</span>
+                </h3>
+                <span className="font-mono text-[10px] text-slate-400">
+                  {activeSessionsCount} active · {authKitSessions.length} listed
+                </span>
+              </div>
+
+              {authKitSessions.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/[0.09] p-5 text-center font-mono text-[10.5px] text-slate-500">
+                  {liveMode === 'static_preview'
+                    ? 'Active sessions are unavailable in Static Preview.'
+                    : 'No active AuthKit sessions reported for this tenant.'}
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-white/[0.07]">
+                  <table className="w-full text-left font-mono text-[10.5px]">
+                    <thead className="border-b border-white/[0.07] bg-black/40 text-[9.5px] uppercase text-slate-400">
+                      <tr>
+                        <th className="px-3 py-2">Subject / Session</th>
+                        <th className="px-3 py-2">Source / Context</th>
+                        <th className="px-3 py-2">Last Active / Expires</th>
+                        <th className="px-3 py-2">Status</th>
+                        <th className="px-3 py-2 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.05]">
+                      {authKitSessions.map((s, idx) => {
+                        const sid = s.session_id || s.id || `sess-${idx}`
+                        const isRevoked =
+                          Boolean(s.revoked) ||
+                          s.active === false ||
+                          String(s.status || 'active').toLowerCase() === 'revoked'
+                        return (
+                          <tr key={sid} className="hover:bg-white/[0.02]">
+                            <td className="px-3 py-2">
+                              <div className="flex items-center gap-1.5 font-semibold text-white">
+                                <span>{s.subject || s.email || s.actor || s.user_id || sid}</span>
+                                {s.is_current && (
+                                  <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] text-emerald-300">
+                                    current
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[9.5px] text-slate-500">{sid}</div>
+                            </td>
+                            <td className="px-3 py-2 text-slate-300">
+                              <div>{s.device || s.source || s.auth_method || 'workstation'}</div>
+                              {(s.ip_address || s.ip) && (
+                                <div className="text-[9.5px] text-slate-500">{s.ip_address || s.ip}</div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2 text-slate-400">
+                              <div>{s.last_active || s.last_seen_at || s.created_at || '—'}</div>
+                              {s.expires_at && <div className="text-[9.5px] text-slate-500">exp {s.expires_at}</div>}
+                            </td>
+                            <td className="px-3 py-2">
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
+                                  isRevoked
+                                    ? 'border-rose-400/35 bg-rose-500/12 text-rose-200'
+                                    : 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                                }`}
+                              >
+                                {isRevoked ? 'revoked' : s.status || 'active'}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              {!isRevoked && (
+                                <button
+                                  type="button"
+                                  disabled={liveMode === 'static_preview' || busyAction === `revoke_session:${sid}`}
+                                  onClick={() => void handleRevokeSession(s)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-500/10 px-2 py-0.5 text-[9.5px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+                                >
+                                  {busyAction === `revoke_session:${sid}` ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <LogOut className="h-3 w-3" />
+                                  )}
+                                  <span>Revoke</span>
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* TAB 7: RADAR (BOT, BRUTE-FORCE & EGRESS DEFENSE) (P1-2) */}
+        {tab === 'radar' && (
+          <div className="space-y-4" data-workos-tab-panel="radar">
+            {/* Radar Policy Controls + Local awwall Egress Status Pill */}
+            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Radar className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Radar Bot, Brute-Force &amp; Egress Defense Policy</span>
+                  </h3>
+                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                    {liveMode === 'static_preview'
+                      ? staticPreview.radarNote
+                      : `Active policy for tenant "${tenantId || 'default'}"${radarSource ? ` · via ${radarSource}` : ''}.`}
+                  </p>
+                </div>
+
+                {/* Local awwall Egress Status Pill */}
+                <span
+                  data-workos-awwall-pill="true"
+                  title={
+                    awwallStatus?.detail ||
+                    awwallStatus?.path ||
+                    'Local awwall egress firewall status'
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+                    liveMode === 'static_preview'
+                      ? 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+                      : awwallStatus?.active || awwallStatus?.systemd_active || awwallStatus?.hosts_sinkhole_active
+                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                        : awwallAvailable
+                          ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
+                          : 'border-white/10 bg-white/5 text-slate-400'
+                  }`}
+                >
+                  <Shield className="h-3 w-3" />
+                  <span>
+                    {liveMode === 'static_preview'
+                      ? 'awwall: Static Preview'
+                      : awwallStatus?.active || awwallStatus?.systemd_active || awwallStatus?.hosts_sinkhole_active
+                        ? `awwall Egress: Active${awwallStatus?.default_action ? ` (${awwallStatus.default_action})` : ''}`
+                        : awwallAvailable
+                          ? 'awwall Egress: Ready'
+                          : 'awwall Egress: Not Installed'}
+                  </span>
+                </span>
+              </div>
+
+              {liveMode !== 'static_preview' && awwallStatus && (awwallStatus.allow_rules !== undefined || awwallStatus.deny_rules !== undefined) && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
+                  <span>allow rules: <strong className="text-emerald-300">{awwallStatus.allow_rules ?? 0}</strong></span>
+                  <span>·</span>
+                  <span>deny rules: <strong className="text-rose-300">{awwallStatus.deny_rules ?? 0}</strong></span>
+                  {awwallStatus.hosts_sinkhole_active !== undefined && (
+                    <>
+                      <span>·</span>
+                      <span>hosts sinkhole: <strong className="text-slate-200">{awwallStatus.hosts_sinkhole_active ? 'on' : 'off'}</strong></span>
+                    </>
+                  )}
+                  {awwallStatus.systemd_active !== undefined && (
+                    <>
+                      <span>·</span>
+                      <span>daemon: <strong className="text-slate-200">{awwallStatus.systemd_active ? 'running' : 'stopped'}</strong></span>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <form onSubmit={(e) => void handleSaveRadarPolicy(e)} className="mt-3 space-y-3">
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <label className="rounded-xl border border-white/[0.08] bg-black/40 p-2.5 font-mono">
+                    <div className="text-[10px] uppercase text-slate-400">Brute-Force Max Attempts</div>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        disabled={liveMode === 'static_preview'}
+                        value={radarMaxAttempts}
+                        onChange={(e) => setRadarMaxAttempts(Number(e.target.value))}
+                        className="w-24 rounded-lg border border-white/[0.12] bg-black/60 px-2.5 py-1 text-xs font-semibold text-white focus:border-emerald-400/50 focus:outline-none disabled:opacity-50"
+                      />
+                      <span className="text-[10px] text-slate-500">failed auth attempts before lockout</span>
+                    </div>
+                  </label>
+
+                  <label className="rounded-xl border border-white/[0.08] bg-black/40 p-2.5 font-mono">
+                    <div className="text-[10px] uppercase text-slate-400">Brute-Force Window (seconds)</div>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={30}
+                        max={86400}
+                        disabled={liveMode === 'static_preview'}
+                        value={radarWindowS}
+                        onChange={(e) => setRadarWindowS(Number(e.target.value))}
+                        className="w-28 rounded-lg border border-white/[0.12] bg-black/60 px-2.5 py-1 text-xs font-semibold text-white focus:border-emerald-400/50 focus:outline-none disabled:opacity-50"
+                      />
+                      <span className="text-[10px] text-slate-500">sliding rate-limit window</span>
+                    </div>
+                  </label>
+                </div>
+
+                <div className="grid gap-2.5 sm:grid-cols-3 font-mono">
+                  {(
+                    [
+                      {
+                        id: 'impossible_travel_enabled',
+                        label: 'Impossible Travel',
+                        hint: 'Flag logins from impossible geo-velocity hops',
+                        checked: radarImpossibleTravel,
+                        toggle: () => setRadarImpossibleTravel((v) => !v),
+                      },
+                      {
+                        id: 'bot_protection_enabled',
+                        label: 'Bot Protection',
+                        hint: 'Block automated credential-stuffing & headless bots',
+                        checked: radarBotProtection,
+                        toggle: () => setRadarBotProtection((v) => !v),
+                      },
+                      {
+                        id: 'block_disposable_email',
+                        label: 'Block Disposable Email',
+                        hint: 'Reject throwaway burner email domains on signup/invite',
+                        checked: radarBlockDisposable,
+                        toggle: () => setRadarBlockDisposable((v) => !v),
+                      },
+                    ] as const
+                  ).map((ctrl) => (
+                    <button
+                      key={ctrl.id}
+                      type="button"
+                      disabled={liveMode === 'static_preview'}
+                      onClick={ctrl.toggle}
+                      aria-pressed={ctrl.checked}
+                      className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition disabled:opacity-45 ${
+                        ctrl.checked
+                          ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-100'
+                          : 'border-white/[0.08] bg-black/40 text-slate-300 hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-white">{ctrl.label}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
+                            ctrl.checked
+                              ? 'bg-emerald-400/20 text-emerald-200'
+                              : 'bg-white/[0.07] text-slate-400'
+                          }`}
+                        >
+                          {ctrl.checked ? 'ON' : 'OFF'}
+                        </span>
+                      </div>
+                      <span className="text-[9.5px] text-slate-400">{ctrl.hint}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] text-slate-500">
+                    {liveMode === 'static_preview'
+                      ? 'Policy editing requires a live local bridge or FAIRIES Server OS connection.'
+                      : radarPolicyLoaded
+                        ? 'Live Radar policy synchronized.'
+                        : 'Defaults loaded — save to persist policy.'}
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={liveMode === 'static_preview' || busyAction === 'radar_policy'}
+                    className="flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-45"
+                    style={{ backgroundColor: accentHex }}
+                  >
+                    {busyAction === 'radar_policy' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    <span>Save Radar Policy</span>
+                  </button>
+                </div>
+              </form>
+            </section>
+
+            {/* Blocklist Manager (ip, domain, email, user_agent) */}
+            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <ShieldBan className="h-3.5 w-3.5 text-rose-400" />
+                  <span>Radar Blocklist Manager</span>
+                </h3>
+                <span className="font-mono text-[10px] text-slate-400">{radarBlocklist.length} active rules</span>
+              </div>
+
+              <form
+                onSubmit={(e) => void handleAddBlocklist(e)}
+                className="mb-3 grid gap-2 rounded-xl border border-white/[0.07] bg-black/35 p-2.5 sm:grid-cols-12"
+              >
+                <select
+                  value={newBlockType}
+                  onChange={(e) => setNewBlockType(e.target.value as WorkOsRadarBlocklistType)}
+                  className="sm:col-span-2 rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none"
+                >
+                  {BLOCKLIST_TYPES.map((bt) => (
+                    <option key={bt.id} value={bt.id} className="bg-[#090F1B]">
+                      {bt.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={newBlockValue}
+                  onChange={(e) => setNewBlockValue(e.target.value)}
+                  placeholder={selectedBlocklistMeta.placeholder}
+                  className="sm:col-span-4 rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-rose-400/50 focus:outline-none"
+                />
+                <input
+                  value={newBlockReason}
+                  onChange={(e) => setNewBlockReason(e.target.value)}
+                  placeholder="Reason (optional)"
+                  className="sm:col-span-4 rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={liveMode === 'static_preview' || busyAction === 'radar_block_add' || !newBlockValue.trim()}
+                  className="sm:col-span-2 flex items-center justify-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-40"
+                >
+                  {busyAction === 'radar_block_add' ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Plus className="h-3 w-3" />
+                  )}
+                  <span>Add Block</span>
+                </button>
+              </form>
+
+              {radarBlocklist.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/[0.09] p-5 text-center font-mono text-[10.5px] text-slate-500">
+                  {liveMode === 'static_preview'
+                    ? 'Radar blocklist is unavailable in Static Preview.'
+                    : 'No blocked IPs, domains, emails, or user agents configured yet.'}
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-white/[0.07]">
+                  <table className="w-full text-left font-mono text-[10.5px]">
+                    <thead className="border-b border-white/[0.07] bg-black/40 text-[9.5px] uppercase text-slate-400">
+                      <tr>
+                        <th className="px-3 py-2">Type</th>
+                        <th className="px-3 py-2">Value</th>
+                        <th className="px-3 py-2">Reason</th>
+                        <th className="px-3 py-2">Added</th>
+                        <th className="px-3 py-2 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.05]">
+                      {radarBlocklist.map((entry, idx) => {
+                        const etype = entry.entry_type || entry.type || 'ip'
+                        const ekey = entry.id || entry.entry_id || `${etype}:${entry.value}:${idx}`
+                        return (
+                          <tr key={ekey} className="hover:bg-white/[0.02]">
+                            <td className="px-3 py-2">
+                              <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[9.5px] uppercase text-rose-200">
+                                {etype}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 font-semibold text-white">{entry.value}</td>
+                            <td className="px-3 py-2 text-slate-400">{entry.reason || '—'}</td>
+                            <td className="px-3 py-2 text-slate-500">{entry.created_at || '—'}</td>
+                            <td className="px-3 py-2 text-right">
+                              <button
+                                type="button"
+                                disabled={
+                                  liveMode === 'static_preview' ||
+                                  busyAction === `radar_block_rm:${entry.id || entry.entry_id || `${etype}:${entry.value}`}`
+                                }
+                                onClick={() => void handleRemoveBlocklist(entry)}
+                                className="inline-flex items-center gap-1 rounded-md border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 text-[9.5px] text-slate-200 hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200 disabled:opacity-40"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                <span>Remove</span>
+                              </button>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {/* Recent Radar Security Events Feed */}
+            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Recent Radar Security Events ({filteredRadarEvents.length})</span>
+                </h3>
+                <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1">
+                  <Search className="h-3 w-3 text-slate-400" />
+                  <input
+                    value={radarEventQuery}
+                    onChange={(e) => setRadarEventQuery(e.target.value)}
+                    placeholder="Filter IP, event, verdict..."
+                    className="w-48 bg-transparent font-mono text-[10.5px] text-white placeholder:text-slate-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {filteredRadarEvents.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/[0.09] p-5 text-center font-mono text-[10.5px] text-slate-500">
+                  {liveMode === 'static_preview'
+                    ? 'Radar security events feed is empty in Static Preview.'
+                    : 'No Radar security events recorded for this tenant.'}
+                </div>
+              ) : (
+                <div className="max-h-72 space-y-1.5 overflow-y-auto font-mono text-[10.5px]">
+                  {filteredRadarEvents.map((ev, idx) => {
+                    const verdict = String(ev.verdict || ev.action || ev.severity || 'flagged').toLowerCase()
+                    const isBlock = verdict === 'block' || verdict === 'blocked' || verdict === 'deny' || verdict === 'high' || verdict === 'critical'
+                    const isWarn = verdict === 'challenge' || verdict === 'challenged' || verdict === 'flagged' || verdict === 'medium'
+                    return (
+                      <div
+                        key={ev.id || ev.event_id || idx}
+                        className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.06] bg-black/45 px-2.5 py-2"
+                      >
+                        <span className="text-[9.5px] text-slate-500">
+                          {ev.created_at || ev.timestamp || ev.ts || `#${idx + 1}`}
+                        </span>
+                        <span
+                          className={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-semibold uppercase ${
+                            isBlock
+                              ? 'border-rose-400/40 bg-rose-500/15 text-rose-200'
+                              : isWarn
+                                ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                                : 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                          }`}
+                        >
+                          {verdict}
+                        </span>
+                        <span className="font-semibold text-sky-300">
+                          {ev.event_type || ev.category || ev.type || 'security_event'}
+                        </span>
+                        {(ev.ip_address || ev.ip) && (
+                          <span className="text-slate-300">{ev.ip_address || ev.ip}</span>
+                        )}
+                        {(ev.email || ev.actor || ev.domain) && (
+                          <span className="text-slate-400">· {ev.email || ev.actor || ev.domain}</span>
+                        )}
+                        {typeof ev.risk_score === 'number' && (
+                          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] text-amber-200">
+                            risk {ev.risk_score}
+                          </span>
+                        )}
+                        {(ev.reason || ev.detail) && (
+                          <span className="ml-auto truncate text-[10px] text-slate-400">
+                            {ev.reason || ev.detail}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
               )}
             </section>

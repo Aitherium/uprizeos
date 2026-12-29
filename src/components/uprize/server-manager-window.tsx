@@ -618,20 +618,53 @@ export function ServerManagerWindow({
     setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1600)
   }
 
+  const refreshPatchesAndBricks = useCallback(async () => {
+    if (!bridgeAvailable) {
+      setLivePatchStatus(null)
+      setLiveBricks(null)
+      return
+    }
+    const [patchRes, bricksRes] = await Promise.all([
+      getServerPatchStatus(),
+      getServerBricks(),
+    ])
+    if (patchRes.ok && patchRes.data) {
+      setLivePatchStatus(patchRes.data)
+    } else if (patchRes.offline) {
+      setLivePatchStatus(null)
+    } else {
+      setLivePatchStatus({
+        ...getServerStaticPatchStatus(org),
+        ok: false,
+        available: false,
+        error: patchRes.error || patchRes.data?.error || 'awpatch_status_failed',
+        detail:
+          patchRes.error ||
+          patchRes.data?.detail ||
+          patchRes.data?.error ||
+          'Failed to query /api/server/patches/status',
+      })
+    }
+    if (bricksRes.ok && bricksRes.data) {
+      setLiveBricks(bricksRes.data)
+    } else {
+      setLiveBricks(null)
+    }
+  }, [bridgeAvailable, org])
+
   const refreshAll = useCallback(async () => {
     if (!bridgeAvailable) {
       setBridgeOffline(true)
       return
     }
     setLoading(true)
+    const patchBricksPromise = refreshPatchesAndBricks()
     try {
-      const [catRes, expRes, jcRes, wsRes, patchRes, bricksRes] = await Promise.all([
+      const [catRes, expRes, jcRes, wsRes] = await Promise.all([
         getServerCatalog(org, internalDomain),
         getServerExposure(org),
         listServerJoinCodes(org),
         getServerWorkstations(org),
-        getServerPatchStatus(),
-        getServerBricks(),
       ])
       if (catRes.ok && catRes.data && Array.isArray(catRes.data.core_roles)) {
         setLiveCatalog(catRes.data)
@@ -680,16 +713,11 @@ export function ServerManagerWindow({
           }))
         }
       }
-      if (patchRes.ok && patchRes.data) {
-        setLivePatchStatus(patchRes.data)
-      }
-      if (bricksRes.ok && bricksRes.data) {
-        setLiveBricks(bricksRes.data)
-      }
     } finally {
       setLoading(false)
     }
-  }, [bridgeAvailable, internalDomain, latestJoinCode, org])
+    await patchBricksPromise
+  }, [bridgeAvailable, internalDomain, latestJoinCode, org, refreshPatchesAndBricks])
 
   useEffect(() => {
     void refreshAll()

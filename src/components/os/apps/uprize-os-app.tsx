@@ -196,7 +196,8 @@ const BASIC_TITLES: Record<BasicWindowId, string> = {
   zeroauthy: 'ZeroAuthy Identity',
   salescompel: 'SalesCompel CRM',
   proton: 'Proton Sovereign Suite',
-  workos: 'Enterprise Identity & Trust',
+  workos: 'WorkOS · Enterprise Identity & Deploy',
+  occupysaas: 'OccupySaaS 6-App Business Suite',
 }
 
 const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
@@ -207,7 +208,8 @@ const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
   zeroauthy: { w: 720, h: 560 },
   salescompel: { w: 1180, h: 640 },
   proton: { w: 1080, h: 640 },
-  workos: { w: 1120, h: 680 },
+  workos: { w: 1180, h: 700 },
+  occupysaas: { w: 1200, h: 700 },
 }
 
 const NATIVE_BASIC_APPS: ReadonlySet<BasicWindowId> = new Set([
@@ -1447,6 +1449,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setExtensionsOpen(false)
         setMcpUiOpen(false)
         openBasicWindow('workos')
+      } else if (k === 'occupysaas' || k === 'suite' || k === 'business-suite' || k === 'gidora' || k === 'signxline' || k === 'sophidora' || k === 'servidora' || k === 'deploy') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setMcpUiOpen(false)
+        openBasicWindow('occupysaas')
       } else if (k === 'close-drawers' || k === 'close') {
         setBrainOpen(false)
         setExtensionsOpen(false)
@@ -1484,6 +1491,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (t === 'salescompel' || t === 'crm') { openBasicWindow('salescompel'); return }
         if (t === 'proton' || t === 'proton-suite') { openBasicWindow('proton'); return }
         if (t === 'workos' || t === 'enterprise' || t === 'enterprise-identity' || t === 'trust') { openBasicWindow('workos'); return }
+        if (t === 'occupysaas' || t === 'suite' || t === 'gidora' || t === 'signxline' || t === 'sophidora' || t === 'servidora') { openBasicWindow('occupysaas'); return }
         if (t === 'settings') { openBasicWindow('settings'); return }
         void spawnOrUpdateDynamicUi(`Generate an interactive workspace for ${item.title}`, { verb: 'create' })
         return
@@ -4632,10 +4640,19 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         <button
           type="button"
           onClick={() => openBasicWindow('workos')}
-          title="Enterprise Identity & Trust — WorkOS Parity (SSO, SCIM/awiam, RBAC/FGA, Vault & awdit SIEM)"
+          title="WorkOS — Identity, Trust, AuthKit, Radar & OccupySaaS Deploy"
           className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-emerald-200"
         >
-          🏛 Enterprise
+          🏛 WorkOS
+        </button>
+        <button
+          type="button"
+          onClick={() => openBasicWindow('occupysaas')}
+          data-uprize-suite-pill="true"
+          title="OccupySaaS 6-App Business Suite — ZeroAuthy, SalesCompel, Gidora, SignXLine, Sophidora, Servidora + awrun/Comet/AitherZero Deploy"
+          className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-3 py-1 font-medium text-emerald-200 transition hover:bg-emerald-500/22"
+        >
+          ⬡ Suite
         </button>
         <button
           type="button"

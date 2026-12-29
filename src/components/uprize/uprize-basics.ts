@@ -112,11 +112,19 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
   },
   {
     id: 'basic_workos',
-    label: 'Enterprise Trust',
-    hint: 'WorkOS Parity · SSO, IAM, RBAC, Vault & Audit',
+    label: 'WorkOS',
+    hint: 'Enterprise Identity, Trust & OccupySaaS Deploy',
     icon: '🏛',
     accent: '#10B981',
     basicWindowId: 'workos',
+  },
+  {
+    id: 'basic_occupysaas',
+    label: 'OccupySaaS',
+    hint: '6-App Business Suite (CRM, Jira, eSign, Wiki, ITSM)',
+    icon: '⬡',
+    accent: '#38BDF8',
+    basicWindowId: 'occupysaas',
   },
 ]
 
@@ -217,13 +225,23 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
   },
   {
     id: 'up_basic_workos',
-    title: 'Enterprise Identity & Trust',
-    subtitle: 'WorkOS Parity · FAIRIES Server OS enrollment',
+    title: 'WorkOS · Identity & Deploy',
+    subtitle: 'WorkOS Parity · FAIRIES Server + awrun/Comet/AitherZero',
     kind: 'app',
     target: 'workos',
     deck: 'Ops',
     favorite: true,
     order: 7,
+  },
+  {
+    id: 'up_basic_occupysaas',
+    title: 'OccupySaaS Business Suite',
+    subtitle: 'ZeroAuthy · SalesCompel · Gidora · SignXLine · Sophidora · Servidora',
+    kind: 'app',
+    target: 'occupysaas',
+    deck: 'Ops',
+    favorite: true,
+    order: 8,
   },
   {
     id: 'up_basic_salescompel',
@@ -233,7 +251,7 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     target: 'salescompel',
     deck: 'Ops',
     favorite: true,
-    order: 8,
+    order: 9,
   },
   {
     id: 'up_basic_proton',
@@ -243,7 +261,7 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     target: 'proton',
     deck: 'Ops',
     favorite: true,
-    order: 9,
+    order: 10,
   },
   {
     id: 'up_basic_notes',
@@ -253,7 +271,7 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     target: 'dynamic:notes',
     deck: 'Create',
     favorite: true,
-    order: 10,
+    order: 11,
   },
   {
     id: 'up_basic_settings',
@@ -263,7 +281,7 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     target: 'settings',
     deck: 'Custom',
     favorite: false,
-    order: 11,
+    order: 12,
   },
 ]
 

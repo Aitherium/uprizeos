@@ -220,7 +220,8 @@ function BrowserBody({
   const [obscuraOnline, setObscuraOnline] = useState<boolean | null>(null)
   const [obscuraBusy, setObscuraBusy] = useState(false)
   const [obscuraNote, setObscuraNote] = useState('')
-  const bridge = isPlatformBridgeAvailable()
+  const [bridgeLive, setBridgeLive] = useState<boolean>(() => isPlatformBridgeAvailable())
+  const bridge = bridgeLive
 
   useEffect(() => {
     if (initialUrl && initialUrl !== activeUrl) {
@@ -231,7 +232,10 @@ function BrowserBody({
 
   useEffect(() => {
     if (!bridge) return
-    void getObscuraStatus().then((r) => setObscuraOnline(Boolean(r.ok && (r.data.reachable || r.data.online))))
+    void getObscuraStatus().then((r) => {
+      if (r.offline) setBridgeLive(false)
+      setObscuraOnline(Boolean(r.ok && (r.data.reachable || r.data.online)))
+    })
   }, [bridge])
 
   const artcraftUrl = resolveBasicAppUrl({ url: 'https://getartcraft.com/', nativeUrl: 'http://127.0.0.1:12345' }) || 'https://getartcraft.com/'
@@ -431,7 +435,7 @@ function TerminalBody({
           ...nativeExtra,
         ].join('\n'),
       })
-    } else if (/^(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|decisions|aitherone|aithermail|aitherbrowser|nexus|gobbonet|gargtracker|certtracker|swarm|salescompel|zeroauthy|awcode|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion)$/i.test(lower)) {
+    } else if (/^(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|decisions|aitherone|aithermail|aitherbrowser|nexus|gobbonet|gargtracker|certtracker|swarm|awcode|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion)$/i.test(lower)) {
       if (isNativeSpatialDesktop() && invokeNativeSpatial('app.open', { app: lower })) {
         next.push({ kind: 'out', text: `Launched native Hyprland app: ${lower}` })
       } else {
@@ -440,7 +444,7 @@ function TerminalBody({
           text: `${lower} is a local host CLI/app — run inside native awnix/Hyprland or open a local terminal.`,
         })
       }
-    } else if (/^open\s+(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|awdesk-overlay|awdesk-fleet|decisions|aither-decisions|aitherone|aitherone-sheets|aitherone-slides|aitherone-publish|aithermail|aither-mail|aitherbrowser|aither-browser|nexus|aither-nexus|gobbonet|gargtracker|certtracker|swarm|salescompel|zeroauthy|awcode|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion|chat|mail|darkmatters|iris|eusyra|eusyra-studio|openaw|doctor|calendar)$/i.test(lower)) {
+    } else if (/^open\s+(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|awdesk-overlay|awdesk-fleet|decisions|aither-decisions|aitherone|aitherone-sheets|aitherone-slides|aitherone-publish|aithermail|aither-mail|aitherbrowser|aither-browser|nexus|aither-nexus|gobbonet|gargtracker|certtracker|swarm|awcode|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion|chat|mail|darkmatters|iris|eusyra|eusyra-studio|openaw|doctor|calendar)$/i.test(lower)) {
       const target = lower.split(/\s+/)[1]
       if (isNativeSpatialDesktop() && invokeNativeSpatial('app.open', { app: target })) {
         next.push({ kind: 'out', text: `Opened native app: ${target}` })
@@ -949,7 +953,8 @@ function ZeroAuthyBody({
   accentHex: string
   onGenerateFromText: (prompt: string) => void
 }) {
-  const bridge = isPlatformBridgeAvailable()
+  const [bridgeLive, setBridgeLive] = useState<boolean>(() => isPlatformBridgeAvailable())
+  const bridge = bridgeLive
   const [endpoint, setEndpoint] = useState<string>(() => {
     if (typeof window === 'undefined') return 'https://zeroauthy.aitherium.com'
     return window.localStorage.getItem('uprizeos:zeroauthy-url') || 'https://zeroauthy.aitherium.com'
@@ -1004,7 +1009,14 @@ function ZeroAuthyBody({
   const refreshSession = async () => {
     if (!bridge) return
     const r = await getZeroAuthySession()
-    if (r.ok) setSession(r.data)
+    if (r.offline) {
+      setBridgeLive(false)
+      return undefined
+    }
+    if (r.ok) {
+      setBridgeLive(true)
+      setSession(r.data)
+    }
     return r.data
   }
 
@@ -1136,7 +1148,7 @@ function ZeroAuthyBody({
             className="flex-1 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-emerald-400/50 focus:outline-none"
           />
           <a
-            href={endpoint}
+            href={/^https?:\/\//i.test(endpoint.trim()) ? endpoint.trim() : 'https://zeroauthy.aitherium.com'}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-[11px] font-semibold text-slate-950"
@@ -1355,7 +1367,8 @@ function SalesCompelBody({
   accentHex: string
   onGenerateFromText: (prompt: string) => void
 }) {
-  const bridge = isPlatformBridgeAvailable()
+  const [bridgeLive, setBridgeLive] = useState<boolean>(() => isPlatformBridgeAvailable())
+  const bridge = bridgeLive
   const [tab, setTab] = useState<SalesTab>(bridge ? 'pipeline' : 'connection')
   const [endpoint, setEndpoint] = useState<string>(() => {
     if (typeof window === 'undefined') return 'https://crm.aitherium.com'
@@ -1412,7 +1425,15 @@ function SalesCompelBody({
     setLoading(true)
     const [s, d, a, ob] = await Promise.all([getEnterpriseStatus(), listDeals(), listAccounts(), getObscuraStatus()])
     setLoading(false)
-    if (s.ok) setEnt(s.data)
+    if (s.offline && d.offline) {
+      setBridgeLive(false)
+      setNote({ tone: 'warn', text: LOCAL_HOST_REQUIRED })
+      return
+    }
+    if (s.ok) {
+      setBridgeLive(true)
+      setEnt(s.data)
+    }
     setObscuraOnline(Boolean(ob.ok && (ob.data.reachable || ob.data.online)))
     setDeals(Array.isArray(d.data?.deals) ? d.data.deals : [])
     setAccounts(Array.isArray(a.data?.accounts) ? a.data.accounts : [])
@@ -1686,7 +1707,8 @@ function SalesCompelBody({
               </div>
             )}
 
-            <div className="grid grid-cols-5 gap-2 pb-1" data-salescompel-kanban-5col="true">
+            <div className="overflow-x-auto pb-1">
+            <div className="grid min-w-[660px] grid-cols-5 gap-2" data-salescompel-kanban-5col="true">
               {DEAL_STAGES.filter((s) => s.id !== 'closed_lost').map((stg) => {
                 const col = deals.filter((d) => (d.stage || 'prospecting') === stg.id)
                 const colTotal = col.reduce((s, d) => s + Number(d.amount || 0), 0)
@@ -1735,6 +1757,7 @@ function SalesCompelBody({
                   </div>
                 )
               })}
+            </div>
             </div>
             {deals.some((d) => d.stage === 'closed_lost') && (
               <div className="pt-1 font-mono text-[10px] text-slate-500">
@@ -1868,7 +1891,7 @@ function SalesCompelBody({
                   placeholder="https://crm.aitherium.com"
                   className="flex-1 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-sky-400/50 focus:outline-none"
                 />
-                <a href={endpoint} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-[11px] font-semibold text-slate-950" style={{ backgroundColor: accentHex }}>
+                <a href={/^https?:\/\//i.test(endpoint.trim()) ? endpoint.trim() : 'https://crm.aitherium.com'} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-mono text-[11px] font-semibold text-slate-950" style={{ backgroundColor: accentHex }}>
                   <span>Open CRM</span>
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
@@ -1915,7 +1938,8 @@ function ProtonSuiteBody({
   accentHex: string
   onGenerateFromText: (prompt: string) => void
 }) {
-  const bridge = isPlatformBridgeAvailable()
+  const [bridgeLive, setBridgeLive] = useState<boolean>(() => isPlatformBridgeAvailable())
+  const bridge = bridgeLive
   const [tab, setTab] = useState<ProtonTab>('overview')
   const [status, setStatus] = useState<ProtonStatus | null>(null)
   const [doctor, setDoctor] = useState<ProtonDoctorResult | null>(null)
@@ -1939,7 +1963,13 @@ function ProtonSuiteBody({
     setLoading(true)
     const st = await getProtonStatus()
     setLoading(false)
+    if (st.offline) {
+      setBridgeLive(false)
+      setNote(LOCAL_HOST_REQUIRED)
+      return
+    }
     if (st.ok && st.data) {
+      setBridgeLive(true)
       setStatus(st.data)
       if (st.data.settings?.escrow_dir) setEscrowInput(st.data.settings.escrow_dir)
       if (st.data.settings?.pat_rotation_days != null) setPatDaysInput(String(st.data.settings.pat_rotation_days))
@@ -3040,6 +3070,17 @@ function BasicWindowFrame({
             } catch { /* ignore */ }
             if (r.lw !== r.ow || r.lh !== r.oh) onResize(r.lw, r.lh)
           }}
+          onPointerCancel={(e) => {
+            const r = resizeRef.current
+            if (!r || r.pointerId !== e.pointerId) return
+            resizeRef.current = null
+            setResizing(false)
+          }}
+          onLostPointerCapture={() => {
+            if (!resizeRef.current) return
+            resizeRef.current = null
+            setResizing(false)
+          }}
           style={{ touchAction: 'none' }}
           className="absolute bottom-0 right-0 z-20 h-4 w-4 cursor-nwse-resize"
           title="Drag to resize"
@@ -3081,8 +3122,9 @@ export function UprizeBasicWindowHost({
 
   return (
     <div
+      aria-hidden={swept}
       className={`pointer-events-none absolute inset-0 z-[22] transition-all duration-300 ${
-        swept ? 'opacity-0 scale-[0.94] -translate-x-8' : 'opacity-100'
+        swept ? 'opacity-0 scale-[0.94] -translate-x-8 [&_*]:!pointer-events-none' : 'opacity-100'
       }`}
     >
       {visible.map((win) => (

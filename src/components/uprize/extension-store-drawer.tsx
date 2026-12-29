@@ -137,7 +137,8 @@ export function ExtensionStoreDrawer({
   const [customUrl, setCustomUrl] = useState('')
   const [customModel, setCustomModel] = useState('')
   const [customKey, setCustomKey] = useState('')
-  const bridge = isPlatformBridgeAvailable()
+  const [bridgeLive, setBridgeLive] = useState<boolean>(() => isPlatformBridgeAvailable())
+  const bridge = bridgeLive
 
   useEffect(() => {
     if (open && initialTab) {
@@ -157,10 +158,12 @@ export function ExtensionStoreDrawer({
     } else if (tab === 'backends') {
       const r = await listBackends(probeAll)
       if (r.ok && r.data) {
+        setBridgeLive(true)
         setBackends(r.data)
         onBackendChanged?.(r.data)
         setNotice(null)
       } else if (r.offline) {
+        setBridgeLive(false)
         setNotice({ tone: 'warn', text: r.error || LOCAL_HOST_REQUIRED })
       } else {
         setNotice({ tone: 'err', text: r.error || 'Could not load backends' })
@@ -169,11 +172,16 @@ export function ExtensionStoreDrawer({
       const r = await listExtensions(tab, query.trim())
       setItems(Array.isArray(r.data?.items) ? r.data.items : [])
       setCounts(r.data?.counts || {})
-      if (r.offline) setNotice({ tone: 'warn', text: r.error || LOCAL_HOST_REQUIRED })
-      else if (r.data?.available === false) setNotice({ tone: 'warn', text: r.data.detail || 'Extension spine not installed on this desktop yet' })
+      if (r.offline) {
+        setBridgeLive(false)
+        setNotice({ tone: 'warn', text: r.error || LOCAL_HOST_REQUIRED })
+      } else if (r.data?.available === false) setNotice({ tone: 'warn', text: r.data.detail || 'Extension spine not installed on this desktop yet' })
       else if (!r.ok) setNotice({ tone: 'err', text: r.error || 'Could not load extensions' })
-      else if (r.data?.adk_available === false) setNotice({ tone: 'warn', text: 'adk CLI not found — showing locally installed items only' })
-      else setNotice(null)
+      else {
+        setBridgeLive(true)
+        if (r.data?.adk_available === false) setNotice({ tone: 'warn', text: 'adk CLI not found — showing locally installed items only' })
+        else setNotice(null)
+      }
     }
     setLoading(false)
   }, [open, tab, query, onBackendChanged])
@@ -296,7 +304,7 @@ export function ExtensionStoreDrawer({
       return
     }
     const blockedRe = /(?:^|[:/_.-])(?:anthropic|claude)(?:$|[:/_.-])|api\.anthropic\.com/i
-    if (blockedRe.test(id) || blockedRe.test(url) || blockedRe.test(customModel.trim())) {
+    if (blockedRe.test(id) || blockedRe.test(url) || blockedRe.test(customModel.trim()) || blockedRe.test(customLabel.trim())) {
       setNotice({
         tone: 'err',
         text: 'Blocked by AitherMesh sovereignty policy: Anthropic / Claude endpoints and models are permanently prohibited.',

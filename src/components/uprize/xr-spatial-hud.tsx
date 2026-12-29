@@ -847,11 +847,11 @@ export function XrSpatialHud({
                     ['◂ Prev WS', () => { onSelectWorkspace((workspace === 1 ? 4 : workspace - 1) as UprizeWorkspaceId); void sendLocalXrGesture('workspace.prev') }],
                     ['Next WS ▸', () => { onSelectWorkspace((workspace === 4 ? 1 : workspace + 1) as UprizeWorkspaceId); void sendLocalXrGesture('workspace.next') }],
                     ['◫ 3D Arc', () => { onSpreadWindowsArc(); notify('Windows arranged in 70° FOV arc') }],
-                    ['◧ Snap L', () => { void sendLocalXrGesture('window.snap_left'); notify('Snap Left') }],
-                    ['◨ Snap R', () => { void sendLocalXrGesture('window.snap_right'); notify('Snap Right') }],
-                    ['⛶ Max', () => { void sendLocalXrGesture('window.maximize'); notify('Maximize') }],
-                    ['↓ Park', () => { void sendLocalXrGesture('window.minimize'); notify('Parked to Stage') }],
-                    ['⊞ Mission', () => { void sendLocalXrGesture('mission_control'); notify('Mission Control') }],
+                    ['◧ Snap L', () => { onExecuteAction('host.window.snap_left'); notify('Snap Left') }],
+                    ['◨ Snap R', () => { onExecuteAction('host.window.snap_right'); notify('Snap Right') }],
+                    ['⛶ Max', () => { onExecuteAction('host.window.maximize'); notify('Toggle Maximize') }],
+                    ['↓ Park', () => { onExecuteAction('host.window.minimize'); notify('Parked to Stage') }],
+                    ['⊞ Mission', () => { onExecuteAction('host.mission_control'); notify('Mission Control') }],
                   ].map(([label, fn]) => (
                     <button
                       key={label as string}

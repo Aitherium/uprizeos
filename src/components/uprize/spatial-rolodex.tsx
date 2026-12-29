@@ -448,7 +448,7 @@ export function SpatialRolodex({
                           }`}
                         />
                       </button>
-                      {item.id.startsWith('custom-') && (
+                      {(item.id.startsWith('custom-') || item.id.startsWith('pin_')) && (
                         <button
                           type="button"
                           onClick={(e) => {

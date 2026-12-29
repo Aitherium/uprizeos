@@ -111,13 +111,80 @@ export const DEFAULT_ROLODEX_ITEMS: ReadonlyArray<RolodexItem> = [
     openMode: 'tab',
     order: 6,
   },
+  {
+    id: 'up_basic_workos',
+    title: 'WorkOS Console',
+    subtitle: 'SSO, AuthKit, Radar, SCIM, RBAC/FGA, Vault & SIEM',
+    kind: 'app',
+    target: 'workos',
+    deck: 'Ops',
+    favorite: true,
+    order: 7,
+  },
+  {
+    id: 'up_basic_salescompel',
+    title: 'SalesCompel CRM',
+    subtitle: 'Deals pipeline, accounts & Salesforce import',
+    kind: 'app',
+    target: 'salescompel',
+    deck: 'Ops',
+    favorite: true,
+    order: 8,
+  },
+  {
+    id: 'up_basic_zeroauthy',
+    title: 'ZeroAuthy IAM',
+    subtitle: 'OIDC PKCE & identity discovery',
+    kind: 'app',
+    target: 'zeroauthy',
+    deck: 'Ops',
+    favorite: false,
+    order: 9,
+  },
+  {
+    id: 'up_proton',
+    title: 'Proton Suite',
+    subtitle: 'Encrypted Mail, Pass vaults, Drive & Lumo',
+    kind: 'app',
+    target: 'proton',
+    deck: 'Ops',
+    favorite: true,
+    order: 10,
+  },
+  {
+    id: 'up_ext_shop',
+    title: 'Extensions & Backends',
+    subtitle: 'awpacks, skills, AI routing & AitherShop',
+    kind: 'app',
+    target: 'extensions',
+    deck: 'Ops',
+    favorite: true,
+    order: 11,
+  },
+  {
+    id: 'up_aither_brain',
+    title: 'Aither Brain',
+    subtitle: 'Personal & Company memory, Web Search & Deep Research',
+    kind: 'app',
+    target: 'brain',
+    deck: 'Ops',
+    favorite: true,
+    order: 12,
+  },
 ]
 
 function sanitizeTarget(kind: RolodexKind, raw: string): string | null {
   const s = (raw || '').trim()
   if (!s || s.length > 400) return null
   if (kind === 'app') return /^[a-z0-9_-]{1,64}$/i.test(s) ? s : null
-  if (s.startsWith('https://') || s.startsWith('http://localhost') || s.startsWith('/')) return s
+  if (
+    s.startsWith('https://') ||
+    s.startsWith('http://localhost') ||
+    s.startsWith('http://127.0.0.1') ||
+    s.startsWith('/')
+  ) {
+    return s
+  }
   return null
 }
 
@@ -155,7 +222,13 @@ export function useRolodex(_isAdmin?: boolean | { isAdmin?: boolean }) {
   }, [])
 
   const toggleFavorite = useCallback((id: string) => {
-    commit((prev) => prev.map((it) => (it.id === id ? { ...it, favorite: !it.favorite } : it)))
+    commit((prev) => {
+      if (prev.some((it) => it.id === id)) {
+        return prev.map((it) => (it.id === id ? { ...it, favorite: !it.favorite } : it))
+      }
+      const def = DEFAULT_ROLODEX_ITEMS.find((it) => it.id === id)
+      return def ? [...prev, { ...def, favorite: !def.favorite }] : prev
+    })
   }, [commit])
 
   const addItem = useCallback((input: AddRolodexInput): string | null => {

@@ -132,6 +132,7 @@ export async function GET(req: NextRequest) {
   const track = (url.searchParams.get('track') || 'core').toLowerCase()
   const ghHandle = sanitizeHandle(url.searchParams.get('github'))
   const isWindows = osKind === 'windows' || osKind === 'win' || osKind === 'ps1'
+  const wantDownload = ['1', 'true', 'yes'].includes((url.searchParams.get('download') || '').toLowerCase())
 
   const script = isWindows
     ? buildPowerShellScript(workspace, track, ghHandle)
@@ -142,7 +143,7 @@ export async function GET(req: NextRequest) {
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
       'Cache-Control': 'no-store',
-      'Content-Disposition': `inline; filename="uprizeos-setup.${isWindows ? 'ps1' : 'sh'}"`,
+      'Content-Disposition': `${wantDownload ? 'attachment' : 'inline'}; filename="uprizeos-setup.${isWindows ? 'ps1' : 'sh'}"`,
     },
   })
 }

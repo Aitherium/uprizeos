@@ -20,7 +20,12 @@ export type ShellIntent =
   | { kind: 'open_url'; url: string; label: string }
   | { kind: 'open_mcp_ui'; url: string; title: string }
   | { kind: 'workspace'; index: 1 | 2 | 3 | 4 }
-  | { kind: 'toggle_overlay'; overlay: 'rolodex' | 'radial' | 'copilot' | 'earth' | 'onboarding'; tab?: 'tour' | 'download' | 'occupysaas' | 'urbot' | 'controls'; force?: boolean }
+  | {
+      kind: 'toggle_overlay'
+      overlay: 'rolodex' | 'radial' | 'copilot' | 'earth' | 'onboarding' | 'extensions' | 'backends' | 'brain' | 'xr'
+      tab?: 'demo' | 'tour' | 'download' | 'occupysaas' | 'urbot' | 'controls'
+      force?: boolean
+    }
   | { kind: 'window_action'; action: 'close' | 'maximize' | 'minimize' | 'show_desktop' }
   | { kind: 'focus_agent'; agent: string | null }
   | { kind: 'swarm'; action: 'density_1m' | 'density_524k' | 'density_262k' | 'morph' | 'sculpt' }
@@ -185,6 +190,24 @@ export function parseShellCommand(raw: string): ShellIntent {
   }
   if (/^(?:open|show)?\s*(?:urbot|discord\s+bot)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'onboarding', tab: 'urbot', force: true }
+  }
+  if (/^(?:open|show|start)?\s*(?:enterprise\s+)?demo$/.test(lower)) {
+    return { kind: 'toggle_overlay', overlay: 'onboarding', tab: 'demo', force: true }
+  }
+  if (/^(?:open|show|toggle)?\s*(?:extensions|extension\s+store|aithershop|shop|packs|skills)$/.test(lower)) {
+    return { kind: 'toggle_overlay', overlay: 'extensions', force: true }
+  }
+  if (/^(?:open|show|toggle)?\s*(?:backends|ai\s+backends|model\s+router|models)$/.test(lower)) {
+    return { kind: 'toggle_overlay', overlay: 'backends', force: true }
+  }
+  if (/^(?:open|show|toggle)?\s*(?:brain|aither\s+brain|memory|deep\s+research)$/.test(lower)) {
+    return { kind: 'toggle_overlay', overlay: 'brain', force: true }
+  }
+  if (/^(?:open|show|toggle)?\s*(?:xr|xr\s+mode|xr\s+deck|spatial\s+glass|glasses|hand\s+cam)$/.test(lower)) {
+    return { kind: 'toggle_overlay', overlay: 'xr', force: true }
+  }
+  if (/^(?:open|launch|show)?\s*(?:proton|proton\s+suite|proton\s+mail|proton\s+pass|proton\s+drive)$/.test(lower)) {
+    return { kind: 'open_app', appId: 'proton', label: 'Proton Suite' }
   }
   if (/^(?:open|launch|show)?\s*(?:workos|enterprise(?:\s+identity|\s+trust)?|admin\s+portal|audit\s+log|fga|rbac|awiam|awdit)$/.test(lower)) {
     return { kind: 'open_app', appId: 'workos', label: 'Enterprise Identity & Trust' }

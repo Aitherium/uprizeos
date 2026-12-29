@@ -163,7 +163,14 @@ export function WaybarTopBar({
   const [modeOpen, setModeOpen] = useState(false)
   const [diveOpen, setDiveOpen] = useState(false)
   const [diveGoal, setDiveGoal] = useState('')
+  const [diveHintMsg, setDiveHintMsg] = useState('')
   const localProbingEnabled = useLocalNodeOptIn()
+
+  const closeAllMenus = () => {
+    setSysOpen(false)
+    setModeOpen(false)
+    setDiveOpen(false)
+  }
 
   const modeLabel =
     shellMode === 'zen' ? 'Zen' : shellMode === 'power' ? 'Power' : 'Workspace'
@@ -181,6 +188,7 @@ export function WaybarTopBar({
             type="button"
             onClick={() => {
               setModeOpen(false)
+              setDiveOpen(false)
               setSysOpen((v) => !v)
             }}
             className="flex h-[24px] items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold tracking-tight transition hover:brightness-110"
@@ -398,6 +406,7 @@ export function WaybarTopBar({
             type="button"
             onClick={() => {
               setSysOpen(false)
+              setDiveOpen(false)
               setModeOpen((v) => !v)
             }}
             className="flex h-[24px] items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#111622] px-2 text-[11px] text-slate-200 transition hover:border-white/20 hover:text-white"
@@ -654,13 +663,20 @@ export function WaybarTopBar({
                     </p>
                   )}
                   <div className="rounded-lg border border-white/[0.08] bg-black/55 px-2 py-1.5 font-mono text-[9.5px] text-emerald-300">
-                    systemctl --user start awdive.service
+                    Linux: systemctl --user start awdive.service
+                    <div className="mt-0.5 text-slate-400">macOS / Win / Web: run awdive daemon (:9452) or use Copilot</div>
                   </div>
+                  {diveHintMsg && (
+                    <div className="rounded-lg border border-sky-400/25 bg-sky-500/10 px-2 py-1 text-[9.5px] text-sky-200">
+                      {diveHintMsg}
+                    </div>
+                  )}
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
                         enableLocalNodeProbing()
+                        setDiveHintMsg('Probing 127.0.0.1:9452… (remains Standby if awdive daemon is not running)')
                         onAwdiveRefresh?.()
                       }}
                       className="flex-1 rounded-lg border border-white/[0.12] bg-white/[0.06] px-2 py-1 text-[10px] font-semibold text-white hover:bg-white/[0.12]"
@@ -670,7 +686,7 @@ export function WaybarTopBar({
                     <button
                       type="button"
                       onClick={() => {
-                        setDiveOpen(false)
+                        closeAllMenus()
                         onToggleCopilot()
                       }}
                       className="flex-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
@@ -681,7 +697,10 @@ export function WaybarTopBar({
                   {localProbingEnabled && !isLoopbackHostname() && (
                     <button
                       type="button"
-                      onClick={() => disableLocalNodeProbing()}
+                      onClick={() => {
+                        disableLocalNodeProbing()
+                        setDiveHintMsg('Local :9452 probing paused.')
+                      }}
                       className="w-full rounded-lg border border-white/[0.08] bg-transparent px-2 py-1 text-[9.5px] text-slate-400 hover:bg-white/[0.05] hover:text-slate-200"
                     >
                       Pause local :9452 probing

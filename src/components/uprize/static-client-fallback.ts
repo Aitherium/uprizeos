@@ -9,11 +9,11 @@
      3. Full SSR server (`next start` / `AitherVeil` container)
 
    Zero 404 console spam on static hosts, optional direct loopback LLM discovery
-   (`127.0.0.1:8150` / `127.0.0.1:10000`), and deterministic rich HTML5/A2UI
+   (`127.0.0.1:10000` / `127.0.0.1:8150`), and deterministic rich HTML5/A2UI
    app synthesis when no server backend is present.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { hasLocalNodeOptIn, isLoopbackUrl } from '@/lib/local-node-optin'
+import { hasLocalNodeOptIn, isLoopbackHostname, isLoopbackUrl } from '@/lib/local-node-optin'
 
 export interface GeneratedUiAction {
   id: string
@@ -59,16 +59,22 @@ const VERB_ACCENT: Record<string, string> = {
 }
 
 export function isStaticOnlyHost(): boolean {
-  if (process.env.NEXT_PUBLIC_IS_STATIC_EXPORT === 'true') return true
-  if (typeof window === 'undefined') return false
-  const h = window.location.hostname.toLowerCase()
-  return (
-    h === 'aitherium.com' ||
-    h === 'www.aitherium.com' ||
-    h === 'uprize.aitherium.com' ||
-    h.endsWith('.github.io') ||
-    window.location.protocol === 'file:'
-  )
+  if (typeof window !== 'undefined') {
+    if (isLoopbackHostname()) return false
+    const h = window.location.hostname.toLowerCase()
+    if (
+      h === 'aitherium.com' ||
+      h === 'www.aitherium.com' ||
+      h === 'uprize.aitherium.com' ||
+      h === 'uprizeos.com' ||
+      h === 'www.uprizeos.com' ||
+      h.endsWith('.github.io') ||
+      window.location.protocol === 'file:'
+    ) {
+      return true
+    }
+  }
+  return process.env.NEXT_PUBLIC_IS_STATIC_EXPORT === 'true'
 }
 
 function inferVerb(prompt: string, explicit?: string): string {
@@ -302,7 +308,7 @@ async function tryDirectLocalLoopbackLlm(
   if (!allowLocalLlm && !hasLocalNodeOptIn()) {
     return null
   }
-  const bases = ['http://127.0.0.1:8150']
+  const bases = ['http://127.0.0.1:10000', 'http://127.0.0.1:8150']
   for (const base of bases) {
     try {
       const mRes = await fetch(`${base}/v1/models`, {
@@ -311,7 +317,10 @@ async function tryDirectLocalLoopbackLlm(
       })
       if (!mRes.ok) continue
       const mJson = (await mRes.json().catch(() => null)) as { data?: Array<{ id?: string }> } | null
-      const modelId = mJson?.data?.[0]?.id || 'aitherzeal-35b'
+      const modelId =
+        (mJson?.data || [])
+          .map((m) => String(m?.id || '').trim())
+          .find((id) => id && !/(?:anthropic|claude|embed|whisper|tts)/i.test(id)) || 'aitherzeal-35b'
       const sysPrompt = [
         'You are the UprizeOS Generative UI Engine. Output ONLY a single, complete, self-contained HTML5 document (<!DOCTYPE html><html>...</html>) with ZERO markdown fences.',
         `Obsidian dark theme: #070B12 background, #0D1320 cards, 1px rgba(255,255,255,0.09) borders, #F1F5F9 text, primary accent ${accent}.`,
@@ -381,19 +390,29 @@ export async function requestUprizeGenerateUi(params: {
       })
       const ctype = res.headers.get('content-type') || ''
       if (res.ok && ctype.includes('application/json')) {
-        const data = (await res.json()) as Partial<GeneratedUiResult>
+        const data = (await res.json()) as Partial<GeneratedUiResult> & { engine?: string }
         if (data?.ok && (data.htmlSource || data.a2uiSource)) {
+          const rawEngine = String(data.engine || '')
+          const normEngine: GeneratedUiResult['engine'] =
+            rawEngine === 'local-llm' || rawEngine === 'openai-compatible-llm'
+              ? 'local-llm'
+              : rawEngine === 'a2ui-compiler'
+                ? 'a2ui-compiler'
+                : 'local-html'
+          const htmlSource =
+            data.htmlSource ||
+            (params.appContext ? buildClientFallbackHtml(prompt, data.verb || verb, data.title || title, data.accent || accent, params.appContext) : '')
           return {
             ok: true,
-            engine: data.engine || 'local-html',
+            engine: normEngine,
             title: data.title || title,
             subtitle: data.subtitle || 'Live AI App',
             verb: data.verb || verb,
             accent: data.accent || accent,
             surfaceId: data.surfaceId || surfaceId,
-            htmlSource: data.htmlSource || '',
+            htmlSource,
             a2uiSource: data.a2uiSource,
-            actions: Array.isArray(data.actions) ? data.actions : extractActionsFromHtml(data.htmlSource || ''),
+            actions: Array.isArray(data.actions) ? data.actions : extractActionsFromHtml(htmlSource),
           }
         }
       }
@@ -402,7 +421,7 @@ export async function requestUprizeGenerateUi(params: {
     }
   }
 
-  // 2. Direct sovereign loopback LLM (127.0.0.1:8150) only when opted in or on loopback origin
+  // 2. Direct sovereign loopback LLM (127.0.0.1:10000 / 127.0.0.1:8150) only when opted in or on loopback origin
   const direct = await tryDirectLocalLoopbackLlm(
     prompt,
     verb,
@@ -668,5 +687,102 @@ export function getWorkOsStaticPreviewState(): WorkOsStaticPreviewSnapshot {
     radarNote:
       'Radar bot/brute-force policies, local awwall egress posture, blocklist rules, and live security events require a live loopback bridge or FAIRIES Server OS session.',
     defaultMfaRoles: ['admin', 'operator', 'member'],
+  }
+}
+
+export interface ClientMcpUiProjection {
+  ok: true
+  via: 'client-preview'
+  pack: string
+  tool: string
+  surfaceId: string
+  a2uiSource: string
+  hotbar_actions: Array<{ key: string; id: string; label: string; actionName: string }>
+}
+
+/**
+ * Deterministic client-side A2UI v0.9 MCP-to-UI projector fallback so clicking
+ * "Project UI" in static-export or Next.js mode always renders an interactive
+ * A2UI form & F1-F10 hotbar preview instead of failing with HTTP 404.
+ */
+export function buildClientMcpUiProjection(
+  packRaw: string,
+  toolRaw: string,
+  schema?: { properties?: Record<string, { type?: string; title?: string; description?: string; default?: unknown; enum?: string[] }> },
+): ClientMcpUiProjection {
+  const pack = (packRaw || 'mcp-tool').trim().slice(0, 80) || 'mcp-tool'
+  const tool = (toolRaw || `${pack}.run`).trim().slice(0, 80) || `${pack}.run`
+  const slug = tool.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'tool'
+  const surfaceId = `mcp_${slug}`
+  const props =
+    schema?.properties && Object.keys(schema.properties).length > 0
+      ? schema.properties
+      : {
+          query: { type: 'string', title: 'Query / Input', description: `Input for ${tool}` },
+          dry_run: { type: 'boolean', title: 'Dry run (preview first)', default: true },
+        }
+
+  const components: Array<Record<string, unknown>> = [
+    { id: 'title', component: 'Text', variant: 'h2', text: `MCP Tool · ${tool}` },
+    { id: 'sub', component: 'Text', variant: 'caption', text: `Projected from ${pack} · A2UI v0.9 (client preview)` },
+  ]
+  const dataModel: Record<string, unknown> = { pack, tool }
+  const childIds = ['title', 'sub']
+  let idx = 0
+  for (const [fname, fmeta] of Object.entries(props).slice(0, 8)) {
+    const cid = `f_${idx++}`
+    const lbl = String(fmeta?.title || fname).slice(0, 64)
+    const ftype = String(fmeta?.type || 'string').toLowerCase()
+    if (ftype === 'boolean') {
+      dataModel[fname] = Boolean(fmeta?.default ?? false)
+      components.push({ id: cid, component: 'CheckBox', label: lbl, value: { path: `/${fname}` } })
+    } else if (Array.isArray(fmeta?.enum) && fmeta.enum.length > 0) {
+      const opts = fmeta.enum.slice(0, 12).map((v) => ({ label: String(v), value: String(v) }))
+      dataModel[fname] = String(fmeta.default ?? opts[0].value)
+      components.push({ id: cid, component: 'ChoicePicker', label: lbl, value: { path: `/${fname}` }, options: opts })
+    } else {
+      dataModel[fname] = fmeta?.default != null ? String(fmeta.default) : ''
+      components.push({
+        id: cid,
+        component: 'TextField',
+        label: lbl,
+        placeholder: String(fmeta?.description || `Enter ${lbl}…`).slice(0, 96),
+        value: { path: `/${fname}` },
+      })
+    }
+    childIds.push(cid)
+  }
+  const ctxMap: Record<string, { path: string }> = {}
+  for (const k of Object.keys(dataModel).slice(0, 10)) {
+    ctxMap[k] = { path: `/${k}` }
+  }
+  components.push({
+    id: 'btn_run',
+    component: 'Button',
+    text: `Invoke ${tool}`,
+    action: { event: { name: 'mcp.invoke', context: ctxMap } },
+  })
+  childIds.push('btn_run')
+  components.unshift({ id: 'root', component: 'Column', children: childIds })
+
+  const messages = [
+    {
+      version: 'v0.9',
+      createSurface: {
+        surfaceId,
+        catalogId: 'https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json',
+      },
+    },
+    { version: 'v0.9', updateComponents: { surfaceId, components } },
+    { version: 'v0.9', updateDataModel: { surfaceId, value: dataModel } },
+  ]
+  return {
+    ok: true,
+    via: 'client-preview',
+    pack,
+    tool,
+    surfaceId,
+    a2uiSource: messages.map((m) => JSON.stringify(m)).join('\n'),
+    hotbar_actions: [{ key: 'F1', id: 'btn_run', label: `Run ${tool}`, actionName: 'mcp.invoke' }],
   }
 }

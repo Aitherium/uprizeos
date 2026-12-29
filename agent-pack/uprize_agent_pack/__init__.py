@@ -39,7 +39,7 @@ _SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?<![A-Za-z0-9])AIza[0-9A-Za-z\-_]{20,64}\b"), "[REDACTED:API_KEY]"),
     (re.compile(r"(?<![A-Za-z0-9])sk-(?:proj-|live-|test-)?[A-Za-z0-9_\-]{16,128}\b"), "[REDACTED:SECRET_KEY]"),
     (re.compile(r"\b(?:Bearer\s+)?eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b"), "[REDACTED:JWT]"),
-    (re.compile(r"\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:['\"])?\s*[:=]\s*(['\"]?)[^\s'\"\n,}\]]{4,}\2", re.I), r"\1=[REDACTED]"),
+    (re.compile(r"\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['\"])?\s*[:=]\s*((?:\\?['\"])?)[^\s'\"\n,}\]]{4,}\2", re.I), r"\1=[REDACTED]"),
 ]
 
 _SENSITIVE_WINDOW_RE = re.compile(
@@ -210,6 +210,20 @@ def route_voice_command(utterance: str) -> dict[str, Any]:
     }
 
 
+def _fetch_json_dict(req: urllib.request.Request, *, timeout: float) -> tuple[dict[str, Any] | None, str | None]:
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            doc = json.loads(raw)
+    except urllib.error.HTTPError as exc:
+        return None, f"HTTP {exc.code}: {exc.reason}"
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
+        return None, str(exc) or "Invalid JSON response"
+    if not isinstance(doc, dict):
+        return None, "Expected JSON object response"
+    return doc, None
+
+
 def dispatch_os_control(
     control_id: str,
     params: dict[str, Any] | None = None,
@@ -231,11 +245,9 @@ def dispatch_os_control(
 
     pre_state: dict[str, Any] | None = None
     if cid in {"audio.volume.step", "display.brightness.step"}:
-        try:
-            pre_req = urllib.request.Request(f"{base}/os/state", headers={"Accept": "application/json"}, method="GET")
-            with urllib.request.urlopen(pre_req, timeout=timeout) as pre_resp:
-                pre_state = json.loads(pre_resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
+        pre_req = urllib.request.Request(f"{base}/os/state", headers={"Accept": "application/json"}, method="GET")
+        pre_state, pre_err = _fetch_json_dict(pre_req, timeout=timeout)
+        if pre_err is not None or pre_state is None:
             return {
                 "ok": False,
                 "schema": "aither.os_control.v1",
@@ -243,20 +255,18 @@ def dispatch_os_control(
                 "applied": False,
                 "read_back_match": False,
                 "verified_state": {},
-                "error": f"Pre-read HTTP {exc.code}: {exc.reason}",
+                "error": f"Pre-read failed: {pre_err or 'invalid JSON'}",
             }
 
     payload = {"control_id": cid, "params": expected, "tier": tier, "source": source}
-    try:
-        req = urllib.request.Request(
-            f"{base}/os/control",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Accept": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            ctrl_doc = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
+    req = urllib.request.Request(
+        f"{base}/os/control",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    ctrl_doc, ctrl_err = _fetch_json_dict(req, timeout=timeout)
+    if ctrl_err is not None or ctrl_doc is None:
         return {
             "ok": False,
             "schema": "aither.os_control.v1",
@@ -264,14 +274,12 @@ def dispatch_os_control(
             "applied": False,
             "read_back_match": False,
             "verified_state": {},
-            "error": f"HTTP {exc.code}: {exc.reason}",
+            "error": ctrl_err or "Invalid JSON response",
         }
 
-    try:
-        state_req = urllib.request.Request(f"{base}/os/state", headers={"Accept": "application/json"}, method="GET")
-        with urllib.request.urlopen(state_req, timeout=timeout) as state_resp:
-            state_doc = json.loads(state_resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
+    state_req = urllib.request.Request(f"{base}/os/state", headers={"Accept": "application/json"}, method="GET")
+    state_doc, state_err = _fetch_json_dict(state_req, timeout=timeout)
+    if state_err is not None or state_doc is None:
         return {
             "ok": False,
             "schema": "aither.os_control.v1",
@@ -280,11 +288,8 @@ def dispatch_os_control(
             "read_back_match": False,
             "receipt_id": ctrl_doc.get("receipt_id", ""),
             "verified_state": {},
-            "error": f"Read-back HTTP {exc.code}: {exc.reason}",
+            "error": f"Read-back failed: {state_err or 'invalid JSON'}",
         }
-
-    if not isinstance(state_doc, dict):
-        state_doc = {}
 
     match = True
     if cid == "audio.volume.step" and pre_state is not None:

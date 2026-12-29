@@ -1254,6 +1254,20 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     }
   }, [aiWindows, basicWindows, focusedAiWindow, focusedBasicWindow, syncRemainingTopWindowContext])
 
+  const minimizeTopWindow = useCallback(() => {
+    if (focusedAiWindow) {
+      const nextAi = aiWindows.map((w) => (w.id === focusedAiWindow.id ? { ...w, minimized: true } : w))
+      setAiWindows(nextAi)
+      syncRemainingTopWindowContext(basicWindows, nextAi)
+      return
+    }
+    if (focusedBasicWindow) {
+      const nextBasic = basicWindows.map((w) => (w.id === focusedBasicWindow.id ? { ...w, minimized: true } : w))
+      setBasicWindows(nextBasic)
+      syncRemainingTopWindowContext(nextBasic, aiWindows)
+    }
+  }, [aiWindows, basicWindows, focusedAiWindow, focusedBasicWindow, syncRemainingTopWindowContext])
+
   const toggleRolodex = useCallback(
     (force?: boolean) => {
       setRolodexOpen((prev) => {
@@ -1568,11 +1582,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               setBasicWindows((p) => p.map((w) => (w.id === focusedBasicWindow.id ? { ...w, maximized: !w.maximized } : w)))
             }
           } else if (intent.action === 'minimize') {
-            if (focusedAiWindow) {
-              setAiWindows((p) => p.map((w) => (w.id === focusedAiWindow.id ? { ...w, minimized: true } : w)))
-            } else if (focusedBasicWindow) {
-              setBasicWindows((p) => p.map((w) => (w.id === focusedBasicWindow.id ? { ...w, minimized: true } : w)))
-            }
+            minimizeTopWindow()
           }
           pushDispatch(source.toUpperCase(), intent.action.replace('_', ' '))
           return
@@ -1766,6 +1776,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       firePulse,
       focusedAiWindow,
       focusedBasicWindow,
+      minimizeTopWindow,
       openBasicWindow,
       pushDispatch,
       selectVerb,

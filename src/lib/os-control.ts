@@ -386,6 +386,20 @@ function computeTargetPatch(
   }
 }
 
+async function readJsonObject(res: Response): Promise<Record<string, unknown> | null> {
+  const raw = await res.text().catch(() => '')
+  if (!raw.trim()) return null
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 function readNestedField(obj: Record<string, unknown>, path: string[]): unknown {
   let cur: unknown = obj
   for (const key of path) {
@@ -415,6 +429,9 @@ function readStateField(
   if (field === 'nightlight') {
     return stateDoc.nightlight ?? readNestedField(stateDoc, ['display', 'nightlight'])
   }
+  if (field === 'theme') {
+    return stateDoc.theme ?? readNestedField(stateDoc, ['display', 'theme'])
+  }
   if (field === 'xr_enabled') {
     return stateDoc.xr_enabled ?? readNestedField(stateDoc, ['display', 'xr_enabled'])
   }
@@ -435,6 +452,9 @@ function readStateField(
   }
   if (field === 'stay_awake') {
     return stateDoc.stay_awake ?? readNestedField(stateDoc, ['power', 'stay_awake'])
+  }
+  if (field === 'locked') {
+    return stateDoc.locked ?? readNestedField(stateDoc, ['power', 'locked'])
   }
   if (field === 'tts_enabled') {
     return stateDoc.tts_enabled ?? readNestedField(stateDoc, ['voice', 'tts_enabled'])
@@ -554,10 +574,44 @@ export async function applyOsControlWithReadBack(
           pushReceipt(rcpt, deps)
           return rcpt
         }
-        const undoDoc = (await res.json().catch(() => ({}))) as Record<string, unknown>
+        const undoDoc = await readJsonObject(res)
+        if (!undoDoc) {
+          const rcpt: OsControlResult = {
+            ok: false,
+            schema: OS_CONTROL_SCHEMA_V1,
+            receipt_id: makeReceiptId(),
+            control_id: 'os.undo',
+            applied: false,
+            read_back_match: false,
+            via: 'desktop-47936',
+            verified_state: {},
+            spoken_reply: 'OS supervisor returned invalid JSON',
+            at: new Date().toISOString(),
+            error: 'Invalid non-JSON response from :47936/os/undo',
+          }
+          pushReceipt(rcpt, deps)
+          return rcpt
+        }
         const stRes = await fx(`${desktopBase}/os/state`, { method: 'GET', signal: AbortSignal.timeout(1800) })
-        const stDoc = stRes.ok ? ((await stRes.json().catch(() => ({}))) as Record<string, unknown>) : {}
-        const match = stRes.ok && undoDoc.ok !== false
+        const stDoc = stRes.ok ? await readJsonObject(stRes) : null
+        if (!stRes.ok || !stDoc) {
+          const rcpt: OsControlResult = {
+            ok: false,
+            schema: OS_CONTROL_SCHEMA_V1,
+            receipt_id: String(undoDoc.receipt_id || makeReceiptId()),
+            control_id: 'os.undo',
+            applied: undoDoc.ok !== false,
+            read_back_match: false,
+            via: 'desktop-47936',
+            verified_state: {},
+            spoken_reply: 'Undo read-back failed',
+            at: new Date().toISOString(),
+            error: stRes.ok ? 'Invalid non-JSON read-back from :47936/os/state' : `Read-back HTTP ${stRes.status}`,
+          }
+          pushReceipt(rcpt, deps)
+          return rcpt
+        }
+        const match = undoDoc.ok !== false
         if (match) {
           writeClientOsState(mergeVerifiedHostIntoClient(readClientOsState(deps), {}, stDoc, 'os.undo'), deps)
         }
@@ -572,7 +626,7 @@ export async function applyOsControlWithReadBack(
           verified_state: stDoc,
           spoken_reply: match ? 'Undid last OS control' : 'Undo read-back failed',
           at: new Date().toISOString(),
-          ...(match ? {} : { error: stRes.ok ? 'Undo reported failure' : `Read-back HTTP ${stRes.status}` }),
+          ...(match ? {} : { error: 'Undo reported failure' }),
         }
         pushReceipt(rcpt, deps)
         return rcpt
@@ -667,6 +721,28 @@ export async function applyOsControlWithReadBack(
         pushReceipt(rcpt, deps)
         return rcpt
       }
+      if (postRes.status !== 204) {
+        const postDoc = await readJsonObject(postRes)
+        if (!postDoc || postDoc.ok === false) {
+          const rcpt: OsControlResult = {
+            ok: false,
+            schema: OS_CONTROL_SCHEMA_V1,
+            receipt_id: makeReceiptId(),
+            control_id: controlId,
+            applied: false,
+            read_back_match: false,
+            via: 'system-care-9443',
+            verified_state: {},
+            spoken_reply: `System Care rejected ${controlId}`,
+            at: new Date().toISOString(),
+            error: !postDoc
+              ? 'Invalid non-JSON response from :9443/api/desktop/settings'
+              : String(postDoc.error || 'System Care rejected control'),
+          }
+          pushReceipt(rcpt, deps)
+          return rcpt
+        }
+      }
       const readRes = await fx(`${careBase}/api/desktop/system-care`, {
         method: 'GET',
         signal: AbortSignal.timeout(2200),
@@ -688,7 +764,24 @@ export async function applyOsControlWithReadBack(
         pushReceipt(rcpt, deps)
         return rcpt
       }
-      const snap = (await readRes.json().catch(() => ({}))) as Record<string, unknown>
+      const snap = await readJsonObject(readRes)
+      if (!snap) {
+        const rcpt: OsControlResult = {
+          ok: false,
+          schema: OS_CONTROL_SCHEMA_V1,
+          receipt_id: makeReceiptId(),
+          control_id: controlId,
+          applied: true,
+          read_back_match: false,
+          via: 'system-care-9443',
+          verified_state: {},
+          spoken_reply: `System Care read-back returned invalid JSON (${controlId})`,
+          at: new Date().toISOString(),
+          error: 'Invalid non-JSON read-back from :9443/api/desktop/system-care',
+        }
+        pushReceipt(rcpt, deps)
+        return rcpt
+      }
       const rawVerified =
         controlId === 'ui.reduce_motion.set'
           ? (readNestedField(snap, ['motion', 'reduce_motion']) ?? snap.reduce_motion)
@@ -777,6 +870,28 @@ export async function applyOsControlWithReadBack(
         pushReceipt(rcpt, deps)
         return rcpt
       }
+      if (postRes.status !== 204) {
+        const postDoc = await readJsonObject(postRes)
+        if (!postDoc || postDoc.ok === false) {
+          const rcpt: OsControlResult = {
+            ok: false,
+            schema: OS_CONTROL_SCHEMA_V1,
+            receipt_id: makeReceiptId(),
+            control_id: controlId,
+            applied: false,
+            read_back_match: false,
+            via: 'uprize-47940',
+            verified_state: {},
+            spoken_reply: `UprizeOS host rejected ${controlId}`,
+            at: new Date().toISOString(),
+            error: !postDoc
+              ? 'Invalid non-JSON response from :47940'
+              : String(postDoc.error || 'UprizeOS host rejected control'),
+          }
+          pushReceipt(rcpt, deps)
+          return rcpt
+        }
+      }
       const readUrl = controlId === 'model.posture' ? `${hostBase}/api/posture` : `${hostBase}/api/backends`
       const readRes = await fx(readUrl, { method: 'GET', signal: AbortSignal.timeout(2200) })
       if (!readRes.ok) {
@@ -796,7 +911,24 @@ export async function applyOsControlWithReadBack(
         pushReceipt(rcpt, deps)
         return rcpt
       }
-      const snap = (await readRes.json().catch(() => ({}))) as Record<string, unknown>
+      const snap = await readJsonObject(readRes)
+      if (!snap) {
+        const rcpt: OsControlResult = {
+          ok: false,
+          schema: OS_CONTROL_SCHEMA_V1,
+          receipt_id: makeReceiptId(),
+          control_id: controlId,
+          applied: true,
+          read_back_match: false,
+          via: 'uprize-47940',
+          verified_state: {},
+          spoken_reply: `UprizeOS host read-back returned invalid JSON (${controlId})`,
+          at: new Date().toISOString(),
+          error: 'Invalid non-JSON read-back from :47940',
+        }
+        pushReceipt(rcpt, deps)
+        return rcpt
+      }
       const observedTier = snap.os_tier ?? snap.stage
       const observedPosture = snap.current || snap.recommended
       const match =
@@ -883,7 +1015,24 @@ export async function applyOsControlWithReadBack(
           pushReceipt(rcpt, deps)
           return rcpt
         }
-        const preDoc = (await preRes.json().catch(() => ({}))) as Record<string, unknown>
+        const preDoc = await readJsonObject(preRes)
+        if (!preDoc) {
+          const rcpt: OsControlResult = {
+            ok: false,
+            schema: OS_CONTROL_SCHEMA_V1,
+            receipt_id: makeReceiptId(),
+            control_id: controlId,
+            applied: false,
+            read_back_match: false,
+            via: 'desktop-47936',
+            verified_state: {},
+            spoken_reply: `OS supervisor pre-read returned invalid JSON (${controlId})`,
+            at: new Date().toISOString(),
+            error: 'Invalid non-JSON pre-read from :47936/os/state',
+          }
+          pushReceipt(rcpt, deps)
+          return rcpt
+        }
         const hostBaseline = mergeVerifiedHostIntoClient(cur, {}, preDoc, controlId)
         const recomputed = computeTargetPatch(controlId, params, hostBaseline)
         patch = recomputed.patch
@@ -924,7 +1073,26 @@ export async function applyOsControlWithReadBack(
         return rcpt
       }
 
-      const postDoc = (await postRes.json().catch(() => ({}))) as Record<string, unknown>
+      const postDoc = await readJsonObject(postRes)
+      if (!postDoc) {
+        const rcpt: OsControlResult = {
+          ok: false,
+          schema: OS_CONTROL_SCHEMA_V1,
+          receipt_id: makeReceiptId(),
+          control_id: controlId,
+          applied: false,
+          read_back_match: false,
+          via: 'desktop-47936',
+          verified_state: {},
+          spoken_reply: 'OS supervisor returned invalid JSON',
+          at: new Date().toISOString(),
+          error: isStatus
+            ? 'Invalid non-JSON response from :47936/os/state'
+            : 'Invalid non-JSON response from :47936/os/control',
+        }
+        pushReceipt(rcpt, deps)
+        return rcpt
+      }
       const stateRes = isStatus
         ? postRes
         : await fx(`${desktopBase}/os/state`, {
@@ -948,8 +1116,28 @@ export async function applyOsControlWithReadBack(
         pushReceipt(rcpt, deps)
         return rcpt
       }
-      const stateDoc = isStatus ? postDoc : ((await stateRes.json().catch(() => ({}))) as Record<string, unknown>)
-      const match = verifyDesktop47936State(controlId, expectedEntries, stateDoc)
+      const stateDoc = isStatus ? postDoc : await readJsonObject(stateRes)
+      if (!stateDoc) {
+        const rcpt: OsControlResult = {
+          ok: false,
+          schema: OS_CONTROL_SCHEMA_V1,
+          receipt_id: String(postDoc.receipt_id || makeReceiptId()),
+          control_id: controlId,
+          applied: postDoc.applied !== false,
+          read_back_match: false,
+          via: 'desktop-47936',
+          verified_state: {},
+          spoken_reply: 'OS supervisor read-back returned invalid JSON',
+          at: new Date().toISOString(),
+          error: 'Invalid non-JSON read-back from :47936/os/state',
+        }
+        pushReceipt(rcpt, deps)
+        return rcpt
+      }
+      const match =
+        postDoc.ok !== false &&
+        stateDoc.ok !== false &&
+        verifyDesktop47936State(controlId, expectedEntries, stateDoc)
       if (match) {
         writeClientOsState(mergeVerifiedHostIntoClient(cur, patch, stateDoc, controlId), deps)
       }

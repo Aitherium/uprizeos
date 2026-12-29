@@ -54,7 +54,7 @@ export const MODEL_ROUTE_SCHEMA_V1 = 'aither.model_route.v1' as const
 export const EMA_ALPHA = 0.35
 export const LANE_COOLDOWN_MS = 90_000
 
-const BLOCKED_PROVIDER_RE = /(?:^|[:/_.\-\s])(?:anthropic|claude(?:\d|$|[:/_.\-\s]))|api\.anthropic\.com/i
+const BLOCKED_PROVIDER_RE = /(?:^|[:/_.\-\s])(?:anthropic|claude(?:v?\d|$|[:/_.\-\s]))|api\.anthropic\.com/i
 const NON_CHAT_MODEL_RE = /(?:embed|whisper|tts|chatterbox|kokoro|sana|flux|dall-e|image-gen)/i
 
 export const TASK_LATENCY_BUDGET_MS: Record<TaskClass, number> = {
@@ -379,14 +379,19 @@ export function selectModelRoute(params: SelectRouteParams): ModelRouteDecision 
   const poolIndex = new Map(pool.map((c, idx) => [c, idx]))
   const healthyNonDet = healthy.filter((c) => c.tier !== 0)
   const healthyDet = healthy.filter((c) => c.tier === 0)
+  const emaBucketKey = (c: RouteCandidate): [number, number, number] => {
+    const emaVal = getLaneEmaMs(c.endpoint, c.model)
+    const idx = poolIndex.get(c) ?? 0
+    if (emaVal === undefined) return [1, 0, idx]
+    if (emaVal > budget) return [2, emaVal, idx]
+    return [0, emaVal, idx]
+  }
   healthyNonDet.sort((a, b) => {
-    const emaA = getLaneEmaMs(a.endpoint, a.model)
-    const emaB = getLaneEmaMs(b.endpoint, b.model)
-    const overA = emaA !== undefined && emaA > budget ? 1 : 0
-    const overB = emaB !== undefined && emaB > budget ? 1 : 0
-    if (overA !== overB) return overA - overB
-    if (emaA !== undefined && emaB !== undefined && emaA !== emaB) return emaA - emaB
-    return (poolIndex.get(a) ?? 0) - (poolIndex.get(b) ?? 0)
+    const [bA, eA, iA] = emaBucketKey(a)
+    const [bB, eB, iB] = emaBucketKey(b)
+    if (bA !== bB) return bA - bB
+    if (eA !== eB) return eA - eB
+    return iA - iB
   })
   const ordered = [...healthyNonDet, ...healthyDet, ...cooled]
   const primary = ordered[0]
@@ -398,24 +403,36 @@ export function selectModelRoute(params: SelectRouteParams): ModelRouteDecision 
     cloud_egress: c.cloud_egress,
   }))
 
-  const cooledPrimarySkipped = pool.length > 0 && pool[0] !== primary
+  const defaultPrimary = pool[0]
+  const primarySkipped = Boolean(defaultPrimary && defaultPrimary !== primary)
+  const primaryCooled = Boolean(
+    primarySkipped &&
+      defaultPrimary.tier !== 0 &&
+      isLaneCooled(defaultPrimary.endpoint, defaultPrimary.model, now),
+  )
+  const primaryEmaDemoted = primarySkipped && !primaryCooled
+  const defaultEma = defaultPrimary ? getLaneEmaMs(defaultPrimary.endpoint, defaultPrimary.model) : undefined
   const ema = getLaneEmaMs(primary.endpoint, primary.model)
+
+  const reason = primaryCooled
+    ? `Primary lane in 90s cooldown; routed to ${primary.backend_id}`
+    : primary.tier === 0
+      ? 'No remote/local inference lane configured; using deterministic fallback'
+      : primaryEmaDemoted
+        ? `Primary lane EMA demoted (${defaultEma !== undefined ? `${defaultEma}ms vs ${budget}ms budget` : 'latency preference'}); routed to ${primary.backend_id}`
+        : `Optimized for ${params.taskClass} (${budget}ms budget)`
 
   return {
     schema: MODEL_ROUTE_SCHEMA_V1,
     task_class: params.taskClass,
     os_tier: osTier,
-    latency_budget_ms: TASK_LATENCY_BUDGET_MS[params.taskClass],
+    latency_budget_ms: budget,
     selected_model: primary.model,
     selected_endpoint: primary.endpoint,
     selected_backend_id: primary.backend_id,
     fallback_chain: fallbacks,
-    reason: cooledPrimarySkipped
-      ? `Primary lane in 90s cooldown; routed to ${primary.backend_id}`
-      : primary.tier === 0
-        ? 'No remote/local inference lane configured; using deterministic fallback'
-        : `Optimized for ${params.taskClass} (${TASK_LATENCY_BUDGET_MS[params.taskClass]}ms budget)`,
-    fallback_used: cooledPrimarySkipped || primary.tier === 0,
+    reason,
+    fallback_used: primarySkipped || primary.tier === 0,
     ...(ema !== undefined ? { ema_ms: ema } : {}),
     cost_badge: primary.cost_badge,
     cloud_egress: primary.cloud_egress,

@@ -6,6 +6,7 @@ import {
   isSensitiveContextWindow,
   reScrubContextEnvelope,
   scrubSensitiveText,
+  scrubStructuredValue,
   updateContextEnvelope,
 } from '@/lib/context-envelope'
 
@@ -129,4 +130,47 @@ test('zero-width/bidi evasion, active_window.id/app_id/pins/session scrubbing, N
   const fencedInjected = fenceContextForPrompt(dirty, 1400)
   assert.ok(fencedInjected.includes('[FENCE_ESCAPED]'))
   assert.equal(fencedInjected.includes('=== END DESKTOP_CONTEXT [a=b] ==='), false)
+})
+
+test('scrubStructuredValue redacts nested JSON strings, short sensitive keys, escaped quotes, circular refs, and maxDepth', () => {
+  const oneLevel = JSON.stringify({ password: 'nested_hunter2_secret', api_key: 'nested_api_secret_99', safe: 'ok' })
+  const twoLevel = JSON.stringify({ inner: JSON.stringify({ secret: 'deep_json_secret_1234', token: 'ok' }) })
+  const circular: Record<string, unknown> = { note: 'hello' }
+  circular.self = circular
+
+  const scrubbed = scrubStructuredValue(
+    {
+      oneLevel,
+      twoLevel,
+      shortPass: { password: 'abc', emptyPass: '' },
+      malformedEscaped: '{"broken":true, \\"password\\":\\"secret1234\\", \\"api_key\\":\\"key_567890\\"',
+      circular,
+      deep: { a: { b: { c: { d: { e: { f: { g: 'too_deep' } } } } } } },
+    },
+    0,
+    { maxDepth: 6, maxStringChars: 800 },
+  ) as Record<string, unknown>
+
+  assert.equal(typeof scrubbed.oneLevel, 'string')
+  const parsedOne = JSON.parse(String(scrubbed.oneLevel)) as Record<string, unknown>
+  assert.equal(parsedOne.password, '[REDACTED]')
+  assert.equal(parsedOne.api_key, '[REDACTED]')
+  assert.equal(parsedOne.safe, 'ok')
+
+  const parsedTwo = JSON.parse(String(scrubbed.twoLevel)) as { inner: string }
+  const parsedInner = JSON.parse(parsedTwo.inner) as Record<string, unknown>
+  assert.equal(parsedInner.secret, '[REDACTED]')
+  assert.equal(parsedInner.token, 'ok')
+
+  const shortPass = scrubbed.shortPass as Record<string, unknown>
+  assert.equal(shortPass.password, '[REDACTED]')
+  assert.equal(shortPass.emptyPass, '')
+
+  assert.equal(String(scrubbed.malformedEscaped).includes('secret1234'), false)
+  assert.equal(String(scrubbed.malformedEscaped).includes('key_567890'), false)
+  assert.ok(String(scrubbed.malformedEscaped).includes('password=[REDACTED]'))
+
+  assert.deepEqual((scrubbed.circular as Record<string, unknown>).self, '[CIRCULAR]')
+  assert.equal(JSON.stringify(scrubbed.deep).includes('too_deep'), false)
+  assert.ok(JSON.stringify(scrubbed.deep).includes('[TRUNCATED]'))
 })

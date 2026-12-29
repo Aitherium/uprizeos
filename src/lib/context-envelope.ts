@@ -125,7 +125,7 @@ const SECRET_PATTERNS: ReadonlyArray<{ kind: string; re: RegExp; replacement: st
   },
   {
     kind: 'kv_secret',
-    re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:['"])?\s*[:=]\s*(['"]?)[^\s'"\n,}\]]{4,}\2/gi,
+    re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*((?:\\?['"])?)[^\s'"\n,}\]]{4,}\2/gi,
     replacement: '$1=[REDACTED]',
   },
   {
@@ -170,6 +170,78 @@ export function scrubSensitiveText(
     out = out.slice(0, maxChars)
   }
   return { text: out, redacted, kinds }
+}
+
+const SENSITIVE_FIELD_KEY_RE =
+  /^(?:password|passwd|passphrase|secret|api_?key|access_?token|refresh_?token|private_?key|client_?secret|auth_?token|bearer_?token|id_?token|session_?token)$/i
+
+export interface ScrubStructuredOptions {
+  maxDepth?: number
+  maxStringChars?: number
+  maxKeys?: number
+  maxArrayLength?: number
+}
+
+export function scrubStructuredValue(
+  val: unknown,
+  depth = 0,
+  opts?: ScrubStructuredOptions,
+): unknown {
+  const maxDepth = opts?.maxDepth ?? 6
+  const maxStringChars = opts?.maxStringChars ?? MAX_SUMMARY_CHARS
+  const maxKeys = opts?.maxKeys ?? 50
+  const maxArrayLength = opts?.maxArrayLength ?? 50
+
+  const walk = (cur: unknown, d: number, seen: WeakSet<object>): unknown => {
+    if (cur === null || cur === undefined || typeof cur === 'boolean') return cur
+    if (typeof cur === 'number') return Number.isFinite(cur) ? cur : 0
+    if (typeof cur === 'string') {
+      const trimmed = cur.trim()
+      const looksJson =
+        (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+        (trimmed.startsWith('[') && trimmed.endsWith(']')) ||
+        (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"'))
+      if (looksJson && d < maxDepth) {
+        try {
+          const parsed = JSON.parse(trimmed) as unknown
+          const scrubbedInner = walk(parsed, d + 1, seen)
+          const serialized = JSON.stringify(scrubbedInner)
+          return serialized.length > maxStringChars ? serialized.slice(0, maxStringChars) : serialized
+        } catch {
+          /* Malformed JSON string falls through to pattern scrubber (with escaped-quote kv_secret) */
+        }
+      }
+      return scrubSensitiveText(cur, maxStringChars).text
+    }
+    if (Array.isArray(cur)) {
+      if (d >= maxDepth) return ['[TRUNCATED]']
+      if (seen.has(cur)) return ['[CIRCULAR]']
+      seen.add(cur)
+      return cur.slice(0, maxArrayLength).map((item) => walk(item, d + 1, seen))
+    }
+    if (typeof cur === 'object') {
+      if (d >= maxDepth) return '[TRUNCATED]'
+      if (seen.has(cur)) return '[CIRCULAR]'
+      seen.add(cur)
+      const out: Record<string, unknown> = {}
+      for (const [rawKey, rawVal] of Object.entries(cur as Record<string, unknown>).slice(0, maxKeys)) {
+        const cleanKey = scrubSensitiveText(rawKey, 80).text || 'key'
+        if (SENSITIVE_FIELD_KEY_RE.test(rawKey) || SENSITIVE_FIELD_KEY_RE.test(cleanKey)) {
+          if (rawVal !== undefined && rawVal !== null && rawVal !== '') {
+            out[cleanKey] = '[REDACTED]'
+          } else if (rawVal !== undefined) {
+            out[cleanKey] = rawVal
+          }
+        } else if (rawVal !== undefined) {
+          out[cleanKey] = walk(rawVal, d + 1, seen)
+        }
+      }
+      return out
+    }
+    return scrubSensitiveText(String(cur), maxStringChars).text
+  }
+
+  return walk(val, Math.max(0, depth), new WeakSet<object>())
 }
 
 /** Deterministic 64-bit FNV-1a hex digest (pure JS, identical in Browser and Node). */

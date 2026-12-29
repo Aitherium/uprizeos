@@ -78,3 +78,35 @@ test('requestUprizeGenerateUi accepts SSR a2uiSource-only responses (htmlSource 
     ;(globalThis as { window?: unknown }).window = origWin
   }
 })
+
+test('requestUprizeGenerateUi defaults omitted engine to a2ui-compiler on a2uiSource-only SSR and scrubs fallback prompt', async () => {
+  resetQuotaTelemetry()
+  const origFetch = globalThis.fetch
+  const origWin = (globalThis as { window?: unknown }).window
+  ;(globalThis as { window?: unknown }).window = {
+    location: { hostname: 'localhost', port: '3000', origin: 'http://localhost:3000' },
+  }
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        ok: true,
+        title: 'SSR A2UI No Engine',
+        a2uiSource: '[{"version":"v0.9","createSurface":{"surfaceId":"up_no_eng","catalogId":"basic"}}]',
+        htmlSource: '',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )) as typeof fetch
+  try {
+    const res = await requestUprizeGenerateUi({ prompt: 'Build KPI board' })
+    assert.equal(res.ok, true)
+    assert.equal(res.engine, 'a2ui-compiler')
+  } finally {
+    globalThis.fetch = origFetch
+    ;(globalThis as { window?: unknown }).window = origWin
+  }
+
+  const staticScrubbed = await requestUprizeGenerateUi({
+    prompt: 'Create tracker ghp_1234567890abcdefghij1234567890',
+  })
+  assert.equal(staticScrubbed.htmlSource.includes('ghp_1234567890abcdefghij1234567890'), false)
+})

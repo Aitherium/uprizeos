@@ -10,8 +10,19 @@
    static exports, and Node unit tests can share the exact same logic.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { reScrubContextEnvelope, scrubSensitiveText, type AitherContextEnvelopeV1 } from './context-envelope'
+import {
+  reScrubContextEnvelope,
+  scrubSensitiveText,
+  scrubStructuredValue,
+  type AitherContextEnvelopeV1,
+} from './context-envelope'
 import { recordSwarmTelemetry } from './quota-telemetry'
+
+function scrubPayloadField(val: unknown, maxChars: number): string {
+  if (val === undefined || val === null) return ''
+  const scrubbed = scrubStructuredValue(val, 0, { maxDepth: 6, maxStringChars: maxChars })
+  return typeof scrubbed === 'string' ? scrubbed : JSON.stringify(scrubbed).slice(0, maxChars)
+}
 
 export type SwarmEngineTarget =
   | 'swarm100k'
@@ -323,8 +334,8 @@ export async function runEdgeTriage(
 
   const scrubbedItems = req.items.map((it, idx) => ({
     agent_id: scrubSensitiveText(String(it.agent_id || `micro_${idx + 1}`), 48).text || `micro_${idx + 1}`,
-    prev_mem: scrubSensitiveText(String(it.prev_mem || ''), 240).text,
-    payload: scrubSensitiveText(String(it.payload || ''), 1200).text,
+    prev_mem: scrubPayloadField(it.prev_mem ?? '', 240),
+    payload: scrubPayloadField(it.payload ?? '', 1200),
   }))
   const scrubbedCtx = reScrubContextEnvelope(req.contextEnvelope)
 
@@ -382,7 +393,7 @@ export async function runEdgeTriage(
     url = `${(env.AWDIVE_URL || 'http://127.0.0.1:9452').replace(/\/$/, '')}/swarm`
     body = {
       run_id: runId,
-      prompt: scrubSensitiveText(req.prompt || scrubbedItems.map((i) => i.payload).join('; '), 600).text,
+      prompt: scrubPayloadField(req.prompt || scrubbedItems.map((i) => i.payload).join('; '), 600),
       items: scrubbedItems,
       ...(scrubbedCtx ? { context_envelope: scrubbedCtx } : {}),
     }

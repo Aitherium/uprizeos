@@ -10,7 +10,7 @@ EMA_ALPHA = 0.35
 LANE_COOLDOWN_S = 90.0
 
 BLOCKED_PROVIDER_RE = re.compile(
-    r"(?:^|[:/_.\-\s])(?:anthropic|claude(?:\d|$|[:/_.\-\s]))|api\.anthropic\.com",
+    r"(?:^|[:/_.\-\s])(?:anthropic|claude(?:v?\d|$|[:/_.\-\s]))|api\.anthropic\.com",
     re.I,
 )
 NON_CHAT_MODEL_RE = re.compile(
@@ -248,8 +248,11 @@ def select_model_route(
     def _ema_sort_key(item: tuple[int, dict[str, Any]]) -> tuple[int, float, int]:
         idx, cand = item
         ema = get_lane_ema_ms(cand["endpoint"], cand["model"])
-        over = 1 if (ema is not None and ema > budget) else 0
-        return (over, ema if ema is not None else -1.0, idx)
+        if ema is None:
+            return (1, 0.0, idx)
+        if ema > budget:
+            return (2, ema, idx)
+        return (0, ema, idx)
 
     healthy_non_det.sort(key=_ema_sort_key)
     ordered = [c for _, c in healthy_non_det] + healthy_det + cooled
@@ -263,24 +266,42 @@ def select_model_route(
         }
         for c in ordered[1:]
     ]
-    cooled_skipped = len(pool) > 0 and pool[0] is not primary
+    default_primary = pool[0] if pool else None
+    primary_skipped = default_primary is not None and default_primary is not primary
+    primary_cooled = bool(
+        primary_skipped
+        and default_primary["tier"] != 0
+        and is_lane_cooled(default_primary["endpoint"], default_primary["model"], now=now)
+    )
+    primary_ema_demoted = primary_skipped and not primary_cooled
+    default_ema = (
+        get_lane_ema_ms(default_primary["endpoint"], default_primary["model"])
+        if default_primary is not None
+        else None
+    )
     ema_ms = get_lane_ema_ms(primary["endpoint"], primary["model"])
+
+    if primary_cooled:
+        reason = f"Primary lane in 90s cooldown; routed to {primary['backend_id']}"
+    elif primary["tier"] == 0:
+        reason = "No remote/local inference lane configured; using deterministic fallback"
+    elif primary_ema_demoted:
+        detail = f"{default_ema}ms vs {budget}ms budget" if default_ema is not None else "latency preference"
+        reason = f"Primary lane EMA demoted ({detail}); routed to {primary['backend_id']}"
+    else:
+        reason = f"Optimized for {tc} ({budget}ms budget)"
 
     return {
         "schema": MODEL_ROUTE_SCHEMA_V1,
         "task_class": tc,
         "os_tier": os_tier,
-        "latency_budget_ms": spec["latency_budget_ms"],
+        "latency_budget_ms": budget,
         "selected_model": primary["model"],
         "selected_endpoint": primary["endpoint"],
         "selected_backend_id": primary["backend_id"],
         "fallback_chain": fallback_chain,
-        "reason": (
-            f"Primary lane in 90s cooldown; routed to {primary['backend_id']}"
-            if cooled_skipped
-            else f"Optimized for {tc} ({spec['latency_budget_ms']}ms budget)"
-        ),
-        "fallback_used": cooled_skipped or primary["tier"] == 0,
+        "reason": reason,
+        "fallback_used": primary_skipped or primary["tier"] == 0,
         "ema_ms": ema_ms,
         "cloud_egress": primary["cloud_egress"],
     }

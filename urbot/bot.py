@@ -36,8 +36,14 @@ UPRIZE_MODEL = os.environ.get("UPRIZE_MODEL", "").strip()
 STATE_DIR = Path(os.environ.get("URBOT_STATE_DIR", "/data"))
 CLAIMS_FILE = STATE_DIR / "claims.json"
 
-BLOCKED_PROVIDER_RE = re.compile(r"(?:^|[:/_.\-\s])(?:anthropic|claude)(?:$|[:/_.\-\s])|api\.anthropic\.com", re.I)
-NON_CHAT_MODEL_RE = re.compile(r"(?:embed|whisper|tts|chatterbox|kokoro|sana|flux|image)", re.I)
+BLOCKED_PROVIDER_RE = re.compile(
+    r"(?:^|[:/_.\-\s])(?:anthropic|claude(?:v?\d|$|[:/_.\-\s]))|api\.anthropic\.com",
+    re.I,
+)
+NON_CHAT_MODEL_RE = re.compile(
+    r"(?:embed|whisper|tts|chatterbox|kokoro|sana|flux|dall-e|image-gen)",
+    re.I,
+)
 _CACHED_DISCOVERED_MODEL: tuple[str, float] | None = None
 
 
@@ -48,7 +54,10 @@ def _is_blocked_provider(value: str) -> bool:
 async def resolve_urbot_model(client: httpx.AsyncClient, headers: dict[str, str]) -> str | None:
     global _CACHED_DISCOVERED_MODEL
     if UPRIZE_MODEL:
-        return None if _is_blocked_provider(UPRIZE_MODEL) else UPRIZE_MODEL
+        if _is_blocked_provider(UPRIZE_MODEL):
+            return None
+        if not NON_CHAT_MODEL_RE.search(UPRIZE_MODEL):
+            return UPRIZE_MODEL
     if _is_blocked_provider(OPENAI_BASE_URL):
         return None
     now = time.monotonic()

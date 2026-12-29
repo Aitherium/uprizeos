@@ -22,6 +22,7 @@ import {
   fenceContextForPrompt,
   reScrubContextEnvelope,
   scrubSensitiveText,
+  scrubStructuredValue,
   type AitherContextEnvelopeV1,
   type OsTierId,
 } from '@/lib/context-envelope'
@@ -554,14 +555,37 @@ export async function handleGenerateUiPayload(params: {
   ].join(' ')
 
   const fencedCtx = scrubbedCtx ? `\n\n${fenceContextForPrompt(scrubbedCtx, 1200)}` : ''
-  const safeActionName = params.body.action?.name
-    ? scrubSensitiveText(String(params.body.action.name), 80).text
+  const scrubbedAction: GenerateUiRequest['action'] | undefined = params.body.action
+    ? {
+        ...(params.body.action.name
+          ? { name: scrubSensitiveText(String(params.body.action.name), 80).text }
+          : {}),
+        ...(params.body.action.sourceComponentId
+          ? { sourceComponentId: scrubSensitiveText(String(params.body.action.sourceComponentId), 80).text }
+          : {}),
+        context:
+          params.body.action.context && typeof params.body.action.context === 'object'
+            ? (scrubStructuredValue(params.body.action.context, 0, {
+                maxDepth: 6,
+                maxStringChars: 600,
+              }) as Record<string, unknown>)
+            : {},
+      }
+    : undefined
+  const scrubbedDataModel: Record<string, unknown> | undefined =
+    params.body.dataModel && typeof params.body.dataModel === 'object'
+      ? (scrubStructuredValue(params.body.dataModel, 0, {
+          maxDepth: 6,
+          maxStringChars: 800,
+        }) as Record<string, unknown>)
+      : undefined
+
+  const safeActionName = scrubbedAction?.name || ''
+  const safeActionCtx = safeActionName
+    ? JSON.stringify(scrubbedAction?.context || {}).slice(0, 600)
     : ''
-  const safeActionCtx = params.body.action?.name
-    ? scrubSensitiveText(JSON.stringify(params.body.action.context || {}), 600).text
-    : ''
-  const safeDataModel = params.body.action?.name
-    ? scrubSensitiveText(JSON.stringify(params.body.dataModel || {}), 800).text
+  const safeDataModel = safeActionName
+    ? JSON.stringify(scrubbedDataModel || {}).slice(0, 800)
     : ''
   const userMsg = safeActionName
     ? `Update existing app "${prompt}" (category: ${verb}) after user clicked action "${safeActionName}" with context ${safeActionCtx} and data ${safeDataModel}.${fencedCtx}`
@@ -619,7 +643,7 @@ export async function handleGenerateUiPayload(params: {
     }
   }
 
-  const fallback = buildDynamicFallbackA2ui(prompt, verb, surfaceId, params.body.action, params.body.dataModel)
+  const fallback = buildDynamicFallbackA2ui(prompt, verb, surfaceId, scrubbedAction, scrubbedDataModel)
   const messages = llmMessages || fallback.messages
   const engine = llmMessages ? 'openai-compatible-llm' : 'a2ui-compiler'
   const a2uiSource = JSON.stringify(messages)

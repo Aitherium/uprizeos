@@ -17,6 +17,7 @@ import { hasLocalNodeOptIn, isLoopbackHostname, isLoopbackUrl } from '@/lib/loca
 import {
   fenceContextForPrompt,
   reScrubContextEnvelope,
+  scrubSensitiveText,
   type AitherContextEnvelopeV1,
   type OsTierId,
 } from '@/lib/context-envelope'
@@ -440,7 +441,7 @@ export async function requestUprizeGenerateUi(params: {
   taskClass?: string
   osTier?: OsTierId
 }): Promise<GeneratedUiResult> {
-  const prompt = String(params.prompt || '').trim().slice(0, 600)
+  const prompt = scrubSensitiveText(String(params.prompt || '').trim(), 600).text
   const verb = inferVerb(prompt, params.verb)
   const accent = VERB_ACCENT[verb] || '#10B981'
   const title = makeTitle(prompt, verb)
@@ -461,6 +462,7 @@ export async function requestUprizeGenerateUi(params: {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...params,
+          prompt,
           ...(scrubbedCtx ? { contextEnvelope: scrubbedCtx } : {}),
           taskClass,
           osTier,
@@ -487,7 +489,7 @@ export async function requestUprizeGenerateUi(params: {
             engine:
               (data.engine as string) === 'openai-compatible-llm'
                 ? 'local-llm'
-                : data.engine || 'local-html',
+                : data.engine || (data.htmlSource ? 'local-html' : 'a2ui-compiler'),
             title: data.title || title,
             subtitle: data.subtitle || 'Live AI App',
             verb: data.verb || verb,

@@ -261,4 +261,68 @@ test('os.tier, model.posture, HTTP 500 fail-closed, and .step pre-read + client-
   assert.equal(stepRes.read_back_match, true)
   assert.equal(stepRes.via, 'desktop-47936')
   assert.equal(readClientOsState({ storage: store }).audio_volume, 40)
+
+  // 5. R4-4 & R4-6: HTML-200 / non-JSON on os.status, net.mesh.status, and nested display.theme / power.locked
+  for (const statusCid of ['os.status', 'net.mesh.status']) {
+    const html200 = await applyOsControlWithReadBack(
+      { control_id: statusCid, source: 'voice' },
+      {
+        optInOverride: true,
+        storage: store,
+        fetchImpl: async () =>
+          new Response('<html><body>502 Bad Gateway</body></html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html' },
+          }),
+      },
+    )
+    assert.equal(html200.ok, false)
+    assert.equal(html200.read_back_match, false)
+    assert.equal(html200.via, 'desktop-47936')
+  }
+
+  const arrayJson = await applyOsControlWithReadBack(
+    { control_id: 'audio.volume.set', params: { level: 55 }, source: 'voice' },
+    {
+      optInOverride: true,
+      storage: store,
+      fetchImpl: async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }),
+    },
+  )
+  assert.equal(arrayJson.ok, false)
+  assert.equal(arrayJson.read_back_match, false)
+  assert.equal(arrayJson.via, 'desktop-47936')
+
+  const nestedTheme = await applyOsControlWithReadBack(
+    { control_id: 'display.theme.set', params: { theme: 'light' }, source: 'voice' },
+    {
+      optInOverride: true,
+      storage: store,
+      fetchImpl: async (url, init) => {
+        if (String(url).endsWith('/os/control') && init?.method === 'POST') {
+          return new Response(JSON.stringify({ ok: true, applied: true, receipt_id: 'r_theme' }), { status: 200 })
+        }
+        return new Response(JSON.stringify({ display: { theme: 'light' } }), { status: 200 })
+      },
+    },
+  )
+  assert.equal(nestedTheme.ok, true)
+  assert.equal(nestedTheme.read_back_match, true)
+  assert.equal(readClientOsState({ storage: store }).theme, 'light')
+
+  const nestedLock = await applyOsControlWithReadBack(
+    { control_id: 'power.lock', source: 'voice' },
+    {
+      optInOverride: true,
+      storage: store,
+      fetchImpl: async (url, init) => {
+        if (String(url).endsWith('/os/control') && init?.method === 'POST') {
+          return new Response(JSON.stringify({ ok: true, applied: true, receipt_id: 'r_lock' }), { status: 200 })
+        }
+        return new Response(JSON.stringify({ power: { locked: true } }), { status: 200 })
+      },
+    },
+  )
+  assert.equal(nestedLock.ok, true)
+  assert.equal(nestedLock.read_back_match, true)
 })

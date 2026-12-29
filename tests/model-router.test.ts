@@ -197,3 +197,110 @@ test('R3 hardening: claude3.5 blocklist, non-chat configuredModel fallback, EMA 
   assert.equal(capturedUserMsg.includes('xoxb-1234567890-secret'), false)
   assert.equal(capturedUserMsg.includes('mysecretpassword123'), false)
 })
+
+test('R3/R2-5 remediation: claudev2 block, 3-bucket EMA transitivity & reason, and nested/fallback a2uiSource scrubbing', async () => {
+  resetRouterState()
+  resetGenerateUiRateLimit()
+
+  assert.equal(isBlockedProvider('claudev2'), true)
+  assert.equal(isBlockedProvider('claudev2.1'), true)
+  assert.equal(isBlockedProvider('anthropic/claudev2'), true)
+  assert.equal(isBlockedProvider('claudette'), false)
+
+  // [15000ms primary, 60ms secondary] (no cooldown) -> EMA demoted reason (never '90s cooldown')
+  recordLaneResult('http://127.0.0.1:10000', 'aithercore-14b-omni', { ok: true, latencyMs: 15000 })
+  recordLaneResult('http://127.0.0.1:8150', 'aitherzeal-35b', { ok: true, latencyMs: 60 })
+  const demotedRoute = selectModelRoute({
+    taskClass: 'ui_synthesis',
+    discoveredByEndpoint: {
+      'http://127.0.0.1:10000': ['aithercore-14b-omni'],
+      'http://127.0.0.1:8150': ['aitherzeal-35b'],
+    },
+    allowLocalLoopback: true,
+  })
+  assert.equal(demotedRoute.selected_model, 'aitherzeal-35b')
+  assert.ok(demotedRoute.reason.includes('Primary lane EMA demoted'))
+  assert.equal(demotedRoute.reason.includes('90s cooldown'), false)
+
+  // Transitivity: [500ms, undefined, 60ms] must select 60ms lane
+  resetRouterState()
+  recordLaneResult('http://127.0.0.1:10000', 'aithercore-14b-omni', { ok: true, latencyMs: 500 })
+  recordLaneResult('http://127.0.0.1:8150', 'aitherzeal-35b', { ok: true, latencyMs: 60 })
+  const transitiveRoute = selectModelRoute({
+    taskClass: 'ui_synthesis',
+    discoveredByEndpoint: {
+      'http://127.0.0.1:10000': ['aithercore-14b-omni', 'aitherbits-4b-v3-omni'],
+      'http://127.0.0.1:8150': ['aitherzeal-35b'],
+    },
+    allowLocalLoopback: true,
+  })
+  assert.equal(transitiveRoute.selected_model, 'aitherzeal-35b')
+
+  // [60ms primary, undefined secondary] must keep 60ms primary
+  resetRouterState()
+  recordLaneResult('http://127.0.0.1:10000', 'aithercore-14b-omni', { ok: true, latencyMs: 60 })
+  const keepMeasured = selectModelRoute({
+    taskClass: 'ui_synthesis',
+    discoveredByEndpoint: {
+      'http://127.0.0.1:10000': ['aithercore-14b-omni'],
+      'http://127.0.0.1:8150': ['aitherzeal-35b'],
+    },
+    allowLocalLoopback: true,
+  })
+  assert.equal(keepMeasured.selected_model, 'aithercore-14b-omni')
+  assert.equal(keepMeasured.reason.includes('90s cooldown'), false)
+
+  // R2-5a + R2-5b: nested JSON strings + fallback a2uiSource (with and without action.name) leak zero secrets
+  resetRouterState()
+  let capturedLlmBody = ''
+  const nestedRes = await handleGenerateUiPayload({
+    body: {
+      prompt: 'Update dashboard',
+      action: {
+        name: 'submit_action',
+        context: {
+          brief: 'ghp_1234567890abcdefghij1234567890',
+          nested: JSON.stringify({ password: 'nested_hunter2_secret', api_key: 'nested_api_secret_99' }),
+        },
+      },
+      dataModel: {
+        brief: 'sk-proj-secretdata12345678901234',
+        nestedData: JSON.stringify({ secret: 'deep_json_secret_1234' }),
+      },
+    },
+    headers: new Headers({ 'x-forwarded-for': '10.0.0.21' }),
+    env: { OPENAI_BASE_URL: 'https://api.example-byok.test/v1', UPRIZE_MODEL: 'custom-byok-model' },
+    fetchImpl: async (_url, init) => {
+      const b = String(init?.body || '')
+      if (b.includes('"messages"')) capturedLlmBody = b
+      return new Response(JSON.stringify({ error: 'down' }), { status: 502 })
+    },
+  })
+  assert.equal(nestedRes.status, 200)
+  const fallbackA2ui = String(nestedRes.json.a2uiSource || '')
+  for (const secret of [
+    'nested_hunter2_secret',
+    'nested_api_secret_99',
+    'deep_json_secret_1234',
+    'ghp_1234567890abcdefghij1234567890',
+    'sk-proj-secretdata12345678901234',
+  ]) {
+    assert.equal(capturedLlmBody.includes(secret), false, `Leaked ${secret} in LLM userMsg`)
+    assert.equal(fallbackA2ui.includes(secret), false, `Leaked ${secret} in fallback a2uiSource`)
+  }
+
+  // Without action.name, dataModel.brief still must not leak into fallback a2uiSource
+  const noActionNameRes = await handleGenerateUiPayload({
+    body: {
+      prompt: 'Build monitor view',
+      verb: 'shop',
+      action: { context: { query: 'xoxb-1234567890-action-leak' } },
+      dataModel: { query: 'AKIAIOSFODNN7EXAMPLE' },
+    },
+    headers: new Headers({ 'x-forwarded-for': '10.0.0.22' }),
+    env: {},
+  })
+  const noNameA2ui = String(noActionNameRes.json.a2uiSource || '')
+  assert.equal(noNameA2ui.includes('xoxb-1234567890-action-leak'), false)
+  assert.equal(noNameA2ui.includes('AKIAIOSFODNN7EXAMPLE'), false)
+})

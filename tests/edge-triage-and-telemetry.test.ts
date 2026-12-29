@@ -158,4 +158,33 @@ test('quota-telemetry preserves rate_remaining on empty headers and edge-triage 
   )
   assert.equal(htmlUpstreamRes.ok, false)
   assert.equal(htmlUpstreamRes.status, 502)
+
+  let nestedBody = ''
+  const nestedRes = await runEdgeTriage(
+    {
+      target: 'awdive_swarm',
+      prompt: JSON.stringify({ password: 'prompt_nested_secret_99' }),
+      items: [
+        {
+          agent_id: 'micro_1',
+          prev_mem: JSON.stringify({ api_key: 'prev_nested_secret_88' }),
+          payload: JSON.stringify({ secret: 'payload_nested_secret_77', note: 'safe' }),
+        },
+      ],
+    },
+    {
+      env: { UPRIZE_LOCAL_DESKTOP: '1' },
+      fetchImpl: async (_url, init) => {
+        nestedBody = String(init?.body || '')
+        return new Response(JSON.stringify({ ok: true, results: [{ agent_id: 'micro_1', verdict: 'clean' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      },
+    },
+  )
+  assert.equal(nestedRes.ok, true)
+  assert.equal(nestedBody.includes('prompt_nested_secret_99'), false)
+  assert.equal(nestedBody.includes('prev_nested_secret_88'), false)
+  assert.equal(nestedBody.includes('payload_nested_secret_77'), false)
 })

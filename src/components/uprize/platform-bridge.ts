@@ -36,7 +36,7 @@ import {
   type SwarmEngineTarget,
   type TelemetrySummaryResponse,
 } from '@/lib/edge-triage'
-import type { AitherContextEnvelopeV1 } from '@/lib/context-envelope'
+import type { AitherContextEnvelopeV1, OsTierId } from '@/lib/context-envelope'
 
 export interface PlatformResult<T> {
   ok: boolean
@@ -2203,3 +2203,367 @@ export const escalateServidoraToGidora = (incidentId: string, project = 'ITSM') 
     `/api/occupysaas/servidora/incidents/${enc(incidentId)}/escalate`,
     { body: { project }, timeoutMs: 8000 },
   )
+
+// ═══════════════════════════════════════════════════════════════════════════
+// UPRIZEOS SERVER MANAGER — Roles · Business Solutions · Blueprints · Domain Join · Ingress
+// ═══════════════════════════════════════════════════════════════════════════
+
+export type ServerExposureMode = 'private' | 'public-acme' | 'public-tunnel'
+export type ServerDeployEngine = 'auto' | 'quadlet' | 'aitherzero' | 'awrun' | 'aithercomet'
+export type ServerUplinkMode = 'sovereign-offline' | 'aitherium-account' | 'fairies-cluster'
+
+export interface ServerLicenseSummary {
+  tier: string
+  seat_limit: string
+  model?: string
+  license_path?: string
+  entitled_packs: string[]
+  core_always_free?: boolean
+  summary?: string
+}
+
+export interface ServerCoreRole {
+  id: string
+  name: string
+  summary: string
+  license: string
+  entitled?: boolean
+  port?: number | null
+  subdomain?: string
+  scheme?: 'http' | 'https' | string
+  ram_mb: number
+  disk_gb: number
+  aw_bricks: string[]
+  requires_roles?: string[]
+  status?: 'live' | 'running' | 'staged' | 'installed' | 'available' | 'preview' | string
+  deployed?: boolean
+  installed?: boolean
+  healthy?: boolean
+  category?: string
+}
+
+export interface ServerBusinessSolution {
+  id: string
+  name: string
+  replaces: string
+  category: string
+  subdomain: string
+  port: number
+  scheme?: 'http' | 'https' | string
+  health_path?: string
+  requires_roles: string[]
+  license: string
+  entitled?: boolean
+  ram_mb: number
+  disk_gb: number
+  aw_bricks: string[]
+  occupysaas_id?: OccupySaasAppId | null
+  summary: string
+  exposure?: ServerExposureMode
+  status?: 'live' | 'running' | 'staged' | 'installed' | 'available' | 'preview' | string
+  deployed?: boolean
+  installed?: boolean
+  healthy?: boolean
+  url?: string
+  internal_url?: string
+  public_url?: string
+}
+
+export interface ServerBlueprint {
+  id: string
+  label: string
+  description: string
+  audience?: string
+  roles: string[]
+  solutions: string[]
+  min_vcpu: number
+  min_ram_gb?: number
+  total_ram_mb?: number
+  total_disk_gb?: number
+  footprint?: string
+  free_core_only: boolean
+  required_addons?: string[]
+  blocked_addons?: string[]
+}
+
+export interface ServerOobeState {
+  completed: boolean
+  step?: number
+  org_name: string
+  org_slug: string
+  internal_domain: string
+  public_domain: string
+  admin_handle: string
+  admin_mfa_policy?: 'passkey_preferred' | 'passkey_required' | 'totp_required' | string
+  mfa_policy?: 'passkey_preferred' | 'passkey_required' | 'totp_required' | string
+  recovery_confirmed: boolean
+  selected_blueprint: string
+  uplink_mode: ServerUplinkMode
+  fairies_cluster_url?: string
+  fairies_endpoint?: string
+  updated_at?: string
+  completed_at?: string
+}
+
+export interface ServerCatalogResponse {
+  ok?: boolean
+  mode?: 'live' | 'static_preview' | string
+  edition?: string
+  form_factor?: string
+  org: string
+  internal_domain: string
+  public_domain: string
+  license: ServerLicenseSummary
+  core_roles: ServerCoreRole[]
+  solutions: ServerBusinessSolution[]
+  blueprints: ServerBlueprint[]
+  oobe?: ServerOobeState
+  error?: string
+  detail?: string
+}
+
+export interface ServerPlanRequest {
+  org: string
+  internal_domain: string
+  public_domain?: string
+  blueprint_id?: string | null
+  items?: string[]
+  engine?: ServerDeployEngine
+}
+
+export interface ServerBlockedAddon {
+  id: string
+  name?: string
+  license: string
+  reason: string
+}
+
+export interface ServerPlanResponse {
+  ok?: boolean
+  mode?: string
+  org?: string
+  internal_domain?: string
+  public_domain?: string
+  blueprint_id?: string | null
+  engine?: string
+  resolved_roles: string[]
+  resolved_solutions: string[]
+  blocked_addons: ServerBlockedAddon[]
+  total_ram_mb: number
+  total_disk_gb: number
+  ports: number[]
+  subdomains: Array<{
+    id?: string
+    item_id?: string
+    name?: string
+    subdomain: string
+    fqdn: string
+    url?: string
+    internal_url?: string
+    public_url?: string
+    exposure: ServerExposureMode
+    port: number
+  }>
+  aw_bricks_activated: string[]
+  caddyfile_preview: string
+  would_actions: string[]
+  error?: string
+  detail?: string
+}
+
+export interface ServerDeployRequest extends ServerPlanRequest {
+  dry_run: boolean
+  start_services?: boolean
+  enable_oidc?: boolean
+  enable_ingress?: boolean
+}
+
+export interface ServerDeployResponse {
+  ok?: boolean
+  mode?: string
+  applied?: boolean
+  dry_run?: boolean
+  deployed_ids?: string[]
+  caddyfile_path?: string
+  urls?: string[]
+  audit_event_id?: string
+  plan?: ServerPlanResponse
+  error?: string
+  detail?: string
+}
+
+export interface ServerExposureEntry {
+  id?: string
+  item_id: string
+  name: string
+  subdomain: string
+  port: number
+  scheme?: 'http' | 'https' | string
+  mode: ServerExposureMode
+  internal_url: string
+  public_url?: string | null
+  tls_label?: string
+  installed?: boolean
+}
+
+export interface ServerExposureResponse {
+  ok?: boolean
+  mode?: string
+  org?: string
+  internal_domain?: string
+  public_domain?: string
+  entries?: ServerExposureEntry[]
+  items?: Array<Partial<ServerExposureEntry> & { id?: string }>
+  item_id?: string
+  previous_mode?: ServerExposureMode
+  next_mode?: ServerExposureMode
+  dry_run?: boolean
+  applied?: boolean
+  caddyfile_preview?: string
+  caddyfile_diff?: string
+  audit_event_id?: string
+  error?: string
+  detail?: string
+}
+
+export interface ServerJoinCode {
+  id: string
+  code: string
+  org: string
+  label: string
+  ttl_minutes: number
+  max_uses: number
+  uses: number
+  gpo_profile: string
+  include_mesh: boolean
+  status: 'active' | 'revoked' | 'expired' | 'exhausted' | string
+  created_at: string
+  expires_at: string
+  signature_preview?: string
+  cli_command?: string
+  qr_payload?: string
+}
+
+export interface ServerWorkstation {
+  id: string
+  hostname: string
+  os_name: string
+  user: string
+  gpo_profile: string
+  mesh_enrolled: boolean
+  ca_trusted: boolean
+  enrolled_at: string
+  last_seen?: string
+  status?: 'online' | 'enrolled' | 'offline' | string
+}
+
+export interface ServerGpoPolicy {
+  org?: string
+  profile?: string
+  trust_org_ca: boolean
+  require_awdit: boolean
+  allow_cloud_byok: boolean
+  ai_routing_mode: RoutingMode | string
+  pinned_apps: string[]
+  default_shell_tier?: OsTierId | string
+  updated_at?: string
+}
+
+export interface ServerWorkstationsResponse {
+  ok?: boolean
+  org?: string
+  workstations?: ServerWorkstation[]
+  gpo?: ServerGpoPolicy
+  error?: string
+  detail?: string
+}
+
+export const getServerCatalog = (org = 'acme', domain = '') => {
+  const qs = new URLSearchParams({ org })
+  if (domain.trim()) qs.set('domain', domain.trim())
+  return platformFetch<ServerCatalogResponse>(`/api/server/catalog?${qs}`, { timeoutMs: 8000 })
+}
+
+export const planServerDeployment = (payload: ServerPlanRequest) =>
+  platformFetch<ServerPlanResponse>('/api/server/plan', { body: payload, timeoutMs: 12000 })
+
+export const deployServerPlan = (payload: ServerDeployRequest) =>
+  platformFetch<ServerDeployResponse>('/api/server/deploy', { body: payload, timeoutMs: 45000 })
+
+export const getServerExposure = (org = 'acme') =>
+  platformFetch<ServerExposureResponse>(`/api/server/exposure?org=${enc(org)}`, { timeoutMs: 8000 })
+
+export const setServerExposure = (payload: {
+  org: string
+  item_id: string
+  mode: ServerExposureMode
+  public_domain?: string
+  dry_run: boolean
+}) =>
+  platformFetch<ServerExposureResponse>('/api/server/exposure', { body: payload, timeoutMs: 15000 })
+
+export const listServerJoinCodes = (org = 'acme') =>
+  platformFetch<{ ok?: boolean; org?: string; join_codes?: ServerJoinCode[]; codes?: ServerJoinCode[] }>(
+    `/api/server/join-codes?org=${enc(org)}`,
+    { timeoutMs: 8000 },
+  )
+
+export const createServerJoinCode = (payload: {
+  org: string
+  ttl_minutes: number
+  max_uses: number
+  gpo_profile: string
+  include_mesh: boolean
+  label: string
+}) =>
+  platformFetch<{ ok?: boolean; join_code?: ServerJoinCode; code?: ServerJoinCode; audit_event_id?: string }>(
+    '/api/server/join-codes',
+    { body: payload, timeoutMs: 8000 },
+  )
+
+export const verifyServerJoinCode = (payload: {
+  code: string
+  hostname: string
+  os_name: string
+  user: string
+}) =>
+  platformFetch<{
+    ok?: boolean
+    valid?: boolean
+    org?: string
+    workstation?: ServerWorkstation
+    ca_cert_pem?: string
+    oidc_discovery_url?: string
+    gpo?: ServerGpoPolicy
+    error?: string
+  }>('/api/server/join-codes/verify', { body: payload, timeoutMs: 8000 })
+
+export const revokeServerJoinCode = (payload: { org?: string; code_id: string }) =>
+  platformFetch<{ ok?: boolean; revoked?: boolean; code_id?: string; audit_event_id?: string }>(
+    '/api/server/join-codes/revoke',
+    { body: payload, timeoutMs: 8000 },
+  )
+
+export const getServerWorkstations = (org = 'acme') =>
+  platformFetch<ServerWorkstationsResponse>(`/api/server/workstations?org=${enc(org)}`, { timeoutMs: 8000 })
+
+export const updateServerGpo = (payload: Partial<ServerGpoPolicy> & { org: string }) =>
+  platformFetch<{ ok?: boolean; gpo?: ServerGpoPolicy; audit_event_id?: string }>(
+    '/api/server/gpo',
+    { body: payload, timeoutMs: 8000 },
+  )
+
+export const getServerOobe = () =>
+  platformFetch<{ ok?: boolean; oobe?: ServerOobeState }>('/api/server/oobe', { timeoutMs: 8000 })
+
+export const applyServerOobe = (
+  payload: Partial<ServerOobeState> & { deploy_now?: boolean; deploy_blueprint?: boolean; dry_run?: boolean },
+) =>
+  platformFetch<{
+    ok?: boolean
+    oobe?: ServerOobeState
+    deploy?: ServerDeployResponse
+    deployment?: ServerDeployResponse
+    audit_event_id?: string
+    error?: string
+  }>('/api/server/oobe', { body: payload, timeoutMs: 30000 })

@@ -31,15 +31,15 @@ export const OS_TIER_LADDER: readonly OsTierLadderEntry[] = [
     stage: 3,
     id: 'uprizeos',
     label: 'UprizeOS',
-    role: 'Enterprise & SMB Business Workstation OS',
-    domain: 'WorkOS parity (SSO/AuthKit/Radar/SIEM), SalesCompel CRM, Backends, Proton & Spatial XR',
+    role: 'Business & Organization Server OS',
+    domain: 'Server Core + Desktop Experience · Server Manager, pure Apache-2.0 ZeroAuthy DC, OccupySaaS Suite, Caddy Ingress & 1-Code Workstation Join',
   },
   {
     stage: 4,
     id: 'fairies',
     label: 'FAIRIES',
-    role: 'Server & Supercomputer Cluster OS',
-    domain: 'Dual-Plane: Server OS Control Plane (AitherIdentity/Vault/Registry) + HPC Compute Plane (awzeal-3fs/MoLoRA/PXE)',
+    role: 'AI Supercomputer & GPU Cluster OS',
+    domain: 'Bare-metal GPU racks, awboot PXE, awzeal-3fs KV fabric, MoLoRA & Swarm100K cluster orchestration',
   },
 ]
 
@@ -52,6 +52,13 @@ export interface OSAppRegistryEntry {
 }
 
 export const UPRIZE_OS_APP_REGISTRY: readonly OSAppRegistryEntry[] = [
+  {
+    id: 'server_manager',
+    title: 'Server Manager',
+    subtitle: 'UprizeOS Business Server OS — Core Roles, Solutions, 1-Click Blueprints, Domain Join & Caddy Ingress',
+    category: 'enterprise',
+    edition: 'uprizeos',
+  },
   {
     id: 'browser',
     title: 'Browser',

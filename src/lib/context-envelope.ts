@@ -8,6 +8,54 @@
 
 export type OsTierId = 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
 
+export interface OsTierDescriptor {
+  tier: 1 | 2 | 3 | 4
+  id: OsTierId
+  name: string
+  role: string
+  summary: string
+  privacy_tier: ContextPrivacyTier
+}
+
+export const OS_TIER_DESCRIPTORS: Readonly<Record<OsTierId, OsTierDescriptor>> = {
+  hearth: {
+    tier: 1,
+    id: 'hearth',
+    name: 'HomeOS',
+    role: 'Consumer & Family Appliance OS',
+    summary: 'Calm local-only family spaces, GobboNet, zero jargon',
+    privacy_tier: 'strict_local_redacted',
+  },
+  aitheros: {
+    tier: 2,
+    id: 'aitheros',
+    name: 'AitherOS',
+    role: 'Pro AI Workstation OS',
+    summary: 'DarkGlass operator cockpit, coding harnesses, Voice OS & optional UprizeOS Domain Join',
+    privacy_tier: 'operator_scoped',
+  },
+  uprizeos: {
+    tier: 3,
+    id: 'uprizeos',
+    name: 'UprizeOS',
+    role: 'Business & Organization Server OS',
+    summary: 'Server Core + Desktop Experience · Server Manager, pure Apache-2.0 ZeroAuthy DC, OccupySaaS Suite, Caddy split-horizon Ingress & 1-Code Workstation Join',
+    privacy_tier: 'tenant_audit_scoped',
+  },
+  fairies: {
+    tier: 4,
+    id: 'fairies',
+    name: 'FAIRIES',
+    role: 'AI Supercomputer & GPU Cluster OS',
+    summary: 'Bare-metal GPU racks, awboot PXE, awzeal-3fs KV fabric, MoLoRA & Swarm100K cluster control plane',
+    privacy_tier: 'cluster_ops_no_pii',
+  },
+}
+
+export function describeOsTier(tier: OsTierId): OsTierDescriptor {
+  return OS_TIER_DESCRIPTORS[tier] ?? OS_TIER_DESCRIPTORS.uprizeos
+}
+
 export type ContextPrivacyTier =
   | 'strict_local_redacted'
   | 'operator_scoped'

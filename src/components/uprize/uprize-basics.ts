@@ -126,6 +126,14 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     accent: '#38BDF8',
     basicWindowId: 'occupysaas',
   },
+  {
+    id: 'basic_server_manager',
+    label: 'Server Manager',
+    hint: 'Roles, Solutions, Blueprints, Domain Join & Caddy Ingress',
+    icon: '▣',
+    accent: '#10B981',
+    basicWindowId: 'server_manager',
+  },
 ]
 
 /** Clean UprizeOS display names for underlying OS window IDs. */
@@ -282,6 +290,16 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     deck: 'Custom',
     favorite: false,
     order: 12,
+  },
+  {
+    id: 'up_basic_server_manager',
+    title: 'Server Manager',
+    subtitle: 'Roles, Solutions, 1-Click Blueprints, Workstation Join & Caddy Ingress',
+    kind: 'app',
+    target: 'server_manager',
+    deck: 'Ops',
+    favorite: true,
+    order: 13,
   },
 ]
 

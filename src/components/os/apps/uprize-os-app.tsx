@@ -158,6 +158,8 @@ import {
   UprizeOnboardingModal,
   type OnboardingTab,
 } from '../../uprize/uprize-onboarding'
+import { ServerOobeModal } from '../../uprize/server-oobe-modal'
+import type { ServerManagerLaunchCommand } from '../../uprize/server-manager-window'
 import { agUiBus } from '../../uprize/ag-ui-bus'
 import {
   AitherVoiceFallbackController,
@@ -198,6 +200,7 @@ const BASIC_TITLES: Record<BasicWindowId, string> = {
   proton: 'Proton Sovereign Suite',
   workos: 'WorkOS · Enterprise Identity & Deploy',
   occupysaas: 'OccupySaaS 6-App Business Suite',
+  server_manager: 'Server Manager · UprizeOS Business Server',
 }
 
 const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
@@ -210,6 +213,7 @@ const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
   proton: { w: 1080, h: 640 },
   workos: { w: 1180, h: 700 },
   occupysaas: { w: 1200, h: 700 },
+  server_manager: { w: 1240, h: 740 },
 }
 
 const NATIVE_BASIC_APPS: ReadonlySet<BasicWindowId> = new Set([
@@ -347,6 +351,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [altHeld, setAltHeld] = useState(false)
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [onboardingTab, setOnboardingTab] = useState<OnboardingTab>('tour')
+  const [serverOobeOpen, setServerOobeOpen] = useState(false)
+  const [serverLaunchCmd, setServerLaunchCmd] = useState<ServerManagerLaunchCommand | null>(null)
   const [showWelcomePill, setShowWelcomePill] = useState(false)
 
   const applyXrDomAttrs = useCallback((cfg: XrOpticsConfig) => {
@@ -1454,6 +1460,21 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setExtensionsOpen(false)
         setMcpUiOpen(false)
         openBasicWindow('occupysaas')
+      } else if (k === 'server' || k === 'server-manager' || k === 'server_manager' || k === 'roles' || k === 'blueprints' || k === 'ingress' || k === 'domain') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setMcpUiOpen(false)
+        setOnboardingOpen(false)
+        if (k === 'roles' || k === 'blueprints' || k === 'ingress' || k === 'domain') {
+          setServerLaunchCmd({ nonce: Date.now(), tab: k })
+        }
+        openBasicWindow('server_manager')
+      } else if (k === 'server-oobe' || k === 'server_oobe' || k === 'server-setup') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setMcpUiOpen(false)
+        setOnboardingOpen(false)
+        setServerOobeOpen(true)
       } else if (k === 'close-drawers' || k === 'close') {
         setBrainOpen(false)
         setExtensionsOpen(false)
@@ -1461,11 +1482,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setMcpUiOpen(false)
         setXrHudOpen(false)
         setOnboardingOpen(false)
+        setServerOobeOpen(false)
       }
     }
     if (typeof window !== 'undefined') {
-      const sp = new URLSearchParams(window.location.search).get('open')
-      if (sp) openPanel(sp)
+      const qs = new URLSearchParams(window.location.search)
+      const sceneParam = qs.get('scene')
+      const openParam = qs.get('open')
+      if (sceneParam) openPanel(sceneParam)
+      if (openParam) openPanel(openParam)
     }
     return subscribeNativeScene(openPanel)
   }, [openBasicWindow])
@@ -1492,6 +1517,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (t === 'proton' || t === 'proton-suite') { openBasicWindow('proton'); return }
         if (t === 'workos' || t === 'enterprise' || t === 'enterprise-identity' || t === 'trust') { openBasicWindow('workos'); return }
         if (t === 'occupysaas' || t === 'suite' || t === 'gidora' || t === 'signxline' || t === 'sophidora' || t === 'servidora') { openBasicWindow('occupysaas'); return }
+        if (t === 'server_manager' || t === 'server-manager' || t === 'server') { openBasicWindow('server_manager'); return }
         if (t === 'settings') { openBasicWindow('settings'); return }
         void spawnOrUpdateDynamicUi(`Generate an interactive workspace for ${item.title}`, { verb: 'create' })
         return
@@ -1817,6 +1843,33 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             pushDispatch('MODEL', `Optimized route: ${intent.taskClass}`)
             void speakReplyWithFallback(`Using ${intent.taskClass.replace('_', ' ')} route`, ttsEnabled)
           }
+          return
+        }
+        case 'server_copilot': {
+          if (intent.action === 'open_oobe') {
+            setOnboardingOpen(false)
+            setServerOobeOpen(true)
+            pushDispatch('SERVER', 'Opened 4-step UprizeOS Server Setup OOBE')
+            speakShortReply('Opening Server Setup OOBE', ttsEnabled)
+            return
+          }
+          setServerLaunchCmd({
+            nonce: Date.now(),
+            tab: intent.tab,
+            ...(intent.blueprintId ? { planBlueprintId: intent.blueprintId } : {}),
+            ...(intent.itemId && intent.exposureMode
+              ? { exposureChange: { itemId: intent.itemId, mode: intent.exposureMode } }
+              : {}),
+            ...(intent.action === 'open_join_code' ? { focusJoinCode: true } : {}),
+          })
+          openBasicWindow('server_manager')
+          pushDispatch(
+            'SERVER',
+            intent.action === 'plan_blueprint' || intent.action === 'plan_exposure'
+              ? `${intent.label} (dry-run preview — confirm to apply)`
+              : `Opened ${intent.label}`,
+          )
+          speakShortReply(intent.label, ttsEnabled)
           return
         }
         case 'generate_ui':
@@ -2216,15 +2269,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             mk(9, 'ent_v2', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
           ]
         : [
-            mk(0, 'ent_workos', '🏛', 'WorkOS', 'SSO, IAM, RBAC & Audit', '#10B981', () => openBasicWindow('workos'), true),
-            mk(1, 'ent_crm', '💼', 'CRM', 'SalesCompel Pipeline', '#38BDF8', () => openBasicWindow('salescompel')),
-            mk(2, 'ent_back', '⚡', 'Backends', 'Model Routing & Quotas', '#10B981', () => { setExtensionsTab('backends'); toggleExtensions(true) }),
-            mk(3, 'ent_gen', '✦', 'Generate UI', 'Enterprise Command Board', ACCENT_HEX, () => void spawnOrUpdateDynamicUi('Build an interactive UprizeOS Enterprise Command Board with WorkOS posture, SalesCompel KPIs, and AI Quota status', { verb: 'finance' })),
-            mk(4, 'ent_xr', '🥽', 'XR Toggle', 'Toggle Spatial XR Deck', '#00E5FF', () => { if (!xrOptics.enabled) updateXrOptics({ enabled: true }); setXrHudOpen((v) => !v) }),
-            mk(5, 'ent_drive', '◎', 'Drive', 'Toggle awdive Screen Agent', '#10B981', () => void dispatchDriveRef.current('toggle')),
+            mk(0, 'ent_server', '▣', 'Server Mgr', 'Roles, Solutions, Blueprints & GPO', '#10B981', () => openBasicWindow('server_manager'), true),
+            mk(1, 'ent_workos', '🏛', 'WorkOS', 'SSO, IAM, RBAC & Audit', '#10B981', () => openBasicWindow('workos')),
+            mk(2, 'ent_crm', '💼', 'CRM', 'SalesCompel Pipeline', '#38BDF8', () => openBasicWindow('salescompel')),
+            mk(3, 'ent_back', '⚡', 'Backends', 'Model Routing & Quotas', '#10B981', () => { setExtensionsTab('backends'); toggleExtensions(true) }),
+            mk(4, 'ent_gen', '✦', 'Generate UI', 'Enterprise Command Board', ACCENT_HEX, () => void spawnOrUpdateDynamicUi('Build an interactive UprizeOS Enterprise Command Board with WorkOS posture, SalesCompel KPIs, and AI Quota status', { verb: 'finance' })),
+            mk(5, 'ent_xr', '🥽', 'XR Toggle', 'Toggle Spatial XR Deck', '#00E5FF', () => { if (!xrOptics.enabled) updateXrOptics({ enabled: true }); setXrHudOpen((v) => !v) }),
             mk(6, 'ent_zero', '🛡', 'ZeroAuthy', 'OIDC / Passkeys / MFA', '#10B981', () => openBasicWindow('zeroauthy')),
             mk(7, 'ent_prot', '🔐', 'Proton', 'Proton Sovereign Suite', '#8B5CF6', () => openBasicWindow('proton')),
-            mk(8, 'ent_mcp', '⚙', 'MCP-UI', 'Toggle MCP-to-UI Card', '#38BDF8', () => setMcpUiOpen((v) => !v)),
+            mk(8, 'ent_oobe', '⚙', 'Server OOBE', '4-Step Server First-Boot Setup', '#38BDF8', () => setServerOobeOpen(true)),
             mk(9, 'ent_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
           ]
       return {
@@ -2566,11 +2619,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         color: '#F97316',
         onDefault: () => openBasicWindow('settings'),
         children: [
+          { id: 'set-srv', label: 'Server Mgr', hint: 'Roles & GPO', icon: '▣', onRun: () => openBasicWindow('server_manager') },
+          { id: 'set-oobe', label: 'Server OOBE', hint: '4-Step Setup', icon: '✦', onRun: () => setServerOobeOpen(true) },
           { id: 'set-os', label: 'Preferences', hint: 'OS Window', icon: '⚙', onRun: () => openBasicWindow('settings') },
           { id: 'set-tour', label: 'Orientation', hint: 'Alt+O', icon: '▲', onRun: () => openOnboarding('tour') },
-          { id: 'set-dl', label: 'Download OS', hint: 'Self-Service', icon: '↓', onRun: () => openOnboarding('download') },
           { id: 'set-occ', label: 'OccupySaaS', hint: 'ws_occupysaas', icon: '◎', onRun: () => openOnboarding('occupysaas') },
-          { id: 'set-gpu', label: 'GPU Density', hint: '262K→1M', icon: '⚡', onRun: cycleDensity },
           { id: 'set-close', label: 'Close Window', hint: 'Alt+W', icon: '✕', onRun: closeTopWindow },
         ],
       },
@@ -3063,7 +3116,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           : target === 'aitheros'
             ? 'Switching to ◈ AitherOS (Tier 2 · Operator Workstation)'
             : target === 'fairies'
-              ? 'Switching to ✦ FAIRIES (Tier 4 · Server & HPC Cluster OS)'
+              ? 'Switching to ✦ FAIRIES (Tier 4 · AI Supercomputer & GPU Cluster OS)'
               : 'Switching to ✦ Zen Mode',
       )
       firePulse()
@@ -3078,7 +3131,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         const portal = portalUrls[target]
         const hint =
           target === 'fairies'
-            ? 'Local tier switcher requires awnix desktop host — opening https://fairies.space/ for FAIRIES Server OS'
+            ? 'Local tier switcher requires awnix desktop host — opening https://fairies.space/ for FAIRIES AI Supercomputer & GPU Cluster OS'
             : `${res.error || 'Tier switching requires local AitherOS / UprizeOS desktop host'}${portal ? ` — opening web portal ${portal}` : ' (click Setup to install locally)'}`
         pushDispatch('STAGE', hint)
         if (portal) {
@@ -3461,6 +3514,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           setExtensionsTab('backends')
           toggleExtensions(true)
         }}
+        onOpenServerManager={() => openBasicWindow('server_manager')}
+        onOpenServerOobe={() => setServerOobeOpen(true)}
       />
 
       {/* LAYER 0: FULL-BLEED 1M-PARTICLE LIVING SWARM WALLPAPER (0..1920 x 0..1200, ZERO HOLES) */}
@@ -4106,6 +4161,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           onChangeDensity={(d) => { setDensity(d); firePulse() }}
           onChangeScene={(s) => { setSceneId(s); firePulse() }}
           onToggleTts={() => setTtsEnabled((v) => !v)}
+          serverLaunchCommand={serverLaunchCmd}
+          onOpenServerOobe={() => setServerOobeOpen(true)}
+          onOpenBasicWindow={(id, url) => openBasicWindow(id, url)}
         />
 
         {/* 1E. Dynamically AI-Generated Floating OS Windows (A2UI v0.9 + MCP-to-UI) */}
@@ -4413,6 +4471,21 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           setXrHudOpen(true)
           setBarLane('xr')
         }}
+        onTryOpenServerManager={() => openBasicWindow('server_manager')}
+        onTryOpenServerOobe={() => setServerOobeOpen(true)}
+      />
+
+      {/* 4-Step UprizeOS Server First-Boot OOBE Modal */}
+      <ServerOobeModal
+        open={serverOobeOpen}
+        accentHex={ACCENT_HEX}
+        onClose={() => setServerOobeOpen(false)}
+        onOpenServerManager={(blueprintId) => {
+          if (blueprintId) {
+            setServerLaunchCmd({ nonce: Date.now(), tab: 'blueprints', planBlueprintId: blueprintId })
+          }
+          openBasicWindow('server_manager')
+        }}
       />
 
       {/* Native Mobile 5-Button UprizeOS Touch Dock (< 768px, 100% live in-place actions) */}
@@ -4512,7 +4585,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           data-uprize-stage-btn="uprizeos"
           aria-pressed="true"
           onClick={() => void handleSwitchStage('uprizeos')}
-          title="Tier 3: UprizeOS — Enterprise Workstation OS (WorkOS, CRM, Backends, Spatial XR · Active)"
+          title="Tier 3: UprizeOS — Business & Organization Server OS (Server Manager, ZeroAuthy DC, OccupySaaS, Caddy Ingress · Active)"
           className="rounded-full border border-emerald-400/45 bg-emerald-500/18 px-3 py-1 font-semibold text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.22)]"
         >
           ▲ UprizeOS
@@ -4522,7 +4595,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           data-uprize-stage-btn="fairies"
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('fairies')}
-          title="Tier 4: FAIRIES — Server & Supercomputer Cluster OS (Control Plane + HPC)"
+          title="Tier 4: FAIRIES — AI Supercomputer & GPU Cluster OS (awboot PXE, awzeal-3fs, MoLoRA, Swarm100K)"
           className={`rounded-full px-3 py-1 font-medium transition ${
             stageSwitching === 'fairies'
               ? 'border border-amber-400/50 bg-amber-500/20 text-amber-200 animate-pulse'
@@ -4644,6 +4717,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-emerald-200"
         >
           🏛 WorkOS
+        </button>
+        <button
+          type="button"
+          onClick={() => openBasicWindow('server_manager')}
+          data-uprize-server-pill="true"
+          title="UprizeOS Server Manager — 8 Core Roles, 11 Business Solutions, 4 1-Click Blueprints, 1-Code Workstation Join & Split-Horizon Caddy Ingress"
+          className="rounded-full border border-emerald-400/45 bg-emerald-500/18 px-3 py-1 font-semibold text-emerald-100 transition hover:bg-emerald-500/28"
+        >
+          ▣ Server
         </button>
         <button
           type="button"

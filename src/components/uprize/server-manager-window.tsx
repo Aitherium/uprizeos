@@ -5,15 +5,18 @@
 
    Windows-Server-inspired "Add Roles & Features" experience upgraded for
    modern sovereign business stacks:
-     1. Core Server Roles     — 8 sovereign core/add-on roles (pure ZeroAuthy DC)
+     1. Core Server Roles     — 9 sovereign core/add-on roles (pure ZeroAuthy DC + awpatch)
      2. Business Solutions    — 11 suite apps (6 OccupySaaS + Discourse + add-ons)
      3. 1-Click Blueprints    — 4 turnkey company stacks with live dry-run plans
      4. Domain & Workstations — 1-Code Workstation Join, QR/CLI, inventory & GPO
      5. Ingress & Caddy       — Split-horizon *.org.internal TLS & Exposure control
+     6. Patches (awpatch)     — Cryptographic WSUS: awseal Ed25519 + RED->PATCH->GREEN,
+                                approval-gated rollout, atomic rollback & .awpack export
 
-   Safety invariant: EVERY mutating Role, Solution, Blueprint, or Exposure
-   change opens the Live Dry-Run Plan Drawer first and requires explicit
-   confirmation before applying. Offline static preview never fakes live deploys.
+   Safety invariant: EVERY mutating Role, Solution, Blueprint, Exposure, or
+   awpatch Rollout/Rollback/Export opens the Live Dry-Run Plan Drawer first and
+   requires explicit confirmation before applying. Offline static preview never
+   fakes live deploys or verified cryptographic signatures.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -24,22 +27,28 @@ import {
   CheckCircle2,
   Copy,
   Cpu,
+  FileCheck2,
+  Filter,
   Globe,
   HardDrive,
+  History,
   KeyRound,
   Laptop,
   Layers,
   Loader2,
   Lock,
   Network,
+  Package,
   Play,
   Plus,
   QrCode,
   RefreshCw,
   Rocket,
+  RotateCcw,
   Server,
   Settings2,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   Sliders,
   Sparkles,
@@ -48,19 +57,26 @@ import {
   X,
 } from 'lucide-react'
 import {
+  applyServerPatch,
   createServerJoinCode,
   deployServerPlan,
+  exportServerPatchAwpack,
+  getServerBricks,
   getServerCatalog,
   getServerExposure,
+  getServerPatchStatus,
   getServerWorkstations,
   isPlatformBridgeAvailable,
   listServerJoinCodes,
   planServerDeployment,
   revokeServerJoinCode,
+  rollbackServerPatch,
   setServerExposure,
   updateServerGpo,
+  verifyServerPatch,
   type RoutingMode,
   type ServerBlueprint,
+  type ServerBricksResponse,
   type ServerBusinessSolution,
   type ServerCatalogResponse,
   type ServerCoreRole,
@@ -70,6 +86,13 @@ import {
   type ServerExposureMode,
   type ServerGpoPolicy,
   type ServerJoinCode,
+  type ServerPatchApplyResponse,
+  type ServerPatchExportAwpackResponse,
+  type ServerPatchMode,
+  type ServerPatchRollbackResponse,
+  type ServerPatchSnapshot,
+  type ServerPatchStatusResponse,
+  type ServerPatchVerifyResponse,
   type ServerPlanResponse,
   type ServerWorkstation,
 } from './platform-bridge'
@@ -77,13 +100,22 @@ import {
   buildServerStaticExposureEntries,
   buildSplitHorizonCaddyfilePreview,
   computeServerPlanPreview,
+  FEATURED_SERVER_BRICKS,
   getServerDefaultGpo,
   getServerManagerStaticCatalog,
+  getServerStaticPatchStatus,
   normalizeOrgSlug,
+  normalizeServerBricksResponse,
   SERVER_STATIC_PREVIEW_BANNER,
 } from './static-client-fallback'
 
-export type ServerManagerTab = 'roles' | 'solutions' | 'blueprints' | 'domain' | 'ingress'
+export type ServerManagerTab =
+  | 'roles'
+  | 'solutions'
+  | 'blueprints'
+  | 'domain'
+  | 'ingress'
+  | 'patches'
 
 export interface ServerManagerLaunchCommand {
   nonce: number
@@ -92,6 +124,8 @@ export interface ServerManagerLaunchCommand {
   planItemIds?: string[]
   exposureChange?: { itemId: string; mode: ServerExposureMode }
   focusJoinCode?: boolean
+  patchAction?: 'status' | 'verify' | 'rollback_dry_run'
+  patchSnapshotId?: string
 }
 
 export interface ServerManagerWindowProps {
@@ -100,6 +134,11 @@ export interface ServerManagerWindowProps {
   initialOrg?: string
   initialDryRunBlueprintId?: string
   initialDryRunExposure?: { itemId: string; mode: ServerExposureMode }
+  initialPatchStatus?: ServerPatchStatusResponse | null
+  initialDryRunPatch?: {
+    kind: 'patch_apply' | 'patch_rollback' | 'patch_export'
+    snapshotId?: string
+  }
   launchCommand?: ServerManagerLaunchCommand | null
   onOpenServerOobe?: () => void
   onOpenWindow?: (
@@ -130,7 +169,39 @@ interface PendingExposureDrawer {
   diffSummary: string
 }
 
-type DryRunDrawerState = PendingPlanDrawer | PendingExposureDrawer | null
+interface PendingPatchApplyDrawer {
+  kind: 'patch_apply'
+  mode: ServerPatchMode
+  targets: string
+  bundle: string
+  includeProd: boolean
+  prodApproved: boolean
+  approvalCardId: string
+  preview: ServerPatchApplyResponse
+}
+
+interface PendingPatchRollbackDrawer {
+  kind: 'patch_rollback'
+  snapshotId: string
+  snapshot?: ServerPatchSnapshot | null
+  preview: ServerPatchRollbackResponse
+}
+
+interface PendingPatchExportDrawer {
+  kind: 'patch_export'
+  packId: string
+  version: string
+  source: string
+  preview: ServerPatchExportAwpackResponse
+}
+
+type DryRunDrawerState =
+  | PendingPlanDrawer
+  | PendingExposureDrawer
+  | PendingPatchApplyDrawer
+  | PendingPatchRollbackDrawer
+  | PendingPatchExportDrawer
+  | null
 
 const EXPOSURE_META: Record<
   ServerExposureMode,
@@ -232,12 +303,21 @@ function normalizeServerExposureMode(raw?: string): ServerExposureMode {
   return 'private'
 }
 
+function truncateHex(hex?: string | null, head = 12, tail = 8): string {
+  const clean = String(hex || '').trim()
+  if (!clean) return '—'
+  if (clean.length <= head + tail + 3) return clean
+  return `${clean.slice(0, head)}…${clean.slice(-tail)}`
+}
+
 export function ServerManagerWindow({
   accentHex = '#10B981',
   initialTab = 'roles',
   initialOrg = 'acme',
   initialDryRunBlueprintId,
   initialDryRunExposure,
+  initialPatchStatus = null,
+  initialDryRunPatch,
   launchCommand,
   onOpenServerOobe,
   onOpenWindow,
@@ -257,6 +337,34 @@ export function ServerManagerWindow({
   const [exposureOverrides, setExposureOverrides] = useState<Record<string, ServerExposureMode>>({})
   const [liveExposureEntries, setLiveExposureEntries] = useState<ServerExposureEntry[] | null>(null)
   const [liveCaddyfile, setLiveCaddyfile] = useState<string | null>(null)
+
+  // Live aw* Brick Stack health & filter state
+  const [liveBricks, setLiveBricks] = useState<ServerBricksResponse | null>(null)
+  const [selectedBrick, setSelectedBrick] = useState<string | null>(null)
+  const [showAllBricks, setShowAllBricks] = useState(false)
+
+  // Patches (awpatch / WSUS) state
+  const [livePatchStatus, setLivePatchStatus] = useState<ServerPatchStatusResponse | null>(
+    initialPatchStatus,
+  )
+  const [patchVerifySource, setPatchVerifySource] = useState('')
+  const [patchVerifyExpectKey, setPatchVerifyExpectKey] = useState('')
+  const [patchRequireRpg, setPatchRequireRpg] = useState(true)
+  const [patchVerifyResult, setPatchVerifyResult] = useState<ServerPatchVerifyResponse | null>(null)
+  const [patchApplyMode, setPatchApplyMode] = useState<ServerPatchMode>('audit')
+  const [patchApplyTargets, setPatchApplyTargets] = useState('local')
+  const [patchApplyBundle, setPatchApplyBundle] = useState('')
+  const [patchIncludeProd, setPatchIncludeProd] = useState(false)
+  const [patchProdApproved, setPatchProdApproved] = useState(false)
+  const [patchApprovalCardId, setPatchApprovalCardId] = useState('')
+  const [patchExportPackId, setPatchExportPackId] = useState('awpatch.rules')
+  const [patchExportVersion, setPatchExportVersion] = useState('0.1.0')
+  const [patchExportSource, setPatchExportSource] = useState('')
+  const [lastPatchReceipt, setLastPatchReceipt] = useState<{
+    kind: 'apply' | 'rollback' | 'export'
+    summary: string
+    auditEventId?: string
+  } | null>(null)
 
   // Domain & Workstations state
   const [joinCodes, setJoinCodes] = useState<ServerJoinCode[]>([])
@@ -281,6 +389,57 @@ export function ServerManagerWindow({
     [org, internalDomain, publicDomain],
   )
   const catalog = liveCatalog || staticCatalog
+
+  const patchStatus = useMemo<ServerPatchStatusResponse>(
+    () => livePatchStatus || getServerStaticPatchStatus(org),
+    [livePatchStatus, org],
+  )
+  const localPolicy = patchStatus.local_policy
+  const patchSnapshots = useMemo<ServerPatchSnapshot[]>(() => {
+    const raw =
+      localPolicy?.snapshots && localPolicy.snapshots.length > 0
+        ? localPolicy.snapshots
+        : patchStatus.snapshots || []
+    return [...raw].sort((a, b) => String(b.created_utc || '').localeCompare(String(a.created_utc || '')))
+  }, [localPolicy, patchStatus.snapshots])
+
+  const activeSignerKey =
+    localPolicy?.signer_public_key_hex || patchStatus.signer_public_key_hex || ''
+  const prodGateBlocked =
+    patchIncludeProd && (!patchProdApproved || !patchApprovalCardId.trim())
+
+  const { entries: brickEntries, isLive: bricksLive } = useMemo(
+    () => normalizeServerBricksResponse(liveBricks, catalog),
+    [liveBricks, catalog],
+  )
+  const visibleBricks = useMemo(
+    () =>
+      showAllBricks
+        ? brickEntries
+        : brickEntries.filter(
+            (b) => FEATURED_SERVER_BRICKS.includes(b.name) || b.name === selectedBrick,
+          ),
+    [brickEntries, selectedBrick, showAllBricks],
+  )
+  const filteredCoreRoles = useMemo(
+    () =>
+      selectedBrick
+        ? catalog.core_roles.filter((r) => (r.aw_bricks || []).includes(selectedBrick))
+        : catalog.core_roles,
+    [catalog.core_roles, selectedBrick],
+  )
+  const filteredSolutions = useMemo(
+    () =>
+      selectedBrick
+        ? catalog.solutions.filter((s) => (s.aw_bricks || []).includes(selectedBrick))
+        : catalog.solutions,
+    [catalog.solutions, selectedBrick],
+  )
+  const coreFreeCount = useMemo(
+    () => catalog.core_roles.filter((r) => r.license === 'core').length,
+    [catalog.core_roles],
+  )
+  const coreAddonCount = catalog.core_roles.length - coreFreeCount
 
   const exposureEntries = useMemo<ServerExposureEntry[]>(() => {
     if (liveExposureEntries && liveExposureEntries.length > 0) {
@@ -378,6 +537,72 @@ export function ServerManagerWindow({
         }
       }
     }
+    if (initialDryRunPatch) {
+      const baseStatus = initialPatchStatus || getServerStaticPatchStatus(initialOrg)
+      const snaps = baseStatus.local_policy?.snapshots || baseStatus.snapshots || []
+      if (initialDryRunPatch.kind === 'patch_rollback') {
+        const snap =
+          snaps.find((s) => s.snapshot_id === initialDryRunPatch.snapshotId) || snaps[snaps.length - 1] || null
+        const snapId = initialDryRunPatch.snapshotId || snap?.snapshot_id || 'latest'
+        return {
+          kind: 'patch_rollback',
+          snapshotId: snapId,
+          snapshot: snap,
+          preview: {
+            ok: true,
+            dry_run: true,
+            snapshot_id: snapId,
+            restored_bundle_id: snap?.bundle_id || '',
+            tree_digest: snap?.tree_digest || '',
+            would_actions: [
+              `Re-verify Ed25519 awseal signature on snapshot ${snapId} (fail-closed)`,
+              `Atomically restore ${snap?.files?.length || 4} policy files into ${baseStatus.local_policy?.policy_dir || '/etc/aither/microsec-rules'}`,
+              `Record tamper-evident awdit rollback receipt`,
+            ],
+          },
+        }
+      }
+      if (initialDryRunPatch.kind === 'patch_export') {
+        return {
+          kind: 'patch_export',
+          packId: 'awpatch.rules',
+          version: '0.1.0',
+          source: baseStatus.threat_feed_url || 'http://127.0.0.1:8240',
+          preview: {
+            ok: true,
+            dry_run: true,
+            pack_id: 'awpatch.rules',
+            version: '0.1.0',
+            would_actions: [
+              `Verify active Ed25519 awseal + RED->PATCH->GREEN receipts before packaging`,
+              `Export signed awpatch.rules@0.1.0 .awpack workstation feed`,
+              `Emit awdit supply-chain export receipt`,
+            ],
+          },
+        }
+      }
+      return {
+        kind: 'patch_apply',
+        mode: 'audit',
+        targets: 'local',
+        bundle: '',
+        includeProd: false,
+        prodApproved: false,
+        approvalCardId: '',
+        preview: {
+          ok: true,
+          dry_run: true,
+          mode: 'audit',
+          targets: ['local'],
+          would_actions: [
+            `Verify Ed25519 awseal + RED->PATCH->GREEN proof receipts`,
+            `Create atomic pre-apply rollback snapshot`,
+            `Apply signed security patch bundle in audit mode to local`,
+            `Emit awdit rollout receipt`,
+          ],
+        },
+      }
+    }
     return null
   })
 
@@ -400,11 +625,13 @@ export function ServerManagerWindow({
     }
     setLoading(true)
     try {
-      const [catRes, expRes, jcRes, wsRes] = await Promise.all([
+      const [catRes, expRes, jcRes, wsRes, patchRes, bricksRes] = await Promise.all([
         getServerCatalog(org, internalDomain),
         getServerExposure(org),
         listServerJoinCodes(org),
         getServerWorkstations(org),
+        getServerPatchStatus(),
+        getServerBricks(),
       ])
       if (catRes.ok && catRes.data && Array.isArray(catRes.data.core_roles)) {
         setLiveCatalog(catRes.data)
@@ -446,7 +673,18 @@ export function ServerManagerWindow({
       }
       if (wsRes.ok && wsRes.data) {
         if (Array.isArray(wsRes.data.workstations)) setWorkstations(wsRes.data.workstations)
-        if (wsRes.data.gpo) setGpo(wsRes.data.gpo)
+        if (wsRes.data.gpo) {
+          setGpo((prev) => ({
+            ...prev,
+            ...wsRes.data.gpo,
+          }))
+        }
+      }
+      if (patchRes.ok && patchRes.data) {
+        setLivePatchStatus(patchRes.data)
+      }
+      if (bricksRes.ok && bricksRes.data) {
+        setLiveBricks(bricksRes.data)
       }
     } finally {
       setLoading(false)
@@ -544,6 +782,372 @@ export function ServerManagerWindow({
     [bridgeAvailable, bridgeOffline, exposureEntries, internalDomain, org, publicDomain],
   )
 
+  const handleVerifyPatch = useCallback(
+    async (opts?: { source?: string; expectKey?: string; requireRpg?: boolean }) => {
+      const source = (opts?.source ?? patchVerifySource).trim()
+      const expectKey = (opts?.expectKey ?? patchVerifyExpectKey).trim()
+      const requireRpg = opts?.requireRpg ?? patchRequireRpg
+      if (bridgeOffline) {
+        setPatchVerifyResult({
+          ok: false,
+          available: false,
+          signature_ok: false,
+          content_ok: false,
+          red_patch_green_ok: false,
+          errors: [SERVER_STATIC_PREVIEW_BANNER],
+        })
+        setBanner({
+          kind: 'info',
+          text: `Static preview cannot execute live Ed25519 awpatch verify. ${SERVER_STATIC_PREVIEW_BANNER}`,
+        })
+        return
+      }
+      setBusy('patch_verify')
+      const res = await verifyServerPatch({
+        ...(source ? { source } : {}),
+        ...(expectKey ? { expect_key: expectKey } : {}),
+        require_red_patch_green: requireRpg,
+      })
+      setBusy(null)
+      if (res.data && Object.keys(res.data).length > 0) {
+        setPatchVerifyResult(res.data)
+      }
+      const details = res.data?.result || res.data
+      if (res.ok && res.data?.ok) {
+        const verifiedCount =
+          details?.red_patch_green?.verified_count ?? details?.files_verified?.length ?? 0
+        setBanner({
+          kind: 'ok',
+          text: `awseal Ed25519 VERIFIED (${verifiedCount} proof receipt${verifiedCount === 1 ? '' : 's'} · ${truncateHex(details?.tree_digest)})${res.data.audit_event_id ? ` · awdit ${res.data.audit_event_id}` : ''}.`,
+        })
+      } else {
+        setBanner({
+          kind: 'err',
+          text:
+            res.error ||
+            details?.errors?.[0] ||
+            res.data?.errors?.[0] ||
+            res.data?.detail ||
+            'awpatch verification failed closed — check signature, signer key, or RED->PATCH->GREEN receipts.',
+        })
+      }
+    },
+    [bridgeOffline, patchRequireRpg, patchVerifyExpectKey, patchVerifySource],
+  )
+
+  const openDryRunPatchApply = useCallback(async () => {
+    if (patchIncludeProd && (!patchProdApproved || !patchApprovalCardId.trim())) {
+      setBanner({
+        kind: 'err',
+        text: 'Fail-closed: prod rollout requires BOTH explicit human sign-off and a Decision Card Approval ID (approval_card_id).',
+      })
+      return
+    }
+    const targetsList = patchApplyTargets
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean)
+    const bundle = patchApplyBundle.trim()
+    const approvalId = patchApprovalCardId.trim()
+    setBusy('patch_apply_plan')
+    let preview: ServerPatchApplyResponse | null = null
+    if (bridgeAvailable && !bridgeOffline) {
+      const res = await applyServerPatch({
+        mode: patchApplyMode,
+        ...(targetsList.length > 0 ? { targets: targetsList } : {}),
+        ...(bundle ? { bundle } : {}),
+        ...(gpo.awpatch_signer_pubkey?.trim() ? { expect_key: gpo.awpatch_signer_pubkey.trim() } : {}),
+        include_prod: patchIncludeProd,
+        prod_approved: patchIncludeProd ? patchProdApproved : false,
+        ...(patchIncludeProd && approvalId ? { approval_card_id: approvalId } : {}),
+        dry_run: true,
+      })
+      if (res.ok && res.data) {
+        preview = res.data
+      } else if (!res.offline) {
+        setBusy(null)
+        setBanner({
+          kind: 'err',
+          text: res.error || res.data?.detail || 'Dry-run patch apply refused by server bridge.',
+        })
+        return
+      }
+    }
+    setBusy(null)
+    if (!preview) {
+      preview = {
+        ok: true,
+        available: !bridgeOffline,
+        dry_run: true,
+        mode: patchApplyMode,
+        targets: targetsList.length > 0 ? targetsList : ['local'],
+        bundle: bundle || patchStatus.threat_feed_url || 'http://127.0.0.1:8240',
+        include_prod: patchIncludeProd,
+        prod_approved: patchIncludeProd ? patchProdApproved : false,
+        approval_card_id: patchIncludeProd ? approvalId : undefined,
+        would_actions: [
+          `Verify Ed25519 awseal + RED->PATCH->GREEN receipts on ${bundle || 'active threat feed'}`,
+          `Snapshot active policy directory (${localPolicy?.policy_dir || '/etc/aither/microsec-rules'}) for 1-click atomic rollback`,
+          `Apply signed patch bundle in '${patchApplyMode}' mode to [${(targetsList.length > 0 ? targetsList : ['local']).join(', ')}]`,
+          ...(patchIncludeProd
+            ? [`Validate prod approval gate: Decision Card ${approvalId} + explicit human sign-off`]
+            : ['Prod ring excluded (staging/local only)']),
+          'Record immutable awdit rollout event receipt',
+        ],
+      }
+    }
+    setDrawer({
+      kind: 'patch_apply',
+      mode: patchApplyMode,
+      targets: targetsList.join(', ') || 'local',
+      bundle,
+      includeProd: patchIncludeProd,
+      prodApproved: patchIncludeProd ? patchProdApproved : false,
+      approvalCardId: patchIncludeProd ? approvalId : '',
+      preview,
+    })
+  }, [
+    bridgeAvailable,
+    bridgeOffline,
+    gpo.awpatch_signer_pubkey,
+    localPolicy?.policy_dir,
+    patchApplyBundle,
+    patchApplyMode,
+    patchApplyTargets,
+    patchApprovalCardId,
+    patchIncludeProd,
+    patchProdApproved,
+    patchStatus.threat_feed_url,
+  ])
+
+  const openDryRunPatchRollback = useCallback(
+    async (explicitSnapshotId?: string) => {
+      const targetSnap = explicitSnapshotId
+        ? patchSnapshots.find((s) => s.snapshot_id === explicitSnapshotId) || null
+        : patchSnapshots[0] || null
+      const snapId = explicitSnapshotId || targetSnap?.snapshot_id || 'latest'
+      setBusy(`patch_rb_plan:${snapId}`)
+      let preview: ServerPatchRollbackResponse | null = null
+      if (bridgeAvailable && !bridgeOffline) {
+        const res = await rollbackServerPatch({
+          ...(snapId !== 'latest' ? { snapshot_id: snapId } : {}),
+          ...(gpo.awpatch_signer_pubkey?.trim() ? { expect_key: gpo.awpatch_signer_pubkey.trim() } : {}),
+          dry_run: true,
+        })
+        if (res.ok && res.data) {
+          preview = res.data
+        } else if (!res.offline) {
+          setBusy(null)
+          setBanner({
+            kind: 'err',
+            text: res.error || res.data?.detail || 'Dry-run rollback preview failed.',
+          })
+          return
+        }
+      }
+      setBusy(null)
+      if (!preview) {
+        preview = {
+          ok: true,
+          available: !bridgeOffline,
+          dry_run: true,
+          snapshot_id: snapId,
+          restored_bundle_id: targetSnap?.bundle_id || '',
+          tree_digest: targetSnap?.tree_digest || '',
+          would_actions: [
+            `Re-verify Ed25519 awseal signature on snapshot '${snapId}' (fail-closed)`,
+            `Atomically restore ${targetSnap?.files?.length || 4} verified policy files into ${localPolicy?.policy_dir || '/etc/aither/microsec-rules'}`,
+            'Record immutable awdit atomic rollback receipt',
+          ],
+        }
+      }
+      setDrawer({
+        kind: 'patch_rollback',
+        snapshotId: snapId,
+        snapshot: targetSnap,
+        preview,
+      })
+    },
+    [bridgeAvailable, bridgeOffline, gpo.awpatch_signer_pubkey, localPolicy?.policy_dir, patchSnapshots],
+  )
+
+  const openDryRunPatchExport = useCallback(async () => {
+    const packId = patchExportPackId.trim() || 'awpatch.rules'
+    const version = patchExportVersion.trim() || '0.1.0'
+    const source = patchExportSource.trim()
+    setBusy('patch_export_plan')
+    let preview: ServerPatchExportAwpackResponse | null = null
+    if (bridgeAvailable && !bridgeOffline) {
+      const res = await exportServerPatchAwpack({
+        org,
+        pack_id: packId,
+        version,
+        ...(source ? { source } : {}),
+        ...(gpo.awpatch_signer_pubkey?.trim() ? { expect_key: gpo.awpatch_signer_pubkey.trim() } : {}),
+        dry_run: true,
+      })
+      if (res.ok && res.data) {
+        preview = res.data
+      } else if (!res.offline) {
+        setBusy(null)
+        setBanner({
+          kind: 'err',
+          text: res.error || res.data?.detail || 'Dry-run .awpack export preview failed.',
+        })
+        return
+      }
+    }
+    setBusy(null)
+    if (!preview) {
+      preview = {
+        ok: true,
+        available: !bridgeOffline,
+        dry_run: true,
+        pack_id: packId,
+        version,
+        out_dir: `<state_dir>/${org}/awpacks`,
+        would_actions: [
+          `Verify Ed25519 awseal + RED->PATCH->GREEN receipts before packaging`,
+          `Build signed ${packId}@${version}.awpack workstation supply-chain bundle`,
+          `Write .awpack + sidecar signature into <state_dir>/${org}/awpacks & emit awdit receipt`,
+        ],
+      }
+    }
+    setDrawer({
+      kind: 'patch_export',
+      packId,
+      version,
+      source,
+      preview,
+    })
+  }, [
+    bridgeAvailable,
+    bridgeOffline,
+    gpo.awpatch_signer_pubkey,
+    org,
+    patchExportPackId,
+    patchExportSource,
+    patchExportVersion,
+  ])
+
+  const handleConfirmPatchApply = async () => {
+    if (!drawer || drawer.kind !== 'patch_apply') return
+    if (bridgeOffline) {
+      setBanner({ kind: 'info', text: SERVER_STATIC_PREVIEW_BANNER })
+      return
+    }
+    if (drawer.includeProd && (!drawer.prodApproved || !drawer.approvalCardId.trim())) {
+      setBanner({
+        kind: 'err',
+        text: 'Fail-closed: prod rollout blocked — missing human sign-off or Decision Card Approval ID.',
+      })
+      return
+    }
+    const targetsList = drawer.targets
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean)
+    setBusy('apply_patch')
+    const res = await applyServerPatch({
+      mode: drawer.mode,
+      ...(targetsList.length > 0 ? { targets: targetsList } : {}),
+      ...(drawer.bundle ? { bundle: drawer.bundle } : {}),
+      ...(gpo.awpatch_signer_pubkey?.trim() ? { expect_key: gpo.awpatch_signer_pubkey.trim() } : {}),
+      include_prod: drawer.includeProd,
+      prod_approved: drawer.includeProd ? drawer.prodApproved : false,
+      ...(drawer.includeProd && drawer.approvalCardId ? { approval_card_id: drawer.approvalCardId } : {}),
+      dry_run: false,
+    })
+    setBusy(null)
+    if (res.ok && res.data?.ok) {
+      setLastPatchReceipt({
+        kind: 'apply',
+        summary: `Applied awpatch bundle in ${drawer.mode} mode to ${drawer.targets}${res.data.snapshot_id ? ` (snapshot ${res.data.snapshot_id})` : ''}`,
+        auditEventId: res.data.audit_event_id,
+      })
+      setBanner({
+        kind: 'ok',
+        text: `Applied verified security patches (${drawer.mode}) to ${drawer.targets}.${res.data.audit_event_id ? ` awdit: ${res.data.audit_event_id}` : ''}`,
+      })
+      setDrawer(null)
+      await refreshAll()
+    } else {
+      setBanner({
+        kind: 'err',
+        text: res.error || res.data?.detail || 'Patch rollout failed — verify signature, feed, or approval gate.',
+      })
+    }
+  }
+
+  const handleConfirmPatchRollback = async () => {
+    if (!drawer || drawer.kind !== 'patch_rollback') return
+    if (bridgeOffline) {
+      setBanner({ kind: 'info', text: SERVER_STATIC_PREVIEW_BANNER })
+      return
+    }
+    setBusy('apply_patch_rollback')
+    const res = await rollbackServerPatch({
+      ...(drawer.snapshotId !== 'latest' ? { snapshot_id: drawer.snapshotId } : {}),
+      ...(gpo.awpatch_signer_pubkey?.trim() ? { expect_key: gpo.awpatch_signer_pubkey.trim() } : {}),
+      dry_run: false,
+    })
+    setBusy(null)
+    if (res.ok && res.data?.ok) {
+      setLastPatchReceipt({
+        kind: 'rollback',
+        summary: `Atomically rolled back to verified snapshot ${res.data.snapshot_id || drawer.snapshotId}`,
+        auditEventId: res.data.audit_event_id,
+      })
+      setBanner({
+        kind: 'ok',
+        text: `Atomic rollback complete → ${res.data.snapshot_id || drawer.snapshotId}.${res.data.audit_event_id ? ` awdit: ${res.data.audit_event_id}` : ''}`,
+      })
+      setDrawer(null)
+      await refreshAll()
+    } else {
+      setBanner({
+        kind: 'err',
+        text: res.error || res.data?.detail || 'Atomic rollback failed — snapshot verification refused.',
+      })
+    }
+  }
+
+  const handleConfirmPatchExport = async () => {
+    if (!drawer || drawer.kind !== 'patch_export') return
+    if (bridgeOffline) {
+      setBanner({ kind: 'info', text: SERVER_STATIC_PREVIEW_BANNER })
+      return
+    }
+    setBusy('apply_patch_export')
+    const res = await exportServerPatchAwpack({
+      org,
+      pack_id: drawer.packId,
+      version: drawer.version,
+      ...(drawer.source ? { source: drawer.source } : {}),
+      ...(gpo.awpatch_signer_pubkey?.trim() ? { expect_key: gpo.awpatch_signer_pubkey.trim() } : {}),
+      dry_run: false,
+    })
+    setBusy(null)
+    if (res.ok && res.data?.ok) {
+      setLastPatchReceipt({
+        kind: 'export',
+        summary: `Exported signed .awpack ${drawer.packId}@${drawer.version}${res.data.artifact_path ? ` → ${res.data.artifact_path}` : ''}`,
+        auditEventId: res.data.audit_event_id,
+      })
+      setBanner({
+        kind: 'ok',
+        text: `Exported signed .awpack feed (${drawer.packId}@${drawer.version}).${res.data.audit_event_id ? ` awdit: ${res.data.audit_event_id}` : ''}`,
+      })
+      setDrawer(null)
+      await refreshAll()
+    } else {
+      setBanner({
+        kind: 'err',
+        text: res.error || res.data?.detail || '.awpack supply-chain export failed.',
+      })
+    }
+  }
+
   // Handle incoming Voice Server Copilot / deep-link launch commands (ALWAYS dry-run only!)
   useEffect(() => {
     if (!launchCommand) return
@@ -572,6 +1176,15 @@ export function ServerManagerWindow({
       void openDryRunExposure(launchCommand.exposureChange.itemId, launchCommand.exposureChange.mode)
     } else if (launchCommand.focusJoinCode) {
       setTab('domain')
+    } else if (launchCommand.patchAction === 'status') {
+      setTab('patches')
+      void refreshAll()
+    } else if (launchCommand.patchAction === 'verify') {
+      setTab('patches')
+      void handleVerifyPatch()
+    } else if (launchCommand.patchAction === 'rollback_dry_run') {
+      setTab('patches')
+      void openDryRunPatchRollback(launchCommand.patchSnapshotId)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [launchCommand?.nonce])
@@ -706,6 +1319,8 @@ export function ServerManagerWindow({
       ai_routing_mode: gpo.ai_routing_mode,
       pinned_apps: gpo.pinned_apps,
       ...(gpo.default_shell_tier ? { default_shell_tier: gpo.default_shell_tier } : {}),
+      awpatch_mode: gpo.awpatch_mode === 'audit' ? 'audit' : 'enforce',
+      awpatch_signer_pubkey: (gpo.awpatch_signer_pubkey || '').trim(),
     })
     setBusy(null)
     if (res.ok && res.data?.ok) {
@@ -757,7 +1372,147 @@ export function ServerManagerWindow({
     { id: 'blueprints', label: '1-Click Blueprints', count: catalog.blueprints.length, icon: Rocket },
     { id: 'domain', label: 'Domain & Workstations', count: workstations.length, icon: Laptop },
     { id: 'ingress', label: 'Ingress & Caddy', count: exposureEntries.length, icon: Globe },
+    { id: 'patches', label: 'Patches (awpatch)', count: localPolicy?.rules_count ?? 0, icon: ShieldCheck },
   ]
+
+  const renderBrickHealthStrip = (context: 'roles' | 'patches') => {
+    const installedCount = brickEntries.filter((b) => b.installed).length
+    const hiddenCount = Math.max(0, brickEntries.length - visibleBricks.length)
+    const activeBrickEntry = selectedBrick
+      ? brickEntries.find((b) => b.name === selectedBrick) || null
+      : null
+    return (
+      <section
+        data-server-brick-strip="true"
+        data-server-brick-context={context}
+        className="rounded-2xl border border-white/[0.08] bg-[#080E1A] px-3.5 py-2.5 font-mono"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-emerald-300">
+              <Filter className="h-3 w-3" />
+              <span>aw* Brick Stack</span>
+            </span>
+            <span
+              className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold ${
+                bricksLive
+                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                  : 'border-slate-500/35 bg-white/[0.04] text-slate-300'
+              }`}
+            >
+              {bricksLive
+                ? `${installedCount}/${brickEntries.length} installed live`
+                : `${brickEntries.length} bricks wired (static preview)`}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[9.5px]">
+            {selectedBrick && (
+              <button
+                type="button"
+                data-server-brick-clear="true"
+                onClick={() => setSelectedBrick(null)}
+                className="rounded-md border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-semibold text-sky-200 hover:bg-sky-500/25"
+              >
+                Clear filter: {selectedBrick} ✕
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAllBricks((v) => !v)}
+              className="rounded-md border border-white/[0.10] bg-white/[0.04] px-2 py-0.5 text-slate-300 hover:bg-white/[0.09]"
+            >
+              {showAllBricks ? 'Show Core 17' : `+${hiddenCount} more bricks`}
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {visibleBricks.map((brick) => {
+            const active = selectedBrick === brick.name
+            const dotClass = bricksLive
+              ? brick.installed
+                ? 'bg-emerald-400'
+                : 'bg-amber-400/80'
+              : 'bg-slate-500'
+            const titleParts = [
+              `${brick.name}: ${brick.description || 'Portable aw* brick'}`,
+              bricksLive
+                ? brick.installed
+                  ? `Installed (${brick.binary_path || brick.path || 'PATH'})`
+                  : 'Not found in PATH on this host'
+                : 'Static preview — connect :47940 for live binary probe',
+              brick.roles && brick.roles.length > 0 ? `Roles: ${brick.roles.join(', ')}` : '',
+              brick.solutions && brick.solutions.length > 0
+                ? `Solutions: ${brick.solutions.join(', ')}`
+                : '',
+            ].filter(Boolean)
+            return (
+              <button
+                key={brick.name}
+                type="button"
+                data-server-brick-pill={brick.name}
+                data-server-brick-installed={brick.installed ? 'true' : 'false'}
+                title={titleParts.join(' · ')}
+                onClick={() => setSelectedBrick((cur) => (cur === brick.name ? null : brick.name))}
+                className={`flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[9.5px] transition ${
+                  active
+                    ? 'border-emerald-400/60 bg-emerald-500/20 font-bold text-white'
+                    : bricksLive && brick.installed
+                      ? 'border-emerald-400/25 bg-emerald-500/[0.08] text-emerald-200 hover:border-emerald-400/45'
+                      : 'border-white/[0.09] bg-black/40 text-slate-300 hover:border-white/25 hover:text-white'
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+                <span>{brick.name}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {activeBrickEntry && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-black/45 px-2.5 py-1.5 text-[9.5px] text-slate-200">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold text-emerald-300">{activeBrickEntry.name}</span>
+              <span className="text-slate-400">— {activeBrickEntry.description}</span>
+              <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-slate-300">
+                {activeBrickEntry.roles?.length || 0} role(s) · {activeBrickEntry.solutions?.length || 0}{' '}
+                solution(s)
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {context === 'patches' && (activeBrickEntry.roles?.length || 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTab('roles')}
+                  className="rounded-md border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-emerald-200 hover:bg-emerald-500/22"
+                >
+                  View Roles →
+                </button>
+              )}
+              {context === 'roles' && activeBrickEntry.name === 'awpatch' && (
+                <button
+                  type="button"
+                  onClick={() => setTab('patches')}
+                  className="rounded-md border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-emerald-200 hover:bg-emerald-500/22"
+                >
+                  Open Patches (awpatch) →
+                </button>
+              )}
+              {context === 'roles' && (activeBrickEntry.solutions?.length || 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTab('solutions')}
+                  className="rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200 hover:bg-sky-500/22"
+                >
+                  View {activeBrickEntry.solutions?.length} Solution(s) →
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+    )
+  }
 
   const previewCodeSample = `UPRIZE-${org.toUpperCase().slice(0, 8)}-XXXX-XXXX`
   const activeCodeDisplay = latestJoinCode?.code || previewCodeSample
@@ -913,25 +1668,39 @@ export function ServerManagerWindow({
 
       {/* ── Main Content Area ── */}
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        {/* TAB 1: CORE SERVER ROLES (8 Roles) */}
+        {/* TAB 1: CORE SERVER ROLES (9 Roles) */}
         {tab === 'roles' && (
           <div className="space-y-4" data-server-panel="roles">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-[#090F1B] px-4 py-3">
               <div>
                 <h3 className="text-xs font-bold text-white">Add Roles &amp; Core Infrastructure</h3>
                 <p className="mt-0.5 font-mono text-[10px] text-slate-400">
-                  Pure Apache-2.0 ZeroAuthy Domain Controller + built-in Caddy split-horizon TLS + portable aw* bricks. Core roles are Free Forever ($0/seat).
+                  Pure Apache-2.0 ZeroAuthy Domain Controller + built-in Caddy split-horizon TLS + awpatch cryptographic WSUS + portable aw* bricks. Core roles are Free Forever ($0/seat).
                 </p>
               </div>
               <div className="flex items-center gap-2 font-mono text-[10px]">
                 <span className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-200">
-                  7 FREE CORE · 1 COMMERCIAL ADD-ON
+                  {coreFreeCount} FREE CORE · {coreAddonCount} COMMERCIAL ADD-ON
                 </span>
               </div>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-              {catalog.core_roles.map((role: ServerCoreRole) => {
+            {renderBrickHealthStrip('roles')}
+
+            {filteredCoreRoles.length === 0 ? (
+              <div className="rounded-2xl border border-white/[0.08] bg-[#090F1B] p-4 font-mono text-xs text-slate-400">
+                No Core Server Roles match brick <span className="text-emerald-300">{selectedBrick}</span>.{' '}
+                <button
+                  type="button"
+                  onClick={() => setSelectedBrick(null)}
+                  className="text-sky-300 underline hover:text-sky-200"
+                >
+                  Clear brick filter
+                </button>
+              </div>
+            ) : (
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+              {filteredCoreRoles.map((role: ServerCoreRole) => {
                 const isCore = role.license === 'core'
                 return (
                   <div
@@ -974,12 +1743,18 @@ export function ServerManagerWindow({
 
                       <div className="mt-2.5 flex flex-wrap gap-1 font-mono text-[9px]">
                         {role.aw_bricks.map((brick) => (
-                          <span
+                          <button
                             key={brick}
-                            className="rounded border border-emerald-400/20 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-200"
+                            type="button"
+                            onClick={() => setSelectedBrick((cur) => (cur === brick ? null : brick))}
+                            className={`rounded border px-1.5 py-0.5 transition ${
+                              selectedBrick === brick
+                                ? 'border-emerald-400/60 bg-emerald-500/25 font-bold text-white'
+                                : 'border-emerald-400/20 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/45'
+                            }`}
                           >
                             {brick}
-                          </span>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -1021,6 +1796,7 @@ export function ServerManagerWindow({
                 )
               })}
             </div>
+            )}
           </div>
         )}
 
@@ -1046,8 +1822,24 @@ export function ServerManagerWindow({
               )}
             </div>
 
+            {selectedBrick && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-sky-400/35 bg-sky-500/10 px-3 py-1.5 font-mono text-[10px] text-sky-200">
+                <span>
+                  Filtered by aw* brick: <strong className="text-white">{selectedBrick}</strong> ({filteredSolutions.length} of{' '}
+                  {catalog.solutions.length} solutions)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedBrick(null)}
+                  className="rounded border border-sky-400/40 px-2 py-0.5 text-[9.5px] hover:bg-sky-500/20"
+                >
+                  Clear filter ✕
+                </button>
+              </div>
+            )}
+
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {catalog.solutions.map((sol: ServerBusinessSolution) => {
+              {filteredSolutions.map((sol: ServerBusinessSolution) => {
                 const isCore = sol.license === 'core'
                 const currentExposure = normalizeServerExposureMode(
                   exposureOverrides[sol.id] ||
@@ -1581,6 +2373,59 @@ export function ServerManagerWindow({
                 </label>
               </div>
 
+              {/* awpatch Signer Pin & Enforcement Mode GPO */}
+              <div
+                data-server-gpo-awpatch="true"
+                className="mt-3 grid gap-2.5 rounded-xl border border-emerald-400/25 bg-black/40 p-3 font-mono text-[10.5px] sm:grid-cols-3"
+              >
+                <label className="space-y-1">
+                  <span className="block font-semibold text-emerald-200">awpatch_mode</span>
+                  <span className="block text-[9px] text-slate-400">
+                    Workstation cryptographic patch enforcement
+                  </span>
+                  <select
+                    aria-label="GPO awpatch enforcement mode"
+                    value={gpo.awpatch_mode || 'enforce'}
+                    onChange={(e) =>
+                      setGpo((p) => ({ ...p, awpatch_mode: e.target.value as ServerPatchMode }))
+                    }
+                    className="w-full rounded-md border border-white/[0.12] bg-black/70 px-2 py-1 text-[10.5px] text-emerald-200 outline-none focus:border-emerald-400/50"
+                  >
+                    <option value="enforce">enforce (fail-closed)</option>
+                    <option value="audit">audit (log-only)</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1 sm:col-span-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-emerald-200">awpatch_signer_pubkey</span>
+                    {activeSignerKey && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setGpo((p) => ({ ...p, awpatch_signer_pubkey: activeSignerKey }))
+                        }
+                        className="rounded border border-emerald-400/35 bg-emerald-500/12 px-1.5 py-0.5 text-[9px] text-emerald-200 hover:bg-emerald-500/22"
+                      >
+                        Pin Active Signer
+                      </button>
+                    )}
+                  </div>
+                  <span className="block text-[9px] text-slate-400">
+                    Pinned 64-hex Ed25519 awseal public key synced to joined workstations
+                  </span>
+                  <input
+                    aria-label="GPO awpatch signer public key"
+                    value={gpo.awpatch_signer_pubkey || ''}
+                    onChange={(e) =>
+                      setGpo((p) => ({ ...p, awpatch_signer_pubkey: e.target.value.trim() }))
+                    }
+                    placeholder="64-hex Ed25519 public key (auto-populated from live awpatch status)"
+                    className="w-full rounded-md border border-white/[0.12] bg-black/70 px-2.5 py-1 text-[10.5px] text-sky-200 outline-none focus:border-emerald-400/50"
+                  />
+                </label>
+              </div>
+
               <div className="mt-3">
                 <div className="mb-1.5 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
                   pinned_apps (auto-pinned on joined workstations)
@@ -1723,6 +2568,564 @@ export function ServerManagerWindow({
           </div>
         )}
 
+        {/* TAB 6: PATCHES (awpatch / Cryptographic WSUS) */}
+        {tab === 'patches' && (
+          <div className="space-y-4" data-server-panel="patches">
+            {/* Cryptographic Status Header */}
+            <section
+              data-server-patches-header="true"
+              className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                      <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                      <span>Patches (awpatch) · Cryptographic WSUS Control Plane</span>
+                    </h3>
+                    <span
+                      data-server-awseal-badge={localPolicy?.awseal_verified ? 'verified' : 'unverified'}
+                      className={`rounded-full border px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                        localPolicy?.awseal_verified
+                          ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                          : 'border-rose-400/45 bg-rose-500/15 text-rose-200'
+                      }`}
+                    >
+                      {localPolicy?.awseal_verified ? 'awseal Ed25519 · VERIFIED' : 'awseal Ed25519 · UNVERIFIED'}
+                    </span>
+                    <span
+                      data-server-patch-mode={patchStatus.mode || localPolicy?.mode || 'audit'}
+                      className={`rounded-full border px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                        (patchStatus.mode || localPolicy?.mode) === 'enforce'
+                          ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
+                          : 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                      }`}
+                    >
+                      mode: {patchStatus.mode || localPolicy?.mode || 'audit'}
+                    </span>
+                  </div>
+                  <p className="mt-1 font-mono text-[10px] text-slate-400">
+                    Fail-closed Ed25519 awseal signatures + RED→PATCH→GREEN proof receipts, approval-gated prod rollouts (awdecide), 1-click atomic rollback snapshots, and signed .awpack workstation feeds.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                  <button
+                    type="button"
+                    data-server-patch-verify-quick="true"
+                    disabled={busy === 'patch_verify'}
+                    onClick={() => void handleVerifyPatch()}
+                    className="flex items-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-2.5 py-1.5 font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-45"
+                  >
+                    {busy === 'patch_verify' ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <FileCheck2 className="h-3 w-3" />
+                    )}
+                    <span>Verify Active Bundle</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-server-patch-rollback-latest="true"
+                    onClick={() => void openDryRunPatchRollback()}
+                    className="flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/12 px-2.5 py-1.5 font-semibold text-amber-200 hover:bg-amber-500/22"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Dry-Run Rollback Latest</span>
+                  </button>
+                </div>
+              </div>
+
+              {!bridgeOffline && patchStatus.available === false && (
+                <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-2 font-mono text-[10px] text-amber-200">
+                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    awpatch CLI binary was not detected on this host ({patchStatus.detail || 'available: false'}). Install awpatch or enable the patch-awpatch Core Role to activate live verification &amp; rollouts.
+                  </span>
+                </div>
+              )}
+
+              {/* Telemetry Grid */}
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 font-mono text-[10px]">
+                <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
+                  <div className="text-[9px] uppercase text-slate-400">Active Bundle ID</div>
+                  <div className="mt-0.5 truncate font-bold text-white" title={localPolicy?.bundle_id || ''}>
+                    {localPolicy?.bundle_id || 'none'}
+                  </div>
+                  <div className="mt-0.5 text-[9px] text-slate-500">
+                    {localPolicy?.updated_utc || 'No live bundle timestamp'}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
+                  <div className="text-[9px] uppercase text-slate-400">Active Rules &amp; Policy Dir</div>
+                  <div className="mt-0.5 flex items-baseline gap-2">
+                    <span className="text-sm font-bold text-emerald-300">{localPolicy?.rules_count ?? 0}</span>
+                    <span className="text-[9.5px] text-slate-300">verified rules</span>
+                  </div>
+                  <div className="truncate text-[9px] text-slate-500">
+                    {localPolicy?.policy_dir || '/etc/aither/microsec-rules'}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
+                  <div className="flex items-center justify-between text-[9px] uppercase text-slate-400">
+                    <span>Signer Pubkey (Ed25519)</span>
+                    {activeSignerKey && (
+                      <button
+                        type="button"
+                        onClick={() => copyText('patch_signer', activeSignerKey)}
+                        className="text-sky-300 hover:text-sky-200"
+                      >
+                        {copiedKey === 'patch_signer' ? 'Copied' : 'Copy'}
+                      </button>
+                    )}
+                  </div>
+                  <div
+                    className="mt-0.5 truncate font-semibold text-sky-200"
+                    title={activeSignerKey || 'No signer key detected'}
+                  >
+                    {truncateHex(activeSignerKey, 14, 8)}
+                  </div>
+                  <div className="mt-0.5 truncate text-[9px] text-slate-500" title={localPolicy?.tree_digest || ''}>
+                    tree: {truncateHex(localPolicy?.tree_digest, 12, 8)}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
+                  <div className="text-[9px] uppercase text-slate-400">AitherThreatFeed (:8240)</div>
+                  <div className="mt-0.5 flex items-center gap-1.5 font-bold">
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        patchStatus.signed_patches_endpoint?.available
+                          ? 'bg-emerald-400'
+                          : 'bg-amber-400'
+                      }`}
+                    />
+                    <span
+                      className={
+                        patchStatus.signed_patches_endpoint?.available
+                          ? 'text-emerald-200'
+                          : 'text-amber-200'
+                      }
+                    >
+                      {patchStatus.signed_patches_endpoint?.available
+                        ? 'Feed Online (:8240)'
+                        : bridgeOffline
+                          ? 'Static Preview (:8240)'
+                          : 'Local Policy Only (:8240 offline)'}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[9px] text-slate-500">
+                    {patchStatus.threat_feed_url || 'http://127.0.0.1:8240'} · {(patchStatus.hosts || []).length} host(s) ·{' '}
+                    {(patchStatus.deployments || []).length} deploy(s)
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Live aw* Brick Stack Health Strip */}
+            {renderBrickHealthStrip('patches')}
+
+            {/* 3 Core Patch Operations: Verify, Approval-Gated Rollout, Export .awpack */}
+            <div className="grid gap-4 lg:grid-cols-3">
+              {/* 1. Cryptographic Bundle Verification (Read-only) */}
+              <section
+                data-server-patch-verify-card="true"
+                className="flex flex-col justify-between space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4 font-mono text-[10.5px]"
+              >
+                <div className="space-y-2.5">
+                  <div>
+                    <h4 className="flex items-center gap-1.5 font-sans text-xs font-bold text-white">
+                      <FileCheck2 className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Verify Bundle (awseal + RED→PATCH→GREEN)</span>
+                    </h4>
+                    <p className="mt-0.5 text-[9.5px] text-slate-400">
+                      Read-only fail-closed check of Ed25519 signature, file tree digest &amp; exploit-to-fix proof receipts.
+                    </p>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="text-[9px] uppercase text-slate-400">Source (optional URL / dir / .awpack)</span>
+                    <input
+                      aria-label="Patch verify source"
+                      value={patchVerifySource}
+                      onChange={(e) => setPatchVerifySource(e.target.value)}
+                      placeholder="/etc/aither/microsec-rules (blank = live :8240)"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-emerald-400/50"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[9px] uppercase text-slate-400">Expect Signer Key (optional 64-hex)</span>
+                      {(gpo.awpatch_signer_pubkey || activeSignerKey) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPatchVerifyExpectKey(gpo.awpatch_signer_pubkey || activeSignerKey)
+                          }
+                          className="text-[9px] text-sky-300 hover:text-sky-200"
+                        >
+                          Use pinned
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      aria-label="Expected Ed25519 signer public key"
+                      value={patchVerifyExpectKey}
+                      onChange={(e) => setPatchVerifyExpectKey(e.target.value.trim())}
+                      placeholder="64-hex Ed25519 public key"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-sky-200 outline-none focus:border-emerald-400/50"
+                    />
+                  </label>
+
+                  <label className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-black/40 px-2.5 py-1.5 text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={patchRequireRpg}
+                      onChange={(e) => setPatchRequireRpg(e.target.checked)}
+                      className="accent-emerald-400"
+                    />
+                    <span>Require RED→PATCH→GREEN proof receipts</span>
+                  </label>
+
+                  {patchVerifyResult && (() => {
+                    const details = patchVerifyResult.result || patchVerifyResult
+                    const sigOk = details.signature_ok ?? patchVerifyResult.signature_ok ?? patchVerifyResult.verified
+                    const rpgOk = details.red_patch_green_ok ?? patchVerifyResult.red_patch_green_ok ?? details.red_patch_green?.ok
+                    const rpg = details.red_patch_green || patchVerifyResult.red_patch_green
+                    const digest = details.tree_digest || patchVerifyResult.tree_digest
+                    const errList = details.errors?.length ? details.errors : patchVerifyResult.errors || (patchVerifyResult.error ? [patchVerifyResult.error] : [])
+                    return (
+                      <div
+                        data-server-patch-verify-result="true"
+                        className={`rounded-xl border p-2.5 text-[9.5px] ${
+                          patchVerifyResult.ok
+                            ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
+                            : 'border-rose-400/40 bg-rose-500/12 text-rose-100'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between font-bold">
+                          <span>{patchVerifyResult.ok ? 'VERIFIED PASS' : 'VERIFICATION FAILED CLOSED'}</span>
+                          <span>
+                            sig:{sigOk ? '✓' : '✕'} · rpg:{rpgOk ? '✓' : '✕'}
+                          </span>
+                        </div>
+                        {rpg && (
+                          <div className="mt-1 text-slate-200">
+                            RED→PATCH→GREEN: {rpg.verified_count ?? 0}/{rpg.patch_count ?? 0} verified
+                          </div>
+                        )}
+                        {digest && (
+                          <div className="mt-0.5 truncate text-slate-300">
+                            digest: {truncateHex(digest, 14, 10)}
+                          </div>
+                        )}
+                        {errList.length > 0 && (
+                          <div className="mt-1 text-rose-200">{errList[0]}</div>
+                        )}
+                      </div>
+                    )
+                  })()}
+                </div>
+
+                <button
+                  type="button"
+                  data-server-patch-verify-btn="true"
+                  disabled={busy === 'patch_verify'}
+                  onClick={() => void handleVerifyPatch()}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-500/18 px-3 py-2 text-[11px] font-bold text-emerald-100 transition hover:bg-emerald-500/28 disabled:opacity-45"
+                >
+                  {busy === 'patch_verify' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                  )}
+                  <span>Run Cryptographic Verify</span>
+                </button>
+              </section>
+
+              {/* 2. Approval-Gated Rollout (Apply Patch) */}
+              <section
+                data-server-patch-apply-card="true"
+                className="flex flex-col justify-between space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4 font-mono text-[10.5px]"
+              >
+                <div className="space-y-2.5">
+                  <div>
+                    <h4 className="flex items-center gap-1.5 font-sans text-xs font-bold text-white">
+                      <Rocket className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Approval-Gated Rollout (Apply Patch)</span>
+                    </h4>
+                    <p className="mt-0.5 text-[9.5px] text-slate-400">
+                      Always previews Dry-Run first. Prod ring enforces fail-closed human sign-off + Decision Card ID.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1">
+                      <span className="text-[9px] uppercase text-slate-400">Mode</span>
+                      <select
+                        aria-label="Patch rollout mode"
+                        value={patchApplyMode}
+                        onChange={(e) => setPatchApplyMode(e.target.value as ServerPatchMode)}
+                        className="w-full rounded-lg border border-white/[0.12] bg-black/70 px-2 py-1.5 text-[10.5px] text-emerald-200 outline-none focus:border-emerald-400/50"
+                      >
+                        <option value="audit">audit (safe observe)</option>
+                        <option value="enforce">enforce (active block)</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[9px] uppercase text-slate-400">Targets</span>
+                      <input
+                        aria-label="Patch rollout targets"
+                        value={patchApplyTargets}
+                        onChange={(e) => setPatchApplyTargets(e.target.value)}
+                        placeholder="local,dgx-spark"
+                        className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-emerald-400/50"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="text-[9px] uppercase text-slate-400">Bundle Override (optional)</span>
+                    <input
+                      aria-label="Patch rollout bundle"
+                      value={patchApplyBundle}
+                      onChange={(e) => setPatchApplyBundle(e.target.value)}
+                      placeholder="Blank = active verified :8240 bundle"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-emerald-400/50"
+                    />
+                  </label>
+
+                  <label className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-black/40 px-2.5 py-1.5 text-slate-200">
+                    <input
+                      type="checkbox"
+                      data-server-patch-include-prod="true"
+                      checked={patchIncludeProd}
+                      onChange={(e) => setPatchIncludeProd(e.target.checked)}
+                      className="accent-amber-400"
+                    />
+                    <span>Include prod ring targets (approval-gated)</span>
+                  </label>
+
+                  {patchIncludeProd && (
+                    <div
+                      data-server-prod-approval-guard="true"
+                      className="space-y-2 rounded-xl border border-amber-400/45 bg-amber-500/12 p-2.5 text-[9.5px] text-amber-100"
+                    >
+                      <div className="flex items-center gap-1.5 font-bold text-amber-200">
+                        <Lock className="h-3 w-3" />
+                        <span>Fail-Closed Prod Approval Gate (awdecide)</span>
+                      </div>
+                      <label className="flex items-center gap-2 text-amber-100">
+                        <input
+                          type="checkbox"
+                          data-server-patch-prod-approved="true"
+                          checked={patchProdApproved}
+                          onChange={(e) => setPatchProdApproved(e.target.checked)}
+                          className="accent-amber-400"
+                        />
+                        <span>Explicit human sign-off confirmed (prod_approved)</span>
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[9px] uppercase text-amber-200">
+                          Mandatory Decision Card Approval ID (approval_card_id)
+                        </span>
+                        <input
+                          aria-label="Decision Card Approval ID"
+                          data-server-patch-approval-id="true"
+                          value={patchApprovalCardId}
+                          onChange={(e) => setPatchApprovalCardId(e.target.value)}
+                          placeholder="dec-2026-prod-patch-001"
+                          className="w-full rounded-lg border border-amber-400/40 bg-black/60 px-2.5 py-1 text-[10.5px] text-white outline-none focus:border-amber-300"
+                        />
+                      </label>
+                      {prodGateBlocked && (
+                        <div className="text-[9px] font-semibold text-rose-200">
+                          Blocked until BOTH human sign-off and a non-empty Decision Card ID are supplied.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  data-server-patch-apply-preview="true"
+                  disabled={prodGateBlocked || busy === 'patch_apply_plan'}
+                  onClick={() => void openDryRunPatchApply()}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold text-slate-950 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                  style={{ backgroundColor: accentHex }}
+                >
+                  {busy === 'patch_apply_plan' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Shield className="h-3.5 w-3.5" />
+                  )}
+                  <span>Preview Dry-Run Rollout → Apply</span>
+                </button>
+              </section>
+
+              {/* 3. Export .awpack Supply-Chain Feed */}
+              <section
+                data-server-patch-export-card="true"
+                className="flex flex-col justify-between space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4 font-mono text-[10.5px]"
+              >
+                <div className="space-y-2.5">
+                  <div>
+                    <h4 className="flex items-center gap-1.5 font-sans text-xs font-bold text-white">
+                      <Package className="h-3.5 w-3.5 text-sky-400" />
+                      <span>Export .awpack Workstation Feed</span>
+                    </h4>
+                    <p className="mt-0.5 text-[9.5px] text-slate-400">
+                      Package verified security rules as a signed .awpack supply-chain bundle for air-gapped &amp; joined workstations.
+                    </p>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="text-[9px] uppercase text-slate-400">Pack ID</span>
+                    <input
+                      aria-label="awpack Pack ID"
+                      value={patchExportPackId}
+                      onChange={(e) => setPatchExportPackId(e.target.value)}
+                      placeholder="awpatch.rules"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-[9px] uppercase text-slate-400">Semver Version</span>
+                    <input
+                      aria-label="awpack Version"
+                      value={patchExportVersion}
+                      onChange={(e) => setPatchExportVersion(e.target.value)}
+                      placeholder="0.1.0"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="text-[9px] uppercase text-slate-400">Source (optional)</span>
+                    <input
+                      aria-label="awpack Export Source"
+                      value={patchExportSource}
+                      onChange={(e) => setPatchExportSource(e.target.value)}
+                      placeholder="Blank = active verified policy / :8240"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50"
+                    />
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  data-server-patch-export-preview="true"
+                  disabled={busy === 'patch_export_plan'}
+                  onClick={() => void openDryRunPatchExport()}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-400/45 bg-sky-500/15 px-3 py-2 text-[11px] font-bold text-sky-100 transition hover:bg-sky-500/25 disabled:opacity-45"
+                >
+                  {busy === 'patch_export_plan' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Package className="h-3.5 w-3.5" />
+                  )}
+                  <span>Preview Dry-Run Export → .awpack</span>
+                </button>
+              </section>
+            </div>
+
+            {/* Verified Rollback Snapshots Table */}
+            <section
+              data-server-patch-snapshots="true"
+              className="overflow-hidden rounded-2xl border border-white/[0.09] bg-[#090F1B]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <History className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Verified Rollback Snapshots ({patchSnapshots.length})</span>
+                </div>
+                <span className="font-mono text-[10px] text-slate-400">
+                  Every rollback re-verifies Ed25519 awseal before atomic restore · Dry-Run preview mandatory
+                </span>
+              </div>
+
+              {patchSnapshots.length === 0 ? (
+                <div className="p-4 font-mono text-[10.5px] text-slate-400">
+                  {bridgeOffline
+                    ? 'No live rollback snapshots in static preview. Connect UprizeOS Server Bridge (:47940) to inspect local awpatch snapshots and execute verified atomic rollbacks.'
+                    : 'No pre-apply snapshots recorded yet. Snapshots are captured automatically before every awpatch apply.'}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left font-mono text-[10px]">
+                    <thead>
+                      <tr className="border-b border-white/[0.07] bg-black/30 text-[9px] uppercase text-slate-400">
+                        <th className="px-4 py-2">Snapshot ID</th>
+                        <th className="px-3 py-2">Bundle ID</th>
+                        <th className="px-3 py-2">Mode</th>
+                        <th className="px-3 py-2">Created (UTC)</th>
+                        <th className="px-3 py-2">Tree Digest</th>
+                        <th className="px-3 py-2">Reason</th>
+                        <th className="px-4 py-2 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {patchSnapshots.map((snap) => (
+                        <tr
+                          key={snap.snapshot_id}
+                          data-server-patch-snapshot-row={snap.snapshot_id}
+                          className="border-b border-white/[0.05] text-slate-200 hover:bg-white/[0.02]"
+                        >
+                          <td className="px-4 py-2 font-semibold text-white">{snap.snapshot_id}</td>
+                          <td className="px-3 py-2 text-sky-300">{snap.bundle_id || 'initial'}</td>
+                          <td className="px-3 py-2">
+                            <span className="rounded border border-white/[0.12] bg-black/40 px-1.5 py-0.5 text-[9px] uppercase text-emerald-200">
+                              {snap.mode}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-slate-300">{snap.created_utc}</td>
+                          <td className="px-3 py-2 text-slate-400" title={snap.tree_digest}>
+                            {truncateHex(snap.tree_digest, 10, 6)}
+                          </td>
+                          <td className="max-w-[200px] truncate px-3 py-2 text-slate-400" title={snap.reason}>
+                            {snap.reason || 'pre-apply'}
+                          </td>
+                          <td className="px-4 py-2 text-right">
+                            <button
+                              type="button"
+                              data-server-patch-rollback-btn={snap.snapshot_id}
+                              disabled={busy === `patch_rb_plan:${snap.snapshot_id}`}
+                              onClick={() => void openDryRunPatchRollback(snap.snapshot_id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/12 px-2.5 py-1 text-[9.5px] font-semibold text-amber-200 hover:bg-amber-500/22 disabled:opacity-45"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              <span>Dry-Run Rollback</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {/* Recent Patch Operation Receipt */}
+            {lastPatchReceipt && (
+              <div className="rounded-2xl border border-emerald-400/30 bg-emerald-500/[0.08] p-3 font-mono text-[10.5px] text-emerald-200">
+                <div className="flex items-center gap-1.5 font-bold">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Last Applied awpatch Action ({lastPatchReceipt.kind})</span>
+                </div>
+                <div className="mt-1 text-slate-300">
+                  {lastPatchReceipt.summary}
+                  {lastPatchReceipt.auditEventId ? ` · awdit: ${lastPatchReceipt.auditEventId}` : ''}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Recent Deploy Receipt */}
         {lastDeployReceipt && (
           <div className="mt-4 rounded-2xl border border-emerald-400/30 bg-emerald-500/[0.08] p-3 font-mono text-[10.5px] text-emerald-200">
@@ -1739,10 +3142,11 @@ export function ServerManagerWindow({
         )}
       </div>
 
-      {/* ── MANDATORY LIVE DRY-RUN PLAN / EXPOSURE DIFF DRAWER ── */}
+      {/* ── MANDATORY LIVE DRY-RUN PLAN / EXPOSURE / AWPATCH DIFF DRAWER ── */}
       {drawer && (
         <div
           data-server-dry-run-drawer="true"
+          data-server-dry-run-kind={drawer.kind}
           className="absolute inset-0 z-30 flex justify-end bg-[#020409]/70 backdrop-blur-sm"
           onClick={(e) => {
             if (e.target === e.currentTarget) setDrawer(null)
@@ -1756,11 +3160,27 @@ export function ServerManagerWindow({
                     DRY-RUN PREVIEW
                   </span>
                   <h3 className="truncate text-xs font-bold text-white">
-                    {drawer.kind === 'deploy' ? drawer.title : `Exposure Change · ${drawer.itemName}`}
+                    {drawer.kind === 'deploy'
+                      ? drawer.title
+                      : drawer.kind === 'exposure'
+                        ? `Exposure Change · ${drawer.itemName}`
+                        : drawer.kind === 'patch_apply'
+                          ? `awpatch Rollout · ${drawer.mode.toUpperCase()}`
+                          : drawer.kind === 'patch_rollback'
+                            ? `Atomic Rollback · ${drawer.snapshotId}`
+                            : `Export .awpack · ${drawer.packId}@${drawer.version}`}
                   </h3>
                 </div>
                 <p className="mt-0.5 truncate font-mono text-[10px] text-slate-400">
-                  {drawer.kind === 'deploy' ? drawer.subtitle : drawer.diffSummary}
+                  {drawer.kind === 'deploy'
+                    ? drawer.subtitle
+                    : drawer.kind === 'exposure'
+                      ? drawer.diffSummary
+                      : drawer.kind === 'patch_apply'
+                        ? `Targets: ${drawer.targets}${drawer.includeProd ? ` · prod approved (${drawer.approvalCardId})` : ' · non-prod only'}`
+                        : drawer.kind === 'patch_rollback'
+                          ? `Re-verifies Ed25519 awseal before atomic policy restore`
+                          : `Signed workstation supply-chain export (${org})`}
                 </p>
               </div>
               <button
@@ -1964,7 +3384,7 @@ export function ServerManagerWindow({
                     </pre>
                   </div>
                 </>
-              ) : (
+              ) : drawer.kind === 'exposure' ? (
                 <>
                   {/* Exposure Transition Warning */}
                   <div
@@ -2002,6 +3422,149 @@ export function ServerManagerWindow({
                     </div>
                   </div>
                 </>
+              ) : drawer.kind === 'patch_apply' ? (
+                <>
+                  <div
+                    className={`rounded-xl border p-3 ${
+                      drawer.includeProd
+                        ? 'border-amber-400/45 bg-amber-500/12 text-amber-100'
+                        : 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      <span>
+                        awpatch Rollout ({drawer.mode.toUpperCase()}) → {drawer.targets}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[10px] opacity-90">
+                      {drawer.includeProd
+                        ? `Prod ring included · Decision Card Approval ID: ${drawer.approvalCardId || 'MISSING'} · Human sign-off: ${drawer.prodApproved ? 'CONFIRMED' : 'MISSING'}`
+                        : 'Non-prod / local target rollout. Automatic pre-apply snapshot will be created before mutating.'}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-white/[0.08] bg-[#0A101D] p-3 space-y-2">
+                    <div className="text-[9.5px] font-bold uppercase text-slate-300">
+                      Exact Actions on Confirm (dry_run=false)
+                    </div>
+                    <ul className="space-y-1 text-[10px] text-slate-300">
+                      {(drawer.preview.would_actions || [
+                        `Verify Ed25519 awseal + RED->PATCH->GREEN receipts`,
+                        `Apply verified bundle in ${drawer.mode} mode to ${drawer.targets}`,
+                        `Emit tamper-evident awdit event`,
+                      ]).map((act, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <span className="text-emerald-400">→</span>
+                          <span>{act}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {Array.isArray(drawer.preview.command) && drawer.preview.command.length > 0 && (
+                      <pre className="mt-2 overflow-x-auto rounded-lg border border-white/[0.07] bg-black/55 p-2 text-[9.5px] text-sky-200">
+                        {drawer.preview.command.join(' ')}
+                      </pre>
+                    )}
+                  </div>
+                </>
+              ) : drawer.kind === 'patch_rollback' ? (
+                <>
+                  <div className="rounded-xl border border-amber-400/45 bg-amber-500/12 p-3 text-amber-100">
+                    <div className="flex items-center gap-1.5 font-bold text-amber-200">
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Atomic Rollback Preview · {drawer.snapshotId}</span>
+                    </div>
+                    <p className="mt-1 text-[10px] opacity-90">
+                      Re-verifies snapshot Ed25519 awseal signature before replacing active policy rules atomically. Zero partial writes.
+                    </p>
+                  </div>
+
+                  {drawer.snapshot && (
+                    <div className="rounded-xl border border-white/[0.08] bg-black/45 p-3 space-y-1 text-[10px]">
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Snapshot ID</span>
+                        <span className="font-bold text-white">{drawer.snapshot.snapshot_id}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Bundle ID</span>
+                        <span className="text-sky-300">{drawer.snapshot.bundle_id || 'initial'}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Mode / Created</span>
+                        <span className="text-emerald-200">
+                          {drawer.snapshot.mode} · {drawer.snapshot.created_utc}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-400">Tree Digest</span>
+                        <span className="truncate text-slate-300">{drawer.snapshot.tree_digest}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Files Restored</span>
+                        <span className="text-slate-200">{(drawer.snapshot.files || []).join(', ')}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="rounded-xl border border-white/[0.08] bg-[#0A101D] p-3 space-y-2">
+                    <div className="text-[9.5px] font-bold uppercase text-slate-300">
+                      Exact Actions on Confirm Atomic Rollback
+                    </div>
+                    <ul className="space-y-1 text-[10px] text-slate-300">
+                      {(drawer.preview.would_actions || [
+                        `Re-verify Ed25519 awseal signature on ${drawer.snapshotId}`,
+                        `Atomically restore policy tree & emit awdit receipt`,
+                      ]).map((act, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <span className="text-amber-400">→</span>
+                          <span>{act}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {Array.isArray(drawer.preview.command) && drawer.preview.command.length > 0 && (
+                      <pre className="mt-2 overflow-x-auto rounded-lg border border-white/[0.07] bg-black/55 p-2 text-[9.5px] text-sky-200">
+                        {drawer.preview.command.join(' ')}
+                      </pre>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-sky-400/40 bg-sky-500/12 p-3 text-sky-100">
+                    <div className="flex items-center gap-1.5 font-bold text-sky-200">
+                      <Package className="h-3.5 w-3.5" />
+                      <span>
+                        Signed .awpack Export · {drawer.packId}@{drawer.version}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[10px] opacity-90">
+                      Exports verified rules into an Ed25519-signed .awpack archive for offline &amp; workstation supply-chain distribution.
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-white/[0.08] bg-[#0A101D] p-3 space-y-2">
+                    <div className="text-[9.5px] font-bold uppercase text-slate-300">
+                      Exact Actions on Confirm Export
+                    </div>
+                    <ul className="space-y-1 text-[10px] text-slate-300">
+                      {(drawer.preview.would_actions || [
+                        `Verify Ed25519 awseal + RED->PATCH->GREEN receipts`,
+                        `Export ${drawer.packId}@${drawer.version}.awpack into org supply-chain feed`,
+                        `Emit awdit receipt`,
+                      ]).map((act, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <span className="text-sky-400">→</span>
+                          <span>{act}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {Array.isArray(drawer.preview.command) && drawer.preview.command.length > 0 && (
+                      <pre className="mt-2 overflow-x-auto rounded-lg border border-white/[0.07] bg-black/55 p-2 text-[9.5px] text-sky-200">
+                        {drawer.preview.command.join(' ')}
+                      </pre>
+                    )}
+                  </div>
+                </>
               )}
             </div>
 
@@ -2017,14 +3580,32 @@ export function ServerManagerWindow({
               <button
                 type="button"
                 data-server-confirm-apply="true"
-                disabled={bridgeOffline || busy === 'apply_deploy' || busy === 'apply_exposure'}
-                onClick={() =>
-                  void (drawer.kind === 'deploy' ? handleConfirmDeploy() : handleConfirmExposure())
+                disabled={
+                  bridgeOffline ||
+                  busy === 'apply_deploy' ||
+                  busy === 'apply_exposure' ||
+                  busy === 'apply_patch' ||
+                  busy === 'apply_patch_rollback' ||
+                  busy === 'apply_patch_export' ||
+                  (drawer.kind === 'patch_apply' &&
+                    drawer.includeProd &&
+                    (!drawer.prodApproved || !drawer.approvalCardId.trim()))
                 }
+                onClick={() => {
+                  if (drawer.kind === 'deploy') void handleConfirmDeploy()
+                  else if (drawer.kind === 'exposure') void handleConfirmExposure()
+                  else if (drawer.kind === 'patch_apply') void handleConfirmPatchApply()
+                  else if (drawer.kind === 'patch_rollback') void handleConfirmPatchRollback()
+                  else void handleConfirmPatchExport()
+                }}
                 className="flex items-center gap-1.5 rounded-xl px-4 py-2 font-bold text-slate-950 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
                 style={{ backgroundColor: accentHex }}
               >
-                {busy === 'apply_deploy' || busy === 'apply_exposure' ? (
+                {busy === 'apply_deploy' ||
+                busy === 'apply_exposure' ||
+                busy === 'apply_patch' ||
+                busy === 'apply_patch_rollback' ||
+                busy === 'apply_patch_export' ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Settings2 className="h-3.5 w-3.5" />
@@ -2034,7 +3615,13 @@ export function ServerManagerWindow({
                     ? 'Connect :47940 to Apply'
                     : drawer.kind === 'deploy'
                       ? 'Confirm & Apply'
-                      : 'Confirm & Apply Exposure'}
+                      : drawer.kind === 'exposure'
+                        ? 'Confirm & Apply Exposure'
+                        : drawer.kind === 'patch_apply'
+                          ? 'Confirm & Apply Patch'
+                          : drawer.kind === 'patch_rollback'
+                            ? 'Confirm Atomic Rollback'
+                            : 'Confirm & Export .awpack'}
                 </span>
               </button>
             </div>

@@ -519,7 +519,7 @@ export function ServerOobeModal({
                 >
                   <div className="text-xs font-bold text-white">Custom Role &amp; Solution Selection</div>
                   <div className="mt-0.5 font-mono text-[10px] text-slate-400">
-                    Hand-pick any combination of the 8 Core Roles &amp; 11 Business Solutions (dependencies auto-resolved).
+                    Hand-pick any combination of the 9 Core Roles &amp; 11 Business Solutions (dependencies auto-resolved).
                   </div>
                 </button>
               </div>

@@ -2466,7 +2466,227 @@ export interface ServerGpoPolicy {
   ai_routing_mode: RoutingMode | string
   pinned_apps: string[]
   default_shell_tier?: OsTierId | string
+  awpatch_mode?: ServerPatchMode | string
+  awpatch_signer_pubkey?: string
   updated_at?: string
+}
+
+export type ServerPatchMode = 'audit' | 'enforce'
+
+export interface ServerPatchSnapshot {
+  snapshot_id: string
+  bundle_id: string
+  created_utc: string
+  mode: ServerPatchMode | 'unknown' | string
+  reason: string
+  tree_digest: string
+  signer_public_key_hex?: string
+  files: string[]
+}
+
+export interface ServerPatchLocalPolicy {
+  exists?: boolean
+  awseal_present: boolean
+  awseal_verified: boolean
+  bundle_id: string
+  mode: ServerPatchMode | string
+  policy_dir: string
+  rules_count: number
+  signer_public_key_hex: string
+  tree_digest: string
+  updated_utc: string
+  awseal_diff?: { added?: string[]; modified?: string[]; removed?: string[] }
+  snapshots: ServerPatchSnapshot[]
+}
+
+export interface ServerPatchStatusResponse {
+  ok?: boolean
+  available?: boolean
+  mode?: ServerPatchMode | string
+  local_policy?: ServerPatchLocalPolicy
+  threat_feed_url?: string
+  signed_patches_endpoint?: { available?: boolean; http?: number; url?: string }
+  deployments_endpoint?: { available?: boolean; http?: number; url?: string }
+  active_enforcement?: Record<string, unknown>
+  signer_public_key_hex?: string
+  snapshots?: ServerPatchSnapshot[]
+  hosts?: Array<
+    Record<string, unknown> & {
+      host?: string
+      hostname?: string
+      status?: string
+      mode?: string
+      bundle_id?: string
+    }
+  >
+  deployments?: Array<
+    Record<string, unknown> & {
+      id?: string
+      bundle_id?: string
+      mode?: string
+      created_utc?: string
+      status?: string
+    }
+  >
+  binary_path?: string | null
+  error?: string
+  detail?: string
+}
+
+export interface ServerPatchVerifyRequest {
+  source?: string
+  expect_key?: string
+  require_red_patch_green?: boolean
+}
+
+export interface ServerPatchVerifyDetails {
+  ok?: boolean
+  verified?: boolean
+  signature_ok?: boolean
+  content_ok?: boolean
+  red_patch_green_ok?: boolean
+  key_trusted?: boolean | null
+  public_key?: string
+  tree_digest?: string
+  subject?: string
+  path?: string
+  source?: string
+  source_type?: string
+  created?: string
+  files_verified?: string[]
+  errors?: string[]
+  diff?: { added?: string[]; modified?: string[]; removed?: string[] }
+  red_patch_green?: {
+    ok?: boolean
+    patch_count?: number
+    verified_count?: number
+    advisory_ids?: string[]
+    errors?: string[]
+  }
+}
+
+export interface ServerPatchVerifyResponse extends ServerPatchVerifyDetails {
+  available?: boolean
+  require_red_patch_green?: boolean
+  returncode?: number
+  result?: ServerPatchVerifyDetails
+  audit_event_id?: string
+  error?: string
+  detail?: string
+}
+
+export interface ServerPatchApplyRequest {
+  mode: ServerPatchMode
+  targets?: string | string[]
+  bundle?: string
+  expect_key?: string
+  include_prod?: boolean
+  prod_approved?: boolean
+  approval_card_id?: string
+  dry_run: boolean
+}
+
+export interface ServerPatchApplyResponse {
+  ok?: boolean
+  available?: boolean
+  dry_run?: boolean
+  applied?: boolean
+  mode?: ServerPatchMode | string
+  targets?: string[]
+  bundle?: string
+  bundle_id?: string
+  include_prod?: boolean
+  prod_approved?: boolean
+  approval_card_id?: string
+  snapshot_id?: string
+  tree_digest?: string
+  command?: string[]
+  would_actions?: string[]
+  audit_event_id?: string
+  output?: Record<string, unknown>
+  error?: string
+  detail?: string
+}
+
+export interface ServerPatchRollbackRequest {
+  snapshot_id?: string
+  mode?: ServerPatchMode
+  expect_key?: string
+  dry_run: boolean
+}
+
+export interface ServerPatchRollbackResponse {
+  ok?: boolean
+  available?: boolean
+  dry_run?: boolean
+  rolled_back?: boolean
+  applied?: boolean
+  snapshot_id?: string
+  restored_bundle_id?: string
+  tree_digest?: string
+  command?: string[]
+  would_actions?: string[]
+  audit_event_id?: string
+  output?: Record<string, unknown>
+  error?: string
+  detail?: string
+}
+
+export interface ServerPatchExportAwpackRequest {
+  org?: string
+  pack_id?: string
+  version?: string
+  source?: string
+  expect_key?: string
+  dry_run: boolean
+}
+
+export interface ServerPatchExportAwpackResponse {
+  ok?: boolean
+  available?: boolean
+  dry_run?: boolean
+  exported?: boolean
+  pack_id?: string
+  version?: string
+  out_dir?: string
+  artifact_path?: string
+  sha256?: string
+  command?: string[]
+  would_actions?: string[]
+  audit_event_id?: string
+  output?: Record<string, unknown>
+  error?: string
+  detail?: string
+}
+
+export interface ServerBrickStatusEntry {
+  name: string
+  id?: string
+  installed: boolean
+  available?: boolean
+  binary?: string | null
+  path?: string | null
+  binary_path?: string | null
+  category?: string
+  roles?: string[]
+  solutions?: string[]
+  subsystems?: string[]
+  description?: string
+}
+
+export interface ServerBricksResponse {
+  ok?: boolean
+  mode?: 'live' | 'static_preview' | string
+  org?: string
+  catalog_source?: string
+  bricks?: ServerBrickStatusEntry[] | Record<string, Partial<ServerBrickStatusEntry>>
+  items?: ServerBrickStatusEntry[]
+  summary?: { total?: number; installed?: number; missing?: number }
+  total?: number
+  installed_count?: number
+  missing_count?: number
+  error?: string
+  detail?: string
 }
 
 export interface ServerWorkstationsResponse {
@@ -2567,3 +2787,34 @@ export const applyServerOobe = (
     audit_event_id?: string
     error?: string
   }>('/api/server/oobe', { body: payload, timeoutMs: 30000 })
+
+// ── Server Patch Management (awpatch / WSUS) & Live aw* Brick Stack ──
+export const getServerPatchStatus = () =>
+  platformFetch<ServerPatchStatusResponse>('/api/server/patches/status', { timeoutMs: 10000 })
+
+export const verifyServerPatch = (payload: ServerPatchVerifyRequest = {}) =>
+  platformFetch<ServerPatchVerifyResponse>('/api/server/patches/verify', {
+    body: payload,
+    timeoutMs: 20000,
+  })
+
+export const applyServerPatch = (payload: ServerPatchApplyRequest) =>
+  platformFetch<ServerPatchApplyResponse>('/api/server/patches/apply', {
+    body: payload,
+    timeoutMs: 45000,
+  })
+
+export const rollbackServerPatch = (payload: ServerPatchRollbackRequest) =>
+  platformFetch<ServerPatchRollbackResponse>('/api/server/patches/rollback', {
+    body: payload,
+    timeoutMs: 30000,
+  })
+
+export const exportServerPatchAwpack = (payload: ServerPatchExportAwpackRequest) =>
+  platformFetch<ServerPatchExportAwpackResponse>('/api/server/patches/export-awpack', {
+    body: payload,
+    timeoutMs: 30000,
+  })
+
+export const getServerBricks = () =>
+  platformFetch<ServerBricksResponse>('/api/server/bricks', { timeoutMs: 8000 })

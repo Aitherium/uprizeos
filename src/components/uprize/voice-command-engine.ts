@@ -48,7 +48,10 @@ export type ShellIntent =
         | 'plan_exposure'
         | 'open_join_code'
         | 'open_oobe'
-      tab?: 'roles' | 'solutions' | 'blueprints' | 'domain' | 'ingress'
+        | 'patch_status'
+        | 'patch_verify'
+        | 'patch_rollback_preview'
+      tab?: 'roles' | 'solutions' | 'blueprints' | 'domain' | 'ingress' | 'patches'
       blueprintId?: string
       itemId?: string
       exposureMode?: 'private' | 'public-acme' | 'public-tunnel'
@@ -264,6 +267,45 @@ export function parseShellCommand(raw: string): ShellIntent {
       label: 'Workstation Join Code',
     }
   }
+  if (
+    /^(?:check\s+(?:patch\s+status|awpatch(?:\s+status)?|security\s+patches)|(?:open|launch|show)\s+(?:the\s+)?(?:patch\s+manager|awpatch(?:\s+status)?|security\s+patches|patches)|(?:patch\s+status|awpatch\s+status|patch\s+manager|awpatch))$/.test(
+      lower,
+    )
+  ) {
+    return {
+      kind: 'server_copilot',
+      action: 'patch_status',
+      tab: 'patches',
+      dryRunOnly: true,
+      label: 'Patch Manager (awpatch)',
+    }
+  }
+  if (
+    /^(?:verify|validate|check\s+signatures?\s+(?:on|for))\s+(?:the\s+)?(?:security\s+patches|awpatch(?:\s+bundle)?|active\s+patch(?:\s+bundle)?|patch\s+bundle|patches)$/.test(
+      lower,
+    )
+  ) {
+    return {
+      kind: 'server_copilot',
+      action: 'patch_verify',
+      tab: 'patches',
+      dryRunOnly: true,
+      label: 'Verify Security Patches (awpatch)',
+    }
+  }
+  if (
+    /^(?:preview\s+)?(?:roll\s*back)\s+(?:the\s+)?(?:last\s+patch|latest\s+patch|awpatch|security\s+patch|patch)(?:\s+preview|\s+dry[- ]run)?$|^preview\s+patch\s+roll\s*back$/.test(
+      lower,
+    )
+  ) {
+    return {
+      kind: 'server_copilot',
+      action: 'patch_rollback_preview',
+      tab: 'patches',
+      dryRunOnly: true,
+      label: 'Dry-Run Patch Rollback (awpatch)',
+    }
+  }
   const blueprintDeployMatch = lower.match(
     /^(?:deploy|plan|preview|install|setup)\s+(?:the\s+)?(small\s+business\s+in\s+a\s+box|smb\s+in\s+a\s+box|engineering(?:\s+(?:&|and))?\s+agency|creative\s+studio|it(?:\s+(?:&|and))?\s+compliance(?:\s+core)?)(?:\s+blueprint)?$/,
   )
@@ -309,6 +351,7 @@ export function parseShellCommand(raw: string): ShellIntent {
       if (/^(?:ops|smb field kit|field kit)$/.test(t)) return 'smb-field-kit'
       if (/^(?:tax|taxdesk)$/.test(t)) return 'taxdesk'
       if (/^(?:auth|zeroauthy|zeroauthy dc)$/.test(t)) return 'zeroauthy-dc'
+      if (/^(?:patches|awpatch|patch server|wsus)$/.test(t)) return 'patch-awpatch'
       return t.replace(/\s+/g, '-')
     }
     const itemId = resolveExposureItemId(rawApp)
@@ -435,6 +478,8 @@ export function parseShellCommand(raw: string): ShellIntent {
       'rolodex',
       'radial',
       'help',
+      'awpatch',
+      'patches',
     ].includes(focusAgentMatch[1])
   ) {
     return { kind: 'focus_agent', agent: focusAgentMatch[1] === 'all' ? null : focusAgentMatch[1] }

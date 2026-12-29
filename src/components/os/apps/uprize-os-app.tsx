@@ -1460,13 +1460,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setExtensionsOpen(false)
         setMcpUiOpen(false)
         openBasicWindow('occupysaas')
-      } else if (k === 'server' || k === 'server-manager' || k === 'server_manager' || k === 'roles' || k === 'blueprints' || k === 'ingress' || k === 'domain') {
+      } else if (k === 'server' || k === 'server-manager' || k === 'server_manager' || k === 'roles' || k === 'blueprints' || k === 'ingress' || k === 'domain' || k === 'patches' || k === 'awpatch') {
         setBrainOpen(false)
         setExtensionsOpen(false)
         setMcpUiOpen(false)
         setOnboardingOpen(false)
-        if (k === 'roles' || k === 'blueprints' || k === 'ingress' || k === 'domain') {
+        if (k === 'roles' || k === 'blueprints' || k === 'ingress' || k === 'domain' || k === 'patches') {
           setServerLaunchCmd({ nonce: Date.now(), tab: k })
+        } else if (k === 'awpatch') {
+          setServerLaunchCmd({ nonce: Date.now(), tab: 'patches', patchAction: 'status' })
         }
         openBasicWindow('server_manager')
       } else if (k === 'server-oobe' || k === 'server_oobe' || k === 'server-setup') {
@@ -1861,13 +1863,22 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               ? { exposureChange: { itemId: intent.itemId, mode: intent.exposureMode } }
               : {}),
             ...(intent.action === 'open_join_code' ? { focusJoinCode: true } : {}),
+            ...(intent.action === 'patch_status' ? { patchAction: 'status' } : {}),
+            ...(intent.action === 'patch_verify' ? { patchAction: 'verify' } : {}),
+            ...(intent.action === 'patch_rollback_preview'
+              ? { patchAction: 'rollback_dry_run' }
+              : {}),
           })
           openBasicWindow('server_manager')
           pushDispatch(
             'SERVER',
-            intent.action === 'plan_blueprint' || intent.action === 'plan_exposure'
+            intent.action === 'plan_blueprint' ||
+              intent.action === 'plan_exposure' ||
+              intent.action === 'patch_rollback_preview'
               ? `${intent.label} (dry-run preview — confirm to apply)`
-              : `Opened ${intent.label}`,
+              : intent.action === 'patch_verify'
+                ? `${intent.label} (read-only cryptographic verification)`
+                : `Opened ${intent.label}`,
           )
           speakShortReply(intent.label, ttsEnabled)
           return
@@ -4722,7 +4733,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           type="button"
           onClick={() => openBasicWindow('server_manager')}
           data-uprize-server-pill="true"
-          title="UprizeOS Server Manager — 8 Core Roles, 11 Business Solutions, 4 1-Click Blueprints, 1-Code Workstation Join & Split-Horizon Caddy Ingress"
+          title="UprizeOS Server Manager — 9 Core Roles (incl. awpatch WSUS), 11 Business Solutions, 4 1-Click Blueprints, 1-Code Workstation Join & Split-Horizon Caddy Ingress"
           className="rounded-full border border-emerald-400/45 bg-emerald-500/18 px-3 py-1 font-semibold text-emerald-100 transition hover:bg-emerald-500/28"
         >
           ▣ Server

@@ -16,17 +16,28 @@ import { parseShellCommand } from '@/components/uprize/voice-command-engine'
 import {
   buildSplitHorizonCaddyfilePreview,
   computeServerPlanPreview,
+  FEATURED_SERVER_BRICKS,
+  getServerDefaultGpo,
   getServerManagerStaticCatalog,
+  getServerStaticBricks,
+  getServerStaticPatchStatus,
+  normalizeServerBricksResponse,
   SERVER_STATIC_PREVIEW_BANNER,
 } from '@/components/uprize/static-client-fallback'
 import {
   applyServerOobe,
+  applyServerPatch,
   createServerJoinCode,
   deployServerPlan,
+  exportServerPatchAwpack,
+  getServerBricks,
   getServerCatalog,
+  getServerPatchStatus,
   planServerDeployment,
+  rollbackServerPatch,
   setServerExposure,
   updateServerGpo,
+  verifyServerPatch,
 } from '@/components/uprize/platform-bridge'
 import { describeOsTier } from '@/lib/context-envelope'
 import { OS_TIER_LADDER, UPRIZE_OS_APP_REGISTRY } from '@/components/os/app-registry'
@@ -118,9 +129,49 @@ test('Voice Server Copilot intents parse deterministically and ALWAYS enforce dr
       assert.equal(intent.dryRunOnly, true)
     }
   }
+
+  // 6. awpatch Cryptographic Patch Manager voice intents — NEVER auto-mutate!
+  for (const phrase of ['check patch status', 'open patch manager', 'show awpatch']) {
+    const intent = parseShellCommand(phrase)
+    assert.equal(intent.kind, 'server_copilot', `Expected server_copilot for "${phrase}"`)
+    if (intent.kind === 'server_copilot') {
+      assert.equal(intent.action, 'patch_status')
+      assert.equal(intent.tab, 'patches')
+      assert.equal(intent.dryRunOnly, true)
+    }
+  }
+
+  for (const phrase of ['verify security patches', 'verify awpatch']) {
+    const intent = parseShellCommand(phrase)
+    assert.equal(intent.kind, 'server_copilot', `Expected server_copilot for "${phrase}"`)
+    if (intent.kind === 'server_copilot') {
+      assert.equal(intent.action, 'patch_verify')
+      assert.equal(intent.tab, 'patches')
+      assert.equal(intent.dryRunOnly, true)
+    }
+  }
+
+  for (const phrase of ['rollback last patch', 'rollback awpatch']) {
+    const intent = parseShellCommand(phrase)
+    assert.equal(intent.kind, 'server_copilot', `Expected server_copilot for "${phrase}"`)
+    if (intent.kind === 'server_copilot') {
+      assert.equal(intent.action, 'patch_rollback_preview')
+      assert.equal(intent.tab, 'patches')
+      assert.equal(intent.dryRunOnly, true)
+    }
+  }
+
+  const expPatches = parseShellCommand('expose patches publicly')
+  assert.equal(expPatches.kind, 'server_copilot')
+  if (expPatches.kind === 'server_copilot') {
+    assert.equal(expPatches.action, 'plan_exposure')
+    assert.equal(expPatches.itemId, 'patch-awpatch')
+    assert.equal(expPatches.exposureMode, 'public-acme')
+    assert.equal(expPatches.dryRunOnly, true)
+  }
 })
 
-test('getServerManagerStaticCatalog defines 8 Core Roles, 11 Solutions, 4 Blueprints & pure ZeroAuthy DC', () => {
+test('getServerManagerStaticCatalog defines 9 Core Roles (incl. patch-awpatch), 11 Solutions, 4 Blueprints & full aw* brick stack', () => {
   const cat = getServerManagerStaticCatalog('acme', 'acme.internal')
   assert.equal(cat.mode, 'static_preview')
   assert.equal(cat.org, 'acme')
@@ -137,6 +188,7 @@ test('getServerManagerStaticCatalog defines 8 Core Roles, 11 Solutions, 4 Bluepr
       'backup-recover',
       'workstation-fleet',
       'soc-microsec',
+      'patch-awpatch',
     ],
   )
   assert.deepEqual(
@@ -160,13 +212,83 @@ test('getServerManagerStaticCatalog defines 8 Core Roles, 11 Solutions, 4 Bluepr
     ['smb-in-a-box', 'engineering-agency', 'creative-studio', 'it-compliance-core'],
   )
 
-  // Fail-open free core vs fail-closed commercial add-on
+  // Fail-open free core (8 roles incl. patch-awpatch) vs fail-closed commercial add-on (1 role)
   const coreRolesFree = cat.core_roles.filter((r) => r.license === 'core')
-  assert.equal(coreRolesFree.length, 7)
+  assert.equal(coreRolesFree.length, 8)
   assert.ok(coreRolesFree.every((r) => r.entitled === true))
+
+  const awpatchRole = cat.core_roles.find((r) => r.id === 'patch-awpatch')
+  assert.ok(awpatchRole, 'Missing patch-awpatch Core Server Role #9')
+  assert.equal(awpatchRole.license, 'core')
+  assert.equal(awpatchRole.entitled, true)
+  assert.equal(awpatchRole.subdomain, 'patches')
+  assert.equal(awpatchRole.port, 8240)
+  for (const brick of ['awpatch', 'awseal', 'awdit', 'awshare', 'awrise', 'awdecide', 'awpack', 'awlert']) {
+    assert.ok(awpatchRole.aw_bricks.includes(brick), `patch-awpatch missing brick ${brick}`)
+  }
+
+  // patch-awpatch included in smb-in-a-box and it-compliance-core blueprints
+  const smbBp = cat.blueprints.find((b) => b.id === 'smb-in-a-box')
+  const itBp = cat.blueprints.find((b) => b.id === 'it-compliance-core')
+  assert.ok(smbBp?.roles.includes('patch-awpatch'), 'smb-in-a-box missing patch-awpatch')
+  assert.ok(itBp?.roles.includes('patch-awpatch'), 'it-compliance-core missing patch-awpatch')
+
   const microsec = cat.core_roles.find((r) => r.id === 'soc-microsec')
   assert.equal(microsec?.license, 'addon:microsec')
   assert.equal(microsec?.entitled, false)
+  assert.ok(microsec?.aw_bricks.includes('awpatch'))
+
+  // Full aw* brick stack coverage across all roles & solutions
+  const staticBricks = getServerStaticBricks(cat)
+  const brickList = Array.isArray(staticBricks.bricks) ? staticBricks.bricks : []
+  const brickNames = new Set(brickList.map((b) => b.name))
+  for (const expected of [
+    ...FEATURED_SERVER_BRICKS,
+    'awpack',
+    'awshare',
+    'awclassify',
+    'awport',
+    'awnode',
+    'awpermit',
+    'awtoll',
+    'awnboard',
+    'awscope',
+    'awdesk',
+    'awdecide',
+    'awbrain',
+    'awm',
+    'awresearch',
+    'awrelay',
+    'awdiscourse',
+    'awtax',
+  ]) {
+    assert.ok(brickNames.has(expected), `Catalog aw* brick stack missing ${expected}`)
+  }
+
+  // Live brick normalization handles dict responses cleanly
+  const normalizedLive = normalizeServerBricksResponse(
+    {
+      ok: true,
+      mode: 'live',
+      bricks: {
+        awpatch: { installed: true, binary_path: '/home/wzns/.local/bin/awpatch' },
+        awseal: { installed: true, binary_path: '/home/wzns/.local/bin/awseal' },
+      },
+    },
+    cat,
+  )
+  assert.equal(normalizedLive.isLive, true)
+  assert.equal(normalizedLive.entries.find((b) => b.name === 'awpatch')?.installed, true)
+
+  // Default GPO carries awpatch_mode & awpatch_signer_pubkey
+  const defaultGpo = getServerDefaultGpo('acme')
+  assert.equal(defaultGpo.awpatch_mode, 'enforce')
+  assert.equal(typeof defaultGpo.awpatch_signer_pubkey, 'string')
+
+  // Static patch status fallback is honest (never fakes awseal_verified=true when offline)
+  const staticPatch = getServerStaticPatchStatus('acme')
+  assert.equal(staticPatch.available, false)
+  assert.equal(staticPatch.local_policy?.awseal_verified, false)
 })
 
 test('computeServerPlanPreview resolves requires_roles closure, isolates unlicensed addons, and renders split-horizon Caddyfile', () => {
@@ -180,13 +302,14 @@ test('computeServerPlanPreview resolves requires_roles closure, isolates unlicen
   })
   assert.equal(smbPlan.ok, true)
   assert.equal(smbPlan.blocked_addons.length, 0)
-  for (const r of ['zeroauthy-dc', 'ingress-caddy', 'backup-recover', 'workstation-fleet']) {
+  for (const r of ['zeroauthy-dc', 'ingress-caddy', 'backup-recover', 'workstation-fleet', 'patch-awpatch']) {
     assert.ok(smbPlan.resolved_roles.includes(r), `Missing role ${r}`)
   }
   for (const s of ['crm-salescompel', 'issues-gidora', 'esign-signxline']) {
     assert.ok(smbPlan.resolved_solutions.includes(s), `Missing solution ${s}`)
   }
   assert.ok(smbPlan.caddyfile_preview.includes('auth.acme.internal'))
+  assert.ok(smbPlan.caddyfile_preview.includes('patches.acme.internal'))
   assert.ok(smbPlan.caddyfile_preview.includes('crm.acme.internal'))
   assert.ok(smbPlan.caddyfile_preview.includes('issues.acme.internal'))
   assert.ok(smbPlan.caddyfile_preview.includes('sign.acme.internal'))
@@ -194,6 +317,7 @@ test('computeServerPlanPreview resolves requires_roles closure, isolates unlicen
   assert.ok(smbPlan.aw_bricks_activated.includes('awdit'))
   assert.ok(smbPlan.aw_bricks_activated.includes('awseal'))
   assert.ok(smbPlan.aw_bricks_activated.includes('awsettings'))
+  assert.ok(smbPlan.aw_bricks_activated.includes('awpatch'))
 
   // 2. Creative Studio without commercial license: core items deploy freely, addon:office blocked cleanly
   const studioUnlicensed = computeServerPlanPreview({
@@ -244,14 +368,19 @@ test('computeServerPlanPreview resolves requires_roles closure, isolates unlicen
   assert.ok(caddy.includes('X-Uprize-Origin "aithertunnel"'))
 })
 
-test('ServerManagerWindow renders all 5 tabs, Dry-Run Plan Drawer, and honest Static Preview banner with zero STANDBY text', () => {
+test('ServerManagerWindow renders all 6 tabs (incl. Patches awpatch), aw* Brick Stack, GPO signer pin & Dry-Run Drawers with zero STANDBY text', () => {
   // Roles tab
   const rolesHtml = renderToStaticMarkup(React.createElement(ServerManagerWindow, { initialTab: 'roles' }))
   assert.ok(rolesHtml.includes('data-server-manager="true"'))
   assert.ok(rolesHtml.includes(SERVER_STATIC_PREVIEW_BANNER))
   assert.ok(rolesHtml.includes('ZeroAuthy DC · Apache-2.0'))
   assert.ok(rolesHtml.includes('Domain &amp; Identity Controller'))
+  assert.ok(rolesHtml.includes('Patch &amp; Update Server (awpatch / WSUS)'))
   assert.ok(rolesHtml.includes('Autonomous SOC (AitherMicroSec)'))
+  assert.ok(rolesHtml.includes('8 FREE CORE · 1 COMMERCIAL ADD-ON'))
+  assert.ok(rolesHtml.includes('data-server-brick-strip="true"'))
+  assert.ok(rolesHtml.includes('data-server-brick-pill="awpatch"'))
+  assert.ok(rolesHtml.includes('data-server-tab="patches"'))
   assert.equal(/standby/i.test(rolesHtml), false)
 
   // Solutions tab
@@ -305,6 +434,9 @@ test('ServerManagerWindow renders all 5 tabs, Dry-Run Plan Drawer, and honest St
   assert.ok(domainHtml.includes('allow_cloud_byok'))
   assert.ok(domainHtml.includes('ai_routing_mode'))
   assert.ok(domainHtml.includes('pinned_apps'))
+  assert.ok(domainHtml.includes('data-server-gpo-awpatch="true"'))
+  assert.ok(domainHtml.includes('awpatch_mode'))
+  assert.ok(domainHtml.includes('awpatch_signer_pubkey'))
   assert.equal(/standby/i.test(domainHtml), false)
 
   // Ingress & Caddy tab + pre-loaded Exposure Diff Drawer
@@ -316,10 +448,74 @@ test('ServerManagerWindow renders all 5 tabs, Dry-Run Plan Drawer, and honest St
   )
   assert.ok(ingressHtml.includes('data-server-caddyfile-preview="true"'))
   assert.ok(ingressHtml.includes('auth.acme.internal'))
+  assert.ok(ingressHtml.includes('patches.acme.internal'))
   assert.ok(ingressHtml.includes('crm.acme.internal'))
   assert.ok(ingressHtml.includes('data-server-dry-run-drawer="true"'))
   assert.ok(ingressHtml.includes('Exposure Change · SalesCompel'))
   assert.equal(/standby/i.test(ingressHtml), false)
+
+  // Patches (awpatch) tab — honest static preview (UNVERIFIED when offline)
+  const patchesStaticHtml = renderToStaticMarkup(
+    React.createElement(ServerManagerWindow, { initialTab: 'patches' }),
+  )
+  assert.ok(patchesStaticHtml.includes('data-server-panel="patches"'))
+  assert.ok(patchesStaticHtml.includes('data-server-patches-header="true"'))
+  assert.ok(patchesStaticHtml.includes('data-server-awseal-badge="unverified"'))
+  assert.ok(patchesStaticHtml.includes('data-server-brick-strip="true"'))
+  assert.ok(patchesStaticHtml.includes('data-server-patch-verify-card="true"'))
+  assert.ok(patchesStaticHtml.includes('data-server-patch-apply-card="true"'))
+  assert.ok(patchesStaticHtml.includes('data-server-patch-export-card="true"'))
+  assert.ok(patchesStaticHtml.includes('data-server-patch-snapshots="true"'))
+  assert.ok(patchesStaticHtml.includes(SERVER_STATIC_PREVIEW_BANNER))
+  assert.equal(/standby/i.test(patchesStaticHtml), false)
+
+  // Patches (awpatch) tab — verified live status + Rollback Snapshots + Dry-Run Rollback Drawer
+  const verifiedStatus = {
+    ok: true,
+    available: true,
+    mode: 'enforce' as const,
+    threat_feed_url: 'http://127.0.0.1:8240',
+    local_policy: {
+      awseal_present: true,
+      awseal_verified: true,
+      bundle_id: 'mpb-20261216T142547Z-32f193e3',
+      mode: 'enforce' as const,
+      policy_dir: '/etc/aither/microsec-rules',
+      rules_count: 30,
+      signer_public_key_hex: '3249be9b8c7f7ad43a93494adf804377682f2c21d0d14f0008724c4d98680626',
+      tree_digest: 'ea9feae31686954533cdef3cd8d7aee206f00e1f48c0ba25d32af4c3f5e6a67b',
+      updated_utc: '2026-12-18T12:41:27Z',
+      snapshots: [
+        {
+          snapshot_id: 'snap-20261218T124127Z-d1b33b3e',
+          bundle_id: 'mpb-20261210T090936Z-fddf8ff6',
+          created_utc: '2026-12-18T12:41:27Z',
+          mode: 'enforce',
+          reason: 'pre-apply:mpb-20261216T142547Z-32f193e3',
+          tree_digest: 'd1b33b3e6c744bff993feb4f0614124dadcaf84de953d5d564cd8ab86c74f852',
+          files: ['active_rules.json', 'manifest.json'],
+        },
+      ],
+    },
+    hosts: [],
+    deployments: [],
+  }
+  const patchesLiveHtml = renderToStaticMarkup(
+    React.createElement(ServerManagerWindow, {
+      initialTab: 'patches',
+      initialPatchStatus: verifiedStatus,
+      initialDryRunPatch: {
+        kind: 'patch_rollback',
+        snapshotId: 'snap-20261218T124127Z-d1b33b3e',
+      },
+    }),
+  )
+  assert.ok(patchesLiveHtml.includes('data-server-awseal-badge="verified"'))
+  assert.ok(patchesLiveHtml.includes('mpb-20261216T142547Z-32f193e3'))
+  assert.ok(patchesLiveHtml.includes('snap-20261218T124127Z-d1b33b3e'))
+  assert.ok(patchesLiveHtml.includes('data-server-dry-run-kind="patch_rollback"'))
+  assert.ok(patchesLiveHtml.includes('Atomic Rollback · snap-20261218T124127Z-d1b33b3e'))
+  assert.equal(/standby/i.test(patchesLiveHtml), false)
 })
 
 test('ServerOobeModal renders all 4 first-boot steps cleanly with Sovereign Offline default', () => {
@@ -406,6 +602,8 @@ test('UprizeBasicWindowHost, shell wiring, 4-tier OS copy, and bridge offline gu
   assert.ok(appSrc.includes('data-uprize-server-pill="true"'))
   assert.ok(appSrc.includes("qs.get('scene')"))
   assert.ok(appSrc.includes("case 'server_copilot':"))
+  assert.ok(appSrc.includes("patch_rollback_preview"))
+  assert.ok(appSrc.includes("patch_verify"))
   assert.ok(appSrc.includes('<ServerOobeModal'))
 
   for (const rel of [
@@ -415,7 +613,7 @@ test('UprizeBasicWindowHost, shell wiring, 4-tier OS copy, and bridge offline gu
     assert.equal(/standby/i.test(readSrc(rel)), false, `Unexpected standby text in ${rel}`)
   }
 
-  // 3. All server bridge calls fail cleanly with offline=true when outside loopback :47940
+  // 3. All server bridge calls (including /api/server/patches/* & /api/server/bricks) fail cleanly with offline=true when outside loopback :47940
   const origWin = (globalThis as { window?: unknown }).window
   try {
     ;(globalThis as { window?: unknown }).window = {
@@ -427,8 +625,14 @@ test('UprizeBasicWindowHost, shell wiring, 4-tier OS copy, and bridge offline gu
       deployServerPlan({ org: 'acme', internal_domain: 'acme.internal', blueprint_id: 'smb-in-a-box', dry_run: true }),
       setServerExposure({ org: 'acme', item_id: 'crm-salescompel', mode: 'private', dry_run: true }),
       createServerJoinCode({ org: 'acme', ttl_minutes: 60, max_uses: 5, gpo_profile: 'default-workstation', include_mesh: true, label: 'Test' }),
-      updateServerGpo({ org: 'acme', trust_org_ca: true }),
+      updateServerGpo({ org: 'acme', trust_org_ca: true, awpatch_mode: 'enforce', awpatch_signer_pubkey: '' }),
       applyServerOobe({ org_slug: 'acme', dry_run: true }),
+      getServerPatchStatus(),
+      verifyServerPatch({ require_red_patch_green: true }),
+      applyServerPatch({ mode: 'audit', dry_run: true }),
+      rollbackServerPatch({ dry_run: true }),
+      exportServerPatchAwpack({ pack_id: 'awpatch.rules', version: '0.1.0', dry_run: true }),
+      getServerBricks(),
     ])
     for (const r of results) {
       assert.equal(r.ok, false)

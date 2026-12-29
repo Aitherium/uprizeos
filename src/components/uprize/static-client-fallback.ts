@@ -34,6 +34,8 @@ import { ingestRateLimitHeaders, recordLocalModelUsage } from '@/lib/quota-telem
 import type {
   ServerBlockedAddon,
   ServerBlueprint,
+  ServerBricksResponse,
+  ServerBrickStatusEntry,
   ServerBusinessSolution,
   ServerCatalogResponse,
   ServerCoreRole,
@@ -41,6 +43,7 @@ import type {
   ServerExposureMode,
   ServerGpoPolicy,
   ServerOobeState,
+  ServerPatchStatusResponse,
   ServerPlanRequest,
   ServerPlanResponse,
 } from './platform-bridge'
@@ -1040,7 +1043,7 @@ export function getServerManagerStaticCatalog(
       scheme: 'https',
       ram_mb: 384,
       disk_gb: 2,
-      aw_bricks: ['awdit', 'awseal', 'awsettings'],
+      aw_bricks: ['awiam', 'awbac', 'awdit', 'awseal', 'awnboard', 'awscope'],
       requires_roles: [],
       status: 'preview',
       deployed: false,
@@ -1058,7 +1061,7 @@ export function getServerManagerStaticCatalog(
       scheme: 'https',
       ram_mb: 256,
       disk_gb: 1,
-      aw_bricks: ['awdit', 'awseal', 'awrise'],
+      aw_bricks: ['awwall', 'awtunnel', 'awport', 'awdit'],
       requires_roles: [],
       status: 'preview',
       deployed: false,
@@ -1076,7 +1079,7 @@ export function getServerManagerStaticCatalog(
       scheme: 'http',
       ram_mb: 512,
       disk_gb: 20,
-      aw_bricks: ['awdit', 'awshare'],
+      aw_bricks: ['awstorage', 'awclassify', 'awshare', 'awrecover'],
       requires_roles: ['ingress-caddy'],
       status: 'preview',
       deployed: false,
@@ -1094,7 +1097,7 @@ export function getServerManagerStaticCatalog(
       scheme: 'http',
       ram_mb: 256,
       disk_gb: 4,
-      aw_bricks: ['awdit', 'awdecide'],
+      aw_bricks: ['awmail', 'awdit', 'awlert'],
       requires_roles: ['zeroauthy-dc'],
       status: 'preview',
       deployed: false,
@@ -1112,7 +1115,7 @@ export function getServerManagerStaticCatalog(
       scheme: 'http',
       ram_mb: 2048,
       disk_gb: 8,
-      aw_bricks: ['awdk', 'awrun', 'awdit'],
+      aw_bricks: ['awrouter', 'awnode', 'awdk', 'awgov', 'awpermit', 'awtoll'],
       requires_roles: [],
       status: 'preview',
       deployed: false,
@@ -1130,7 +1133,7 @@ export function getServerManagerStaticCatalog(
       scheme: 'https',
       ram_mb: 256,
       disk_gb: 15,
-      aw_bricks: ['awrise', 'awseal', 'awdit'],
+      aw_bricks: ['awrecover', 'awstorage', 'awrise', 'awseal', 'awlert'],
       requires_roles: [],
       status: 'preview',
       deployed: false,
@@ -1140,7 +1143,7 @@ export function getServerManagerStaticCatalog(
     {
       id: 'workstation-fleet',
       name: 'Workstation Domain & GPO',
-      summary: '1-Code Workstation Join issuer (UPRIZE-ORG-XXXX-XXXX), awsettings Group Policy server, and enrolled PC inventory.',
+      summary: '1-Code Workstation Join issuer (UPRIZE-ORG-XXXX-XXXX), awsettings Group Policy server, pinned awpatch signer key, and enrolled PC inventory.',
       license: 'core',
       entitled: true,
       port: 47940,
@@ -1148,7 +1151,7 @@ export function getServerManagerStaticCatalog(
       scheme: 'https',
       ram_mb: 256,
       disk_gb: 2,
-      aw_bricks: ['awsettings', 'awseal', 'awdit', 'awshare'],
+      aw_bricks: ['awsettings', 'awnboard', 'awseal', 'awdesk', 'awpatch', 'awdit'],
       requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
       status: 'preview',
       deployed: false,
@@ -1158,7 +1161,7 @@ export function getServerManagerStaticCatalog(
     {
       id: 'soc-microsec',
       name: 'Autonomous SOC (AitherMicroSec)',
-      summary: 'Continuous threat telemetry, behavioral guardrails, compliance posture & response (flat per-server commercial pack).',
+      summary: 'Continuous threat telemetry, behavioral guardrails, compliance posture & response; feeds verified RED->PATCH->GREEN bundles into patch-awpatch (flat per-server commercial pack).',
       license: 'addon:microsec',
       entitled: entitledSet.has('addon:microsec'),
       port: 8215,
@@ -1166,12 +1169,30 @@ export function getServerManagerStaticCatalog(
       scheme: 'https',
       ram_mb: 1024,
       disk_gb: 10,
-      aw_bricks: ['awdit', 'awdecide', 'awrise'],
+      aw_bricks: ['awpatch', 'awlert', 'awwall', 'awdit', 'awgov', 'awrise'],
       requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
       status: 'preview',
       deployed: false,
       healthy: false,
       category: 'Security & SOC',
+    },
+    {
+      id: 'patch-awpatch',
+      name: 'Patch & Update Server (awpatch / WSUS)',
+      summary: 'Cryptographically verified security-patch delivery (awseal Ed25519 + RED->PATCH->GREEN receipts), approval-gated rollout, 1-click atomic rollback snapshots, and signed .awpack workstation feeds.',
+      license: 'core',
+      entitled: true,
+      port: 8240,
+      subdomain: 'patches',
+      scheme: 'http',
+      ram_mb: 128,
+      disk_gb: 2,
+      aw_bricks: ['awpatch', 'awseal', 'awdit', 'awpack', 'awshare', 'awlert', 'awdecide', 'awrise'],
+      requires_roles: ['zeroauthy-dc'],
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      category: 'Security & Patching',
     },
   ]
 
@@ -1190,7 +1211,7 @@ export function getServerManagerStaticCatalog(
       entitled: true,
       ram_mb: 512,
       disk_gb: 4,
-      aw_bricks: ['awdit', 'awrun', 'awdk'],
+      aw_bricks: ['awgov', 'awpermit', 'awdit', 'awrelay', 'awrun', 'awdk'],
       occupysaas_id: 'salescompel',
       summary: 'Apache-2.0 Salesforce API-compatible accounts, deals, forecasts & pipeline.',
       exposure: 'private',
@@ -1213,7 +1234,7 @@ export function getServerManagerStaticCatalog(
       entitled: true,
       ram_mb: 512,
       disk_gb: 4,
-      aw_bricks: ['awdit', 'awrun'],
+      aw_bricks: ['awgov', 'awpermit', 'awdit', 'awrelay', 'awrun'],
       occupysaas_id: 'gidora',
       summary: 'Apache-2.0 Jira Cloud REST API projects, sprints, boards & issue workflows.',
       exposure: 'private',
@@ -1236,7 +1257,7 @@ export function getServerManagerStaticCatalog(
       entitled: true,
       ram_mb: 384,
       disk_gb: 6,
-      aw_bricks: ['awseal', 'awdit', 'awdecide'],
+      aw_bricks: ['awseal', 'awdit', 'awrun', 'awdecide'],
       occupysaas_id: 'signxline',
       summary: 'Apache-2.0 DocuSign REST v2.1 eSignature envelopes with SHA-256 & awseal audit seals.',
       exposure: 'private',
@@ -1259,7 +1280,7 @@ export function getServerManagerStaticCatalog(
       entitled: true,
       ram_mb: 384,
       disk_gb: 5,
-      aw_bricks: ['awdit', 'awshare'],
+      aw_bricks: ['awbrain', 'awclassify', 'awdit', 'awshare'],
       occupysaas_id: 'sophidora',
       summary: 'Apache-2.0 Confluence-compatible versioned team wiki, spaces & runbooks.',
       exposure: 'private',
@@ -1282,7 +1303,7 @@ export function getServerManagerStaticCatalog(
       entitled: true,
       ram_mb: 512,
       disk_gb: 4,
-      aw_bricks: ['awdit', 'awrun', 'awdecide'],
+      aw_bricks: ['awgov', 'awpermit', 'awdit', 'awrelay', 'awdecide'],
       occupysaas_id: 'servidora',
       summary: 'Apache-2.0 ServiceNow Table API IT service desk, incidents, CMDB & Gidora escalation.',
       exposure: 'private',
@@ -1305,7 +1326,7 @@ export function getServerManagerStaticCatalog(
       entitled: true,
       ram_mb: 1024,
       disk_gb: 8,
-      aw_bricks: ['awdit', 'awshare'],
+      aw_bricks: ['awdiscourse', 'awdit', 'awrun', 'awrise', 'awshare'],
       occupysaas_id: null,
       summary: 'Open-source GPLv2 team & customer discussion forum wired to ZeroAuthy OIDC SSO.',
       exposure: 'private',
@@ -1328,7 +1349,7 @@ export function getServerManagerStaticCatalog(
       entitled: entitledSet.has('addon:office'),
       ram_mb: 1024,
       disk_gb: 10,
-      aw_bricks: ['awshare', 'awdit', 'awdk'],
+      aw_bricks: ['awstorage', 'awclassify', 'awseal', 'awdit', 'awshare', 'awdk'],
       occupysaas_id: null,
       summary: 'Collaborative sovereign Docs, Sheets, Slides & publishing backed by AitherStrata S3.',
       exposure: 'private',
@@ -1351,7 +1372,7 @@ export function getServerManagerStaticCatalog(
       entitled: entitledSet.has('addon:office'),
       ram_mb: 256,
       disk_gb: 3,
-      aw_bricks: ['awdit', 'awrun'],
+      aw_bricks: ['awflow', 'awrelay', 'awdit', 'awrun', 'awdecide'],
       occupysaas_id: null,
       summary: 'Sovereign intake forms, approvals & webhook routing into CRM and ITSM.',
       exposure: 'private',
@@ -1374,7 +1395,7 @@ export function getServerManagerStaticCatalog(
       entitled: entitledSet.has('addon:company-brain'),
       ram_mb: 1536,
       disk_gb: 12,
-      aw_bricks: ['awdk', 'awdit', 'awdecide'],
+      aw_bricks: ['awbrain', 'awm', 'awclassify', 'awresearch', 'awdk', 'awdit', 'awdecide'],
       occupysaas_id: null,
       summary: 'Permission-aware company RAG & semantic search across Deals, Issues, Wiki & Docs.',
       exposure: 'private',
@@ -1397,7 +1418,7 @@ export function getServerManagerStaticCatalog(
       entitled: entitledSet.has('addon:smb-field-kit'),
       ram_mb: 768,
       disk_gb: 6,
-      aw_bricks: ['awrun', 'awrise', 'awdk', 'awdit'],
+      aw_bricks: ['awflow', 'awrun', 'awrelay', 'awgov', 'awpermit', 'awrise', 'awdit'],
       occupysaas_id: null,
       summary: '5 turnkey vertical operations packs (dispatch, invoicing, scheduling, SOPs & client portal).',
       exposure: 'private',
@@ -1420,7 +1441,7 @@ export function getServerManagerStaticCatalog(
       entitled: entitledSet.has('addon:taxdesk'),
       ram_mb: 512,
       disk_gb: 6,
-      aw_bricks: ['awseal', 'awdit', 'awshare'],
+      aw_bricks: ['awtax', 'awseal', 'awdit', 'awstorage', 'awshare', 'awdecide'],
       occupysaas_id: null,
       summary: 'Local-first receipt vault, ledger categorization & CPA export packs with zero cloud leakage.',
       exposure: 'private',
@@ -1435,9 +1456,9 @@ export function getServerManagerStaticCatalog(
     {
       id: 'smb-in-a-box',
       label: 'Small Business in a Box',
-      description: 'Complete sovereign company server: ZeroAuthy DC, Caddy TLS, Backups, Workstation Join/GPO, SalesCompel CRM, Gidora Issues & SignXLine eSign.',
+      description: 'Complete sovereign company server: ZeroAuthy DC, Caddy TLS, Backups, Workstation Join/GPO, awpatch verified WSUS updates, SalesCompel CRM, Gidora Issues & SignXLine eSign.',
       audience: 'SMBs & Teams (5–250 seats)',
-      roles: ['zeroauthy-dc', 'ingress-caddy', 'backup-recover', 'workstation-fleet'],
+      roles: ['zeroauthy-dc', 'ingress-caddy', 'backup-recover', 'workstation-fleet', 'patch-awpatch'],
       solutions: ['crm-salescompel', 'issues-gidora', 'esign-signxline'],
       min_vcpu: 4,
       min_ram_gb: 8,
@@ -1474,9 +1495,9 @@ export function getServerManagerStaticCatalog(
     {
       id: 'it-compliance-core',
       label: 'IT & Compliance Core',
-      description: 'ZeroAuthy DC, Caddy TLS, Backups, Workstation GPO Fleet, Servidora ITSM, Sophidora Runbooks & AitherMicroSec Autonomous SOC.',
+      description: 'ZeroAuthy DC, Caddy TLS, Backups, Workstation GPO Fleet, awpatch verified WSUS patch delivery, Servidora ITSM, Sophidora Runbooks & AitherMicroSec Autonomous SOC.',
       audience: 'IT Ops, MSPs & Regulated Orgs',
-      roles: ['zeroauthy-dc', 'ingress-caddy', 'backup-recover', 'workstation-fleet', 'soc-microsec'],
+      roles: ['zeroauthy-dc', 'ingress-caddy', 'backup-recover', 'workstation-fleet', 'patch-awpatch', 'soc-microsec'],
       solutions: ['itsm-servidora', 'wiki-sophidora'],
       min_vcpu: 8,
       min_ram_gb: 16,
@@ -1541,7 +1562,237 @@ export function getServerDefaultGpo(org = 'acme'): ServerGpoPolicy {
       'itsm-servidora',
     ],
     default_shell_tier: 'aitheros',
+    awpatch_mode: 'enforce',
+    awpatch_signer_pubkey: '',
   }
+}
+
+export function getServerStaticPatchStatus(org = 'acme'): ServerPatchStatusResponse {
+  const cleanOrg = normalizeOrgSlug(org)
+  return {
+    ok: true,
+    available: false,
+    mode: 'audit',
+    threat_feed_url: 'http://127.0.0.1:8240',
+    signed_patches_endpoint: { available: false, http: 0 },
+    deployments_endpoint: { available: false, http: 0 },
+    signer_public_key_hex: '',
+    local_policy: {
+      exists: false,
+      awseal_present: false,
+      awseal_verified: false,
+      bundle_id: `preview-${cleanOrg}-unverified`,
+      mode: 'audit',
+      policy_dir: '/etc/aither/microsec-rules',
+      rules_count: 0,
+      signer_public_key_hex: '',
+      tree_digest: '',
+      updated_utc: '',
+      snapshots: [],
+    },
+    snapshots: [],
+    hosts: [],
+    deployments: [],
+    detail: SERVER_STATIC_PREVIEW_BANNER,
+  }
+}
+
+const SERVER_BRICK_DESCRIPTIONS: Record<string, string> = {
+  awpatch: 'Cryptographic WSUS patch verification, rollout & atomic rollback',
+  awrecover: 'Labelled all-or-nothing snapshots & restore verification',
+  awwall: 'Fail-closed ingress/egress firewall guardrails',
+  awtunnel: 'Zero-port-forward authenticated public HTTPS tunnel',
+  awport: 'Leased AitherMesh port forwarding',
+  awrouter: 'Fleet model routing & failover',
+  awnode: 'Local sovereign inference node management',
+  awgov: 'Tool-call & autonomous agent governance',
+  awpermit: 'Scoped capability & spend-cap permits',
+  awtoll: 'Context & token metering',
+  awbac: 'Fail-closed RBAC / FGA access explanations',
+  awiam: 'Org identity & credential policy plumbing',
+  awsettings: 'Workstation Group Policy (GPO) config sync',
+  awnboard: '1-Code Workstation Domain Join onboarding gate',
+  awscope: 'Work / Home data scope consent enforcement',
+  awdesk: 'Human-in-the-loop Decision Cards for prod gates',
+  awdecide: 'Approval-gated escalation & policy sign-off',
+  awseal: 'Ed25519 cryptographic signatures & integrity seals',
+  awdit: 'Tamper-evident hash-chained audit trail',
+  awlert: 'Ed25519 + AES-256-GCM encrypted ops alerts',
+  awstorage: 'Cross-node S3 / drive indexing & sync',
+  awclassify: 'Document sensitivity & PII classification',
+  awmail: 'Sovereign SMTP & agent transactional email',
+  awflow: 'Deterministic multi-step business workflow engine',
+  awrun: 'Priority job & deployment execution queue',
+  awrise: 'Scheduled wake/cron automation & backup drills',
+  awshare: 'Verified encrypted artifact sharing',
+  awpack: 'Signed .awpack supply-chain workstation feeds',
+  awdk: 'Sovereign agent SDK & tool harness',
+  awbrain: 'Permission-aware company knowledge graph',
+  awm: 'Structured agent memory persistence',
+  awresearch: 'Deep multi-source local research synthesis',
+  awrelay: 'Cross-app event & webhook relay',
+  awdiscourse: 'Native Discourse community bridge',
+  awtax: 'Local-first TaxDesk ledger & CPA pack engine',
+}
+
+export const FEATURED_SERVER_BRICKS: readonly string[] = [
+  'awpatch',
+  'awrecover',
+  'awwall',
+  'awtunnel',
+  'awrouter',
+  'awgov',
+  'awbac',
+  'awiam',
+  'awsettings',
+  'awseal',
+  'awdit',
+  'awlert',
+  'awstorage',
+  'awmail',
+  'awflow',
+  'awrun',
+  'awrise',
+]
+
+export function getServerStaticBricks(catalogOverride?: ServerCatalogResponse): ServerBricksResponse {
+  const catalog = catalogOverride || getServerManagerStaticCatalog()
+  const byName = new Map<string, { roles: Set<string>; solutions: Set<string> }>()
+  for (const role of catalog.core_roles) {
+    for (const b of role.aw_bricks || []) {
+      const slot = byName.get(b) || { roles: new Set<string>(), solutions: new Set<string>() }
+      slot.roles.add(role.id)
+      byName.set(b, slot)
+    }
+  }
+  for (const sol of catalog.solutions) {
+    for (const b of sol.aw_bricks || []) {
+      const slot = byName.get(b) || { roles: new Set<string>(), solutions: new Set<string>() }
+      slot.solutions.add(sol.id)
+      byName.set(b, slot)
+    }
+  }
+  const featuredRank = new Map(FEATURED_SERVER_BRICKS.map((name, idx) => [name, idx]))
+  const bricks: ServerBrickStatusEntry[] = [...byName.entries()]
+    .sort(([a], [b]) => {
+      const ra = featuredRank.has(a) ? featuredRank.get(a)! : 999
+      const rb = featuredRank.has(b) ? featuredRank.get(b)! : 999
+      if (ra !== rb) return ra - rb
+      return a.localeCompare(b)
+    })
+    .map(([name, ref]) => ({
+      name,
+      id: name,
+      installed: false,
+      available: false,
+      path: null,
+      binary_path: null,
+      roles: [...ref.roles],
+      solutions: [...ref.solutions],
+      description: SERVER_BRICK_DESCRIPTIONS[name] || `Portable ${name} sovereign substrate brick`,
+    }))
+  return {
+    ok: true,
+    mode: 'static_preview',
+    bricks,
+    total: bricks.length,
+    installed_count: 0,
+    missing_count: bricks.length,
+  }
+}
+
+export function normalizeServerBricksResponse(
+  raw?: ServerBricksResponse | null,
+  catalogOverride?: ServerCatalogResponse,
+): { entries: ServerBrickStatusEntry[]; isLive: boolean } {
+  const staticFallback = getServerStaticBricks(catalogOverride)
+  const staticList = Array.isArray(staticFallback.bricks) ? staticFallback.bricks : []
+  const staticMap = new Map(staticList.map((b) => [b.name, b]))
+  if (!raw || raw.mode === 'static_preview') {
+    return { entries: staticList, isLive: false }
+  }
+  const rawList: ServerBrickStatusEntry[] = []
+  if (Array.isArray(raw.bricks)) {
+    for (const item of raw.bricks) {
+      const name = String(item.name || item.id || '').trim()
+      if (!name) continue
+      const base = staticMap.get(name)
+      const binPath = item.binary || item.binary_path || item.path || null
+      rawList.push({
+        name,
+        id: name,
+        installed: Boolean(item.installed ?? item.available ?? binPath),
+        available: Boolean(item.available ?? item.installed ?? binPath),
+        binary: binPath,
+        path: binPath,
+        binary_path: binPath,
+        category: item.category,
+        roles: Array.isArray(item.roles) && item.roles.length > 0 ? item.roles : base?.roles || [],
+        solutions:
+          Array.isArray(item.solutions) && item.solutions.length > 0
+            ? item.solutions
+            : base?.solutions || [],
+        description: item.description || base?.description || SERVER_BRICK_DESCRIPTIONS[name] || '',
+      })
+    }
+  } else if (raw.bricks && typeof raw.bricks === 'object') {
+    for (const [k, item] of Object.entries(raw.bricks)) {
+      const name = String(item?.name || item?.id || k).trim()
+      if (!name) continue
+      const base = staticMap.get(name)
+      const binPath = item?.binary || item?.binary_path || item?.path || null
+      rawList.push({
+        name,
+        id: name,
+        installed: Boolean(item?.installed ?? item?.available ?? binPath),
+        available: Boolean(item?.available ?? item?.installed ?? binPath),
+        binary: binPath,
+        path: binPath,
+        binary_path: binPath,
+        category: item?.category,
+        roles: Array.isArray(item?.roles) && item.roles.length > 0 ? item.roles : base?.roles || [],
+        solutions:
+          Array.isArray(item?.solutions) && item.solutions.length > 0
+            ? item.solutions
+            : base?.solutions || [],
+        description: item?.description || base?.description || SERVER_BRICK_DESCRIPTIONS[name] || '',
+      })
+    }
+  } else if (Array.isArray(raw.items)) {
+    for (const item of raw.items) {
+      const name = String(item.name || item.id || '').trim()
+      if (!name) continue
+      const base = staticMap.get(name)
+      const binPath = item.binary || item.binary_path || item.path || null
+      rawList.push({
+        name,
+        id: name,
+        installed: Boolean(item.installed ?? item.available ?? binPath),
+        available: Boolean(item.available ?? item.installed ?? binPath),
+        binary: binPath,
+        path: binPath,
+        binary_path: binPath,
+        category: item.category,
+        roles: Array.isArray(item.roles) && item.roles.length > 0 ? item.roles : base?.roles || [],
+        solutions:
+          Array.isArray(item.solutions) && item.solutions.length > 0
+            ? item.solutions
+            : base?.solutions || [],
+        description: item.description || base?.description || SERVER_BRICK_DESCRIPTIONS[name] || '',
+      })
+    }
+  }
+  if (rawList.length === 0) {
+    return { entries: staticList, isLive: false }
+  }
+  const featuredRank = new Map(FEATURED_SERVER_BRICKS.map((name, idx) => [name, idx]))
+  rawList.sort((a, b) => {
+    const ra = featuredRank.has(a.name) ? featuredRank.get(a.name)! : 999
+    const rb = featuredRank.has(b.name) ? featuredRank.get(b.name)! : 999
+    if (ra !== rb) return ra - rb
+    return a.name.localeCompare(b.name)
+  })
+  return { entries: rawList, isLive: true }
 }
 
 export function buildSplitHorizonCaddyfilePreview(opts: {
@@ -1597,6 +1848,7 @@ export function buildServerStaticExposureEntries(
   const internalDom = catalog.internal_domain || `${catalog.org}.internal`
   const publicDom = catalog.public_domain || ''
   const authMode: ServerExposureMode = overrides['zeroauthy-dc'] || 'private'
+  const patchMode: ServerExposureMode = overrides['patch-awpatch'] || 'private'
   const entries: ServerExposureEntry[] = [
     {
       item_id: 'zeroauthy-dc',
@@ -1611,6 +1863,22 @@ export function buildServerStaticExposureEntries(
         authMode === 'private'
           ? 'Org Internal CA (tls internal)'
           : authMode === 'public-acme'
+            ? "ACME Let's Encrypt"
+            : 'AitherTunnel Edge TLS',
+    },
+    {
+      item_id: 'patch-awpatch',
+      name: 'Patch Server (awpatch)',
+      subdomain: 'patches',
+      port: 8240,
+      scheme: 'http',
+      mode: patchMode,
+      internal_url: `https://patches.${internalDom}`,
+      public_url: patchMode === 'private' ? null : `https://patches.${publicDom || `${catalog.org}.example.com`}`,
+      tls_label:
+        patchMode === 'private'
+          ? 'Org Internal CA (tls internal)'
+          : patchMode === 'public-acme'
             ? "ACME Let's Encrypt"
             : 'AitherTunnel Edge TLS',
     },
@@ -1740,7 +2008,7 @@ export function computeServerPlanPreview(
     total_disk_gb += r.disk_gb
     if (typeof r.port === 'number') portSet.add(r.port)
     for (const b of r.aw_bricks) brickSet.add(b)
-    if (r.id === 'zeroauthy-dc' && r.subdomain && typeof r.port === 'number') {
+    if ((r.id === 'zeroauthy-dc' || r.id === 'patch-awpatch') && r.subdomain && typeof r.port === 'number') {
       const mode = exposureOverrides[r.id] || 'private'
       const fqdn = `${r.subdomain}.${internalDom}`
       subdomains.push({

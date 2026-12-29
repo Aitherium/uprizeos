@@ -470,7 +470,7 @@ export function UprizeOnboardingModal({
                   >
                     <span className="font-mono text-[10px] text-emerald-300">00 · UPRIZEOS SERVER MANAGER (ROLES · SOLUTIONS · BLUEPRINTS)</span>
                     <span className="text-xs font-semibold text-white">Unified Server Manager, 1-Code Workstation Join &amp; Split-Horizon Caddy Ingress</span>
-                    <span className="text-[11px] text-slate-300">Add 8 Core Roles, 11 Business Solutions, or 4 1-Click Blueprints with mandatory live Dry-Run Plan previews ($0/seat Free Core).</span>
+                    <span className="text-[11px] text-slate-300">Add 9 Core Roles (incl. awpatch WSUS), 11 Business Solutions, or 4 1-Click Blueprints with mandatory live Dry-Run Plan previews ($0/seat Free Core).</span>
                   </button>
                 )}
                 <button

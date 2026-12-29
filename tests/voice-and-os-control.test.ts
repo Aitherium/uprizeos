@@ -33,6 +33,30 @@ test('parseShellCommand deterministically routes OS control, Action Bar, context
     params: { enabled: true },
     label: 'Calm Mode ON',
   })
+  assert.deepEqual(parseShellCommand('set calm mode on'), {
+    kind: 'os_control',
+    controlId: 'power.calm.set',
+    params: { enabled: true },
+    label: 'Calm Mode ON',
+  })
+  assert.deepEqual(parseShellCommand('set calm mode off'), {
+    kind: 'os_control',
+    controlId: 'power.calm.set',
+    params: { enabled: false },
+    label: 'Calm Mode OFF',
+  })
+  assert.deepEqual(parseShellCommand('set dnd on'), {
+    kind: 'os_control',
+    controlId: 'power.dnd.set',
+    params: { enabled: true },
+    label: 'DND ON',
+  })
+  assert.deepEqual(parseShellCommand('set night light on'), {
+    kind: 'os_control',
+    controlId: 'display.nightlight.set',
+    params: { enabled: true },
+    label: 'Night Light',
+  })
   assert.deepEqual(parseShellCommand('switch to fairies'), { kind: 'os_tier', tier: 'fairies' })
   assert.deepEqual(parseShellCommand('switch lane to enterprise'), {
     kind: 'action_bar',

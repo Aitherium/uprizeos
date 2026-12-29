@@ -303,4 +303,21 @@ test('R3/R2-5 remediation: claudev2 block, 3-bucket EMA transitivity & reason, a
   const noNameA2ui = String(noActionNameRes.json.a2uiSource || '')
   assert.equal(noNameA2ui.includes('xoxb-1234567890-action-leak'), false)
   assert.equal(noNameA2ui.includes('AKIAIOSFODNN7EXAMPLE'), false)
+
+  // Revenue/forecast prompts infer finance verb without false-matching non-finance words like "array"
+  const revRes = await handleGenerateUiPayload({
+    body: { prompt: 'build an interactive Q4 revenue forecast' },
+    headers: new Headers({ 'x-forwarded-for': '10.0.0.23' }),
+    env: {},
+  })
+  assert.equal(revRes.status, 200)
+  assert.equal(revRes.json.verb, 'finance')
+
+  const arrWordRes = await handleGenerateUiPayload({
+    body: { prompt: 'build an interactive array visualizer' },
+    headers: new Headers({ 'x-forwarded-for': '10.0.0.24' }),
+    env: {},
+  })
+  assert.equal(arrWordRes.status, 200)
+  assert.equal(arrWordRes.json.verb, 'create')
 })

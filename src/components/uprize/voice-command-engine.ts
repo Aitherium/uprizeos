@@ -368,7 +368,7 @@ export function parseShellCommand(raw: string): ShellIntent {
   if (/^(?:brightness\s+down|dim(?:\s+screen)?|decrease\s+brightness)$/.test(lower)) {
     return { kind: 'os_control', controlId: 'display.brightness.step', params: { delta: -10 }, label: 'Brightness Down' }
   }
-  const nightMatch = lower.match(/^(?:turn\s+)?night\s*light\s+(on|off)$|^toggle\s+night\s*light$/)
+  const nightMatch = lower.match(/^(?:(?:turn|set)\s+)?night\s*light\s+(on|off)$|^toggle\s+night\s*light$/)
   if (nightMatch) {
     return {
       kind: 'os_control',
@@ -393,12 +393,12 @@ export function parseShellCommand(raw: string): ShellIntent {
   if (/^(?:disable|turn\s+off)\s+reduce\s*motion$/.test(lower)) {
     return { kind: 'os_control', controlId: 'ui.reduce_motion.set', params: { enabled: false }, label: 'Reduce Motion OFF' }
   }
-  const calmMatch = lower.match(/^(?:turn\s+)?calm\s+mode\s+(on|off)$|^(enable|disable)\s+calm(?:\s+mode)?$/)
+  const calmMatch = lower.match(/^(?:(?:turn|set)\s+)?calm\s+mode\s+(on|off)$|^(enable|disable)\s+calm(?:\s+mode)?$/)
   if (calmMatch) {
     const enabled = calmMatch[1] ? calmMatch[1] === 'on' : calmMatch[2] === 'enable'
     return { kind: 'os_control', controlId: 'power.calm.set', params: { enabled }, label: `Calm Mode ${enabled ? 'ON' : 'OFF'}` }
   }
-  const dndMatch = lower.match(/^(?:do\s+not\s+disturb|dnd)\s+(on|off)$|^(enable|disable)\s+(?:do\s+not\s+disturb|dnd)$/)
+  const dndMatch = lower.match(/^(?:(?:turn|set)\s+)?(?:do\s+not\s+disturb|dnd)\s+(on|off)$|^(enable|disable)\s+(?:do\s+not\s+disturb|dnd)$/)
   if (dndMatch) {
     const enabled = dndMatch[1] ? dndMatch[1] === 'on' : dndMatch[2] === 'enable'
     return { kind: 'os_control', controlId: 'power.dnd.set', params: { enabled }, label: `DND ${enabled ? 'ON' : 'OFF'}` }

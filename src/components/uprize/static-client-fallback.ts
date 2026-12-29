@@ -98,7 +98,7 @@ export function isStaticOnlyHost(): boolean {
 function inferVerb(prompt: string, explicit?: string): string {
   if (explicit && VERB_ACCENT[explicit]) return explicit
   const p = prompt.toLowerCase()
-  if (/(budget|finance|money|runway|expense|tax|salary|invest|savings|loan|mortgage)/.test(p)) return 'finance'
+  if (/(budget|finance|money|runway|expense|tax|salary|invest|savings|loan|mortgage|quota|pipeline|revenue|forecast|margin|profit|\barr\b|\bmrr\b)/.test(p)) return 'finance'
   if (/(buy|shop|compare|price|deal|laptop|monitor|headphones|gear|cart|wishlist)/.test(p)) return 'shop'
   if (/(news|headline|briefing|world|alert|breaking|osint)/.test(p)) return 'news'
   if (/(watch|video|stream|movie|show|youtube|twitch|anime)/.test(p)) return 'watch'

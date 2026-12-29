@@ -1655,7 +1655,7 @@ export function ServerManagerWindow({
       )}
 
       {/* ── 5 Clean Windows-Server-Style Navigation Tabs ── */}
-      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-white/[0.08] bg-[#070B14] px-3 py-1.5 font-mono text-[11px]">
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-white/[0.08] bg-[#070B14] px-3 py-1.5 font-mono text-[11px]">
         {tabs.map((t) => {
           const Icon = t.icon
           const active = tab === t.id
@@ -1689,7 +1689,7 @@ export function ServerManagerWindow({
             className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1.5 text-[10.5px] font-semibold text-sky-200 transition hover:bg-sky-500/22"
           >
             <Layers className="h-3.5 w-3.5" />
-            <span>Open OccupySaaS Workspace →</span>
+            <span>Suite Apps →</span>
           </button>
         )}
       </div>

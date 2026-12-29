@@ -14,7 +14,15 @@
 
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from 'lucide-react'
 
-export type ActionBarLane = 'ring' | 'window' | 'agents' | 'rolodex' | 'copilot'
+export type ActionBarLane =
+  | 'ring'
+  | 'window'
+  | 'agents'
+  | 'enterprise'
+  | 'xr'
+  | 'context'
+  | 'rolodex'
+  | 'copilot'
 
 export const ACTION_BAR_LANES: readonly {
   id: ActionBarLane
@@ -24,6 +32,9 @@ export const ACTION_BAR_LANES: readonly {
   { id: 'ring', label: 'RING', accent: '#10B981' },
   { id: 'window', label: 'WINDOW', accent: '#00E5FF' },
   { id: 'agents', label: 'AGENTS', accent: '#A78BFA' },
+  { id: 'enterprise', label: 'ENTERPRISE', accent: '#10B981' },
+  { id: 'xr', label: 'XR', accent: '#00E5FF' },
+  { id: 'context', label: 'CONTEXT', accent: '#22D3EE' },
   { id: 'rolodex', label: 'ROLODEX', accent: '#FACC15' },
   { id: 'copilot', label: 'COPILOT', accent: '#38BDF8' },
 ]
@@ -47,6 +58,21 @@ export interface TaskbarWindowChip {
   kind?: 'os' | 'ai'
 }
 
+export interface AdaptiveActionBarContextBadge {
+  windowLabel: string
+  privacyLabel: string
+  sensitive: boolean
+  frozen: boolean
+  stepsCount: number
+  onSelectContextLane: () => void
+}
+
+export interface AdaptiveActionBarQuotaBadge {
+  label: string
+  title: string
+  onOpenBackends: () => void
+}
+
 export interface AdaptiveActionBarProps {
   brandGlyph: string
   lane: ActionBarLane
@@ -57,6 +83,8 @@ export interface AdaptiveActionBarProps {
   accentHex: string
   slots: readonly AdaptiveSlot[]
   openWindows: readonly TaskbarWindowChip[]
+  contextBadge?: AdaptiveActionBarContextBadge
+  quotaBadge?: AdaptiveActionBarQuotaBadge
   onOpenRadial: () => void
   onFocusWindow: (appId: string) => void
   onCloseWindow: (appId: string) => void
@@ -75,6 +103,8 @@ export function AdaptiveActionBar({
   accentHex,
   slots,
   openWindows,
+  contextBadge,
+  quotaBadge,
   onOpenRadial,
   onFocusWindow,
   onCloseWindow,
@@ -251,6 +281,43 @@ export function AdaptiveActionBar({
           </button>
         ))}
       </div>
+
+      {/* Compact Bounded Context & Quota Telemetry Pills (1080p/1280p safe) */}
+      {(contextBadge || quotaBadge) && (
+        <div className="hidden shrink-0 items-center gap-1 border-l border-white/[0.08] pl-1.5 xl:flex">
+          {contextBadge && (
+            <button
+              type="button"
+              data-uprize-context-pill="true"
+              onClick={contextBadge.onSelectContextLane}
+              title={`Bounded Context (${contextBadge.privacyLabel}) · ${contextBadge.stepsCount}/6 steps${contextBadge.frozen ? ' · PINNED' : ''}`}
+              className={`flex h-9 max-w-[132px] flex-col justify-center rounded-xl border px-2 text-left font-mono transition ${
+                contextBadge.sensitive
+                  ? 'border-amber-400/45 bg-amber-500/12 text-amber-200'
+                  : contextBadge.frozen
+                    ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+                    : 'border-white/[0.09] bg-black/50 text-slate-300 hover:border-cyan-400/40'
+              }`}
+            >
+              <span className="truncate text-[9px] font-bold uppercase tracking-wider">
+                {contextBadge.frozen ? '📌 PIN' : contextBadge.sensitive ? '🛡 REDACT' : '◎ CTX'} · {contextBadge.stepsCount}/6
+              </span>
+              <span className="truncate text-[9.5px] text-slate-400">{contextBadge.windowLabel}</span>
+            </button>
+          )}
+          {quotaBadge && (
+            <button
+              type="button"
+              data-uprize-quota-pill="true"
+              onClick={quotaBadge.onOpenBackends}
+              title={quotaBadge.title}
+              className="flex h-9 items-center rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-2 font-mono text-[10px] font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
+            >
+              {quotaBadge.label}
+            </button>
+          )}
+        </div>
+      )}
     </footer>
   )
 }

@@ -23,6 +23,20 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { isLoopbackHostname } from '@/lib/local-node-optin'
+import {
+  getUnifiedQuotaSnapshot,
+  recordSwarmTelemetry,
+  type UnifiedQuotaSnapshot,
+} from '@/lib/quota-telemetry'
+import {
+  collectEdgeTelemetry,
+  runEdgeTriage,
+  type EdgeTriageRequest,
+  type EdgeTriageResult,
+  type SwarmEngineTarget,
+  type TelemetrySummaryResponse,
+} from '@/lib/edge-triage'
+import type { AitherContextEnvelopeV1 } from '@/lib/context-envelope'
 
 export interface PlatformResult<T> {
   ok: boolean
@@ -243,9 +257,14 @@ export const DEAL_STAGES: readonly { id: string; label: string; color: string }[
 export const LOCAL_HOST_REQUIRED =
   'Requires the local desktop host (open UprizeOS from your AitherOS desktop on 127.0.0.1)'
 
-/** True when the page is served by the sovereign local desktop host (same-origin loopback). */
+/** True when the page is served by the sovereign local desktop host (`:47940` or native WebKitGTK host). */
 export function isPlatformBridgeAvailable(): boolean {
-  return typeof window !== 'undefined' && isLoopbackHostname()
+  if (typeof window === 'undefined') return false
+  if (typeof (window as { uprizeNative?: { invoke?: unknown } }).uprizeNative?.invoke === 'function') {
+    return true
+  }
+  const port = String(window.location?.port || '')
+  return isLoopbackHostname() && port === '47940'
 }
 
 export async function platformFetch<T = Record<string, unknown>>(
@@ -1716,3 +1735,124 @@ export const removeWorkOsRadarBlocklistEntry = (payload: {
       timeoutMs: 8000,
     },
   )
+
+// ── F8.1–F8.3: Quotas, Cloudflare Edge Workers & Microagent Swarms ──
+
+export async function getQuotaUsage(): Promise<UnifiedQuotaSnapshot> {
+  const local = getUnifiedQuotaSnapshot()
+  if (isPlatformBridgeAvailable()) {
+    const r = await platformFetch<BackendsSnapshot>('/api/backends', { timeoutMs: 3000 })
+    if (r.ok && r.data?.usage_summary?.totals) {
+      const t = r.data.usage_summary.totals
+      return {
+        ...local,
+        ok: true,
+        source: 'fusion',
+        sovereign_only: Boolean(r.data.local_only_enforced) || (t.cost_usd ?? 0) === 0,
+        sovereign_pct: t.sovereign_pct ?? local.sovereign_pct,
+        local: {
+          ...local.local,
+          requests: Math.max(local.local.requests, t.requests ?? 0),
+          tokens_est: Math.max(local.local.tokens_est, t.tokens_est ?? 0),
+          avg_ms: t.avg_ms || local.local.avg_ms,
+        },
+        cloud: {
+          ...local.cloud,
+          used_usd: Math.max(local.cloud.used_usd, t.cost_usd ?? 0),
+        },
+        swarms: {
+          ...local.swarms,
+          microswarm_runs: Math.max(local.swarms.microswarm_runs, t.microswarm_runs ?? 0),
+          worker_offloads: Math.max(local.swarms.worker_offloads, t.worker_offloads ?? 0),
+        },
+        updated_at: r.data.usage_summary.updated_at || new Date().toISOString(),
+      }
+    }
+  }
+  return local
+}
+
+export async function checkQuotaBudget(estimatedUsd = 0): Promise<{
+  allowed: boolean
+  snapshot: UnifiedQuotaSnapshot
+  reason?: string
+}> {
+  const snapshot = await getQuotaUsage()
+  if (snapshot.local.rate_remaining <= 0) {
+    return { allowed: false, snapshot, reason: 'Local rate window exhausted' }
+  }
+  if (
+    estimatedUsd > 0 &&
+    snapshot.cloud.limit_usd !== null &&
+    snapshot.cloud.used_usd + estimatedUsd > snapshot.cloud.limit_usd
+  ) {
+    return { allowed: false, snapshot, reason: 'Cloud USD quota limit reached' }
+  }
+  return { allowed: true, snapshot }
+}
+
+function isStaticExportBuild(): boolean {
+  if (process.env.NEXT_PUBLIC_IS_STATIC_EXPORT === 'true') return true
+  if (typeof window === 'undefined') return false
+  const h = window.location.hostname.toLowerCase()
+  return (
+    h === 'aitherium.com' ||
+    h === 'www.aitherium.com' ||
+    h === 'uprize.aitherium.com' ||
+    h.endsWith('.github.io') ||
+    window.location.protocol === 'file:'
+  )
+}
+
+export async function getEdgeWorkerTelemetry(): Promise<TelemetrySummaryResponse> {
+  if (!isStaticExportBuild()) {
+    try {
+      const res = await fetch('/api/uprize/telemetry', {
+        method: 'GET',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(4000),
+      })
+      const ctype = res.headers.get('content-type') || ''
+      if (res.ok && ctype.includes('application/json')) {
+        return (await res.json()) as TelemetrySummaryResponse
+      }
+    } catch {
+      /* fall back to direct CORS-safe probe */
+    }
+  }
+  return collectEdgeTelemetry()
+}
+
+export async function dispatchSwarmTriage(payload: {
+  target: SwarmEngineTarget
+  items: EdgeTriageRequest['items']
+  prompt?: string
+  contextEnvelope?: AitherContextEnvelopeV1
+}): Promise<EdgeTriageResult> {
+  if (!isStaticExportBuild()) {
+    try {
+      const res = await fetch('/api/uprize/triage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8500),
+      })
+      const ctype = res.headers.get('content-type') || ''
+      if (ctype.includes('application/json')) {
+        const doc = (await res.json()) as EdgeTriageResult
+        if (doc.ok) {
+          recordSwarmTelemetry({
+            kind: payload.target === 'swarm100k' || payload.target === 'swarm10k' ? 'edge_worker' : 'microswarm',
+            receiptSha256: doc.batch_merkle_sha256 || doc.wasm_sha256,
+            cfColo: doc.cf_colo,
+          })
+        }
+        return doc
+      }
+    } catch {
+      /* fall through to direct CORS-capable worker or clean error */
+    }
+  }
+  return runEdgeTriage(payload)
+}

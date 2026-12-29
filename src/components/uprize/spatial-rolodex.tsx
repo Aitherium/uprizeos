@@ -448,14 +448,14 @@ export function SpatialRolodex({
                           }`}
                         />
                       </button>
-                      {(item.id.startsWith('custom-') || item.id.startsWith('pin_')) && (
+                      {(item.id.startsWith('pin_') || item.id.startsWith('custom-')) && (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation()
                             onRemoveItem(item.id)
                           }}
-                          title="Delete custom card"
+                          title="Delete pinned card"
                           className="rounded-lg p-1.5 text-slate-500 hover:bg-white/[0.06] hover:text-rose-400"
                         >
                           <Trash2 className="h-3.5 w-3.5" />

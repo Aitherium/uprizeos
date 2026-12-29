@@ -13,7 +13,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Activity, Bot, Briefcase, Building2, ChevronRight, RefreshCw, Send, Sparkles, X } from 'lucide-react'
 import { stripVendorCopy } from './uprize-basics'
 import { isStaticOnlyHost } from './static-client-fallback'
-import { delegateA2aTask, formatMoney, isPlatformBridgeAvailable, platformFetch } from './platform-bridge'
+import {
+  delegateA2aTask,
+  dispatchSwarmTriage,
+  formatMoney,
+  getEdgeWorkerTelemetry,
+  getQuotaUsage,
+  isPlatformBridgeAvailable,
+  platformFetch,
+} from './platform-bridge'
+import type { AitherContextEnvelopeV1 } from '@/lib/context-envelope'
+import type { EdgeTriageResult, SwarmEngineTarget, TelemetrySummaryResponse } from '@/lib/edge-triage'
+import type { UnifiedQuotaSnapshot } from '@/lib/quota-telemetry'
 import {
   dispatchComputerUse,
   getSavedComputerUseTarget,
@@ -53,10 +64,12 @@ export interface AgentWorkSummary {
 export interface AgentWorkBeadspaceProps {
   agentFilter: string | null
   accentHex: string
+  contextEnvelope?: AitherContextEnvelopeV1
   onAgentFilterChange: (agent: string | null) => void
   onSummary?: (summary: AgentWorkSummary) => void
   onAskAgent?: (agent: string, prompt: string) => void
   onOpenSalesCompel?: (dealId?: string) => void
+  onSwarmReceipt?: (receipt: EdgeTriageResult) => void
 }
 
 const POLL_MS = 12_000
@@ -85,6 +98,14 @@ const ROLE_COLORS: Record<string, string> = {
 
 const A2A_SPECIALISTS = ['atlas', 'demi', 'lyra', 'iris', 'salescompel-agent'] as const
 
+const SWARM_ENGINES: readonly { id: SwarmEngineTarget; label: string; hint: string }[] = [
+  { id: 'swarm100k', label: 'Swarm100K (CF WASM)', hint: 'Cloudflare Workers WASM batch triage' },
+  { id: 'swarm10k', label: 'Swarm10K (13.5KB WASM)', hint: 'Zero-libc isolated WASM microagents' },
+  { id: 'microsec', label: 'awzeal-microsec (:8240)', hint: 'Local microsecond security/triage swarm' },
+  { id: 'awdive_swarm', label: 'awdive /swarm', hint: 'Local computer-use microagent swarm (:9452)' },
+  { id: 'fusion', label: 'Fusion (:8150)', hint: 'AitherOS Fusion multi-tier swarm' },
+]
+
 export function cleanAgentRole(raw: string): string {
   return stripVendorCopy(raw || 'agent').toLowerCase().trim() || 'agent'
 }
@@ -99,10 +120,12 @@ function statusColor(status: string): string {
 export function AgentWorkBeadspace({
   agentFilter,
   accentHex,
+  contextEnvelope,
   onAgentFilterChange,
   onSummary,
   onAskAgent,
   onOpenSalesCompel,
+  onSwarmReceipt,
 }: AgentWorkBeadspaceProps) {
   const [nodes, setNodes] = useState<RawWorkNode[]>([])
   const [edges, setEdges] = useState<Array<{ from: string; to: string; kind: string }>>([])
@@ -120,7 +143,60 @@ export function AgentWorkBeadspace({
   const [a2aBusy, setA2aBusy] = useState(false)
   const [a2aNote, setA2aNote] = useState('')
   const [cuTarget, setCuTarget] = useState<ComputerUseTarget>(() => getSavedComputerUseTarget())
+  const [swarmEngine, setSwarmEngine] = useState<SwarmEngineTarget>('swarm100k')
+  const [edgeTelemetry, setEdgeTelemetry] = useState<TelemetrySummaryResponse | null>(null)
+  const [quotaSnap, setQuotaSnap] = useState<UnifiedQuotaSnapshot | null>(null)
+  const [lastReceipt, setLastReceipt] = useState<EdgeTriageResult | null>(null)
+  const [swarmBusy, setSwarmBusy] = useState(false)
   const bridge = isPlatformBridgeAvailable()
+
+  const refreshEdgeAndQuota = useCallback(async () => {
+    const [tel, q] = await Promise.all([getEdgeWorkerTelemetry(), getQuotaUsage()])
+    setEdgeTelemetry(tel)
+    setQuotaSnap(q)
+  }, [])
+
+  const runMicroswarmTriage = async () => {
+    const goal = a2aPrompt.trim() || `Triage enterprise posture & workspace ${contextEnvelope?.workspace_id || 2}`
+    setSwarmBusy(true)
+    setA2aNote('')
+    const items = [
+      { agent_id: 'micro_sec_1', prev_mem: contextEnvelope?.active_verb || 'audit', payload: goal },
+      { agent_id: 'micro_obs_2', prev_mem: 'telemetry', payload: `Verify ${swarmEngine} health & latency` },
+    ]
+    const res = await dispatchSwarmTriage({
+      target: swarmEngine,
+      items,
+      prompt: goal,
+      contextEnvelope,
+    })
+    setSwarmBusy(false)
+    setLastReceipt(res)
+    void refreshEdgeAndQuota()
+    if (res.ok) {
+      const swarmNodes: RawWorkNode[] = res.results.map((item, idx) => ({
+        id: `${res.run_id}_${idx}`,
+        title: `${item.agent_id}: ${item.verdict}${item.detail ? ` — ${item.detail}` : ''}`,
+        cluster: swarmEngine === 'microsec' || swarmEngine === 'awdive_swarm' ? 'verifier' : 'monitor',
+        status: 'in_progress',
+        source: swarmEngine,
+        stage: res.cf_colo ? `cf:${res.cf_colo}` : swarmEngine,
+      }))
+      setNodes((prev) => [...prev, ...swarmNodes])
+      if (nodes[0]) {
+        setEdges((prev) => [
+          ...prev,
+          ...swarmNodes.map((sn) => ({ from: nodes[0].id, to: sn.id, kind: 'delegates' })),
+        ])
+      }
+      onSwarmReceipt?.(res)
+      setA2aNote(
+        `${swarmEngine} triage complete (${res.results.length} microagents${res.cf_colo ? ` · PoP ${res.cf_colo}` : ''}) ✓`,
+      )
+    } else {
+      setA2aNote(`${swarmEngine}: ${res.error || 'offline'}`)
+    }
+  }
 
   const switchCuTarget = (next: ComputerUseTarget) => {
     setCuTarget(next)
@@ -157,7 +233,7 @@ export function AgentWorkBeadspace({
     const p = a2aPrompt.trim() || `Inspect active ${a2aAgent} workflow`
     setA2aBusy(true)
     setA2aNote('')
-    const r = await dispatchComputerUse(cuTarget, p)
+    const r = await dispatchComputerUse(cuTarget, p, { context_envelope: contextEnvelope })
     setA2aBusy(false)
     setA2aNote(
       r.ok
@@ -244,9 +320,10 @@ export function AgentWorkBeadspace({
 
   useEffect(() => {
     void refresh()
+    void refreshEdgeAndQuota()
     const timer = window.setInterval(() => void refresh(), POLL_MS)
     return () => window.clearInterval(timer)
-  }, [refresh])
+  }, [refresh, refreshEdgeAndQuota])
 
   const clusters = useMemo(
     () => Array.from(new Set(nodes.map((n) => cleanAgentRole(n.cluster)))).sort(),
@@ -444,6 +521,87 @@ export function AgentWorkBeadspace({
         {a2aNote && <span className="font-mono text-[10px] text-emerald-300">{a2aNote}</span>}
       </div>
 
+      {/* F8.1–F8.3 Microagent Swarms & Cloudflare Edge Workers Telemetry Strip */}
+      <div
+        data-uprize-microswarm-bar="true"
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#05080E]/92 px-4 py-1.5 font-mono text-[10px]"
+      >
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="mr-1 uppercase tracking-wider text-cyan-300">Swarm:</span>
+          {SWARM_ENGINES.map((eng) => (
+            <button
+              key={eng.id}
+              type="button"
+              title={eng.hint}
+              onClick={() => setSwarmEngine(eng.id)}
+              className={`rounded-full border px-2 py-0.5 transition ${
+                swarmEngine === eng.id
+                  ? 'border-cyan-400/60 bg-cyan-500/20 font-semibold text-cyan-100'
+                  : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+              }`}
+            >
+              {eng.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={swarmBusy}
+            onClick={() => void runMicroswarmTriage()}
+            className="ml-1 rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-0.5 font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-45"
+          >
+            {swarmBusy ? 'Triaging…' : 'Run Triage'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {edgeTelemetry?.edge_workers.map((w) => (
+            <span
+              key={w.id}
+              title={w.detail}
+              className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
+                w.online
+                  ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200'
+                  : 'border-white/10 bg-black/40 text-slate-400'
+              }`}
+            >
+              {w.online ? '●' : '○'} {w.label}
+              {w.cf_colo ? ` · ${w.cf_colo}` : ''}
+            </span>
+          ))}
+          {quotaSnap && (
+            <span
+              data-uprize-beadspace-quota="true"
+              className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[9.5px] text-emerald-200"
+            >
+              {quotaSnap.cloud.used_usd === 0 ? '$0 Sovereign' : `$${quotaSnap.cloud.used_usd.toFixed(2)}`} ·{' '}
+              {quotaSnap.swarms.microswarm_runs} runs · {quotaSnap.swarms.worker_offloads} offloads
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void refreshEdgeAndQuota()}
+            className="rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[9.5px] text-slate-300 hover:bg-white/10"
+          >
+            Edge &amp; Swarm
+          </button>
+        </div>
+
+        {lastReceipt && (
+          <div
+            data-uprize-swarm-receipt="true"
+            className={`w-full truncate rounded-lg border px-2.5 py-1 text-[9.5px] ${
+              lastReceipt.ok
+                ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
+                : 'border-amber-400/30 bg-amber-500/10 text-amber-200'
+            }`}
+          >
+            {lastReceipt.ok
+              ? `Receipt ${lastReceipt.run_id} (${lastReceipt.target})${lastReceipt.cf_colo ? ` · PoP ${lastReceipt.cf_colo}` : ''}${lastReceipt.wasm_sha256 ? ` · WASM ${lastReceipt.wasm_sha256.slice(0, 12)}` : ''}${lastReceipt.batch_merkle_sha256 ? ` · Merkle ${lastReceipt.batch_merkle_sha256.slice(0, 12)}` : ''}`
+              : `Triage ${lastReceipt.target}: ${lastReceipt.error || 'offline'}`}
+          </div>
+        )}
+      </div>
+
       {/* Main orbital SVG swarm canvas */}
       <div className="relative flex-1 overflow-hidden">
         <svg viewBox="0 0 960 540" className="h-full w-full select-none">
@@ -476,7 +634,11 @@ export function AgentWorkBeadspace({
 
           {/* Cluster hubs */}
           {[...layout.clusterPos.entries()].map(([name, pos]) => (
-            <g key={name} className="cursor-pointer" onClick={() => onAgentFilterChange(agentFilter === name ? null : name)}>
+            <g
+              key={name}
+              className="cursor-pointer"
+              onClick={() => onAgentFilterChange(agentFilter && cleanAgentRole(agentFilter) === name ? null : name)}
+            >
               <circle cx={pos.x} cy={pos.y} r="36" fill={`${pos.color}0D`} stroke={`${pos.color}38`} strokeDasharray="3 4" />
               <text
                 x={pos.x}

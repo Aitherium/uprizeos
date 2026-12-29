@@ -9,7 +9,7 @@
      RIGHT:  [👁 🎤 🔊]  [🤖 1/24 · 55% · 🛡]  [📶 ▤ ◈ 🧭]  🔔  [UP]
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Activity,
   Bell,
@@ -102,6 +102,9 @@ export interface WaybarTopBarProps {
   onAwdiveRun?: (goal: string, mode?: 'drive' | 'guide') => void
   onAwdiveTogglePrivacy?: () => void
   onAwdiveRefresh?: () => void
+  quotaLabel?: string
+  quotaTitle?: string
+  onOpenBackends?: () => void
 }
 
 const WORKSPACES: readonly { id: UprizeWorkspaceId; title: string }[] = [
@@ -158,6 +161,9 @@ export function WaybarTopBar({
   onAwdiveRun,
   onAwdiveTogglePrivacy,
   onAwdiveRefresh,
+  quotaLabel,
+  quotaTitle,
+  onOpenBackends,
 }: WaybarTopBarProps) {
   const [sysOpen, setSysOpen] = useState(false)
   const [modeOpen, setModeOpen] = useState(false)
@@ -165,6 +171,31 @@ export function WaybarTopBar({
   const [diveGoal, setDiveGoal] = useState('')
   const [diveHintMsg, setDiveHintMsg] = useState('')
   const localProbingEnabled = useLocalNodeOptIn()
+  const headerRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (!sysOpen && !modeOpen && !diveOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSysOpen(false)
+        setModeOpen(false)
+        setDiveOpen(false)
+      }
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setSysOpen(false)
+        setModeOpen(false)
+        setDiveOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [sysOpen, modeOpen, diveOpen])
 
   const closeAllMenus = () => {
     setSysOpen(false)
@@ -177,6 +208,7 @@ export function WaybarTopBar({
 
   return (
     <header
+      ref={headerRef}
       data-os-hit=""
       className="fixed inset-x-0 top-0 z-[50] flex h-[34px] items-center justify-between border-b border-white/[0.07] bg-[#05070C]/94 px-2 font-mono text-[11px] text-slate-200 backdrop-blur-xl"
     >
@@ -559,7 +591,7 @@ export function WaybarTopBar({
                   </span>
                 </div>
                 <span className="rounded border border-white/[0.10] bg-white/[0.04] px-1.5 py-0.5 text-[9px] text-slate-300">
-                  {awdiveStatus.online ? `:9452 · ${awdiveStatus.osBrand}` : 'STANDBY'}
+                  {awdiveStatus.online ? `:9452 · ${awdiveStatus.osBrand}` : 'OFFLINE'}
                 </span>
               </div>
 
@@ -663,8 +695,8 @@ export function WaybarTopBar({
                     </p>
                   )}
                   <div className="rounded-lg border border-white/[0.08] bg-black/55 px-2 py-1.5 font-mono text-[9.5px] text-emerald-300">
-                    Linux: systemctl --user start awdive.service
-                    <div className="mt-0.5 text-slate-400">macOS / Win / Web: run awdive daemon (:9452) or use Copilot</div>
+                    Linux: <span className="text-white">systemctl --user start awdive.service</span>
+                    <div className="mt-0.5 text-slate-400">macOS / Win / Web: run <span className="text-white">awdive serve</span> (:9452) or use Copilot</div>
                   </div>
                   {diveHintMsg && (
                     <div className="rounded-lg border border-sky-400/25 bg-sky-500/10 px-2 py-1 text-[9.5px] text-sky-200">
@@ -676,7 +708,7 @@ export function WaybarTopBar({
                       type="button"
                       onClick={() => {
                         enableLocalNodeProbing()
-                        setDiveHintMsg('Probing 127.0.0.1:9452… (remains Standby if awdive daemon is not running)')
+                        setDiveHintMsg('Probing 127.0.0.1:9452… (remains Offline if awdive daemon is not running)')
                         onAwdiveRefresh?.()
                       }}
                       className="flex-1 rounded-lg border border-white/[0.12] bg-white/[0.06] px-2 py-1 text-[10px] font-semibold text-white hover:bg-white/[0.12]"
@@ -776,6 +808,19 @@ export function WaybarTopBar({
           <span className="text-amber-200/75">{computePct}%</span>
           <ShieldCheck className="h-3 w-3 text-amber-300/90" />
         </button>
+
+        {/* Capsule 2c: Sovereign Usage & Quota Headroom */}
+        {quotaLabel && (
+          <button
+            type="button"
+            data-uprize-waybar-quota="true"
+            onClick={onOpenBackends}
+            title={quotaTitle || 'AI Usage & Quota Headroom'}
+            className="hidden h-[24px] items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 text-[10px] font-semibold text-emerald-200 transition hover:border-emerald-300/55 hover:bg-emerald-500/20 lg:flex"
+          >
+            <span>{quotaLabel}</span>
+          </button>
+        )}
 
         {/* Capsule 3: Network + Rolodex + Copilot + Radial (`[📶 ▤ ◈ 🧭]`) — hidden on narrow phones where bottom nav already exposes them */}
         <div className="hidden h-[24px] items-center gap-1 rounded-full border border-white/[0.10] bg-[#101521] px-2 text-slate-300 sm:flex">

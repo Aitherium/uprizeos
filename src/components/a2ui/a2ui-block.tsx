@@ -264,6 +264,7 @@ export interface McpUiProjectorProps {
   accentHex?: string
   autoProject?: boolean
   onActionResult?: (label: string, msg: ActionMessage | ErrorMessage) => void
+  onHotbarActions?: (actions: Array<{ key?: string; label?: string; actionName?: string }>) => void
 }
 
 /**
@@ -278,6 +279,7 @@ export function McpUiProjectorCard({
   accentHex = '#10B981',
   autoProject = false,
   onActionResult,
+  onHotbarActions,
 }: McpUiProjectorProps) {
   const [pack, setPack] = useState(initialPack)
   const [tool, setTool] = useState(initialTool)
@@ -314,7 +316,9 @@ export function McpUiProjectorCard({
       if (src) {
         setSource(src)
         setVia(String(data.via || 'a2ui-host'))
-        setHotbar(Array.isArray(data.hotbar_actions) ? data.hotbar_actions : [])
+        const nextHotbar = Array.isArray(data.hotbar_actions) ? data.hotbar_actions : []
+        setHotbar(nextHotbar)
+        onHotbarActions?.(nextHotbar)
       } else {
         const preview = buildClientMcpUiProjection(
           pName,
@@ -324,6 +328,7 @@ export function McpUiProjectorCard({
         setSource(preview.a2uiSource)
         setVia(preview.via)
         setHotbar(preview.hotbar_actions)
+        onHotbarActions?.(preview.hotbar_actions)
         if (!res.offline && data.error) {
           setError(`Host returned "${data.error}" — showing interactive client preview`)
         }
@@ -337,10 +342,44 @@ export function McpUiProjectorCard({
       setSource(preview.a2uiSource)
       setVia(preview.via)
       setHotbar(preview.hotbar_actions)
+      onHotbarActions?.(preview.hotbar_actions)
     } finally {
       setLoading(false)
     }
-  }, [pack, schema, tool])
+  }, [onHotbarActions, pack, schema, tool])
+
+  const triggerHotbarAction = useCallback(
+    (act: { key?: string; label?: string; actionName?: string }) => {
+      const actionName = String(act.actionName || act.label || 'mcp_action')
+      const label = String(act.label || act.actionName || 'Action')
+      const msg: ActionMessage = {
+        action: {
+          name: actionName,
+          surfaceId: `${pack}:${tool}`,
+          sourceComponentId: act.key || 'hotbar',
+          timestamp: new Date().toISOString(),
+          context: { pack, tool, key: act.key || 'F1' },
+        },
+      }
+      setLastEvent(`Dispatched: ${label} (${actionName})`)
+      onActionResult?.(`${label} (${actionName})`, msg)
+    },
+    [onActionResult, pack, tool],
+  )
+
+  useEffect(() => {
+    const handler = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ index?: number; actionName?: string; label?: string } | null>).detail
+      if (!detail) return
+      const act =
+        typeof detail.index === 'number' && hotbar[detail.index]
+          ? hotbar[detail.index]
+          : { actionName: detail.actionName, label: detail.label }
+      triggerHotbarAction(act)
+    }
+    window.addEventListener('uprize-mcp-hotbar', handler)
+    return () => window.removeEventListener('uprize-mcp-hotbar', handler)
+  }, [hotbar, triggerHotbarAction])
 
   useEffect(() => {
     if (!autoProject) return
@@ -402,9 +441,14 @@ export function McpUiProjectorCard({
         <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2 font-mono text-[10px]">
           <span className="text-slate-500">Hotbar:</span>
           {hotbar.slice(0, 6).map((h, i) => (
-            <span key={i} className="rounded border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-200">
+            <button
+              key={i}
+              type="button"
+              onClick={() => triggerHotbarAction(h)}
+              className="rounded border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-200 transition hover:bg-emerald-500/20"
+            >
               {h.key || `F${i + 1}`} · {h.label || h.actionName}
-            </span>
+            </button>
           ))}
         </div>
       )}

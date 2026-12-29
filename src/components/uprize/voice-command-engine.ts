@@ -14,6 +14,8 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import type { BasicWindowId } from './uprize-basic-windows'
+import type { ActionBarLane } from './adaptive-action-bar'
+import type { OsTierId } from '@/lib/context-envelope'
 
 export type ShellIntent =
   | { kind: 'open_app'; appId: BasicWindowId; label: string }
@@ -33,6 +35,11 @@ export type ShellIntent =
   | { kind: 'pin_task'; title: string }
   | { kind: 'trigger_slot'; index: number }
   | { kind: 'select_verb'; verbId: string }
+  | { kind: 'os_control'; controlId: string; params: Record<string, unknown>; label: string }
+  | { kind: 'os_tier'; tier: OsTierId }
+  | { kind: 'action_bar'; op: 'select_lane' | 'next_lane' | 'prev_lane' | 'next_deck' | 'prev_deck'; lane?: ActionBarLane }
+  | { kind: 'context_op'; op: 'pin' | 'unpin' | 'clear' | 'scope' | 'status'; target?: string }
+  | { kind: 'model_switch'; routingMode?: string; posture?: string; taskClass?: string }
   | { kind: 'generate_ui'; prompt: string; verbHint?: string }
 
 const VERB_KEYWORDS: Record<string, string> = {
@@ -166,10 +173,6 @@ export function parseShellCommand(raw: string): ShellIntent {
   if (/^(?:open|show|toggle)?\s*(?:agents|agents\s+working|beadspace|who\s+is\s+working)$/.test(lower)) {
     return { kind: 'workspace', index: 2 }
   }
-  const focusAgentMatch = lower.match(/^(?:focus|show|filter)\s+(?:agent\s+)?@?([a-z0-9_-]{2,20})$/)
-  if (focusAgentMatch && !['desktop', 'window', 'earth', 'globe', 'menu', 'apps'].includes(focusAgentMatch[1])) {
-    return { kind: 'focus_agent', agent: focusAgentMatch[1] === 'all' ? null : focusAgentMatch[1] }
-  }
   if (/^(?:open|show|toggle)?\s*(?:rolodex|app\s+deck|my\s+apps)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'rolodex', force: true }
   }
@@ -203,11 +206,8 @@ export function parseShellCommand(raw: string): ShellIntent {
   if (/^(?:open|show|toggle)?\s*(?:brain|aither\s+brain|memory|deep\s+research)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'brain', force: true }
   }
-  if (/^(?:open|show|toggle)?\s*(?:xr|xr\s+mode|xr\s+deck|spatial\s+glass|glasses|hand\s+cam)$/.test(lower)) {
+  if (/^(?:open|show)?\s*(?:xr|xr\s+mode|xr\s+deck|spatial\s+glass|glasses|hand\s+cam)$|^toggle\s+(?:xr\s+deck|spatial\s+glass|glasses|hand\s+cam)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'xr', force: true }
-  }
-  if (/^(?:open|launch|show)?\s*(?:proton|proton\s+suite|proton\s+mail|proton\s+pass|proton\s+drive)$/.test(lower)) {
-    return { kind: 'open_app', appId: 'proton', label: 'Proton Suite' }
   }
   if (/^(?:open|launch|show)?\s*(?:workos|enterprise(?:\s+identity|\s+trust)?|admin\s+portal|audit\s+log|fga|rbac|awiam|awdit)$/.test(lower)) {
     return { kind: 'open_app', appId: 'workos', label: 'Enterprise Identity & Trust' }
@@ -217,6 +217,212 @@ export function parseShellCommand(raw: string): ShellIntent {
   }
   if (/^(?:open|launch|show)?\s*(?:salescompel|sales\s*compel|crm|deals|pipeline)$/.test(lower)) {
     return { kind: 'open_app', appId: 'salescompel', label: 'SalesCompel' }
+  }
+  if (/^(?:open|launch|show)?\s*(?:proton(?:\s+suite|\s+mail|\s+pass|\s+drive|\s+vpn)?)$/.test(lower)) {
+    return { kind: 'open_app', appId: 'proton', label: 'Proton Sovereign Suite' }
+  }
+
+  // ── Voice-First OS Tier Switching ──
+  const tierMatch = lower.match(
+    /^(?:switch\s+(?:to\s+)?|activate\s+|enter\s+|set\s+tier\s+(?:to\s+)?)?(home\s*os|hearth|aither\s*os|uprize\s*os|fairies)(?:\s+tier|\s+os|\s+mode)?$/,
+  )
+  if (tierMatch) {
+    const rawTier = tierMatch[1].replace(/\s+/g, '')
+    const tier: OsTierId =
+      rawTier === 'homeos' || rawTier === 'hearth'
+        ? 'hearth'
+        : rawTier === 'aitheros'
+          ? 'aitheros'
+          : rawTier === 'fairies'
+            ? 'fairies'
+            : 'uprizeos'
+    return { kind: 'os_tier', tier }
+  }
+
+  // ── Action Bar Lane & Sub-Deck Commands ──
+  const laneMatch = lower.match(
+    /^(?:switch\s+|open\s+|show\s+|action\s*bar\s+)?(?:lane\s+(?:to\s+)?)?(ring|window|agents|enterprise|xr|context|rolodex|copilot)(?:\s+lane|\s+bar)?$/,
+  )
+  if (laneMatch && (/\blane\b|\baction\s*bar\b/.test(lower) || ['enterprise', 'xr'].includes(laneMatch[1]))) {
+    return { kind: 'action_bar', op: 'select_lane', lane: laneMatch[1] as ActionBarLane }
+  }
+  if (/^(?:next\s+(?:action\s*bar\s+)?lane|flip\s+lane\s+right)$/.test(lower)) {
+    return { kind: 'action_bar', op: 'next_lane' }
+  }
+  if (/^(?:prev(?:ious)?\s+(?:action\s*bar\s+)?lane|flip\s+lane\s+left)$/.test(lower)) {
+    return { kind: 'action_bar', op: 'prev_lane' }
+  }
+  if (/^(?:next\s+(?:sub)?deck|flip\s+deck\s+down)$/.test(lower)) {
+    return { kind: 'action_bar', op: 'next_deck' }
+  }
+  if (/^(?:prev(?:ious)?\s+(?:sub)?deck|flip\s+deck\s+up)$/.test(lower)) {
+    return { kind: 'action_bar', op: 'prev_deck' }
+  }
+
+  // ── Context Envelope Commands ──
+  if (/^(?:pin|freeze|lock)\s+(?:this\s+)?(?:window\s+)?context$/.test(lower)) {
+    return { kind: 'context_op', op: 'pin' }
+  }
+  if (/^(?:unpin|unfreeze|unlock)\s+(?:window\s+)?context$/.test(lower)) {
+    return { kind: 'context_op', op: 'unpin' }
+  }
+  if (/^(?:clear|reset|wipe)\s+(?:the\s+)?context$/.test(lower)) {
+    return { kind: 'context_op', op: 'clear' }
+  }
+  if (/^(?:context\s+status|what\s+is\s+(?:my|the)\s+context|show\s+context)$/.test(lower)) {
+    return { kind: 'context_op', op: 'status' }
+  }
+  const scopeCtxMatch = text.match(/^(?:scope\s+context(?:\s+to)?|context\s+note)\s+(.+)$/i)
+  if (scopeCtxMatch && scopeCtxMatch[1].trim()) {
+    return { kind: 'context_op', op: 'scope', target: scopeCtxMatch[1].trim() }
+  }
+
+  // ── Optimized Model Selection / Routing Mode Switching ──
+  if (/^(?:switch\s+to\s+|set\s+|use\s+)?local\s*only(?:\s+routing|\s+mode)?$/.test(lower)) {
+    return { kind: 'model_switch', routingMode: 'local_only' }
+  }
+  if (/^(?:switch\s+to\s+|set\s+|use\s+)?local\s*first(?:\s+routing|\s+mode)?$/.test(lower)) {
+    return { kind: 'model_switch', routingMode: 'local_first' }
+  }
+  if (/^(?:switch\s+to\s+|set\s+|use\s+)?(?:hybrid|fusion)(?:\s+fusion|\s+routing|\s+mode)?$/.test(lower)) {
+    return { kind: 'model_switch', routingMode: 'hybrid_fusion' }
+  }
+  if (/^(?:switch\s+to\s+|set\s+|use\s+)?cloud\s*(?:primary|byok)?(?:\s+routing|\s+mode)?$/.test(lower)) {
+    return { kind: 'model_switch', routingMode: 'cloud_primary' }
+  }
+  if (/^(?:use\s+|switch\s+to\s+)?(?:fast|quick)\s+(?:model|route)$/.test(lower)) {
+    return { kind: 'model_switch', taskClass: 'quick_control' }
+  }
+  if (/^(?:use\s+|switch\s+to\s+)?deep\s+reasoning(?:\s+model|\s+mode)?$/.test(lower)) {
+    return { kind: 'model_switch', taskClass: 'deep_reasoning' }
+  }
+  if (/^(?:auto\s*tune\s+(?:model|posture)|auto\s+posture)$/.test(lower)) {
+    return { kind: 'model_switch', posture: 'auto' }
+  }
+
+  // Focus/filter agent in BeadSpace (after app, overlay, context, lane, tier & model rules)
+  const focusAgentMatch = lower.match(/^(?:focus|show|filter)\s+(?:agent\s+)?@?([a-z0-9_-]{2,20})$/)
+  if (
+    focusAgentMatch &&
+    ![
+      'desktop',
+      'window',
+      'earth',
+      'globe',
+      'menu',
+      'apps',
+      'context',
+      'proton',
+      'workos',
+      'zeroauthy',
+      'salescompel',
+      'copilot',
+      'rolodex',
+      'radial',
+      'help',
+    ].includes(focusAgentMatch[1])
+  ) {
+    return { kind: 'focus_agent', agent: focusAgentMatch[1] === 'all' ? null : focusAgentMatch[1] }
+  }
+
+  // ── Deterministic OS Configuration & Control Intents ──
+  const volSetMatch = lower.match(/^(?:set\s+)?(?:audio\s+)?volume\s+(?:to\s+)?(\d{1,3})%?$/)
+  if (volSetMatch) {
+    return {
+      kind: 'os_control',
+      controlId: 'audio.volume.set',
+      params: { level: Math.min(100, Math.max(0, Number(volSetMatch[1]))) },
+      label: `Volume ${volSetMatch[1]}%`,
+    }
+  }
+  if (/^(?:volume\s+up|turn\s+up(?:\s+the)?\s+volume|louder)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'audio.volume.step', params: { delta: 10 }, label: 'Volume Up' }
+  }
+  if (/^(?:volume\s+down|turn\s+down(?:\s+the)?\s+volume|quieter)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'audio.volume.step', params: { delta: -10 }, label: 'Volume Down' }
+  }
+  if (/^(?:mute(?:\s+audio|\s+sound)?|silence)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'audio.volume.mute', params: { muted: true }, label: 'Mute Audio' }
+  }
+  if (/^(?:unmute(?:\s+audio|\s+sound)?)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'audio.volume.mute', params: { muted: false }, label: 'Unmute Audio' }
+  }
+  if (/^(?:mute\s+mic(?:rophone)?)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'audio.mic.mute', params: { muted: true }, label: 'Mute Mic' }
+  }
+  if (/^(?:unmute\s+mic(?:rophone)?)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'audio.mic.mute', params: { muted: false }, label: 'Unmute Mic' }
+  }
+  const brightSetMatch = lower.match(/^(?:set\s+)?(?:display\s+)?brightness\s+(?:to\s+)?(\d{1,3})%?$/)
+  if (brightSetMatch) {
+    return {
+      kind: 'os_control',
+      controlId: 'display.brightness.set',
+      params: { level: Math.min(100, Math.max(0, Number(brightSetMatch[1]))) },
+      label: `Brightness ${brightSetMatch[1]}%`,
+    }
+  }
+  if (/^(?:brightness\s+up|brighter|increase\s+brightness)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'display.brightness.step', params: { delta: 10 }, label: 'Brightness Up' }
+  }
+  if (/^(?:brightness\s+down|dim(?:\s+screen)?|decrease\s+brightness)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'display.brightness.step', params: { delta: -10 }, label: 'Brightness Down' }
+  }
+  const nightMatch = lower.match(/^(?:(?:turn|set)\s+)?night\s*light\s+(on|off)$|^toggle\s+night\s*light$/)
+  if (nightMatch) {
+    return {
+      kind: 'os_control',
+      controlId: 'display.nightlight.set',
+      params: nightMatch[1] ? { enabled: nightMatch[1] === 'on' } : {},
+      label: 'Night Light',
+    }
+  }
+  const xrMatch = lower.match(/^(?:toggle\s+xr(?:\s+mode)?|xr\s+(?:glass\s+)?mode\s+(on|off)|enable\s+xr|disable\s+xr)$/)
+  if (xrMatch) {
+    const enabled = xrMatch[1] ? xrMatch[1] === 'on' : /^enable/.test(lower) ? true : /^disable/.test(lower) ? false : undefined
+    return {
+      kind: 'os_control',
+      controlId: 'display.xr.toggle',
+      params: enabled !== undefined ? { enabled } : {},
+      label: 'XR Display',
+    }
+  }
+  if (/^(?:enable|turn\s+on)\s+reduce\s*motion$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'ui.reduce_motion.set', params: { enabled: true }, label: 'Reduce Motion ON' }
+  }
+  if (/^(?:disable|turn\s+off)\s+reduce\s*motion$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'ui.reduce_motion.set', params: { enabled: false }, label: 'Reduce Motion OFF' }
+  }
+  const calmMatch = lower.match(/^(?:(?:turn|set)\s+)?calm\s+mode\s+(on|off)$|^(enable|disable)\s+calm(?:\s+mode)?$/)
+  if (calmMatch) {
+    const enabled = calmMatch[1] ? calmMatch[1] === 'on' : calmMatch[2] === 'enable'
+    return { kind: 'os_control', controlId: 'power.calm.set', params: { enabled }, label: `Calm Mode ${enabled ? 'ON' : 'OFF'}` }
+  }
+  const dndMatch = lower.match(/^(?:(?:turn|set)\s+)?(?:do\s+not\s+disturb|dnd)\s+(on|off)$|^(enable|disable)\s+(?:do\s+not\s+disturb|dnd)$/)
+  if (dndMatch) {
+    const enabled = dndMatch[1] ? dndMatch[1] === 'on' : dndMatch[2] === 'enable'
+    return { kind: 'os_control', controlId: 'power.dnd.set', params: { enabled }, label: `DND ${enabled ? 'ON' : 'OFF'}` }
+  }
+  if (/^(?:wifi|wi-fi)\s+status$|^check\s+(?:wifi|wi-fi)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'net.wifi.status', params: {}, label: 'Wi-Fi Status' }
+  }
+  if (/^(?:bluetooth\s+status|check\s+bluetooth)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'net.bluetooth.status', params: {}, label: 'Bluetooth Status' }
+  }
+  if (/^(?:mesh\s+status|network\s+status|check\s+mesh)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'net.mesh.status', params: {}, label: 'Mesh Status' }
+  }
+  if (/^(?:lock\s+(?:workstation|screen|desktop))$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'power.lock', params: {}, label: 'Lock Workstation' }
+  }
+  if (/^(?:disable\s+firewall|turn\s+off\s+firewall)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'firewall_disable', params: {}, label: 'Firewall Disable' }
+  }
+  if (/^(?:undo\s+(?:last\s+)?(?:os\s+)?control|undo\s+setting)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'os.undo', params: {}, label: 'Undo OS Control' }
+  }
+  if (/^(?:os\s+status|system\s+status|control\s+status)$/.test(lower)) {
+    return { kind: 'os_control', controlId: 'os.status', params: {}, label: 'OS Status' }
   }
 
   // Particle Swarm controls
@@ -388,5 +594,178 @@ export function speakShortReply(text: string, enabled: boolean): void {
     window.speechSynthesis.speak(utter)
   } catch {
     /* ignore */
+  }
+}
+
+export async function speakReplyWithFallback(
+  text: string,
+  enabled: boolean,
+  opts?: { voiceApiBase?: string; voice?: string; household?: boolean; fetchImpl?: typeof fetch },
+): Promise<{ spoken: boolean; engine: 'web-speech' | 'aither-voice' | 'silent' }> {
+  const clean = String(text || '').trim().slice(0, 240)
+  if (!enabled || !clean) return { spoken: false, engine: 'silent' }
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel()
+      const utter = new SpeechSynthesisUtterance(clean.slice(0, 160))
+      utter.rate = 1.06
+      utter.pitch = 1.0
+      utter.volume = 0.85
+      window.speechSynthesis.speak(utter)
+      return { spoken: true, engine: 'web-speech' }
+    } catch {
+      /* fall through to AitherVoice /api/voice/synthesize */
+    }
+  }
+
+  const fx = opts?.fetchImpl || (typeof fetch === 'function' ? fetch : undefined)
+  if (!fx) return { spoken: false, engine: 'silent' }
+  const base = (opts?.voiceApiBase || '').replace(/\/$/, '')
+  try {
+    const res = await fx(`${base}/api/voice/synthesize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: clean,
+        voice: opts?.voice || 'chatterbox:vera',
+        household: opts?.household ?? false,
+      }),
+      signal: AbortSignal.timeout(4000),
+    })
+    if (!res.ok) return { spoken: false, engine: 'silent' }
+    const doc = (await res.json().catch(() => null)) as {
+      success?: boolean
+      audio_base64?: string
+      format?: string
+    } | null
+    if (!doc?.success || !doc.audio_base64) {
+      return { spoken: false, engine: 'silent' }
+    }
+    if (typeof Audio !== 'undefined') {
+      const fmt = doc.format || 'wav'
+      const audio = new Audio(`data:audio/${fmt};base64,${doc.audio_base64}`)
+      void audio.play().catch(() => {})
+    }
+    return { spoken: true, engine: 'aither-voice' }
+  } catch {
+    return { spoken: false, engine: 'silent' }
+  }
+}
+
+export class AitherVoiceFallbackController {
+  private recorder: MediaRecorder | null = null
+  private stream: MediaStream | null = null
+  private active = false
+  private chunks: BlobPart[] = []
+
+  isActive(): boolean {
+    return this.active
+  }
+
+  async start(
+    cb: VoiceSessionCallbacks,
+    opts?: { voiceApiBase?: string; language?: string; maxDurationMs?: number; fetchImpl?: typeof fetch },
+  ): Promise<boolean> {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      cb.onError?.('aither_voice_mic_unavailable')
+      return false
+    }
+    this.stop()
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const rec = new MediaRecorder(stream)
+      this.stream = stream
+      this.recorder = rec
+      this.chunks = []
+      this.active = true
+      cb.onStart?.()
+
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) this.chunks.push(ev.data)
+      }
+
+      rec.onstop = async () => {
+        this.active = false
+        this.cleanupTracks()
+        const blob = new Blob(this.chunks, { type: rec.mimeType || 'audio/webm' })
+        this.chunks = []
+        if (blob.size === 0) {
+          cb.onEnd?.()
+          return
+        }
+        try {
+          const form = new FormData()
+          form.append('audio', blob, 'utterance.webm')
+          if (opts?.language) form.append('language', opts.language)
+          const fx = opts?.fetchImpl || fetch
+          const base = (opts?.voiceApiBase || '').replace(/\/$/, '')
+          const res = await fx(`${base}/api/voice/hear`, {
+            method: 'POST',
+            body: form,
+            signal: AbortSignal.timeout(8000),
+          })
+          if (!res.ok) {
+            cb.onError?.(`hear_http_${res.status}`)
+            cb.onEnd?.()
+            return
+          }
+          const data = (await res.json().catch(() => ({}))) as { text?: string }
+          const transcript = String(data.text || '').trim()
+          if (transcript) cb.onFinal?.(transcript)
+          else cb.onError?.('empty_transcript')
+        } catch {
+          cb.onError?.('aither_voice_unreachable')
+        } finally {
+          cb.onEnd?.()
+        }
+      }
+
+      rec.start()
+      const maxMs = opts?.maxDurationMs ?? 6000
+      if (maxMs > 0 && typeof setTimeout === 'function') {
+        setTimeout(() => {
+          if (this.active && this.recorder?.state === 'recording') {
+            this.stop()
+          }
+        }, maxMs)
+      }
+      return true
+    } catch {
+      this.active = false
+      this.cleanupTracks()
+      cb.onError?.('not-allowed')
+      return false
+    }
+  }
+
+  private cleanupTracks(): void {
+    if (this.stream) {
+      for (const t of this.stream.getTracks()) {
+        try {
+          t.stop()
+        } catch {
+          /* ignore */
+        }
+      }
+      this.stream = null
+    }
+  }
+
+  stop(): void {
+    if (this.recorder && this.recorder.state !== 'inactive') {
+      try {
+        this.recorder.stop()
+      } catch {
+        /* ignore */
+      }
+    } else {
+      this.cleanupTracks()
+    }
+    this.active = false
   }
 }

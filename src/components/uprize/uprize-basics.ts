@@ -35,7 +35,7 @@ export function resolveBasicAppUrl(app: Pick<UprizeBasicApp, 'url' | 'nativeUrl'
   return app.url
 }
 
-/** The 6 simple OS basics shipped out-of-the-box with UprizeOS. */
+/** The 10 OS basics shipped out-of-the-box with UprizeOS (first 6 core OS basics + 4 enterprise basics). */
 export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
   {
     id: 'basic_browser',
@@ -233,7 +233,17 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     target: 'salescompel',
     deck: 'Ops',
     favorite: true,
-    order: 7,
+    order: 8,
+  },
+  {
+    id: 'up_basic_proton',
+    title: 'Proton Sovereign Suite',
+    subtitle: 'Mail, Bridge, Pass SoD, Drive Escrow, VPN & Lumo AI',
+    kind: 'app',
+    target: 'proton',
+    deck: 'Ops',
+    favorite: true,
+    order: 9,
   },
   {
     id: 'up_basic_notes',
@@ -243,7 +253,7 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     target: 'dynamic:notes',
     deck: 'Create',
     favorite: true,
-    order: 6,
+    order: 10,
   },
   {
     id: 'up_basic_settings',
@@ -253,7 +263,7 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     target: 'settings',
     deck: 'Custom',
     favorite: false,
-    order: 7,
+    order: 11,
   },
 ]
 

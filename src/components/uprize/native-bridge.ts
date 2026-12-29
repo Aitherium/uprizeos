@@ -117,13 +117,20 @@ export function subscribeNativeOsState(cb: (state: NativeOsState) => void): () =
   }
 }
 
+/** True only when hosted by awnix-uprize-desktop (:47940) or native WebKitGTK layer-shell. */
+function isDesktopHostOrigin(): boolean {
+  if (typeof window === 'undefined') return false
+  if (isNativeSpatialDesktop()) return true
+  return isLoopbackHostname() && String(window.location?.port || '') === '47940'
+}
+
 export type ProgressionStageId = 'hearth' | 'aitheros' | 'uprizeos' | 'fairies' | 'zen'
 
-/** Switch desktop progression stage (HomeOS ↔ AitherOS ↔ UprizeOS ↔ FAIRIES ↔ Zen) via loopback /api/stage or native bridge. */
+/** Switch desktop progression stage (HomeOS ↔ AitherOS ↔ UprizeOS ↔ FAIRIES ↔ Zen) via desktop-host /api/stage or native bridge. */
 export async function switchNativeStage(
   stage: ProgressionStageId,
 ): Promise<{ ok: boolean; via?: 'http' | 'native'; error?: string }> {
-  if (typeof window !== 'undefined' && isLoopbackHostname()) {
+  if (isDesktopHostOrigin()) {
     try {
       const res = await fetch('/api/stage', {
         method: 'POST',
@@ -146,7 +153,7 @@ export async function switchNativeStage(
   return { ok: false, error: 'Stage switching requires local AitherOS desktop host' }
 }
 
-/** Dispatch Drive / Guide / Voice / Stop / Toggle via loopback /api/drive or native bridge. */
+/** Dispatch Drive / Guide / Voice / Stop / Toggle via desktop-host /api/drive or native bridge. */
 export async function postLocalDriveAction(
   action: 'drive' | 'guide' | 'voice' | 'toggle' | 'stop' | 'status',
   prompt?: string,
@@ -154,7 +161,7 @@ export async function postLocalDriveAction(
 ): Promise<{ ok: boolean; via?: 'http' | 'native'; data?: Record<string, unknown>; error?: string }> {
   const cleanPrompt = typeof prompt === 'string' ? prompt.trim() : ''
   const contextPayload = opts?.context_envelope ? { context_envelope: opts.context_envelope } : {}
-  if (typeof window !== 'undefined' && isLoopbackHostname()) {
+  if (isDesktopHostOrigin()) {
     try {
       const payload: Record<string, unknown> = cleanPrompt
         ? { action, prompt: cleanPrompt, ...contextPayload }
@@ -187,9 +194,9 @@ export async function postLocalDriveAction(
   return { ok: false, error: 'Local Drive endpoint unavailable' }
 }
 
-/** Fetch live telemetry (including drive status) from same-origin loopback /api/telemetry. */
+/** Fetch live telemetry (including drive status) from desktop-host /api/telemetry. */
 export async function fetchLocalTelemetry(): Promise<{ ok?: boolean; drive?: NativeDriveState } | null> {
-  if (typeof window === 'undefined' || !isLoopbackHostname()) return null
+  if (!isDesktopHostOrigin()) return null
   try {
     const res = await fetch('/api/telemetry', {
       method: 'GET',

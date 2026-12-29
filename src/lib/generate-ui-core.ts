@@ -30,6 +30,7 @@ import {
   discoverModelsForEndpoint,
   executeWithModelFallback,
   isBlockedProvider,
+  isNonChatModel,
   normalizeOpenAiRoot,
   selectModelRoute,
   type ModelRouteDecision,
@@ -519,7 +520,7 @@ export async function handleGenerateUiPayload(params: {
   }
 
   const discoveredByEndpoint: Record<string, string[]> = {}
-  if (configuredBase && !isBlockedProvider(configuredBase) && !configuredModel) {
+  if (configuredBase && !isBlockedProvider(configuredBase) && (!configuredModel || isNonChatModel(configuredModel))) {
     const root = normalizeOpenAiRoot(configuredBase)
     const found = await discoverModelsForEndpoint(root, { headers: apiHeaders, timeoutMs: 700, fetchImpl: fx })
     if (found.length > 0) discoveredByEndpoint[root] = found
@@ -553,8 +554,17 @@ export async function handleGenerateUiPayload(params: {
   ].join(' ')
 
   const fencedCtx = scrubbedCtx ? `\n\n${fenceContextForPrompt(scrubbedCtx, 1200)}` : ''
-  const userMsg = params.body.action?.name
-    ? `Update existing app "${prompt}" (category: ${verb}) after user clicked action "${params.body.action.name}" with context ${JSON.stringify(params.body.action.context || {})} and data ${JSON.stringify(params.body.dataModel || {})}.${fencedCtx}`
+  const safeActionName = params.body.action?.name
+    ? scrubSensitiveText(String(params.body.action.name), 80).text
+    : ''
+  const safeActionCtx = params.body.action?.name
+    ? scrubSensitiveText(JSON.stringify(params.body.action.context || {}), 600).text
+    : ''
+  const safeDataModel = params.body.action?.name
+    ? scrubSensitiveText(JSON.stringify(params.body.dataModel || {}), 800).text
+    : ''
+  const userMsg = safeActionName
+    ? `Update existing app "${prompt}" (category: ${verb}) after user clicked action "${safeActionName}" with context ${safeActionCtx} and data ${safeDataModel}.${fencedCtx}`
     : `Generate an interactive UprizeOS app window for: "${prompt}" (category: ${verb}).${fencedCtx}`
 
   let llmMessages: ServerMessage[] | null = null

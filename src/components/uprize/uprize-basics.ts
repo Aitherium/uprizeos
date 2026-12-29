@@ -35,7 +35,7 @@ export function resolveBasicAppUrl(app: Pick<UprizeBasicApp, 'url' | 'nativeUrl'
   return app.url
 }
 
-/** The 6 simple OS basics shipped out-of-the-box with UprizeOS. */
+/** The 10 OS basics shipped out-of-the-box with UprizeOS (first 6 core OS basics + 4 enterprise basics). */
 export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
   {
     id: 'basic_browser',

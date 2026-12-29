@@ -57,6 +57,7 @@ import type { OsTierId } from '@/lib/context-envelope'
 import { isBrowserVoiceSupported } from './voice-command-engine'
 import { invokeNativeSpatial, isNativeSpatialDesktop } from './native-bridge'
 import { resolveBasicAppUrl } from './uprize-basics'
+import { A2uiBlock } from '../a2ui/a2ui-block'
 import { EnterpriseWorkOsWindow } from './enterprise-workos-window'
 import {
   createAitherOneProposal,
@@ -104,6 +105,7 @@ export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zer
 
 export interface BasicWindowCustomSnapshot {
   html: string
+  a2uiSource?: string
   title: string
   prompt: string
 }
@@ -113,6 +115,7 @@ export interface BasicOsWindow {
   title: string
   initialUrl?: string
   customHtml?: string
+  customA2ui?: string
   customTitle?: string
   customPrompt?: string
   customHistory?: BasicWindowCustomSnapshot[]
@@ -442,23 +445,32 @@ function TerminalBody({
       })
     } else if (/^(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|decisions|aitherone|aithermail|aitherbrowser|nexus|gobbonet|gargtracker|certtracker|swarm|salescompel|zeroauthy|awcode|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion)$/i.test(lower)) {
       if (isNativeSpatialDesktop() && invokeNativeSpatial('app.open', { app: lower })) {
-        next.push({ kind: 'out', text: `Launched native Hyprland app: ${lower}` })
+        next.push({ kind: 'out', text: `Launched native desktop app: ${lower}` })
+      } else if (lower === 'salescompel' || lower === 'zeroauthy') {
+        onRunCommand(`open ${lower}`)
+        next.push({ kind: 'out', text: `Opened ${lower}` })
       } else {
         next.push({
           kind: 'out',
-          text: `${lower} is a local host CLI/app — run inside native awnix/Hyprland or open a local terminal.`,
+          text: `${lower} is a local host CLI/app — run inside the native UprizeOS desktop host or a local system terminal.`,
         })
       }
     } else if (/^open\s+(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|awdesk-overlay|awdesk-fleet|decisions|aither-decisions|aitherone|aitherone-sheets|aitherone-slides|aitherone-publish|aithermail|aither-mail|aitherbrowser|aither-browser|nexus|aither-nexus|gobbonet|gargtracker|certtracker|swarm|salescompel|zeroauthy|awcode|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion|chat|mail|darkmatters|iris|eusyra|eusyra-studio|openaw|doctor|calendar)$/i.test(lower)) {
       const target = lower.split(/\s+/)[1]
       if (isNativeSpatialDesktop() && invokeNativeSpatial('app.open', { app: target })) {
         next.push({ kind: 'out', text: `Opened native app: ${target}` })
+      } else if (target === 'salescompel' || target === 'zeroauthy' || target === 'mail') {
+        onRunCommand(`open ${target === 'mail' ? 'proton' : target}`)
+        next.push({ kind: 'out', text: `Opened ${target}` })
       } else {
-        onRunCommand(raw)
-        next.push({ kind: 'out', text: `Dispatched → ${raw}` })
+        next.push({
+          kind: 'out',
+          text: `${target} requires the local UprizeOS desktop host — run locally or open Orientation & Download (Alt+O).`,
+        })
       }
     } else if (lower === 'uname' || lower === 'uname -a') {
-      next.push({ kind: 'out', text: 'UprizeOS 1.0.0 spatial-x86_64 WebGL2 A2UI/0.9 AG-UI' })
+      const plat = typeof navigator !== 'undefined' && navigator.platform ? navigator.platform : 'web'
+      next.push({ kind: 'out', text: `UprizeOS 1.0.0 (${plat}) WebGL2 A2UI/0.9 AG-UI` })
     } else if (lower === 'date') {
       next.push({ kind: 'out', text: new Date().toString() })
     } else if (lower === 'ls') {
@@ -758,6 +770,15 @@ function SettingsBody({
     if (!localOptIn) return
     if (typeof document !== 'undefined' && document.hidden) return
     void probeSystemCare(false)
+    void applyOsControlWithReadBack({ control_id: 'os.status', source: 'ui' }).then((res) => {
+      if (res.ok) {
+        const next = readClientOsState()
+        setOsState(next)
+        if (typeof res.verified_state?.reduce_motion === 'boolean') {
+          setReduceMotion(res.verified_state.reduce_motion)
+        }
+      }
+    })
   }, [localOptIn])
 
   const runOsControl = async (
@@ -773,9 +794,9 @@ function SettingsBody({
       source: 'ui',
     })
     setCtrlBusy(false)
-    setOsState(readClientOsState())
     setLastReceipt(res)
     if (res.ok && res.read_back_match) {
+      setOsState(readClientOsState())
       setSettingsNotice({
         tone: 'ok',
         text: `${res.spoken_reply} · read-back verified (${res.via} · ${res.receipt_id})`,
@@ -790,10 +811,15 @@ function SettingsBody({
   }
 
   const handleToggleReduceMotion = async () => {
-    const next = !reduceMotion
+    const prev = reduceMotion
+    const next = !prev
     setReduceMotion(next)
     applyReduceMotionPref(next)
-    await runOsControl('ui.reduce_motion.set', { enabled: next })
+    const res = await runOsControl('ui.reduce_motion.set', { enabled: next })
+    if (!res.ok || !res.read_back_match) {
+      setReduceMotion(prev)
+      applyReduceMotionPref(prev)
+    }
   }
 
   const handleToggleCalm = async () => {
@@ -1085,8 +1111,13 @@ function SettingsBody({
         <button
           type="button"
           onClick={() => {
+            const nextTts = !ttsEnabled
             onToggleTts()
-            void runOsControl('voice.tts.set', { enabled: !ttsEnabled })
+            void runOsControl('voice.tts.set', { enabled: nextTts }).then((res) => {
+              if (!res.ok || !res.read_back_match) {
+                onToggleTts()
+              }
+            })
           }}
           className="rounded-lg px-3 py-1 font-mono text-[10px] font-semibold"
           style={{
@@ -1142,7 +1173,7 @@ function SettingsBody({
 
         {careState === 'offline' && (
           <div className="font-mono text-[10px] text-amber-300/90">
-            Local console (:9443) unreachable from this browser context. On awnix desktops, open awnix-settings --tab care.
+            Local console (:9443) unreachable from this browser context. On local AitherOS / UprizeOS desktops, ensure System Care (:9443) is running.
           </div>
         )}
 
@@ -1560,7 +1591,11 @@ function ZeroAuthyBody({
           <button
             type="button"
             onClick={() => {
-              void navigator.clipboard?.writeText(dockerSnippet)
+              try {
+                void navigator.clipboard?.writeText(dockerSnippet).catch(() => {})
+              } catch {
+                /* ignore clipboard errors */
+              }
               setCopied(true)
               window.setTimeout(() => setCopied(false), 1600)
             }}
@@ -2388,14 +2423,14 @@ function ProtonSuiteBody({
                 <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
                   <span>Mail &amp; Bridge</span>
                   <span className={status?.mail?.aithermail_up ? 'text-emerald-300' : 'text-amber-300'}>
-                    {status?.mail?.aithermail_up ? '● :8205 LIVE' : '○ :8205 STANDBY'}
+                    {status?.mail?.aithermail_up ? '● :8205 LIVE' : '○ :8205 OFFLINE'}
                   </span>
                 </div>
                 <div className="mt-1.5 text-xs font-semibold text-white">
                   Bridge IMAP {status?.mail?.bridge_imap_up ? ':1143 UP' : ':1143 OFF'} · SMTP {status?.mail?.bridge_smtp_up ? ':1025 UP' : ':1025 OFF'}
                 </div>
                 <div className="mt-1 font-mono text-[10px] text-slate-400">
-                  {status?.mail?.awnix_proton_mail_bin ? 'awnix-proton-mail ready' : 'Install via awnix-install proton-mail'}
+                  {status?.mail?.awnix_proton_mail_bin ? 'awnix-proton-mail ready' : 'Start AitherMail (:8205) on local host'}
                 </div>
               </div>
 
@@ -2433,7 +2468,7 @@ function ProtonSuiteBody({
                 <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
                   <span>Calendar &amp; VPN</span>
                   <span className={status?.vpn?.connected ? 'text-emerald-300' : 'text-slate-400'}>
-                    {status?.vpn?.connected ? `● ${status.vpn.interface || 'VPN UP'}` : '○ STANDBY'}
+                    {status?.vpn?.connected ? `● ${status.vpn.interface || 'VPN UP'}` : '○ OFFLINE'}
                   </span>
                 </div>
                 <div className="mt-1.5 text-xs font-semibold text-white">
@@ -2490,9 +2525,9 @@ function ProtonSuiteBody({
                   <button
                     key={item.key}
                     type="button"
-                    disabled={savingKey === item.key}
+                    disabled={!bridge || savingKey === item.key}
                     onClick={() => void saveSetting(item.key, !item.on)}
-                    className={`rounded-xl border px-3 py-1.5 font-mono text-[10.5px] transition ${
+                    className={`rounded-xl border px-3 py-1.5 font-mono text-[10.5px] transition disabled:opacity-45 ${
                       item.on
                         ? 'border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-100'
                         : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'
@@ -2738,9 +2773,9 @@ function ProtonSuiteBody({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={savingKey === 'rke004_enabled'}
+                  disabled={!bridge || savingKey === 'rke004_enabled'}
                   onClick={() => void saveSetting('rke004_enabled', !cfg.rke004_enabled)}
-                  className={`rounded-xl border px-3 py-1.5 font-mono text-[10.5px] ${
+                  className={`rounded-xl border px-3 py-1.5 font-mono text-[10.5px] disabled:opacity-45 ${
                     cfg.rke004_enabled
                       ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
                       : 'border-white/10 bg-white/5 text-slate-300'
@@ -2750,9 +2785,9 @@ function ProtonSuiteBody({
                 </button>
                 <button
                   type="button"
-                  disabled={savingKey === 'sk004_enabled'}
+                  disabled={!bridge || savingKey === 'sk004_enabled'}
                   onClick={() => void saveSetting('sk004_enabled', !cfg.sk004_enabled)}
-                  className={`rounded-xl border px-3 py-1.5 font-mono text-[10.5px] ${
+                  className={`rounded-xl border px-3 py-1.5 font-mono text-[10.5px] disabled:opacity-45 ${
                     cfg.sk004_enabled
                       ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
                       : 'border-white/10 bg-white/5 text-slate-300'
@@ -2869,9 +2904,9 @@ function ProtonSuiteBody({
               </div>
               <button
                 type="button"
-                disabled={savingKey === 'lumo_enabled'}
+                disabled={!bridge || savingKey === 'lumo_enabled'}
                 onClick={() => void saveSetting('lumo_enabled', !cfg.lumo_enabled)}
-                className={`rounded-xl border px-3.5 py-1.5 font-mono text-[11px] font-semibold ${
+                className={`rounded-xl border px-3.5 py-1.5 font-mono text-[11px] font-semibold disabled:opacity-45 ${
                   cfg.lumo_enabled
                     ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
                     : 'border-white/15 bg-white/5 text-slate-300'
@@ -2889,9 +2924,9 @@ function ProtonSuiteBody({
                     <button
                       key={mdl}
                       type="button"
-                      disabled={savingKey === 'lumo_default_model'}
+                      disabled={!bridge || savingKey === 'lumo_default_model'}
                       onClick={() => void saveSetting('lumo_default_model', mdl)}
-                      className={`rounded-xl border px-3 py-1.5 font-mono text-[11px] transition ${
+                      className={`rounded-xl border px-3 py-1.5 font-mono text-[11px] transition disabled:opacity-45 ${
                         active
                           ? 'border-violet-400/55 bg-violet-500/25 font-semibold text-violet-100'
                           : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'
@@ -2942,7 +2977,7 @@ function BasicWindowFrame({
   const [dragging, setDragging] = useState(false)
   const [resizing, setResizing] = useState(false)
   const [customPromptInput, setCustomPromptInput] = useState('')
-  const [showCustomBar, setShowCustomBar] = useState(Boolean(win.customHtml))
+  const [showCustomBar, setShowCustomBar] = useState(Boolean(win.customHtml || win.customA2ui))
   const sectionRef = useRef<HTMLElement | null>(null)
   const dragRef = useRef<{
     pointerId: number
@@ -2962,8 +2997,9 @@ function BasicWindowFrame({
     lw: number
     lh: number
   } | null>(null)
-  const isCustomActive = Boolean(win.customHtml && !win.showNative)
-  const customVersion = (win.customHistory?.length ?? 0) + (win.customHtml ? 1 : 0)
+  const hasCustomContent = Boolean(win.customHtml || win.customA2ui)
+  const isCustomActive = Boolean(hasCustomContent && !win.showNative)
+  const customVersion = (win.customHistory?.length ?? 0) + (hasCustomContent ? 1 : 0)
   const chips = BASIC_CUSTOMIZE_CHIPS[win.id] || []
   const icon =
     win.id === 'browser' ? (
@@ -3105,7 +3141,7 @@ function BasicWindowFrame({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {win.customLoading && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin text-emerald-400" />}
-          {win.customHtml && (
+          {hasCustomContent && (
             <button
               type="button"
               onClick={onToggleNative}
@@ -3173,6 +3209,17 @@ function BasicWindowFrame({
             sandbox="allow-scripts allow-forms"
             className="h-full w-full border-0 bg-[#070B12]"
           />
+        ) : isCustomActive && win.customA2ui ? (
+          <div className="h-full overflow-y-auto bg-[#070B12] p-3">
+            <A2uiBlock
+              source={win.customA2ui}
+              onEvent={(_txt, ev) => {
+                if ('action' in ev) {
+                  onCustomize(`${win.customPrompt || win.title} (${ev.action.name})`)
+                }
+              }}
+            />
+          </div>
         ) : (
           children
         )}

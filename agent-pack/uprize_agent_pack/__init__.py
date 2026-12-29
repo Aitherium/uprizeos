@@ -33,13 +33,13 @@ BLOCKED_CONTROL_SCOPES = frozenset({"firewall_disable", "firewall"})
 
 _SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"), "[REDACTED:PEM_KEY]"),
-    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "[REDACTED:AWS_KEY]"),
-    (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,255}\b|\bgithub_pat_[A-Za-z0-9_]{20,255}\b"), "[REDACTED:GITHUB_TOKEN]"),
-    (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,128}\b"), "[REDACTED:SLACK_TOKEN]"),
-    (re.compile(r"\bAIza[0-9A-Za-z\-_]{20,64}\b"), "[REDACTED:API_KEY]"),
-    (re.compile(r"\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_\-]{16,128}\b"), "[REDACTED:SECRET_KEY]"),
+    (re.compile(r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "[REDACTED:AWS_KEY]"),
+    (re.compile(r"(?<![A-Za-z0-9])(?:(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,255}|github_pat_[A-Za-z0-9_]{20,255})\b"), "[REDACTED:GITHUB_TOKEN]"),
+    (re.compile(r"(?<![A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{10,128}\b"), "[REDACTED:SLACK_TOKEN]"),
+    (re.compile(r"(?<![A-Za-z0-9])AIza[0-9A-Za-z\-_]{20,64}\b"), "[REDACTED:API_KEY]"),
+    (re.compile(r"(?<![A-Za-z0-9])sk-(?:proj-|live-|test-)?[A-Za-z0-9_\-]{16,128}\b"), "[REDACTED:SECRET_KEY]"),
     (re.compile(r"\b(?:Bearer\s+)?eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b"), "[REDACTED:JWT]"),
-    (re.compile(r"\b(password|passwd|passphrase|secret|api_key|apikey|access_token)\s*[:=]\s*(['\"]?)[^\s'\"\n]{4,}\2", re.I), r"\1=[REDACTED]"),
+    (re.compile(r"\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:['\"])?\s*[:=]\s*(['\"]?)[^\s'\"\n,}\]]{4,}\2", re.I), r"\1=[REDACTED]"),
 ]
 
 _SENSITIVE_WINDOW_RE = re.compile(
@@ -69,8 +69,55 @@ SHELL_PATTERNS: list[tuple[re.Pattern[str], str, dict[str, Any]]] = [
 ]
 
 
+_ZERO_WIDTH_BIDI_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]")
+_CTRL_SPACE_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+_CONTROL_STATE_MAP: dict[str, tuple[str, tuple[str | tuple[str, ...], ...]]] = {
+    "audio.volume.set": ("level", ("audio_volume", ("audio", "volume"), "volume")),
+    "audio.volume.mute": ("muted", ("audio_muted", ("audio", "muted"), "muted")),
+    "audio.mic.mute": ("muted", ("mic_muted", ("audio", "mic_muted"))),
+    "display.brightness.set": ("level", ("display_brightness", ("display", "brightness"), "brightness")),
+    "display.nightlight.set": ("enabled", ("nightlight", ("display", "nightlight"))),
+    "display.theme.set": ("theme", ("theme", ("display", "theme"))),
+    "display.xr.toggle": ("enabled", ("xr_enabled", ("display", "xr_enabled"))),
+    "ui.reduce_motion.set": ("enabled", ("reduce_motion", ("motion", "reduce_motion"))),
+    "power.calm.set": ("enabled", ("calm_enabled", ("calm", "enabled"))),
+    "power.dnd.set": ("enabled", ("dnd_enabled", ("power", "dnd"), "dnd")),
+    "power.stay_awake.set": ("enabled", ("stay_awake", ("power", "stay_awake"))),
+    "net.wifi.set": ("enabled", ("wifi_enabled", ("net", "wifi_enabled"))),
+    "net.bluetooth.set": ("enabled", ("bluetooth_enabled", ("net", "bluetooth_enabled"))),
+    "voice.tts.set": ("enabled", ("tts_enabled", ("voice", "tts_enabled"))),
+    "os.tier": ("tier", ("os_tier", "stage")),
+    "model.routing_mode": ("routing_mode", ("routing_mode",)),
+    "model.posture": ("posture", ("posture", "current", "recommended")),
+}
+
+
+def _normalize_control_text(raw: str) -> str:
+    stripped = _ZERO_WIDTH_BIDI_RE.sub("", str(raw or ""))
+    return _CTRL_SPACE_RE.sub(" ", stripped)
+
+
+def _lookup_state_value(state_doc: dict[str, Any], paths: tuple[str | tuple[str, ...], ...]) -> Any:
+    for path in paths:
+        if isinstance(path, str):
+            if path in state_doc and state_doc[path] is not None:
+                return state_doc[path]
+        else:
+            cur: Any = state_doc
+            found = True
+            for part in path:
+                if not isinstance(cur, dict) or part not in cur:
+                    found = False
+                    break
+                cur = cur[part]
+            if found and cur is not None:
+                return cur
+    return None
+
+
 def scrub_sensitive_text(raw: str, max_chars: int = 4000) -> str:
-    out = re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", str(raw or ""))
+    out = _normalize_control_text(raw)
     for pat, repl in _SECRET_PATTERNS:
         out = pat.sub(repl, out)
     out = re.sub(r"[ \t]{2,}", " ", out).strip()
@@ -88,12 +135,15 @@ def build_context_envelope(
     max_tokens: int = 750,
 ) -> dict[str, Any]:
     win = dict(active_window or {"id": "desktop", "title": "Desktop", "app_id": "desktop", "backend": "desktop"})
-    app_id = str(win.get("app_id", "desktop"))
+    raw_app_id = str(win.get("app_id", "desktop"))
     raw_title = str(win.get("title", "Desktop"))
-    sensitive = bool(win.get("sensitive")) or bool(_SENSITIVE_WINDOW_RE.search(f"{app_id} {raw_title}"))
+    norm_combined = _normalize_control_text(f"{raw_app_id} {raw_title}")
+    sensitive = bool(win.get("sensitive")) or bool(_SENSITIVE_WINDOW_RE.search(norm_combined))
+    clean_app_id = scrub_sensitive_text(raw_app_id, 64) or "desktop"
+    clean_id = scrub_sensitive_text(str(win.get("id", "desktop")), 64) or "desktop"
     clean_win = {
-        "id": str(win.get("id", "desktop"))[:64],
-        "app_id": app_id[:64],
+        "id": clean_id,
+        "app_id": clean_app_id,
         "backend": str(win.get("backend", "desktop")),
         "sensitive": sensitive,
         "title": "[REDACTED]" if sensitive else scrub_sensitive_text(raw_title, 140),
@@ -127,7 +177,7 @@ def build_context_envelope(
 
     return {
         "schema": "aither.context.v1",
-        "session_id": session_id,
+        "session_id": scrub_sensitive_text(session_id, 64) or "py_agent",
         "envelope_id": f"env_{int(time.time() * 1000)}",
         "os_tier": os_tier,
         "workspace_id": workspace_id if workspace_id in {1, 2, 3, 4} else 1,
@@ -177,31 +227,100 @@ def dispatch_os_control(
         return {"ok": False, "applied": False, "read_back_match": False, "error": f"Blocked control scope: {cid}"}
 
     base = desktop_url.rstrip("/")
-    payload = {"control_id": cid, "params": params or {}, "tier": tier, "source": source}
-    req = urllib.request.Request(
-        f"{base}/os/control",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        ctrl_doc = json.loads(resp.read().decode("utf-8"))
+    expected = dict(params or {})
 
-    state_req = urllib.request.Request(f"{base}/os/state", headers={"Accept": "application/json"}, method="GET")
-    with urllib.request.urlopen(state_req, timeout=timeout) as state_resp:
-        state_doc = json.loads(state_resp.read().decode("utf-8"))
+    pre_state: dict[str, Any] | None = None
+    if cid in {"audio.volume.step", "display.brightness.step"}:
+        try:
+            pre_req = urllib.request.Request(f"{base}/os/state", headers={"Accept": "application/json"}, method="GET")
+            with urllib.request.urlopen(pre_req, timeout=timeout) as pre_resp:
+                pre_state = json.loads(pre_resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            return {
+                "ok": False,
+                "schema": "aither.os_control.v1",
+                "control_id": cid,
+                "applied": False,
+                "read_back_match": False,
+                "verified_state": {},
+                "error": f"Pre-read HTTP {exc.code}: {exc.reason}",
+            }
 
-    expected = params or {}
+    payload = {"control_id": cid, "params": expected, "tier": tier, "source": source}
+    try:
+        req = urllib.request.Request(
+            f"{base}/os/control",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            ctrl_doc = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return {
+            "ok": False,
+            "schema": "aither.os_control.v1",
+            "control_id": cid,
+            "applied": False,
+            "read_back_match": False,
+            "verified_state": {},
+            "error": f"HTTP {exc.code}: {exc.reason}",
+        }
+
+    try:
+        state_req = urllib.request.Request(f"{base}/os/state", headers={"Accept": "application/json"}, method="GET")
+        with urllib.request.urlopen(state_req, timeout=timeout) as state_resp:
+            state_doc = json.loads(state_resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return {
+            "ok": False,
+            "schema": "aither.os_control.v1",
+            "control_id": cid,
+            "applied": bool(ctrl_doc.get("applied", True)),
+            "read_back_match": False,
+            "receipt_id": ctrl_doc.get("receipt_id", ""),
+            "verified_state": {},
+            "error": f"Read-back HTTP {exc.code}: {exc.reason}",
+        }
+
+    if not isinstance(state_doc, dict):
+        state_doc = {}
+
     match = True
-    if cid == "audio.volume.set" and "level" in expected:
-        observed = state_doc.get("audio_volume", state_doc.get("volume"))
-        match = observed == expected["level"]
-    elif cid == "display.brightness.set" and "level" in expected:
-        observed = state_doc.get("display_brightness", state_doc.get("brightness"))
-        match = observed == expected["level"]
+    if cid == "audio.volume.step" and pre_state is not None:
+        base_vol = _lookup_state_value(pre_state, ("audio_volume", ("audio", "volume"), "volume"))
+        if base_vol is None:
+            match = False
+        else:
+            target = max(0, min(100, int(round(float(base_vol) + float(expected.get("delta", 10))))))
+            observed = _lookup_state_value(state_doc, ("audio_volume", ("audio", "volume"), "volume"))
+            match = observed == target
+    elif cid == "display.brightness.step" and pre_state is not None:
+        base_br = _lookup_state_value(pre_state, ("display_brightness", ("display", "brightness"), "brightness"))
+        if base_br is None:
+            match = False
+        else:
+            target = max(0, min(100, int(round(float(base_br) + float(expected.get("delta", 10))))))
+            observed = _lookup_state_value(state_doc, ("display_brightness", ("display", "brightness"), "brightness"))
+            match = observed == target
+    elif cid == "power.lock":
+        match = _lookup_state_value(state_doc, ("locked", ("power", "locked"))) is True
+    elif cid in _CONTROL_STATE_MAP:
+        param_key, state_paths = _CONTROL_STATE_MAP[cid]
+        alt_keys = (param_key, "volume", "brightness", "value") if param_key == "level" else (param_key,)
+        exp_val = None
+        has_exp = False
+        for ak in alt_keys:
+            if ak in expected:
+                exp_val = expected[ak]
+                has_exp = True
+                break
+        if has_exp:
+            observed = _lookup_state_value(state_doc, state_paths)
+            match = observed is not None and observed == exp_val
     elif expected:
         for k, v in expected.items():
-            if k in state_doc and state_doc[k] != v:
+            if k not in state_doc or state_doc[k] != v:
                 match = False
                 break
 

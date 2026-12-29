@@ -624,7 +624,11 @@ export function AgentWorkBeadspace({
 
           {/* Cluster hubs */}
           {[...layout.clusterPos.entries()].map(([name, pos]) => (
-            <g key={name} className="cursor-pointer" onClick={() => onAgentFilterChange(agentFilter === name ? null : name)}>
+            <g
+              key={name}
+              className="cursor-pointer"
+              onClick={() => onAgentFilterChange(agentFilter && cleanAgentRole(agentFilter) === name ? null : name)}
+            >
               <circle cx={pos.x} cy={pos.y} r="36" fill={`${pos.color}0D`} stroke={`${pos.color}38`} strokeDasharray="3 4" />
               <text
                 x={pos.x}

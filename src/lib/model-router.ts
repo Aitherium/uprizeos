@@ -36,7 +36,13 @@ export interface ModelRouteDecision {
   selected_model: string
   selected_endpoint: string
   selected_backend_id: string
-  fallback_chain: Array<{ backend_id: string; endpoint: string; model: string }>
+  fallback_chain: Array<{
+    backend_id: string
+    endpoint: string
+    model: string
+    cost_badge?: string
+    cloud_egress?: boolean
+  }>
   reason: string
   fallback_used: boolean
   ema_ms?: number
@@ -48,7 +54,7 @@ export const MODEL_ROUTE_SCHEMA_V1 = 'aither.model_route.v1' as const
 export const EMA_ALPHA = 0.35
 export const LANE_COOLDOWN_MS = 90_000
 
-const BLOCKED_PROVIDER_RE = /(?:^|[:/_.\-\s])(?:anthropic|claude)(?:$|[:/_.\-\s])|api\.anthropic\.com/i
+const BLOCKED_PROVIDER_RE = /(?:^|[:/_.\-\s])(?:anthropic|claude(?:\d|$|[:/_.\-\s]))|api\.anthropic\.com/i
 const NON_CHAT_MODEL_RE = /(?:embed|whisper|tts|chatterbox|kokoro|sana|flux|dall-e|image-gen)/i
 
 export const TASK_LATENCY_BUDGET_MS: Record<TaskClass, number> = {
@@ -245,7 +251,7 @@ function buildCandidatePool(params: SelectRouteParams): RouteCandidate[] {
     const root = normalizeOpenAiRoot(configuredBaseUrl)
     const isLocal = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(root)
     const models =
-      configuredModel && !isBlockedProvider(configuredModel)
+      configuredModel && !isBlockedProvider(configuredModel) && !isNonChatModel(configuredModel)
         ? [configuredModel]
         : pickModelsFor(root, isLocal ? fastDefaults : ['aither-fusion-balanced'])
     for (const m of models.slice(0, 2)) {
@@ -369,13 +375,27 @@ export function selectModelRoute(params: SelectRouteParams): ModelRouteDecision 
   const healthy = pool.filter((c) => c.tier === 0 || !isLaneCooled(c.endpoint, c.model, now))
   const cooled = pool.filter((c) => c.tier !== 0 && isLaneCooled(c.endpoint, c.model, now))
 
-  // Sort healthy non-deterministic lanes by observed EMA latency if well below budget, preserving priority otherwise
-  const ordered = [...healthy, ...cooled]
+  const budget = TASK_LATENCY_BUDGET_MS[params.taskClass]
+  const poolIndex = new Map(pool.map((c, idx) => [c, idx]))
+  const healthyNonDet = healthy.filter((c) => c.tier !== 0)
+  const healthyDet = healthy.filter((c) => c.tier === 0)
+  healthyNonDet.sort((a, b) => {
+    const emaA = getLaneEmaMs(a.endpoint, a.model)
+    const emaB = getLaneEmaMs(b.endpoint, b.model)
+    const overA = emaA !== undefined && emaA > budget ? 1 : 0
+    const overB = emaB !== undefined && emaB > budget ? 1 : 0
+    if (overA !== overB) return overA - overB
+    if (emaA !== undefined && emaB !== undefined && emaA !== emaB) return emaA - emaB
+    return (poolIndex.get(a) ?? 0) - (poolIndex.get(b) ?? 0)
+  })
+  const ordered = [...healthyNonDet, ...healthyDet, ...cooled]
   const primary = ordered[0]
   const fallbacks = ordered.slice(1).map((c) => ({
     backend_id: c.backend_id,
     endpoint: c.endpoint,
     model: c.model,
+    cost_badge: c.cost_badge,
+    cloud_egress: c.cloud_egress,
   }))
 
   const cooledPrimarySkipped = pool.length > 0 && pool[0] !== primary
@@ -442,11 +462,19 @@ export async function executeWithModelFallback<T>(params: {
   route: ModelRouteDecision
   attempts: number
 }> {
-  const candidates = [
+  const candidates: Array<{
+    backend_id: string
+    endpoint: string
+    model: string
+    cost_badge?: string
+    cloud_egress?: boolean
+  }> = [
     {
       backend_id: params.decision.selected_backend_id,
       endpoint: params.decision.selected_endpoint,
       model: params.decision.selected_model,
+      cost_badge: params.decision.cost_badge,
+      cloud_egress: params.decision.cloud_egress,
     },
     ...params.decision.fallback_chain,
   ]
@@ -463,6 +491,8 @@ export async function executeWithModelFallback<T>(params: {
           selected_model: cand.model,
           selected_endpoint: cand.endpoint,
           selected_backend_id: cand.backend_id,
+          cost_badge: cand.cost_badge ?? 'Static',
+          cloud_egress: false,
           fallback_used: i > 0 || params.decision.fallback_used,
           reason: i > 0 ? `Fell back to ${cand.backend_id} after ${attempts} failed attempt(s)` : params.decision.reason,
         },
@@ -475,6 +505,9 @@ export async function executeWithModelFallback<T>(params: {
       const latencyMs = Math.max(1, Date.now() - t0)
       if (res.ok && res.value !== undefined && !res.emptyOutput) {
         recordLaneResult(cand.endpoint, cand.model, { ok: true, latencyMs })
+        const isLoopback = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i.test(cand.endpoint)
+        const candEgress = cand.cloud_egress !== undefined ? cand.cloud_egress : !isLoopback
+        const candBadge = cand.cost_badge ?? (candEgress ? 'BYOK' : '$0 Local')
         return {
           ok: true,
           value: res.value,
@@ -484,6 +517,8 @@ export async function executeWithModelFallback<T>(params: {
             selected_model: cand.model,
             selected_endpoint: cand.endpoint,
             selected_backend_id: cand.backend_id,
+            cost_badge: candBadge,
+            cloud_egress: candEgress,
             fallback_used: i > 0 || params.decision.fallback_used,
             ema_ms: getLaneEmaMs(cand.endpoint, cand.model),
             reason:
@@ -514,6 +549,8 @@ export async function executeWithModelFallback<T>(params: {
       selected_model: 'deterministic-a2ui',
       selected_endpoint: 'deterministic://a2ui-compiler',
       selected_backend_id: 'a2ui-compiler',
+      cost_badge: 'Static',
+      cloud_egress: false,
       fallback_used: true,
       reason: `All ${attempts} inference lane(s) failed or cooled down; fell back to deterministic output`,
     },

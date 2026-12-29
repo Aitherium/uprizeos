@@ -257,9 +257,14 @@ export const DEAL_STAGES: readonly { id: string; label: string; color: string }[
 export const LOCAL_HOST_REQUIRED =
   'Requires the local desktop host (open UprizeOS from your AitherOS desktop on 127.0.0.1)'
 
-/** True when the page is served by the sovereign local desktop host (same-origin loopback). */
+/** True when the page is served by the sovereign local desktop host (`:47940` or native WebKitGTK host). */
 export function isPlatformBridgeAvailable(): boolean {
-  return typeof window !== 'undefined' && isLoopbackHostname()
+  if (typeof window === 'undefined') return false
+  if (typeof (window as { uprizeNative?: { invoke?: unknown } }).uprizeNative?.invoke === 'function') {
+    return true
+  }
+  const port = String(window.location?.port || '')
+  return isLoopbackHostname() && port === '47940'
 }
 
 export async function platformFetch<T = Record<string, unknown>>(
@@ -278,6 +283,10 @@ export async function platformFetch<T = Record<string, unknown>>(
       cache: 'no-store',
       signal: AbortSignal.timeout(opts.timeoutMs ?? 6000),
     })
+    const ctype = (res.headers.get('content-type') || '').toLowerCase()
+    if (res.status === 404 && !ctype.includes('application/json')) {
+      return { ok: false, status: 404, offline: true, data: {} as T, error: LOCAL_HOST_REQUIRED }
+    }
     const data = (await res.json().catch(() => ({}))) as T & { ok?: boolean; error?: string; detail?: string }
     const ok = res.ok && data?.ok !== false
     return {

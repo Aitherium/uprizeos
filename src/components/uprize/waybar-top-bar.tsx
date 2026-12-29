@@ -9,7 +9,7 @@
      RIGHT:  [👁 🎤 🔊]  [🤖 1/24 · 55% · 🛡]  [📶 ▤ ◈ 🧭]  🔔  [UP]
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Activity,
   Bell,
@@ -170,12 +170,38 @@ export function WaybarTopBar({
   const [diveOpen, setDiveOpen] = useState(false)
   const [diveGoal, setDiveGoal] = useState('')
   const localProbingEnabled = useLocalNodeOptIn()
+  const headerRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (!sysOpen && !modeOpen && !diveOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSysOpen(false)
+        setModeOpen(false)
+        setDiveOpen(false)
+      }
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setSysOpen(false)
+        setModeOpen(false)
+        setDiveOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [sysOpen, modeOpen, diveOpen])
 
   const modeLabel =
     shellMode === 'zen' ? 'Zen' : shellMode === 'power' ? 'Power' : 'Workspace'
 
   return (
     <header
+      ref={headerRef}
       data-os-hit=""
       className="fixed inset-x-0 top-0 z-[50] flex h-[34px] items-center justify-between border-b border-white/[0.07] bg-[#05070C]/94 px-2 font-mono text-[11px] text-slate-200 backdrop-blur-xl"
     >
@@ -187,6 +213,7 @@ export function WaybarTopBar({
             type="button"
             onClick={() => {
               setModeOpen(false)
+              setDiveOpen(false)
               setSysOpen((v) => !v)
             }}
             className="flex h-[24px] items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold tracking-tight transition hover:brightness-110"
@@ -404,6 +431,7 @@ export function WaybarTopBar({
             type="button"
             onClick={() => {
               setSysOpen(false)
+              setDiveOpen(false)
               setModeOpen((v) => !v)
             }}
             className="flex h-[24px] items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#111622] px-2 text-[11px] text-slate-200 transition hover:border-white/20 hover:text-white"
@@ -660,7 +688,8 @@ export function WaybarTopBar({
                     </p>
                   )}
                   <div className="rounded-lg border border-white/[0.08] bg-black/55 px-2 py-1.5 font-mono text-[9.5px] text-emerald-300">
-                    systemctl --user start awdive.service
+                    Start local awdive (:9452) via <span className="text-white">awdive serve</span> (or{' '}
+                    <span className="text-white">systemctl --user start awdive.service</span> on Linux)
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button

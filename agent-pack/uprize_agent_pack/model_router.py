@@ -10,7 +10,7 @@ EMA_ALPHA = 0.35
 LANE_COOLDOWN_S = 90.0
 
 BLOCKED_PROVIDER_RE = re.compile(
-    r"(?:^|[:/_.\-\s])(?:anthropic|claude)(?:$|[:/_.\-\s])|api\.anthropic\.com",
+    r"(?:^|[:/_.\-\s])(?:anthropic|claude(?:\d|$|[:/_.\-\s]))|api\.anthropic\.com",
     re.I,
 )
 NON_CHAT_MODEL_RE = re.compile(
@@ -209,9 +209,14 @@ def select_model_route(
     if configured_base_url and not is_blocked_provider(configured_base_url):
         root = normalize_openai_root(configured_base_url)
         is_local = bool(re.match(r"^https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$", root, re.I))
+        use_configured = (
+            configured_model
+            and not is_blocked_provider(configured_model)
+            and not is_non_chat_model(configured_model)
+        )
         mods = (
             [configured_model]
-            if configured_model and not is_blocked_provider(configured_model)
+            if use_configured
             else rank_models_for_task(discovered.get(root, []), tc) or list(spec["preferred"])
         )
         for m in mods[:2]:
@@ -231,11 +236,33 @@ def select_model_route(
 
     push("a2ui-compiler", "deterministic://a2ui-compiler", "deterministic-a2ui", 0, False)
 
-    healthy = [c for c in pool if c["tier"] == 0 or not is_lane_cooled(c["endpoint"], c["model"], now=now)]
+    budget = spec["latency_budget_ms"]
+    healthy_non_det = [
+        (idx, c)
+        for idx, c in enumerate(pool)
+        if c["tier"] != 0 and not is_lane_cooled(c["endpoint"], c["model"], now=now)
+    ]
+    healthy_det = [c for c in pool if c["tier"] == 0]
     cooled = [c for c in pool if c["tier"] != 0 and is_lane_cooled(c["endpoint"], c["model"], now=now)]
-    ordered = healthy + cooled
+
+    def _ema_sort_key(item: tuple[int, dict[str, Any]]) -> tuple[int, float, int]:
+        idx, cand = item
+        ema = get_lane_ema_ms(cand["endpoint"], cand["model"])
+        over = 1 if (ema is not None and ema > budget) else 0
+        return (over, ema if ema is not None else -1.0, idx)
+
+    healthy_non_det.sort(key=_ema_sort_key)
+    ordered = [c for _, c in healthy_non_det] + healthy_det + cooled
     primary = ordered[0]
-    fallback_chain = [{"backend_id": c["backend_id"], "endpoint": c["endpoint"], "model": c["model"]} for c in ordered[1:]]
+    fallback_chain = [
+        {
+            "backend_id": c["backend_id"],
+            "endpoint": c["endpoint"],
+            "model": c["model"],
+            "cloud_egress": c["cloud_egress"],
+        }
+        for c in ordered[1:]
+    ]
     cooled_skipped = len(pool) > 0 and pool[0] is not primary
     ema_ms = get_lane_ema_ms(primary["endpoint"], primary["model"])
 
@@ -269,6 +296,7 @@ def execute_with_fallback(
             "backend_id": decision["selected_backend_id"],
             "endpoint": decision["selected_endpoint"],
             "model": decision["selected_model"],
+            "cloud_egress": decision.get("cloud_egress", False),
         },
         *decision.get("fallback_chain", []),
     ]
@@ -284,6 +312,7 @@ def execute_with_fallback(
                     "selected_model": cand["model"],
                     "selected_endpoint": cand["endpoint"],
                     "selected_backend_id": cand["backend_id"],
+                    "cloud_egress": False,
                     "fallback_used": idx > 0 or decision.get("fallback_used", False),
                 },
             }
@@ -296,6 +325,9 @@ def execute_with_fallback(
         latency_ms = max(1.0, (time.monotonic() - t0) * 1000.0)
         record_lane_result(cand["endpoint"], cand["model"], ok=ok, latency_ms=latency_ms, empty_output=empty_out)
         if ok and not empty_out:
+            ep = str(cand["endpoint"])
+            is_loop = bool(re.match(r"^https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:/|$)", ep, re.I))
+            cand_egress = cand["cloud_egress"] if "cloud_egress" in cand else (not is_loop)
             return {
                 "ok": True,
                 "value": value,
@@ -305,8 +337,21 @@ def execute_with_fallback(
                     "selected_model": cand["model"],
                     "selected_endpoint": cand["endpoint"],
                     "selected_backend_id": cand["backend_id"],
+                    "cloud_egress": bool(cand_egress),
                     "fallback_used": idx > 0 or decision.get("fallback_used", False),
                     "ema_ms": get_lane_ema_ms(cand["endpoint"], cand["model"]),
                 },
             }
-    return {"ok": False, "value": None, "attempts": attempts, "route": {**decision, "fallback_used": True}}
+    return {
+        "ok": False,
+        "value": None,
+        "attempts": attempts,
+        "route": {
+            **decision,
+            "selected_model": "deterministic-a2ui",
+            "selected_endpoint": "deterministic://a2ui-compiler",
+            "selected_backend_id": "a2ui-compiler",
+            "cloud_egress": False,
+            "fallback_used": True,
+        },
+    }

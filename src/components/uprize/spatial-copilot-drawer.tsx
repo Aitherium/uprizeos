@@ -140,7 +140,7 @@ export function SpatialCopilotDrawer({
     setMessages((prev) => [...prev, { id: `u_${Date.now()}`, role: 'user', text: q }])
     try {
       const data = await requestUprizeGenerateUi({ prompt: q })
-      if (!data.ok || !data.htmlSource) {
+      if (!data.ok || (!data.htmlSource && !data.a2uiSource)) {
         throw new Error('Could not generate UI')
       }
       setMessages((prev) => [
@@ -156,6 +156,7 @@ export function SpatialCopilotDrawer({
           verb: data.verb,
           prompt: q,
           htmlSource: data.htmlSource,
+          a2uiSource: data.a2uiSource,
           actions: Array.isArray(data.actions) ? data.actions : [],
         },
       ])

@@ -126,3 +126,36 @@ test('Next.js route handlers generate-ui and triage validate JSON and return str
   const triageRes = await triagePost(badTriage)
   assert.equal(triageRes.status, 400)
 })
+
+test('quota-telemetry preserves rate_remaining on empty headers and edge-triage rejects null items & HTML 200', async () => {
+  resetQuotaTelemetry()
+  ingestRateLimitHeaders({ 'x-ratelimit-limit': '40', 'x-ratelimit-remaining': '29' })
+  const afterEmpty = ingestRateLimitHeaders({})
+  assert.equal(afterEmpty.local.rate_remaining, 29)
+
+  // Simulated reload: sovereign_pct is derived from persisted snapshot, not lost module counters
+  recordLocalModelUsage({ tokensEst: 100, latencyMs: 50, costUsd: 0.01, sovereign: false })
+  const snapAfterCloud = recordLocalModelUsage({ tokensEst: 100, latencyMs: 50, costUsd: 0, sovereign: true })
+  assert.equal(snapAfterCloud.local.requests, 2)
+  assert.equal(snapAfterCloud.sovereign_pct, 50)
+
+  const nullItemRes = await runEdgeTriage({
+    target: 'swarm100k',
+    items: [null as unknown as { payload: string }],
+  })
+  assert.equal(nullItemRes.ok, false)
+  assert.equal(nullItemRes.status, 400)
+
+  const htmlUpstreamRes = await runEdgeTriage(
+    { target: 'swarm10k', items: [{ payload: 'health check' }] },
+    {
+      fetchImpl: async () =>
+        new Response('<html><body>502 Bad Gateway</body></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+    },
+  )
+  assert.equal(htmlUpstreamRes.ok, false)
+  assert.equal(htmlUpstreamRes.status, 502)
+})

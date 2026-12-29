@@ -74,8 +74,6 @@ function createEmptySnapshot(): UnifiedQuotaSnapshot {
 }
 
 let memorySnapshot: UnifiedQuotaSnapshot = createEmptySnapshot()
-let sovereignCount = 0
-let totalTrackedCount = 0
 
 function readPersistedSnapshot(): UnifiedQuotaSnapshot {
   if (typeof window === 'undefined') return memorySnapshot
@@ -116,8 +114,6 @@ export function getUnifiedQuotaSnapshot(): UnifiedQuotaSnapshot {
 }
 
 export function resetQuotaTelemetry(): void {
-  sovereignCount = 0
-  totalTrackedCount = 0
   memorySnapshot = createEmptySnapshot()
   if (typeof window !== 'undefined') {
     try {
@@ -141,18 +137,22 @@ export function ingestRateLimitHeaders(
   }
 
   const cur = readPersistedSnapshot()
-  const rlLimit = Number(getHeader('x-ratelimit-limit'))
-  const rlRem = Number(getHeader('x-ratelimit-remaining'))
-  const rlReset = Number(getHeader('x-ratelimit-reset'))
+  const rawLimit = getHeader('x-ratelimit-limit')
+  const rawRem = getHeader('x-ratelimit-remaining')
+  const rawReset = getHeader('x-ratelimit-reset')
+  const rlLimit = rawLimit !== null && rawLimit.trim() !== '' ? Number(rawLimit) : Number.NaN
+  const rlRem = rawRem !== null && rawRem.trim() !== '' ? Number(rawRem) : Number.NaN
+  const rlReset = rawReset !== null && rawReset.trim() !== '' ? Number(rawReset) : Number.NaN
   const qUsed = getHeader('x-quota-used')
   const qLimit = getHeader('x-quota-limit')
 
   const hasQuotaHeaders = qUsed !== null || qLimit !== null
-  const parsedQuotaUsed = qUsed !== null && Number.isFinite(Number(qUsed)) ? Number(qUsed) : cur.cloud.quota_used
+  const parsedQuotaUsed =
+    qUsed !== null && qUsed.trim() !== '' && Number.isFinite(Number(qUsed)) ? Number(qUsed) : cur.cloud.quota_used
   const parsedQuotaLimit: number | 'unlimited' | null =
     qLimit === 'unlimited'
       ? 'unlimited'
-      : qLimit !== null && Number.isFinite(Number(qLimit))
+      : qLimit !== null && qLimit.trim() !== '' && Number.isFinite(Number(qLimit))
         ? Number(qLimit)
         : cur.cloud.quota_limit
 
@@ -182,15 +182,15 @@ export function recordLocalModelUsage(entry: {
 }): UnifiedQuotaSnapshot {
   const cur = readPersistedSnapshot()
   const isSov = entry.sovereign !== false && (entry.costUsd ?? 0) === 0
-  totalTrackedCount += 1
-  if (isSov) sovereignCount += 1
   const prevReq = cur.local.requests
+  const prevSov = Math.round((cur.sovereign_pct / 100) * prevReq)
   const nextReq = prevReq + 1
+  const nextSov = prevSov + (isSov ? 1 : 0)
   const avgMs =
     prevReq === 0
       ? Math.max(1, Math.round(entry.latencyMs))
       : Math.round((cur.local.avg_ms * prevReq + Math.max(1, entry.latencyMs)) / nextReq)
-  const sovPct = totalTrackedCount > 0 ? Math.round((sovereignCount / totalTrackedCount) * 100) : 100
+  const sovPct = nextReq > 0 ? Math.round((nextSov / nextReq) * 100) : 100
   const nextCost = Number((cur.cloud.used_usd + Math.max(0, entry.costUsd ?? 0)).toFixed(4))
 
   return persistSnapshot({

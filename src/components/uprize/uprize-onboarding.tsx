@@ -71,7 +71,14 @@ function detectClientOs(): TargetOs {
   if (typeof navigator === 'undefined') return 'linux'
   const ua = navigator.userAgent.toLowerCase()
   if (ua.includes('win')) return 'windows'
-  if (ua.includes('mac') && !ua.includes('iphone') && !ua.includes('ipad')) return 'macos'
+  if (
+    ua.includes('mac') &&
+    !ua.includes('iphone') &&
+    !ua.includes('ipad') &&
+    !(typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1)
+  ) {
+    return 'macos'
+  }
   return 'linux'
 }
 

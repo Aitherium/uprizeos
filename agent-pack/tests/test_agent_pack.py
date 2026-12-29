@@ -36,6 +36,19 @@ class _StubHandler(http.server.BaseHTTPRequestHandler):
             if cid == "audio.volume.set":
                 # Simulate intentional mismatch when level == 99 for test coverage
                 self.state["audio_volume"] = 11 if params.get("level") == 99 else params.get("level")
+            elif cid == "audio.volume.mute":
+                # Simulate intentional failure when utterance/tier is force_mismatch
+                if data.get("tier") == "mismatch":
+                    self.state["audio_muted"] = False
+                else:
+                    self.state["audio_muted"] = bool(params.get("muted", True))
+            elif cid == "audio.volume.step":
+                self.state["audio_volume"] = max(0, min(100, int(self.state.get("audio_volume", 0)) + int(params.get("delta", 10))))
+            elif cid == "http500":
+                self.send_response(500)
+                self.end_headers()
+                self.wfile.write(b"{}")
+                return
             body = json.dumps({"ok": True, "applied": True, "receipt_id": "rcpt_py_1"}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -126,9 +139,75 @@ class AgentPackTests(unittest.TestCase):
             self.assertTrue(ui["ok"])
             self.assertEqual(_StubHandler.last_generate_payload["taskClass"], "ui_synthesis")
             self.assertEqual(_StubHandler.last_generate_payload["contextEnvelope"]["workspace_id"], 4)
+
+            # Auditor Violation 3: non-volume state key mapping & fail-closed on mismatch / HTTP 500
+            mute_ok = pack.dispatch_os_control("audio.volume.mute", {"muted": True}, desktop_url=base)
+            self.assertTrue(mute_ok["ok"])
+            self.assertTrue(mute_ok["read_back_match"])
+
+            mute_bad = pack.dispatch_os_control("audio.volume.mute", {"muted": True}, desktop_url=base, tier="mismatch")
+            self.assertFalse(mute_bad["ok"])
+            self.assertFalse(mute_bad["read_back_match"])
+
+            missing_key = pack.dispatch_os_control("display.nightlight.set", {"enabled": True}, desktop_url=base)
+            self.assertFalse(missing_key["ok"])
+            self.assertFalse(missing_key["read_back_match"])
+
+            http_500 = pack.dispatch_os_control("http500", {"x": 1}, desktop_url=base)
+            self.assertFalse(http_500["ok"])
+            self.assertFalse(http_500["read_back_match"])
+
+            step_ok = pack.dispatch_os_control("audio.volume.step", {"delta": 10}, desktop_url=base)
+            self.assertTrue(step_ok["ok"])
+            self.assertTrue(step_ok["read_back_match"])
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_r2_r3_hardening_in_python_pack(self) -> None:
+        self.assertTrue(pack.is_blocked_provider("claude3.5-sonnet"))
+        self.assertTrue(pack.is_blocked_provider("claude3-sonnet"))
+
+        env_zw = pack.build_context_envelope(
+            session_id="sess_sk-proj-secret12345678901234",
+            active_window={"id": "w_AKIAIOSFODNN7EXAMPLE", "app_id": "browser", "title": "zero\u200bauthy"},
+        )
+        self.assertTrue(env_zw["active_window"]["sensitive"])
+        self.assertEqual(env_zw["active_window"]["title"], "[REDACTED]")
+        self.assertNotIn("sk-proj-", env_zw["session_id"])
+        self.assertNotIn("AKIAIOSFODNN7EXAMPLE", env_zw["active_window"]["id"])
+
+        non_chat = pack.select_model_route(
+            "ui_synthesis",
+            configured_base_url="http://127.0.0.1:10000",
+            configured_model="whisper-large-v3",
+            discovered_by_endpoint={"http://127.0.0.1:10000": ["whisper-large-v3", "aithercore-14b-omni"]},
+            allow_local_loopback=False,
+        )
+        self.assertEqual(non_chat["selected_model"], "aithercore-14b-omni")
+
+        from uprize_agent_pack.model_router import record_lane_result
+        record_lane_result("http://127.0.0.1:10000", "aithercore-14b-omni", ok=True, latency_ms=15000.0)
+        record_lane_result("http://127.0.0.1:8150", "aitherzeal-35b", ok=True, latency_ms=50.0)
+        ema_route = pack.select_model_route(
+            "ui_synthesis",
+            discovered_by_endpoint={
+                "http://127.0.0.1:10000": ["aithercore-14b-omni"],
+                "http://127.0.0.1:8150": ["aitherzeal-35b"],
+            },
+        )
+        self.assertEqual(ema_route["selected_model"], "aitherzeal-35b")
+
+        byok_route = pack.select_model_route(
+            "ui_synthesis",
+            configured_base_url="https://api.example-byok.test/v1",
+            configured_model="custom-byok",
+            allow_local_loopback=False,
+        )
+        fb = pack.execute_with_fallback(byok_route, lambda _c: (False, None, False))
+        self.assertFalse(fb["ok"])
+        self.assertFalse(fb["route"]["cloud_egress"])
+        self.assertEqual(fb["route"]["selected_model"], "deterministic-a2ui")
 
 
 if __name__ == "__main__":

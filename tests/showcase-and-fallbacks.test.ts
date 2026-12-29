@@ -43,3 +43,38 @@ test('UPRIZE_DEFAULT_ROLODEX has unique order indices and includes proton', () =
   assert.equal(new Set(orders).size, orders.length)
   assert.ok(UPRIZE_DEFAULT_ROLODEX.some((it) => it.target === 'proton'))
 })
+
+test('requestUprizeGenerateUi accepts SSR a2uiSource-only responses (htmlSource empty)', async () => {
+  resetQuotaTelemetry()
+  const origFetch = globalThis.fetch
+  const origWin = (globalThis as { window?: unknown }).window
+  ;(globalThis as { window?: unknown }).window = {
+    location: { hostname: 'localhost', port: '3000', origin: 'http://localhost:3000' },
+  }
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        ok: true,
+        engine: 'a2ui-compiler',
+        title: 'SSR A2UI Card',
+        subtitle: 'Interactive A2UI v0.9',
+        verb: 'finance',
+        accent: '#10B981',
+        surfaceId: 'up_fin_test',
+        a2uiSource: '[{"version":"v0.9","createSurface":{"surfaceId":"up_fin_test","catalogId":"basic"}}]',
+        actions: [{ id: 'btn_1', label: 'Refresh', actionName: 'refresh', hint: 'Refresh' }],
+        usage: { prompt_tokens_est: 20, completion_tokens_est: 40, cost_usd: 0, latency_ms: 12, sovereign: true },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )) as typeof fetch
+  try {
+    const res = await requestUprizeGenerateUi({ prompt: 'Build WorkOS KPI card' })
+    assert.equal(res.ok, true)
+    assert.equal(res.htmlSource, '')
+    assert.ok(res.a2uiSource && res.a2uiSource.includes('up_fin_test'))
+    assert.equal(res.actions.length, 1)
+  } finally {
+    globalThis.fetch = origFetch
+    ;(globalThis as { window?: unknown }).window = origWin
+  }
+})

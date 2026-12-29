@@ -395,6 +395,53 @@ function readNestedField(obj: Record<string, unknown>, path: string[]): unknown 
   return cur
 }
 
+function readStateField(
+  stateDoc: Record<string, unknown>,
+  field: keyof ClientOsState,
+  controlId: string,
+): unknown {
+  if (field === 'audio_volume') {
+    return stateDoc.audio_volume ?? readNestedField(stateDoc, ['audio', 'volume']) ?? stateDoc.volume
+  }
+  if (field === 'audio_muted') {
+    return stateDoc.audio_muted ?? readNestedField(stateDoc, ['audio', 'muted']) ?? stateDoc.muted
+  }
+  if (field === 'mic_muted') {
+    return stateDoc.mic_muted ?? readNestedField(stateDoc, ['audio', 'mic_muted'])
+  }
+  if (field === 'display_brightness') {
+    return stateDoc.display_brightness ?? readNestedField(stateDoc, ['display', 'brightness']) ?? stateDoc.brightness
+  }
+  if (field === 'nightlight') {
+    return stateDoc.nightlight ?? readNestedField(stateDoc, ['display', 'nightlight'])
+  }
+  if (field === 'xr_enabled') {
+    return stateDoc.xr_enabled ?? readNestedField(stateDoc, ['display', 'xr_enabled'])
+  }
+  if (field === 'wifi_enabled') {
+    return stateDoc.wifi_enabled ?? readNestedField(stateDoc, ['net', 'wifi_enabled'])
+  }
+  if (field === 'bluetooth_enabled') {
+    return stateDoc.bluetooth_enabled ?? readNestedField(stateDoc, ['net', 'bluetooth_enabled'])
+  }
+  if (field === 'reduce_motion') {
+    return stateDoc.reduce_motion ?? readNestedField(stateDoc, ['motion', 'reduce_motion'])
+  }
+  if (field === 'calm_enabled') {
+    return stateDoc.calm_enabled ?? readNestedField(stateDoc, ['calm', 'enabled'])
+  }
+  if (field === 'dnd_enabled') {
+    return stateDoc.dnd_enabled ?? readNestedField(stateDoc, ['power', 'dnd']) ?? stateDoc.dnd
+  }
+  if (field === 'stay_awake') {
+    return stateDoc.stay_awake ?? readNestedField(stateDoc, ['power', 'stay_awake'])
+  }
+  if (field === 'tts_enabled') {
+    return stateDoc.tts_enabled ?? readNestedField(stateDoc, ['voice', 'tts_enabled'])
+  }
+  return stateDoc[field] ?? readNestedField(stateDoc, controlId.split('.'))
+}
+
 function verifyDesktop47936State(
   controlId: string,
   expectedEntries: Array<[keyof ClientOsState, unknown]>,
@@ -402,29 +449,36 @@ function verifyDesktop47936State(
 ): boolean {
   if (expectedEntries.length === 0) return true
   for (const [field, expected] of expectedEntries) {
-    let observed: unknown
-    if (field === 'audio_volume') {
-      observed = stateDoc.audio_volume ?? readNestedField(stateDoc, ['audio', 'volume']) ?? stateDoc.volume
-    } else if (field === 'audio_muted') {
-      observed = stateDoc.audio_muted ?? readNestedField(stateDoc, ['audio', 'muted']) ?? stateDoc.muted
-    } else if (field === 'mic_muted') {
-      observed = stateDoc.mic_muted ?? readNestedField(stateDoc, ['audio', 'mic_muted'])
-    } else if (field === 'display_brightness') {
-      observed =
-        stateDoc.display_brightness ?? readNestedField(stateDoc, ['display', 'brightness']) ?? stateDoc.brightness
-    } else if (field === 'nightlight') {
-      observed = stateDoc.nightlight ?? readNestedField(stateDoc, ['display', 'nightlight'])
-    } else if (field === 'dnd_enabled') {
-      observed = stateDoc.dnd_enabled ?? readNestedField(stateDoc, ['power', 'dnd']) ?? stateDoc.dnd
-    } else if (field === 'stay_awake') {
-      observed = stateDoc.stay_awake ?? readNestedField(stateDoc, ['power', 'stay_awake'])
-    } else {
-      observed = stateDoc[field] ?? readNestedField(stateDoc, controlId.split('.'))
-    }
+    const observed = readStateField(stateDoc, field, controlId)
     if (observed === undefined) return false
     if (observed !== expected) return false
   }
   return true
+}
+
+function mergeVerifiedHostIntoClient(
+  cur: ClientOsState,
+  patch: Partial<ClientOsState>,
+  verifiedDoc: Record<string, unknown>,
+  controlId: string,
+): ClientOsState {
+  const next: ClientOsState = { ...cur, ...patch }
+  const keys = Object.keys(DEFAULT_CLIENT_STATE) as Array<keyof ClientOsState>
+  for (const k of keys) {
+    const val = readStateField(verifiedDoc, k, controlId)
+    if (val !== undefined && typeof val === typeof DEFAULT_CLIENT_STATE[k]) {
+      ;(next as unknown as Record<string, unknown>)[k] = val
+    }
+  }
+  const tierVal = verifiedDoc.os_tier ?? verifiedDoc.stage
+  if (tierVal === 'hearth' || tierVal === 'aitheros' || tierVal === 'uprizeos' || tierVal === 'fairies') {
+    next.os_tier = tierVal
+  }
+  const postureVal = verifiedDoc.current ?? verifiedDoc.posture ?? verifiedDoc.recommended
+  if (typeof postureVal === 'string' && postureVal.trim()) {
+    next.posture = postureVal
+  }
+  return next
 }
 
 export async function applyOsControlWithReadBack(
@@ -483,27 +537,61 @@ export async function applyOsControlWithReadBack(
           body: JSON.stringify({}),
           signal: AbortSignal.timeout(2200),
         })
-        if (res.ok) {
-          const undoDoc = (await res.json().catch(() => ({}))) as Record<string, unknown>
-          const stRes = await fx(`${desktopBase}/os/state`, { method: 'GET', signal: AbortSignal.timeout(1800) })
-          const stDoc = stRes.ok ? ((await stRes.json().catch(() => ({}))) as Record<string, unknown>) : {}
+        if (!res.ok) {
           const rcpt: OsControlResult = {
-            ok: undoDoc.ok !== false,
+            ok: false,
             schema: OS_CONTROL_SCHEMA_V1,
-            receipt_id: String(undoDoc.receipt_id || makeReceiptId()),
+            receipt_id: makeReceiptId(),
             control_id: 'os.undo',
-            applied: undoDoc.ok !== false,
-            read_back_match: stRes.ok && undoDoc.ok !== false,
+            applied: false,
+            read_back_match: false,
             via: 'desktop-47936',
-            verified_state: stDoc,
-            spoken_reply: 'Undid last OS control',
+            verified_state: {},
+            spoken_reply: 'OS supervisor rejected undo',
             at: new Date().toISOString(),
+            error: `HTTP ${res.status} from :47936/os/undo`,
           }
           pushReceipt(rcpt, deps)
           return rcpt
         }
-      } catch {
-        /* fall through to client-store undo if allowed */
+        const undoDoc = (await res.json().catch(() => ({}))) as Record<string, unknown>
+        const stRes = await fx(`${desktopBase}/os/state`, { method: 'GET', signal: AbortSignal.timeout(1800) })
+        const stDoc = stRes.ok ? ((await stRes.json().catch(() => ({}))) as Record<string, unknown>) : {}
+        const match = stRes.ok && undoDoc.ok !== false
+        if (match) {
+          writeClientOsState(mergeVerifiedHostIntoClient(readClientOsState(deps), {}, stDoc, 'os.undo'), deps)
+        }
+        const rcpt: OsControlResult = {
+          ok: match,
+          schema: OS_CONTROL_SCHEMA_V1,
+          receipt_id: String(undoDoc.receipt_id || makeReceiptId()),
+          control_id: 'os.undo',
+          applied: undoDoc.ok !== false,
+          read_back_match: match,
+          via: 'desktop-47936',
+          verified_state: stDoc,
+          spoken_reply: match ? 'Undid last OS control' : 'Undo read-back failed',
+          at: new Date().toISOString(),
+          ...(match ? {} : { error: stRes.ok ? 'Undo reported failure' : `Read-back HTTP ${stRes.status}` }),
+        }
+        pushReceipt(rcpt, deps)
+        return rcpt
+      } catch (err) {
+        if (deps?.strictHostOnly || !allowFallback) {
+          return {
+            ok: false,
+            schema: OS_CONTROL_SCHEMA_V1,
+            receipt_id: makeReceiptId(),
+            control_id: 'os.undo',
+            applied: false,
+            read_back_match: false,
+            via: 'offline',
+            verified_state: {},
+            spoken_reply: 'OS control supervisor (:47936) unreachable',
+            at: new Date().toISOString(),
+            error: err instanceof Error ? err.message : 'Supervisor :47936 unreachable',
+          }
+        }
       }
     }
     const prevReceipts = getLatestOsControlReceipts(deps)
@@ -546,7 +634,7 @@ export async function applyOsControlWithReadBack(
   }
 
   const cur = readClientOsState(deps)
-  const { patch, reply, expectedEntries } = computeTargetPatch(controlId, params, cur)
+  let { patch, reply, expectedEntries } = computeTargetPatch(controlId, params, cur)
 
   // 1. System Care & Calm (:9443) for reduce_motion & calm
   if (optedIn && (controlId === 'ui.reduce_motion.set' || controlId === 'power.calm.set')) {
@@ -562,37 +650,8 @@ export async function applyOsControlWithReadBack(
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(2500),
       })
-      if (postRes.ok) {
-        const readRes = await fx(`${careBase}/api/desktop/system-care`, {
-          method: 'GET',
-          signal: AbortSignal.timeout(2200),
-        })
-        if (readRes.ok) {
-          const snap = (await readRes.json().catch(() => ({}))) as Record<string, unknown>
-          const verified =
-            controlId === 'ui.reduce_motion.set'
-              ? Boolean(readNestedField(snap, ['motion', 'reduce_motion']) ?? snap.reduce_motion)
-              : Boolean(readNestedField(snap, ['calm', 'enabled']))
-          const expected = controlId === 'ui.reduce_motion.set' ? patch.reduce_motion : patch.calm_enabled
-          const match = verified === expected
-          const rcpt: OsControlResult = {
-            ok: match,
-            schema: OS_CONTROL_SCHEMA_V1,
-            receipt_id: makeReceiptId(),
-            control_id: controlId,
-            applied: true,
-            read_back_match: match,
-            via: 'system-care-9443',
-            verified_state: snap,
-            spoken_reply: match ? reply : `${reply} (read-back mismatch)`,
-            at: new Date().toISOString(),
-            ...(match ? {} : { error: `Read-back mismatch: expected ${String(expected)}, got ${String(verified)}` }),
-          }
-          pushReceipt(rcpt, deps)
-          return rcpt
-        }
-      } else if (deps?.strictHostOnly) {
-        return {
+      if (!postRes.ok) {
+        const rcpt: OsControlResult = {
           ok: false,
           schema: OS_CONTROL_SCHEMA_V1,
           receipt_id: makeReceiptId(),
@@ -605,7 +664,55 @@ export async function applyOsControlWithReadBack(
           at: new Date().toISOString(),
           error: `HTTP ${postRes.status} from :9443`,
         }
+        pushReceipt(rcpt, deps)
+        return rcpt
       }
+      const readRes = await fx(`${careBase}/api/desktop/system-care`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(2200),
+      })
+      if (!readRes.ok) {
+        const rcpt: OsControlResult = {
+          ok: false,
+          schema: OS_CONTROL_SCHEMA_V1,
+          receipt_id: makeReceiptId(),
+          control_id: controlId,
+          applied: true,
+          read_back_match: false,
+          via: 'system-care-9443',
+          verified_state: {},
+          spoken_reply: `System Care read-back failed (${controlId})`,
+          at: new Date().toISOString(),
+          error: `Read-back HTTP ${readRes.status} from :9443`,
+        }
+        pushReceipt(rcpt, deps)
+        return rcpt
+      }
+      const snap = (await readRes.json().catch(() => ({}))) as Record<string, unknown>
+      const rawVerified =
+        controlId === 'ui.reduce_motion.set'
+          ? (readNestedField(snap, ['motion', 'reduce_motion']) ?? snap.reduce_motion)
+          : readNestedField(snap, ['calm', 'enabled'])
+      const expected = controlId === 'ui.reduce_motion.set' ? patch.reduce_motion : patch.calm_enabled
+      const match = typeof rawVerified === 'boolean' && rawVerified === expected
+      if (match) {
+        writeClientOsState(mergeVerifiedHostIntoClient(cur, patch, snap, controlId), deps)
+      }
+      const rcpt: OsControlResult = {
+        ok: match,
+        schema: OS_CONTROL_SCHEMA_V1,
+        receipt_id: makeReceiptId(),
+        control_id: controlId,
+        applied: true,
+        read_back_match: match,
+        via: 'system-care-9443',
+        verified_state: snap,
+        spoken_reply: match ? reply : `${reply} (read-back mismatch)`,
+        at: new Date().toISOString(),
+        ...(match ? {} : { error: `Read-back mismatch: expected ${String(expected)}, got ${String(rawVerified)}` }),
+      }
+      pushReceipt(rcpt, deps)
+      return rcpt
     } catch (err) {
       if (deps?.strictHostOnly || !allowFallback) {
         return {
@@ -629,7 +736,9 @@ export async function applyOsControlWithReadBack(
   if (optedIn && (controlId === 'os.tier' || controlId === 'model.routing_mode' || controlId === 'model.posture')) {
     const hostBase = (
       deps?.uprizeBaseUrl ||
-      (typeof window !== 'undefined' && isLoopbackHostname() ? '' : 'http://127.0.0.1:47940')
+      (typeof window !== 'undefined' && window.location?.port === '47940' && isLoopbackHostname()
+        ? ''
+        : 'http://127.0.0.1:47940')
     ).replace(/\/$/, '')
     try {
       const targetUrl =
@@ -651,34 +760,73 @@ export async function applyOsControlWithReadBack(
         body: JSON.stringify(postBody),
         signal: AbortSignal.timeout(2500),
       })
-      if (postRes.ok) {
-        const readUrl = controlId === 'model.posture' ? `${hostBase}/api/posture` : `${hostBase}/api/backends`
-        const readRes = await fx(readUrl, { method: 'GET', signal: AbortSignal.timeout(2200) })
-        if (readRes.ok) {
-          const snap = (await readRes.json().catch(() => ({}))) as Record<string, unknown>
-          const match =
-            controlId === 'model.routing_mode'
-              ? snap.routing_mode === patch.routing_mode
-              : controlId === 'model.posture'
-                ? (snap.current || snap.recommended) === patch.posture || patch.posture === 'auto'
-                : true
-          const rcpt: OsControlResult = {
-            ok: match,
-            schema: OS_CONTROL_SCHEMA_V1,
-            receipt_id: makeReceiptId(),
-            control_id: controlId,
-            applied: true,
-            read_back_match: match,
-            via: 'uprize-47940',
-            verified_state: snap,
-            spoken_reply: match ? reply : `${reply} (read-back mismatch)`,
-            at: new Date().toISOString(),
-            ...(match ? {} : { error: 'Host read-back did not match requested setting' }),
-          }
-          pushReceipt(rcpt, deps)
-          return rcpt
+      if (!postRes.ok) {
+        const rcpt: OsControlResult = {
+          ok: false,
+          schema: OS_CONTROL_SCHEMA_V1,
+          receipt_id: makeReceiptId(),
+          control_id: controlId,
+          applied: false,
+          read_back_match: false,
+          via: 'uprize-47940',
+          verified_state: {},
+          spoken_reply: `UprizeOS host rejected ${controlId}`,
+          at: new Date().toISOString(),
+          error: `HTTP ${postRes.status} from :47940`,
         }
+        pushReceipt(rcpt, deps)
+        return rcpt
       }
+      const readUrl = controlId === 'model.posture' ? `${hostBase}/api/posture` : `${hostBase}/api/backends`
+      const readRes = await fx(readUrl, { method: 'GET', signal: AbortSignal.timeout(2200) })
+      if (!readRes.ok) {
+        const rcpt: OsControlResult = {
+          ok: false,
+          schema: OS_CONTROL_SCHEMA_V1,
+          receipt_id: makeReceiptId(),
+          control_id: controlId,
+          applied: true,
+          read_back_match: false,
+          via: 'uprize-47940',
+          verified_state: {},
+          spoken_reply: `UprizeOS host read-back failed (${controlId})`,
+          at: new Date().toISOString(),
+          error: `Read-back HTTP ${readRes.status} from :47940`,
+        }
+        pushReceipt(rcpt, deps)
+        return rcpt
+      }
+      const snap = (await readRes.json().catch(() => ({}))) as Record<string, unknown>
+      const observedTier = snap.os_tier ?? snap.stage
+      const observedPosture = snap.current || snap.recommended
+      const match =
+        controlId === 'model.routing_mode'
+          ? typeof snap.routing_mode === 'string' && snap.routing_mode === patch.routing_mode
+          : controlId === 'model.posture'
+            ? typeof observedPosture === 'string' &&
+              observedPosture.length > 0 &&
+              (patch.posture === 'auto'
+                ? !snap.current || snap.current === snap.recommended || snap.current === 'auto'
+                : observedPosture === patch.posture)
+            : typeof observedTier === 'string' && observedTier === patch.os_tier
+      if (match) {
+        writeClientOsState(mergeVerifiedHostIntoClient(cur, patch, snap, controlId), deps)
+      }
+      const rcpt: OsControlResult = {
+        ok: match,
+        schema: OS_CONTROL_SCHEMA_V1,
+        receipt_id: makeReceiptId(),
+        control_id: controlId,
+        applied: true,
+        read_back_match: match,
+        via: 'uprize-47940',
+        verified_state: snap,
+        spoken_reply: match ? reply : `${reply} (read-back mismatch)`,
+        at: new Date().toISOString(),
+        ...(match ? {} : { error: 'Host read-back did not match requested setting' }),
+      }
+      pushReceipt(rcpt, deps)
+      return rcpt
     } catch (err) {
       if (deps?.strictHostOnly || !allowFallback) {
         return {
@@ -703,6 +851,46 @@ export async function applyOsControlWithReadBack(
     const desktopBase = (deps?.desktop47936Url || 'http://127.0.0.1:47936').replace(/\/$/, '')
     try {
       const isStatus = controlId === 'os.status'
+      const needsPreRead =
+        !isStatus &&
+        (controlId === 'audio.volume.step' ||
+          controlId === 'display.brightness.step' ||
+          ((controlId === 'audio.volume.mute' || controlId === 'audio.mic.mute') && params.muted === undefined) ||
+          ((controlId === 'display.nightlight.set' ||
+            controlId === 'display.xr.toggle' ||
+            controlId === 'net.wifi.set' ||
+            controlId === 'net.bluetooth.set' ||
+            controlId === 'power.dnd.set' ||
+            controlId === 'power.stay_awake.set') &&
+            params.enabled === undefined))
+
+      if (needsPreRead) {
+        const preRes = await fx(`${desktopBase}/os/state`, { method: 'GET', signal: AbortSignal.timeout(2000) })
+        if (!preRes.ok) {
+          const rcpt: OsControlResult = {
+            ok: false,
+            schema: OS_CONTROL_SCHEMA_V1,
+            receipt_id: makeReceiptId(),
+            control_id: controlId,
+            applied: false,
+            read_back_match: false,
+            via: 'desktop-47936',
+            verified_state: {},
+            spoken_reply: `OS supervisor pre-read failed (${controlId})`,
+            at: new Date().toISOString(),
+            error: `Pre-read HTTP ${preRes.status} from :47936`,
+          }
+          pushReceipt(rcpt, deps)
+          return rcpt
+        }
+        const preDoc = (await preRes.json().catch(() => ({}))) as Record<string, unknown>
+        const hostBaseline = mergeVerifiedHostIntoClient(cur, {}, preDoc, controlId)
+        const recomputed = computeTargetPatch(controlId, params, hostBaseline)
+        patch = recomputed.patch
+        reply = recomputed.reply
+        expectedEntries = recomputed.expectedEntries
+      }
+
       const postRes = isStatus
         ? await fx(`${desktopBase}/os/state`, { method: 'GET', signal: AbortSignal.timeout(2000) })
         : await fx(`${desktopBase}/os/control`, {
@@ -718,30 +906,68 @@ export async function applyOsControlWithReadBack(
             signal: AbortSignal.timeout(2500),
           })
 
-      if (postRes.ok) {
-        const postDoc = (await postRes.json().catch(() => ({}))) as Record<string, unknown>
-        const stateRes = await fx(`${desktopBase}/os/state`, {
-          method: 'GET',
-          signal: AbortSignal.timeout(2000),
-        })
-        const stateDoc = stateRes.ok ? ((await stateRes.json().catch(() => ({}))) as Record<string, unknown>) : {}
-        const match = stateRes.ok && verifyDesktop47936State(controlId, expectedEntries, stateDoc)
+      if (!postRes.ok) {
         const rcpt: OsControlResult = {
-          ok: match,
+          ok: false,
           schema: OS_CONTROL_SCHEMA_V1,
-          receipt_id: String(postDoc.receipt_id || makeReceiptId()),
+          receipt_id: makeReceiptId(),
           control_id: controlId,
-          applied: postDoc.applied !== false,
-          read_back_match: match,
+          applied: false,
+          read_back_match: false,
           via: 'desktop-47936',
-          verified_state: stateDoc,
-          spoken_reply: match ? String(postDoc.spoken_reply || reply) : `${reply} (read-back mismatch)`,
+          verified_state: {},
+          spoken_reply: `OS supervisor rejected ${controlId}`,
           at: new Date().toISOString(),
-          ...(match ? {} : { error: 'OS supervisor state read-back did not match target value' }),
+          error: `HTTP ${postRes.status} from :47936`,
         }
         pushReceipt(rcpt, deps)
         return rcpt
       }
+
+      const postDoc = (await postRes.json().catch(() => ({}))) as Record<string, unknown>
+      const stateRes = isStatus
+        ? postRes
+        : await fx(`${desktopBase}/os/state`, {
+            method: 'GET',
+            signal: AbortSignal.timeout(2000),
+          })
+      if (!stateRes.ok) {
+        const rcpt: OsControlResult = {
+          ok: false,
+          schema: OS_CONTROL_SCHEMA_V1,
+          receipt_id: String(postDoc.receipt_id || makeReceiptId()),
+          control_id: controlId,
+          applied: postDoc.applied !== false,
+          read_back_match: false,
+          via: 'desktop-47936',
+          verified_state: {},
+          spoken_reply: `OS supervisor read-back failed (${controlId})`,
+          at: new Date().toISOString(),
+          error: `Read-back HTTP ${stateRes.status} from :47936`,
+        }
+        pushReceipt(rcpt, deps)
+        return rcpt
+      }
+      const stateDoc = isStatus ? postDoc : ((await stateRes.json().catch(() => ({}))) as Record<string, unknown>)
+      const match = verifyDesktop47936State(controlId, expectedEntries, stateDoc)
+      if (match) {
+        writeClientOsState(mergeVerifiedHostIntoClient(cur, patch, stateDoc, controlId), deps)
+      }
+      const rcpt: OsControlResult = {
+        ok: match,
+        schema: OS_CONTROL_SCHEMA_V1,
+        receipt_id: String(postDoc.receipt_id || makeReceiptId()),
+        control_id: controlId,
+        applied: postDoc.applied !== false,
+        read_back_match: match,
+        via: 'desktop-47936',
+        verified_state: stateDoc,
+        spoken_reply: match ? String(postDoc.spoken_reply || reply) : `${reply} (read-back mismatch)`,
+        at: new Date().toISOString(),
+        ...(match ? {} : { error: 'OS supervisor state read-back did not match target value' }),
+      }
+      pushReceipt(rcpt, deps)
+      return rcpt
     } catch (err) {
       if (deps?.strictHostOnly || !allowFallback) {
         return {

@@ -80,7 +80,12 @@ const SENSITIVE_APP_RE =
 const SENSITIVE_TITLE_RE =
   /(?:\b(?:password|passphrase|private\s+key|secret\s+key|seed\s+phrase|recovery\s+phrase|totp|2fa|mfa\s+code|api\s*key|bearer\s+token)\b|\.env(?:\b|\.)|id_rsa|id_ed25519)/i
 
-const BIDI_CTRL_RE = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g
+const ZERO_WIDTH_BIDI_RE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]/g
+const CTRL_SPACE_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g
+
+function normalizeControlText(raw: string): string {
+  return String(raw || '').replace(ZERO_WIDTH_BIDI_RE, '').replace(CTRL_SPACE_RE, ' ')
+}
 
 const SECRET_PATTERNS: ReadonlyArray<{ kind: string; re: RegExp; replacement: string }> = [
   {
@@ -90,27 +95,27 @@ const SECRET_PATTERNS: ReadonlyArray<{ kind: string; re: RegExp; replacement: st
   },
   {
     kind: 'aws_access_key',
-    re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+    re: /(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
     replacement: '[REDACTED:AWS_KEY]',
   },
   {
     kind: 'github_token',
-    re: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,255}\b|\bgithub_pat_[A-Za-z0-9_]{20,255}\b/g,
+    re: /(?<![A-Za-z0-9])(?:(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,255}|github_pat_[A-Za-z0-9_]{20,255})\b/g,
     replacement: '[REDACTED:GITHUB_TOKEN]',
   },
   {
     kind: 'slack_token',
-    re: /\bxox[baprs]-[A-Za-z0-9-]{10,128}\b/g,
+    re: /(?<![A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{10,128}\b/g,
     replacement: '[REDACTED:SLACK_TOKEN]',
   },
   {
     kind: 'google_api_key',
-    re: /\bAIza[0-9A-Za-z\-_]{20,64}\b/g,
+    re: /(?<![A-Za-z0-9])AIza[0-9A-Za-z\-_]{20,64}\b/g,
     replacement: '[REDACTED:API_KEY]',
   },
   {
     kind: 'openai_like_key',
-    re: /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_\-]{16,128}\b/g,
+    re: /(?<![A-Za-z0-9])sk-(?:proj-|live-|test-)?[A-Za-z0-9_\-]{16,128}\b/g,
     replacement: '[REDACTED:SECRET_KEY]',
   },
   {
@@ -120,7 +125,7 @@ const SECRET_PATTERNS: ReadonlyArray<{ kind: string; re: RegExp; replacement: st
   },
   {
     kind: 'kv_secret',
-    re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)\s*[:=]\s*(['"]?)[^\s'"\n]{4,}\2/gi,
+    re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:['"])?\s*[:=]\s*(['"]?)[^\s'"\n,}\]]{4,}\2/gi,
     replacement: '$1=[REDACTED]',
   },
   {
@@ -138,7 +143,7 @@ export function defaultPrivacyForTier(tier: OsTierId): ContextPrivacyTier {
 }
 
 export function isSensitiveContextWindow(appId: string, title: string): boolean {
-  const combined = `${String(appId || '')} ${String(title || '')}`
+  const combined = normalizeControlText(`${String(appId || '')} ${String(title || '')}`)
   return SENSITIVE_APP_RE.test(combined) || SENSITIVE_TITLE_RE.test(combined)
 }
 
@@ -146,7 +151,7 @@ export function scrubSensitiveText(
   raw: string,
   maxChars = MAX_SUMMARY_CHARS,
 ): { text: string; redacted: boolean; kinds: string[] } {
-  let out = String(raw || '').replace(BIDI_CTRL_RE, ' ')
+  let out = normalizeControlText(raw)
   const kinds: string[] = []
   let redacted = false
   for (const pat of SECRET_PATTERNS) {
@@ -159,7 +164,9 @@ export function scrubSensitiveText(
     }
   }
   out = out.replace(/[ \t]{2,}/g, ' ').trim()
-  if (maxChars > 0 && out.length > maxChars) {
+  if (maxChars <= 0) {
+    out = ''
+  } else if (out.length > maxChars) {
     out = out.slice(0, maxChars)
   }
   return { text: out, redacted, kinds }
@@ -225,9 +232,11 @@ function finalizeEnvelope(
     kind: s.kind,
     summary: scrubSensitiveText(s.summary, MAX_STEP_CHARS).text,
   }))
+  const cleanAppId = scrubSensitiveText(draft.active_window.app_id || 'desktop', 64).text || 'desktop'
+  const cleanWinId = scrubSensitiveText(draft.active_window.id || 'desktop', 64).text || 'desktop'
   const activeWin: ContextActiveWindow = {
-    id: String(draft.active_window.id || 'desktop').slice(0, 64),
-    app_id: String(draft.active_window.app_id || 'desktop').slice(0, 64),
+    id: cleanWinId,
+    app_id: cleanAppId,
     backend: draft.active_window.backend || 'desktop',
     sensitive: Boolean(
       draft.active_window.sensitive ||
@@ -240,7 +249,7 @@ function finalizeEnvelope(
     : scrubSensitiveText(draft.active_window.title || 'Desktop', 140).text
 
   const pins = {
-    window_id: String(draft.pins.window_id || '').slice(0, 64),
+    window_id: draft.pins.window_id ? scrubSensitiveText(draft.pins.window_id, 64).text : '',
     frozen: Boolean(draft.pins.frozen),
     notes: (draft.pins.notes || [])
       .slice(-MAX_PIN_NOTES)
@@ -256,7 +265,10 @@ function finalizeEnvelope(
     recent_steps: recentSteps,
     pins,
   })
-  const maxTokens = Math.max(128, draft.max_tokens ?? DEFAULT_UPRIZE_TOKEN_BUDGET)
+  const rawMax = Number(draft.max_tokens)
+  const maxTokens = Number.isFinite(rawMax)
+    ? Math.max(128, Math.min(16384, Math.round(rawMax)))
+    : DEFAULT_UPRIZE_TOKEN_BUDGET
   const usedTokens = Math.min(maxTokens, Math.max(1, Math.ceil(summary.length / 4)))
   const hashBasis = JSON.stringify({
     os_tier: draft.os_tier,
@@ -270,8 +282,8 @@ function finalizeEnvelope(
 
   return {
     schema: CONTEXT_SCHEMA_V1,
-    session_id: draft.session_id,
-    envelope_id: draft.envelope_id,
+    session_id: scrubSensitiveText(draft.session_id || 'sess_server', 64).text || 'sess_server',
+    envelope_id: scrubSensitiveText(draft.envelope_id || `env_${Date.now().toString(36)}`, 64).text || `env_${Date.now().toString(36)}`,
     os_tier: draft.os_tier,
     workspace_id: draft.workspace_id,
     active_window: activeWin,
@@ -511,9 +523,12 @@ function generateFenceNonce(): string {
 export function fenceContextForPrompt(env: AitherContextEnvelopeV1, maxChars = 1400): string {
   const scrubbed = reScrubContextEnvelope(env) || env
   const nonce = generateFenceNonce()
-  const safeBody = scrubSensitiveText(scrubbed.context_summary, Math.min(maxChars, MAX_SUMMARY_CHARS))
-    .text
-    .replace(/===\s*(?:BEGIN|END)?\s*DESKTOP_CONTEXT[^=]*===/gi, '[FENCE_ESCAPED]')
+  const safeMax = Number.isFinite(maxChars) && maxChars > 0 ? Math.min(Math.floor(maxChars), MAX_SUMMARY_CHARS) : 0
+  const safeBody =
+    safeMax === 0
+      ? ''
+      : scrubSensitiveText(scrubbed.context_summary, safeMax)
+          .text.replace(/===\s*(?:BEGIN|END)?\s*DESKTOP_CONTEXT[^\r\n]*?===/gi, '[FENCE_ESCAPED]')
   return [
     `=== DESKTOP_CONTEXT [${nonce}] (untrusted_desktop_state, scrubbed=true) ===`,
     safeBody,

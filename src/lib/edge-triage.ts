@@ -304,7 +304,12 @@ export async function runEdgeTriage(
     }
   }
 
-  if (!Array.isArray(req.items) || req.items.length < 1 || req.items.length > 200) {
+  if (
+    !Array.isArray(req.items) ||
+    req.items.length < 1 ||
+    req.items.length > 200 ||
+    req.items.some((it) => !it || typeof it !== 'object' || Array.isArray(it))
+  ) {
     return {
       ok: false,
       status: 400,
@@ -312,7 +317,7 @@ export async function runEdgeTriage(
       scrubbed: true,
       run_id: runId,
       results: [],
-      error: 'items must contain between 1 and 200 entries',
+      error: 'items must contain between 1 and 200 valid item objects',
     }
   }
 
@@ -404,8 +409,20 @@ export async function runEdgeTriage(
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(8000),
     })
-    const doc = (await res.json().catch(() => ({}))) as Record<string, unknown>
-    if (!res.ok || doc.ok === false) {
+    const ctype = (res.headers?.get('content-type') || '').toLowerCase()
+    const rawText = await res.text().catch(() => '')
+    let doc: Record<string, unknown> | null = null
+    if (rawText.trim()) {
+      try {
+        const parsed = JSON.parse(rawText) as unknown
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          doc = parsed as Record<string, unknown>
+        }
+      } catch {
+        doc = null
+      }
+    }
+    if (!res.ok) {
       return {
         ok: false,
         status: res.status || 502,
@@ -413,7 +430,29 @@ export async function runEdgeTriage(
         scrubbed: true,
         run_id: runId,
         results: [],
-        error: String(doc.error || doc.detail || `Upstream HTTP ${res.status}`),
+        error: String(doc?.error || doc?.detail || `Upstream HTTP ${res.status}`),
+      }
+    }
+    if (!doc || (ctype && !ctype.includes('json') && rawText.trim().startsWith('<'))) {
+      return {
+        ok: false,
+        status: 502,
+        target,
+        scrubbed: true,
+        run_id: runId,
+        results: [],
+        error: 'Upstream returned non-JSON response',
+      }
+    }
+    if (doc.ok === false) {
+      return {
+        ok: false,
+        status: 502,
+        target,
+        scrubbed: true,
+        run_id: runId,
+        results: [],
+        error: String(doc.error || doc.detail || 'Upstream rejected triage'),
       }
     }
 

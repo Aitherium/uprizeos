@@ -129,3 +129,71 @@ test('handleGenerateUiPayload validates 400, emits X-RateLimit-* + modelRoute + 
   assert.equal(limited.status, 429)
   assert.equal(limited.headers['X-RateLimit-Remaining'], '0')
 })
+
+test('R3 hardening: claude3.5 blocklist, non-chat configuredModel fallback, EMA latency sorting, and fallback billing + action scrubbing', async () => {
+  resetRouterState()
+  resetGenerateUiRateLimit()
+
+  assert.equal(isBlockedProvider('claude3.5-sonnet'), true)
+  assert.equal(isBlockedProvider('claude3-sonnet'), true)
+
+  // Non-chat configuredModel falls back to discovered chat model on configuredBaseUrl
+  const nonChatRoute = selectModelRoute({
+    taskClass: 'ui_synthesis',
+    configuredBaseUrl: 'http://127.0.0.1:10000',
+    configuredModel: 'whisper-large-v3',
+    discoveredByEndpoint: {
+      'http://127.0.0.1:10000': ['whisper-large-v3', 'aithercore-14b-omni'],
+    },
+    allowLocalLoopback: false,
+  })
+  assert.equal(nonChatRoute.selected_model, 'aithercore-14b-omni')
+
+  // EMA latency sorting demotes 15000ms primary in favor of 60ms secondary
+  recordLaneResult('http://127.0.0.1:10000', 'aithercore-14b-omni', { ok: true, latencyMs: 15000 })
+  recordLaneResult('http://127.0.0.1:8150', 'aitherzeal-35b', { ok: true, latencyMs: 60 })
+  const emaRoute = selectModelRoute({
+    taskClass: 'ui_synthesis',
+    discoveredByEndpoint: {
+      'http://127.0.0.1:10000': ['aithercore-14b-omni'],
+      'http://127.0.0.1:8150': ['aitherzeal-35b'],
+    },
+    allowLocalLoopback: true,
+  })
+  assert.equal(emaRoute.selected_endpoint, 'http://127.0.0.1:8150')
+  assert.equal(emaRoute.selected_model, 'aitherzeal-35b')
+
+  // Falling back from failing remote BYOK endpoint to deterministic-a2ui reports $0 sovereign usage & scrubs action payloads
+  resetRouterState()
+  let capturedUserMsg = ''
+  const res = await handleGenerateUiPayload({
+    body: {
+      prompt: 'Update budget card',
+      action: {
+        name: 'submit_ghp_1234567890abcdef123456',
+        context: { token: 'xoxb-1234567890-secret' },
+      },
+      dataModel: { password: 'mysecretpassword123' },
+    },
+    headers: new Headers({ 'x-forwarded-for': '10.0.0.9' }),
+    env: { OPENAI_BASE_URL: 'https://api.example-byok.test/v1', UPRIZE_MODEL: 'custom-byok-model' },
+    fetchImpl: async (_url, init) => {
+      const bodyStr = String(init?.body || '')
+      if (bodyStr.includes('chat/completions') || bodyStr.includes('"messages"')) {
+        capturedUserMsg = bodyStr
+      }
+      return new Response(JSON.stringify({ error: 'upstream down' }), { status: 502 })
+    },
+  })
+  assert.equal(res.status, 200)
+  const route = res.json.modelRoute as { cloud_egress: boolean; cost_badge: string; selected_model: string }
+  const usage = res.json.usage as { cost_usd: number; sovereign: boolean }
+  assert.equal(route.selected_model, 'deterministic-a2ui')
+  assert.equal(route.cloud_egress, false)
+  assert.equal(route.cost_badge, 'Static')
+  assert.equal(usage.cost_usd, 0)
+  assert.equal(usage.sovereign, true)
+  assert.equal(capturedUserMsg.includes('ghp_1234567890abcdef123456'), false)
+  assert.equal(capturedUserMsg.includes('xoxb-1234567890-secret'), false)
+  assert.equal(capturedUserMsg.includes('mysecretpassword123'), false)
+})

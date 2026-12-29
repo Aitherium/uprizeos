@@ -168,10 +168,6 @@ export function parseShellCommand(raw: string): ShellIntent {
   if (/^(?:open|show|toggle)?\s*(?:agents|agents\s+working|beadspace|who\s+is\s+working)$/.test(lower)) {
     return { kind: 'workspace', index: 2 }
   }
-  const focusAgentMatch = lower.match(/^(?:focus|show|filter)\s+(?:agent\s+)?@?([a-z0-9_-]{2,20})$/)
-  if (focusAgentMatch && !['desktop', 'window', 'earth', 'globe', 'menu', 'apps'].includes(focusAgentMatch[1])) {
-    return { kind: 'focus_agent', agent: focusAgentMatch[1] === 'all' ? null : focusAgentMatch[1] }
-  }
   if (/^(?:open|show|toggle)?\s*(?:rolodex|app\s+deck|my\s+apps)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'rolodex', force: true }
   }
@@ -227,7 +223,7 @@ export function parseShellCommand(raw: string): ShellIntent {
   const laneMatch = lower.match(
     /^(?:switch\s+|open\s+|show\s+|action\s*bar\s+)?(?:lane\s+(?:to\s+)?)?(ring|window|agents|enterprise|xr|context|rolodex|copilot)(?:\s+lane|\s+bar)?$/,
   )
-  if (laneMatch && (/\blane\b|\baction\s*bar\b/.test(lower) || ['enterprise', 'xr', 'context'].includes(laneMatch[1]))) {
+  if (laneMatch && (/\blane\b|\baction\s*bar\b/.test(lower) || ['enterprise', 'xr'].includes(laneMatch[1]))) {
     return { kind: 'action_bar', op: 'select_lane', lane: laneMatch[1] as ActionBarLane }
   }
   if (/^(?:next\s+(?:action\s*bar\s+)?lane|flip\s+lane\s+right)$/.test(lower)) {
@@ -282,6 +278,31 @@ export function parseShellCommand(raw: string): ShellIntent {
   }
   if (/^(?:auto\s*tune\s+(?:model|posture)|auto\s+posture)$/.test(lower)) {
     return { kind: 'model_switch', posture: 'auto' }
+  }
+
+  // Focus/filter agent in BeadSpace (after app, overlay, context, lane, tier & model rules)
+  const focusAgentMatch = lower.match(/^(?:focus|show|filter)\s+(?:agent\s+)?@?([a-z0-9_-]{2,20})$/)
+  if (
+    focusAgentMatch &&
+    ![
+      'desktop',
+      'window',
+      'earth',
+      'globe',
+      'menu',
+      'apps',
+      'context',
+      'proton',
+      'workos',
+      'zeroauthy',
+      'salescompel',
+      'copilot',
+      'rolodex',
+      'radial',
+      'help',
+    ].includes(focusAgentMatch[1])
+  ) {
+    return { kind: 'focus_agent', agent: focusAgentMatch[1] === 'all' ? null : focusAgentMatch[1] }
   }
 
   // ── Deterministic OS Configuration & Control Intents ──

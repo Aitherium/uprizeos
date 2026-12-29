@@ -92,7 +92,6 @@ import {
   getQuotaUsage,
   isPlatformBridgeAvailable,
   listBackends,
-  switchBackend,
   type BackendsSnapshot,
 } from '../../uprize/platform-bridge'
 import {
@@ -107,7 +106,13 @@ import {
   getUnifiedQuotaSnapshot,
   type UnifiedQuotaSnapshot,
 } from '@/lib/quota-telemetry'
-import { fetchLocalXrStatus, sendLocalXrGesture, setLocalXrDisplayMode, type XrHostStatus } from '../../uprize/xr-bridge'
+import {
+  canReachLocalXrHub,
+  fetchLocalXrStatus,
+  sendLocalXrGesture,
+  setLocalXrDisplayMode,
+  type XrHostStatus,
+} from '../../uprize/xr-bridge'
 import { XrSpatialHud, type XrHudTab } from '../../uprize/xr-spatial-hud'
 import {
   DEFAULT_XR_OPTICS,
@@ -761,21 +766,28 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           contextEnvelope: contextEnvelopeRef.current,
         })
         refreshQuotaState()
-        if (!data.ok || !data.htmlSource) {
+        if (!data.ok || (!data.htmlSource && !data.a2uiSource)) {
           throw new Error('Customization failed')
         }
         setBasicWindows((prev) =>
           prev.map((w) => {
             if (w.id !== id) return w
-            const nextHist = w.customHtml
-              ? [
-                  ...(w.customHistory || []).slice(-6),
-                  { html: w.customHtml, title: w.customTitle || w.title, prompt: w.customPrompt || '' },
-                ]
-              : w.customHistory || []
+            const nextHist =
+              w.customHtml || w.customA2ui
+                ? [
+                    ...(w.customHistory || []).slice(-6),
+                    {
+                      html: w.customHtml || '',
+                      a2uiSource: w.customA2ui,
+                      title: w.customTitle || w.title,
+                      prompt: w.customPrompt || '',
+                    },
+                  ]
+                : w.customHistory || []
             return {
               ...w,
-              customHtml: data.htmlSource,
+              customHtml: data.htmlSource || undefined,
+              customA2ui: data.a2uiSource || undefined,
               customTitle: data.title || `${appName} · Custom`,
               customPrompt: q,
               customHistory: nextHist,
@@ -797,7 +809,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         pushDispatch('ERROR', msg)
       }
     },
-    [basicWindows, pushDispatch],
+    [basicWindows, dispatchContextEvent, pushDispatch, refreshQuotaState],
   )
 
   const undoBasicCustom = useCallback((id: BasicWindowId) => {
@@ -808,7 +820,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         const prevSnap = hist.pop()!
         return {
           ...w,
-          customHtml: prevSnap.html,
+          customHtml: prevSnap.html || undefined,
+          customA2ui: prevSnap.a2uiSource,
           customTitle: prevSnap.title,
           customPrompt: prevSnap.prompt,
           customHistory: hist,
@@ -901,7 +914,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           contextEnvelope: contextEnvelopeRef.current,
         })
         refreshQuotaState()
-        if (!data.ok || !data.htmlSource) {
+        if (!data.ok || (!data.htmlSource && !data.a2uiSource)) {
           throw new Error('Dynamic UI generation failed')
         }
 
@@ -1035,7 +1048,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               'Build an interactive UprizeOS Enterprise Command Board with WorkOS posture, SalesCompel pipeline KPIs, and AI Quota status',
               { verb: 'finance' },
             )
-            setMcpUiOpen(true)
+            if (isPlatformBridgeAvailable()) {
+              setMcpUiOpen(true)
+            }
           } else {
             const target = aiWindows[aiWindows.length - 1]
             setAiWindows((prev) => prev.map((w) => ({ ...w, minimized: false })))
@@ -1170,26 +1185,74 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   const orbitCoords = useMemo(() => computeOrbitCoords(orbitNodes.length, 46, 26.5, 31), [orbitNodes.length])
 
+  const syncRemainingTopWindowContext = useCallback(
+    (nextBasic: readonly BasicOsWindow[], nextAi: readonly DynamicAiWindow[]) => {
+      const topBasic = [...nextBasic].filter((w) => !w.minimized).sort((a, b) => b.z - a.z)[0]
+      const topAi = [...nextAi].filter((w) => !w.minimized).sort((a, b) => b.z - a.z)[0]
+      if (!topBasic && !topAi) {
+        setActiveWinRef(null)
+        dispatchContextEvent({ type: 'window_clear' })
+        return
+      }
+      if (topAi && (!topBasic || topAi.z >= topBasic.z)) {
+        setActiveWinRef({ kind: 'ai', id: topAi.id })
+        dispatchContextEvent({
+          type: 'window_focus',
+          window: {
+            id: topAi.id,
+            title: topAi.title,
+            app_id: topAi.verb,
+            backend: topAi.htmlSource ? 'html' : topAi.engine === 'mcp-ui' ? 'mcp-ui' : 'a2ui',
+          },
+        })
+      } else if (topBasic) {
+        setActiveWinRef({ kind: 'os', id: topBasic.id })
+        dispatchContextEvent({
+          type: 'window_focus',
+          window: { id: topBasic.id, title: BASIC_TITLES[topBasic.id], app_id: topBasic.id, backend: 'basic' },
+        })
+      }
+    },
+    [dispatchContextEvent],
+  )
+
   const showDesktop = useCallback(() => {
     const anyOpen = visibleBasicWindows.length > 0 || visibleAiWindows.length > 0
-    setStaged((s) => (anyOpen ? !s : false))
+    const nextStaged = anyOpen ? !staged : false
+    setStaged(nextStaged)
     setRolodexOpen(false)
     setRadialOpen(false)
     setEarthExpanded(false)
+    if (nextStaged || !anyOpen) {
+      dispatchContextEvent({ type: 'window_clear' })
+    } else {
+      syncRemainingTopWindowContext(basicWindows, aiWindows)
+    }
     firePulse()
-  }, [firePulse, visibleAiWindows.length, visibleBasicWindows.length])
+  }, [
+    aiWindows,
+    basicWindows,
+    dispatchContextEvent,
+    firePulse,
+    staged,
+    syncRemainingTopWindowContext,
+    visibleAiWindows.length,
+    visibleBasicWindows.length,
+  ])
 
   const closeTopWindow = useCallback(() => {
     if (focusedAiWindow) {
-      setAiWindows((prev) => prev.filter((w) => w.id !== focusedAiWindow.id))
-      setActiveWinRef(null)
+      const nextAi = aiWindows.filter((w) => w.id !== focusedAiWindow.id)
+      setAiWindows(nextAi)
+      syncRemainingTopWindowContext(basicWindows, nextAi)
       return
     }
     if (focusedBasicWindow) {
-      setBasicWindows((prev) => prev.filter((w) => w.id !== focusedBasicWindow.id))
-      setActiveWinRef(null)
+      const nextBasic = basicWindows.filter((w) => w.id !== focusedBasicWindow.id)
+      setBasicWindows(nextBasic)
+      syncRemainingTopWindowContext(nextBasic, aiWindows)
     }
-  }, [focusedAiWindow, focusedBasicWindow])
+  }, [aiWindows, basicWindows, focusedAiWindow, focusedBasicWindow, syncRemainingTopWindowContext])
 
   const toggleRolodex = useCallback(
     (force?: boolean) => {
@@ -1578,7 +1641,6 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           return
         }
         case 'os_tier': {
-          dispatchContextEvent({ type: 'os_tier', os_tier: intent.tier })
           void applyOsControlWithReadBack({
             control_id: 'os.tier',
             params: { tier: intent.tier },
@@ -1586,12 +1648,18 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             tier: intent.tier,
             source: source === 'voice' ? 'voice' : 'keyboard',
           }).then((res) => {
-            pushDispatch('TIER', `${res.spoken_reply} (${res.receipt_id})`)
+            if (res.ok && res.read_back_match) {
+              dispatchContextEvent({ type: 'os_tier', os_tier: intent.tier })
+              pushDispatch('TIER', `${res.spoken_reply} (${res.via} · ${res.receipt_id})`)
+              if (intent.tier !== 'uprizeos') {
+                void handleSwitchStageRef.current(intent.tier)
+              }
+              void speakReplyWithFallback(`Tier ${intent.tier}`, ttsEnabled)
+            } else {
+              pushDispatch('TIER ERR', res.error || `Tier ${intent.tier} failed read-back`)
+              void speakReplyWithFallback(res.error || res.spoken_reply, ttsEnabled)
+            }
           })
-          if (intent.tier !== 'uprizeos') {
-            void handleSwitchStageRef.current(intent.tier)
-          }
-          void speakReplyWithFallback(`Tier ${intent.tier}`, ttsEnabled)
           return
         }
         case 'action_bar': {
@@ -1647,20 +1715,35 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               utterance: q,
               source: source === 'voice' ? 'voice' : 'keyboard',
             }).then((res) => {
-              pushDispatch('MODEL', `${res.spoken_reply} (${res.receipt_id})`)
-              void speakReplyWithFallback(res.spoken_reply, ttsEnabled)
+              if (res.ok && res.read_back_match) {
+                pushDispatch('MODEL', `${res.spoken_reply} (${res.via} · ${res.receipt_id})`)
+                void speakReplyWithFallback(res.spoken_reply, ttsEnabled)
+                setBackendSnap((prev) => ({ ...(prev || {}), routing_mode: mode }))
+                if (isPlatformBridgeAvailable()) {
+                  void listBackends(false).then((r) => {
+                    if (r.ok && r.data) setBackendSnap(r.data)
+                  })
+                }
+              } else {
+                pushDispatch('MODEL ERR', res.error || res.spoken_reply)
+                void speakReplyWithFallback(res.error || res.spoken_reply, ttsEnabled)
+              }
             })
-            if (isPlatformBridgeAvailable()) {
-              void switchBackend({ routing_mode: mode }).then((r) => {
-                if (r.ok && r.data) setBackendSnap(r.data)
-              })
-            }
           } else if (intent.posture) {
             void applyOsControlWithReadBack({
               control_id: 'model.posture',
               params: { posture: intent.posture },
               utterance: q,
-            }).then((res) => pushDispatch('POSTURE', res.spoken_reply))
+              source: source === 'voice' ? 'voice' : 'keyboard',
+            }).then((res) => {
+              if (res.ok && res.read_back_match) {
+                pushDispatch('POSTURE', `${res.spoken_reply} (${res.via} · ${res.receipt_id})`)
+                void speakReplyWithFallback(res.spoken_reply, ttsEnabled)
+              } else {
+                pushDispatch('POSTURE ERR', res.error || res.spoken_reply)
+                void speakReplyWithFallback(res.error || res.spoken_reply, ttsEnabled)
+              }
+            })
           } else if (intent.taskClass) {
             dispatchContextEvent({ type: 'step', kind: 'action', summary: `Model route hint -> ${intent.taskClass}` })
             pushDispatch('MODEL', `Optimized route: ${intent.taskClass}`)
@@ -1882,7 +1965,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     if (barLane === 'window') {
       if (windowSubIdx === 1) {
         const slots: AdaptiveSlot[] = [
-          ...UPRIZE_BASIC_APPS.map((app, i) =>
+          ...UPRIZE_BASIC_APPS.slice(0, 6).map((app, i) =>
             mk(i, app.id, app.icon, app.label, app.hint, app.accent, () => {
               if (app.dynamicPrompt) void spawnOrUpdateDynamicUi(app.dynamicPrompt, { verb: 'create' })
               else openBasicWindow(app.basicWindowId, resolveBasicAppUrl(app))
@@ -1930,9 +2013,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           mk(5, 'aw_max', '⤢', focusedAiWindow.maximized ? 'Restore' : 'Maximize', 'Toggle maximize', SECONDARY_HEX, () =>
             setAiWindows((p) => p.map((w) => (w.id === focusedAiWindow.id ? { ...w, maximized: !w.maximized } : w))),
           ),
-          mk(6, 'aw_min', '—', 'Minimize', 'Minimize window', '#94A3B8', () =>
-            setAiWindows((p) => p.map((w) => (w.id === focusedAiWindow.id ? { ...w, minimized: true } : w))),
-          ),
+          mk(6, 'aw_min', '—', 'Minimize', 'Minimize window', '#94A3B8', () => {
+            const nextAi = aiWindows.map((w) => (w.id === focusedAiWindow.id ? { ...w, minimized: true } : w))
+            setAiWindows(nextAi)
+            syncRemainingTopWindowContext(basicWindows, nextAi)
+          }),
           mk(7, 'aw_desk', '◫', staged ? 'Restore' : 'Desktop', 'Show Desktop (Alt+D)', '#00E5FF', showDesktop, staged),
           mk(8, 'aw_close', '✕', 'Close App', 'Close dynamic app (Alt+W)', '#F43F5E', closeTopWindow),
           mk(9, 'aw_voice', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice command (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
@@ -1949,6 +2034,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (mcpUiOpen && mcpHotbarActions.length > 0) {
         const mcpSlots: AdaptiveSlot[] = mcpHotbarActions.slice(0, 6).map((act, idx) =>
           mk(idx, `mcp_${idx}`, '⚙', String(act.label || act.actionName || `Action ${idx + 1}`).slice(0, 14), `MCP-UI: ${act.actionName || act.label}`, '#10B981', () => {
+            window.dispatchEvent(
+              new CustomEvent('uprize-mcp-hotbar', {
+                detail: { index: idx, actionName: act.actionName, label: act.label },
+              }),
+            )
             pushDispatch('MCP-UI', `Triggered ${act.label || act.actionName}`)
           }, idx === 0),
         )
@@ -1973,7 +2063,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }),
         mk(1, 'wc_min', '—', 'Minimize', `Minimize ${winTitle}`, '#94A3B8', () => {
           if (focusedBasicWindow) {
-            setBasicWindows((p) => p.map((w) => (w.id === focusedBasicWindow.id ? { ...w, minimized: true } : w)))
+            const nextBasic = basicWindows.map((w) => (w.id === focusedBasicWindow.id ? { ...w, minimized: true } : w))
+            setBasicWindows(nextBasic)
+            syncRemainingTopWindowContext(nextBasic, aiWindows)
           }
         }),
         mk(2, 'wc_desk', '◫', staged ? 'Restore Wins' : 'Show Desktop', 'Show Desktop (Alt+D)', '#00E5FF', showDesktop, staged),
@@ -2157,10 +2249,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       const isApps = copilotSubIdx === 1
       const slots: AdaptiveSlot[] = isApps
         ? [
-            ...UPRIZE_BASIC_APPS.map((app, i) =>
+            ...UPRIZE_BASIC_APPS.slice(0, 6).map((app, i) =>
               mk(i, `cp_${app.id}`, app.icon, app.label, app.hint, app.accent, () => {
                 if (app.dynamicPrompt) void spawnOrUpdateDynamicUi(app.dynamicPrompt, { verb: 'create' })
-                else openBasicWindow(app.basicWindowId, app.url)
+                else openBasicWindow(app.basicWindowId, resolveBasicAppUrl(app))
               }),
             ),
             mk(6, 'cp_earth', '◎', 'Planet Earth', 'Enlarge 3D Globe', '#F97316', () => setEarthExpanded(true)),
@@ -2228,11 +2320,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       slots.push(mk(slots.length, 't_cop', '✦', 'Copilot', 'Toggle Copilot', '#38BDF8', () => toggleCopilot()))
       slots.push(mk(slots.length, 't_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice command', ACCENT_HEX, triggerVoice, voiceListening))
     } else {
-      for (const app of UPRIZE_BASIC_APPS) {
+      for (const app of UPRIZE_BASIC_APPS.slice(0, 6)) {
         slots.push(
           mk(slots.length, `ra_${app.id}`, app.icon, app.label, app.hint, app.accent, () => {
             if (app.dynamicPrompt) void spawnOrUpdateDynamicUi(app.dynamicPrompt, { verb: 'create' })
-            else openBasicWindow(app.basicWindowId, app.url)
+            else openBasicWindow(app.basicWindowId, resolveBasicAppUrl(app))
           }),
         )
       }
@@ -2252,8 +2344,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     activeVerb.rolodexApps,
     agentFilter,
     agentsSubIdx,
-    aiWindows.length,
+    aiWindows,
     barLane,
+    basicWindows,
     closeTopWindow,
     contextEnvelope,
     contextSubIdx,
@@ -2278,6 +2371,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     showDesktop,
     spawnOrUpdateDynamicUi,
     staged,
+    syncRemainingTopWindowContext,
     tasks,
     toggleBrain,
     toggleCopilot,
@@ -2605,12 +2699,32 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           const z = ++nextZRef.current
           setAiWindows((p) => p.map((item) => (item.id === id ? { ...item, minimized: false, z } : item)))
           setActiveWinRef({ kind: 'ai', id })
+          dispatchContextEvent({
+            type: 'window_focus',
+            window: {
+              id: w.id,
+              title: w.title,
+              app_id: w.verb,
+              backend: w.htmlSource ? 'html' : w.engine === 'mcp-ui' ? 'mcp-ui' : 'a2ui',
+            },
+          })
         } else if (focusedAiWindow?.id === id) {
-          setAiWindows((p) => p.map((item) => (item.id === id ? { ...item, minimized: true } : item)))
+          const nextAi = aiWindows.map((item) => (item.id === id ? { ...item, minimized: true } : item))
+          setAiWindows(nextAi)
+          syncRemainingTopWindowContext(basicWindows, nextAi)
         } else {
           const z = ++nextZRef.current
           setAiWindows((p) => p.map((item) => (item.id === id ? { ...item, z } : item)))
           setActiveWinRef({ kind: 'ai', id })
+          dispatchContextEvent({
+            type: 'window_focus',
+            window: {
+              id: w.id,
+              title: w.title,
+              app_id: w.verb,
+              backend: w.htmlSource ? 'html' : w.engine === 'mcp-ui' ? 'mcp-ui' : 'a2ui',
+            },
+          })
         }
         return
       }
@@ -2621,15 +2735,33 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         const z = ++nextZRef.current
         setBasicWindows((p) => p.map((item) => (item.id === id ? { ...item, minimized: false, z } : item)))
         setActiveWinRef({ kind: 'os', id })
+        dispatchContextEvent({
+          type: 'window_focus',
+          window: { id: w.id, title: BASIC_TITLES[w.id], app_id: w.id, backend: 'basic' },
+        })
       } else if (focusedBasicWindow?.id === id) {
-        setBasicWindows((p) => p.map((item) => (item.id === id ? { ...item, minimized: true } : item)))
+        const nextBasic = basicWindows.map((item) => (item.id === id ? { ...item, minimized: true } : item))
+        setBasicWindows(nextBasic)
+        syncRemainingTopWindowContext(nextBasic, aiWindows)
       } else {
         const z = ++nextZRef.current
         setBasicWindows((p) => p.map((item) => (item.id === id ? { ...item, z } : item)))
         setActiveWinRef({ kind: 'os', id })
+        dispatchContextEvent({
+          type: 'window_focus',
+          window: { id: w.id, title: BASIC_TITLES[w.id], app_id: w.id, backend: 'basic' },
+        })
       }
     },
-    [aiWindows, basicWindows, focusedAiWindow?.id, focusedBasicWindow?.id, staged],
+    [
+      aiWindows,
+      basicWindows,
+      dispatchContextEvent,
+      focusedAiWindow?.id,
+      focusedBasicWindow?.id,
+      staged,
+      syncRemainingTopWindowContext,
+    ],
   )
 
   const localNodeOptIn = useLocalNodeOptIn()
@@ -2646,7 +2778,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         pausedTakeover: false,
         listening: false,
         state: 'offline',
-        statusText: String(d.status_text || 'Standby'),
+        statusText: String(d.status_text || 'Offline'),
       }))
       return
     }
@@ -2970,9 +3102,43 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         return
       }
       if (action === 'uprize.macro.focus_code') {
-        openBasicWindow('terminal')
         setCopilotOpen(true)
-        spreadWindowsInXrArc()
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+        const safeX = xrOptics.fovSafeMargin ? 38 : 18
+        const z = ++nextZRef.current
+        setBasicWindows((prev) => {
+          const hasTerm = prev.some((w) => w.id === 'terminal')
+          const sz = BASIC_SIZES.terminal
+          const next = hasTerm
+            ? prev.map((w) =>
+                w.id === 'terminal'
+                  ? { ...w, minimized: false, maximized: false, x: safeX, y: 22, w: Math.min(720, Math.max(400, Math.floor((vw - safeX * 2) * 0.56))), h: Math.min(640, vh - 160), z }
+                  : w,
+              )
+            : [
+                ...prev,
+                {
+                  id: 'terminal' as BasicWindowId,
+                  title: BASIC_TITLES.terminal,
+                  minimized: false,
+                  maximized: false,
+                  x: safeX,
+                  y: 22,
+                  w: Math.min(sz.w, Math.max(400, Math.floor((vw - safeX * 2) * 0.56))),
+                  h: Math.min(sz.h, vh - 160),
+                  z,
+                },
+              ]
+          return next
+        })
+        setActiveWinRef({ kind: 'os', id: 'terminal' })
+        dispatchContextEvent({
+          type: 'window_focus',
+          window: { id: 'terminal', title: BASIC_TITLES.terminal, app_id: 'terminal', backend: 'basic' },
+        })
+        pushDispatch('XR MACRO', 'Focus Code: Terminal + Copilot arranged')
+        firePulse()
         return
       }
       if (action === 'xr.void_focus') {
@@ -2986,22 +3152,61 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         return
       }
       if (action === 'host.virtual_monitor_add') {
-        void setLocalXrDisplayMode('virtual-add')
+        void setLocalXrDisplayMode('virtual-add').then((ok) => {
+          pushDispatch('XR', ok ? 'Virtual display requested' : 'XR host (:9455) offline — in-browser layout active')
+        })
+        return
+      }
+      if (action === 'host.window.snap_left' || action === 'host.window.snap_right') {
+        const isLeft = action === 'host.window.snap_left'
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+        const halfW = Math.max(360, Math.floor((vw - 36) / 2))
+        const targetX = isLeft ? 12 : Math.max(12, vw - halfW - 12)
+        const targetH = Math.max(320, vh - 150)
+        if (focusedAiWindow) {
+          setAiWindows((p) =>
+            p.map((w) =>
+              w.id === focusedAiWindow.id ? { ...w, maximized: false, minimized: false, x: targetX, y: 16, w: halfW, h: targetH } : w,
+            ),
+          )
+          pushDispatch('XR SNAP', `${focusedAiWindow.title} snapped ${isLeft ? 'left' : 'right'}`)
+        } else if (focusedBasicWindow) {
+          setBasicWindows((p) =>
+            p.map((w) =>
+              w.id === focusedBasicWindow.id ? { ...w, maximized: false, minimized: false, x: targetX, y: 16, w: halfW, h: targetH } : w,
+            ),
+          )
+          pushDispatch('XR SNAP', `${focusedBasicWindow.title} snapped ${isLeft ? 'left' : 'right'}`)
+        } else {
+          pushDispatch('XR SNAP', 'No focused window to snap')
+        }
+        if (canReachLocalXrHub()) {
+          void sendLocalXrGesture(action.slice(5))
+        }
+        firePulse()
         return
       }
       if (action.startsWith('host.')) {
-        void sendLocalXrGesture(action.slice(5))
+        void sendLocalXrGesture(action.slice(5)).then((ok) => {
+          pushDispatch('XR', ok ? `Sent ${action.slice(5)}` : `${action.slice(5)} requires local XR host (:9455)`)
+        })
       }
     },
     [
+      dispatchContextEvent,
       firePulse,
+      focusedAiWindow,
+      focusedBasicWindow,
       handleAwdiveRun,
       openBasicWindow,
+      pushDispatch,
       selectWorkspace,
       spreadWindowsInXrArc,
       triggerVoice,
       updateXrOptics,
       xrOptics.backdrop,
+      xrOptics.fovSafeMargin,
     ],
   )
 
@@ -3748,6 +3953,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             const z = ++nextZRef.current
             setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, z, minimized: false } : w)))
             setActiveWinRef({ kind: 'os', id })
+            dispatchContextEvent({
+              type: 'window_focus',
+              window: { id, title: BASIC_TITLES[id], app_id: id, backend: 'basic' },
+            })
           }}
           onMove={(id, x, y) => {
             setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, x, y } : w)))
@@ -3759,11 +3968,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, maximized: !w.maximized } : w)))
           }}
           onMinimize={(id) => {
-            setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, minimized: true } : w)))
+            const nextBasic = basicWindows.map((w) => (w.id === id ? { ...w, minimized: true } : w))
+            setBasicWindows(nextBasic)
+            syncRemainingTopWindowContext(nextBasic, aiWindows)
           }}
           onClose={(id) => {
-            setBasicWindows((p) => p.filter((w) => w.id !== id))
-            if (activeWinRef?.kind === 'os' && activeWinRef.id === id) setActiveWinRef(null)
+            const nextBasic = basicWindows.filter((w) => w.id !== id)
+            setBasicWindows(nextBasic)
+            syncRemainingTopWindowContext(nextBasic, aiWindows)
           }}
           onCustomize={(id, p) => void customizeBasicWindow(id, p)}
           onUndoCustom={undoBasicCustom}
@@ -3785,8 +3997,20 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           swept={staged}
           onFocus={(id) => {
             const z = ++nextZRef.current
+            const target = aiWindows.find((w) => w.id === id)
             setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, z, minimized: false } : w)))
             setActiveWinRef({ kind: 'ai', id })
+            if (target) {
+              dispatchContextEvent({
+                type: 'window_focus',
+                window: {
+                  id: target.id,
+                  title: target.title,
+                  app_id: target.verb,
+                  backend: target.htmlSource ? 'html' : target.engine === 'mcp-ui' ? 'mcp-ui' : 'a2ui',
+                },
+              })
+            }
           }}
           onMove={(id, x, y) => {
             setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, x, y } : w)))
@@ -3798,11 +4022,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, maximized: !w.maximized } : w)))
           }}
           onMinimize={(id) => {
-            setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, minimized: true } : w)))
+            const nextAi = aiWindows.map((w) => (w.id === id ? { ...w, minimized: true } : w))
+            setAiWindows(nextAi)
+            syncRemainingTopWindowContext(basicWindows, nextAi)
           }}
           onClose={(id) => {
-            setAiWindows((p) => p.filter((w) => w.id !== id))
-            if (activeWinRef?.kind === 'ai' && activeWinRef.id === id) setActiveWinRef(null)
+            const nextAi = aiWindows.filter((w) => w.id !== id)
+            setAiWindows(nextAi)
+            syncRemainingTopWindowContext(basicWindows, nextAi)
           }}
           onUndo={(id) => {
             setAiWindows((p) =>
@@ -3964,6 +4191,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             ])
             setActiveWinRef({ kind: 'ai', id: winId })
             setBarLane('window')
+            dispatchContextEvent({
+              type: 'window_focus',
+              window: {
+                id: winId,
+                title: prebuilt.title || prompt.slice(0, 34),
+                app_id: verb || activeVerb.id,
+                backend: prebuilt.htmlSource ? 'html' : 'a2ui',
+              },
+            })
             pushDispatch('AI APP', `Popped ${prebuilt.title || 'App'} to Desktop`)
             return
           }
@@ -4209,7 +4445,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             ? '☁ Cloud'
             : backendSnap?.routing_mode === 'hybrid_fusion'
               ? '⇄ Hybrid'
-              : '⚡ Local $0'}
+              : backendSnap?.routing_mode === 'local_only'
+                ? '⚡ Local $0'
+                : '⚡ Local 1st'}
         </button>
         <button
           type="button"
@@ -4390,17 +4628,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             const [kind, ...rest] = compositeId.split(':')
             const id = rest.join(':')
             if (kind === 'ai') {
-              setAiWindows((p) => p.filter((w) => w.id !== id))
-              if (activeWinRef?.kind === 'ai' && activeWinRef.id === id) {
-                setActiveWinRef(null)
-                dispatchContextEvent({ type: 'window_clear' })
-              }
+              const nextAi = aiWindows.filter((w) => w.id !== id)
+              setAiWindows(nextAi)
+              syncRemainingTopWindowContext(basicWindows, nextAi)
             } else {
-              setBasicWindows((p) => p.filter((w) => w.id !== id))
-              if (activeWinRef?.kind === 'os' && activeWinRef.id === id) {
-                setActiveWinRef(null)
-                dispatchContextEvent({ type: 'window_clear' })
-              }
+              const nextBasic = basicWindows.filter((w) => w.id !== id)
+              setBasicWindows(nextBasic)
+              syncRemainingTopWindowContext(nextBasic, aiWindows)
             }
           }}
           onFlipHorizontal={flipBarHorizontal}

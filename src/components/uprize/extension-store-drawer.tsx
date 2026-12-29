@@ -434,7 +434,7 @@ export function ExtensionStoreDrawer({
             </button>
             <button
               type="button"
-              disabled={!bridge || busyKey !== null}
+              disabled={!bridge || busyKey !== null || isActive}
               onClick={() => void doSwitch({ backend_id: b.id, ...(selectedModel ? { model: selectedModel } : {}) })}
               className={`rounded-lg px-2 py-1 font-mono text-[9.5px] font-semibold disabled:opacity-40 ${
                 isActive

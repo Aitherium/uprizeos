@@ -23,6 +23,7 @@ import {
   Globe,
   KeyRound,
   Laptop,
+  Layers,
   Link2,
   Loader2,
   Lock,
@@ -111,8 +112,9 @@ import {
   type WorkOsTrustStatusResponse,
 } from './platform-bridge'
 import { getWorkOsStaticPreviewState } from './static-client-fallback'
+import { OccupySaasSuiteWindow } from './occupysaas-suite-window'
 
-type WorkOsTab = 'sso' | 'iam' | 'rbac' | 'vault' | 'audit' | 'authkit' | 'radar'
+type WorkOsTab = 'sso' | 'iam' | 'rbac' | 'vault' | 'audit' | 'authkit' | 'radar' | 'suite' | 'deploy'
 
 const DEFAULT_MFA_ROLES = ['admin', 'operator', 'member'] as const
 const DEFAULT_MFA_METHODS = ['webauthn', 'totp'] as const
@@ -137,6 +139,8 @@ const SOVEREIGN_BRICKS = ['awiam', 'awbac', 'awpermit', 'awseal', 'awshare', 'aw
 
 export interface EnterpriseWorkOsWindowProps {
   accentHex?: string
+  initialTab?: WorkOsTab
+  onOpenWindow?: (id: 'zeroauthy' | 'salescompel' | 'workos' | 'browser') => void
   onGenerateFromText?: (prompt: string) => void
 }
 
@@ -220,12 +224,14 @@ function normalizeMfaPolicies(
 
 export function EnterpriseWorkOsWindow({
   accentHex = '#10B981',
+  initialTab = 'sso',
+  onOpenWindow,
   onGenerateFromText,
 }: EnterpriseWorkOsWindowProps) {
   const bridgeAvailable = isPlatformBridgeAvailable()
   const staticPreview = useMemo(() => getWorkOsStaticPreviewState(), [])
 
-  const [tab, setTab] = useState<WorkOsTab>('sso')
+  const [tab, setTab] = useState<WorkOsTab>(initialTab)
   const [tenantId, setTenantId] = useState('default')
   const [loading, setLoading] = useState(false)
   const [statusOffline, setStatusOffline] = useState(!bridgeAvailable)
@@ -1210,6 +1216,8 @@ export function EnterpriseWorkOsWindow({
             { id: 'audit' as WorkOsTab, label: 'Audit & SIEM', icon: ScrollText },
             { id: 'authkit' as WorkOsTab, label: 'AuthKit', icon: Fingerprint },
             { id: 'radar' as WorkOsTab, label: 'Radar', icon: Radar },
+            { id: 'suite' as WorkOsTab, label: 'Business Suite (6)', icon: Layers },
+            { id: 'deploy' as WorkOsTab, label: 'Deploy · awrun/Comet/AZ', icon: Rocket },
           ] as const
         ).map((t) => {
           const Icon = t.icon
@@ -2853,6 +2861,30 @@ export function EnterpriseWorkOsWindow({
                 </div>
               )}
             </section>
+          </div>
+        )}
+
+        {tab === 'suite' && (
+          <div className="-m-4 h-[calc(100%+2rem)]">
+            <OccupySaasSuiteWindow
+              embedded
+              initialTab="suite"
+              accentHex={accentHex}
+              onOpenWindow={onOpenWindow}
+              onGenerateFromText={onGenerateFromText}
+            />
+          </div>
+        )}
+
+        {tab === 'deploy' && (
+          <div className="-m-4 h-[calc(100%+2rem)]">
+            <OccupySaasSuiteWindow
+              embedded
+              initialTab="deploy"
+              accentHex={accentHex}
+              onOpenWindow={onOpenWindow}
+              onGenerateFromText={onGenerateFromText}
+            />
           </div>
         )}
       </div>

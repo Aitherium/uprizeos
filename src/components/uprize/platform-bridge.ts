@@ -1856,3 +1856,350 @@ export async function dispatchSwarmTriage(payload: {
   }
   return runEdgeTriage(payload)
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// OCCUPYSAAS 6-APP BUSINESS SUITE & MULTI-ENGINE DEPLOY (awrun / Comet / AitherZero)
+// ═══════════════════════════════════════════════════════════════════════════
+
+export type OccupySaasAppId =
+  | 'zeroauthy'
+  | 'salescompel'
+  | 'gidora'
+  | 'signxline'
+  | 'sophidora'
+  | 'servidora'
+
+export type OccupySaasDeployEngine = 'auto' | 'quadlet' | 'aitherzero' | 'awrun' | 'aithercomet'
+
+export interface OccupySaasAppStatus {
+  id: OccupySaasAppId
+  name: string
+  replaces: string
+  category: string
+  license: string
+  repo: string
+  image: string
+  release: string
+  accent: string
+  summary: string
+  integrations: string[]
+  url: string
+  default_url: string
+  host_port: number
+  unit_name: string
+  unit_state: string
+  quadlet_staged: boolean
+  env_staged: boolean
+  reachable: boolean
+  healthy: boolean
+  http_status?: number | null
+  mode: string
+  mesh_routed?: boolean
+}
+
+export interface OccupySaasBundle {
+  id: string
+  name: string
+  description: string
+  apps: OccupySaasAppId[]
+}
+
+export interface OccupySaasStatusResponse {
+  ok?: boolean
+  org?: string
+  suite_version?: string
+  apps?: OccupySaasAppStatus[]
+  bundles?: OccupySaasBundle[]
+  summary?: {
+    total_apps: number
+    live_apps: number
+    staged_apps: number
+    ledger_counts: {
+      gidora_issues: number
+      signxline_envelopes: number
+      sophidora_pages: number
+      servidora_incidents: number
+      deploy_runs: number
+    }
+  }
+  engines?: {
+    awrun?: { available: boolean; bin?: string | null; queued: number; items?: Array<Record<string, unknown>> }
+    aithercomet?: { reachable: boolean; url?: string; http_status?: number }
+    aitherzero?: { available: boolean; pwsh?: string | null; script?: string | null; playbook?: string | null }
+    podman_quadlet?: { available: boolean; podman?: string | null; quadlet_dir?: string }
+  }
+  business_integrations?: {
+    oidc_sso?: { enabled: boolean; issuer: string; live: boolean; wired_apps: string[] }
+    strata_s3?: { enabled: boolean; url: string; live: boolean; wired_apps: string[] }
+    aithermail_smtp?: { enabled: boolean; addr: string; live: boolean; wired_apps: string[] }
+    company_brain_nexus?: { enabled: boolean; url: string; live: boolean; wired_apps: string[] }
+    cross_app_workflows?: {
+      enabled: boolean
+      links: Array<{ id: string; from: string; to: string; label: string }>
+    }
+  }
+  ts?: string
+}
+
+export interface GidoraIssue {
+  id: string
+  issue_key: string
+  project: string
+  title: string
+  description: string
+  issue_type: string
+  status: 'todo' | 'in_progress' | 'in_review' | 'done'
+  priority: 'critical' | 'high' | 'medium' | 'low'
+  sprint: string
+  assignee: string
+  linked_deal_id?: string
+  linked_incident_id?: string
+  nexus_synced_at?: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface SignXLineEnvelope {
+  id: string
+  title: string
+  recipient_name: string
+  recipient_email: string
+  status: 'draft' | 'sent' | 'viewed' | 'signed' | 'voided'
+  document_summary: string
+  linked_deal_id?: string
+  linked_account?: string
+  seal_sha256?: string
+  audit_receipt_id?: string
+  signed_at?: string
+  nexus_synced_at?: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface SophidoraPage {
+  id: string
+  space_key: string
+  title: string
+  body_markdown: string
+  version: number
+  author: string
+  tags?: string[]
+  linked_service?: string
+  nexus_synced_at?: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface ServidoraIncident {
+  id: string
+  number: string
+  short_description: string
+  description: string
+  priority: 'P1' | 'P2' | 'P3' | 'P4'
+  state: 'new' | 'in_progress' | 'on_hold' | 'resolved' | 'closed'
+  category: string
+  assigned_to: string
+  linked_gidora_key?: string
+  linked_kb_page_id?: string
+  nexus_synced_at?: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface OccupySaasDeployResult {
+  ok?: boolean
+  deploy_id?: string
+  org?: string
+  bundle?: string
+  apps?: string[]
+  engine_requested?: string
+  engine_used?: string
+  dry_run?: boolean
+  status?: string
+  summary?: string
+  awrun_job_id?: string
+  comet_deployment_ids?: string[]
+  started_units?: string[]
+  psd1_path?: string
+  psd1_preview?: string
+  staged_files?: Array<{ path: string; app: string; status: string; mode: string }>
+  staged_quadlets?: Array<{ path: string; unit: string; app: string; status: string }>
+  engine_output?: Record<string, unknown>
+  created_at?: string
+  error?: string
+}
+
+export interface OccupySaasDeployRun {
+  id: string
+  org: string
+  bundle: string
+  engine: string
+  engine_used: string
+  apps: string[]
+  dry_run: boolean
+  status: string
+  awrun_job_id?: string
+  comet_deployment_ids?: string[]
+  summary: string
+  created_at: string
+}
+
+export const getOccupySaasStatus = (org?: string) =>
+  platformFetch<OccupySaasStatusResponse>(
+    `/api/occupysaas/status${org ? `?org=${enc(org)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const wireOccupySaasIntegrations = (payload: {
+  org: string
+  enable_oidc?: boolean
+  enable_strata_s3?: boolean
+  enable_aithermail?: boolean
+  enable_cross_links?: boolean
+  oidc_issuer?: string
+  strata_s3_url?: string
+  smtp_addr?: string
+  dry_run?: boolean
+}) =>
+  platformFetch<{ ok?: boolean; org?: string; config_path?: string; integrations?: Record<string, unknown> }>(
+    '/api/occupysaas/integrations/wire',
+    { body: payload, timeoutMs: 10000 },
+  )
+
+export const deployOccupySaasSuite = (payload: {
+  org: string
+  bundle?: string
+  apps?: OccupySaasAppId[]
+  engine?: OccupySaasDeployEngine
+  integrations?: Record<string, unknown>
+  comet_url?: string
+  start_services?: boolean
+  dry_run?: boolean
+}) =>
+  platformFetch<OccupySaasDeployResult>('/api/occupysaas/deploy', {
+    body: payload,
+    timeoutMs: 45000,
+  })
+
+export const listOccupySaasDeployJobs = (limit = 20) =>
+  platformFetch<{
+    ok?: boolean
+    runs?: OccupySaasDeployRun[]
+    count?: number
+    awrun_queue?: { available: boolean; queued: number; items?: Array<Record<string, unknown>> }
+  }>(`/api/occupysaas/deploy/jobs?limit=${limit}`, { timeoutMs: 8000 })
+
+export const controlOccupySaasApp = (appId: OccupySaasAppId, action: 'start' | 'stop' | 'restart' | 'status') =>
+  platformFetch<{ ok?: boolean; app?: string; unit?: string; state?: string; stderr?: string }>(
+    `/api/occupysaas/apps/${enc(appId)}/control`,
+    { body: { action }, timeoutMs: 10000 },
+  )
+
+export const seedOccupySaasDemo = (org = 'acme') =>
+  platformFetch<{ ok?: boolean; org?: string; created?: Record<string, number> }>('/api/occupysaas/seed', {
+    body: { org },
+    timeoutMs: 12000,
+  })
+
+export const syncOccupySaasToNexus = (app: 'gidora' | 'signxline' | 'sophidora' | 'servidora', recordId: string) =>
+  platformFetch<{ ok?: boolean; synced_at?: string; upsert_key?: string; error?: string }>(
+    '/api/occupysaas/sync-nexus',
+    { body: { app, record_id: recordId }, timeoutMs: 8000 },
+  )
+
+export const listGidoraIssues = (status?: string, project?: string) => {
+  const params = new URLSearchParams()
+  if (status) params.set('status', status)
+  if (project) params.set('project', project)
+  const qs = params.toString()
+  return platformFetch<{ ok?: boolean; mode?: string; issues?: GidoraIssue[]; count?: number }>(
+    `/api/occupysaas/gidora/issues${qs ? `?${qs}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+}
+
+export const createGidoraIssue = (payload: Partial<GidoraIssue>) =>
+  platformFetch<{ ok?: boolean; issue?: GidoraIssue }>('/api/occupysaas/gidora/issues', {
+    body: payload,
+    timeoutMs: 8000,
+  })
+
+export const updateGidoraIssue = (id: string, patch: Partial<GidoraIssue>) =>
+  platformFetch<{ ok?: boolean; issue?: GidoraIssue }>(`/api/occupysaas/gidora/issues/${enc(id)}`, {
+    method: 'PATCH',
+    body: patch,
+    timeoutMs: 8000,
+  })
+
+export const listSignXLineEnvelopes = (status?: string) =>
+  platformFetch<{ ok?: boolean; mode?: string; envelopes?: SignXLineEnvelope[]; count?: number }>(
+    `/api/occupysaas/signxline/envelopes${status ? `?status=${enc(status)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const createSignXLineEnvelope = (payload: Partial<SignXLineEnvelope>) =>
+  platformFetch<{ ok?: boolean; envelope?: SignXLineEnvelope }>('/api/occupysaas/signxline/envelopes', {
+    body: payload,
+    timeoutMs: 8000,
+  })
+
+export const updateSignXLineEnvelope = (id: string, patch: { status: SignXLineEnvelope['status'] }) =>
+  platformFetch<{ ok?: boolean; envelope?: SignXLineEnvelope }>(`/api/occupysaas/signxline/envelopes/${enc(id)}`, {
+    method: 'PATCH',
+    body: patch,
+    timeoutMs: 8000,
+  })
+
+export const createSignXLineFromDeal = (payload: {
+  deal_id: string
+  recipient_name?: string
+  recipient_email?: string
+}) =>
+  platformFetch<{ ok?: boolean; envelope?: SignXLineEnvelope }>('/api/occupysaas/signxline/from-deal', {
+    body: payload,
+    timeoutMs: 8000,
+  })
+
+export const listSophidoraPages = (spaceKey?: string) =>
+  platformFetch<{ ok?: boolean; mode?: string; pages?: SophidoraPage[]; count?: number }>(
+    `/api/occupysaas/sophidora/pages${spaceKey ? `?space_key=${enc(spaceKey)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const createSophidoraPage = (payload: Partial<SophidoraPage>) =>
+  platformFetch<{ ok?: boolean; page?: SophidoraPage }>('/api/occupysaas/sophidora/pages', {
+    body: payload,
+    timeoutMs: 8000,
+  })
+
+export const updateSophidoraPage = (id: string, patch: Partial<SophidoraPage>) =>
+  platformFetch<{ ok?: boolean; page?: SophidoraPage }>(`/api/occupysaas/sophidora/pages/${enc(id)}`, {
+    method: 'PATCH',
+    body: patch,
+    timeoutMs: 8000,
+  })
+
+export const listServidoraIncidents = (state?: string) =>
+  platformFetch<{ ok?: boolean; mode?: string; incidents?: ServidoraIncident[]; count?: number }>(
+    `/api/occupysaas/servidora/incidents${state ? `?state=${enc(state)}` : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const createServidoraIncident = (payload: Partial<ServidoraIncident>) =>
+  platformFetch<{ ok?: boolean; incident?: ServidoraIncident }>('/api/occupysaas/servidora/incidents', {
+    body: payload,
+    timeoutMs: 8000,
+  })
+
+export const updateServidoraIncident = (id: string, patch: Partial<ServidoraIncident>) =>
+  platformFetch<{ ok?: boolean; incident?: ServidoraIncident }>(`/api/occupysaas/servidora/incidents/${enc(id)}`, {
+    method: 'PATCH',
+    body: patch,
+    timeoutMs: 8000,
+  })
+
+export const escalateServidoraToGidora = (incidentId: string, project = 'ITSM') =>
+  platformFetch<{ ok?: boolean; incident?: ServidoraIncident; issue?: GidoraIssue }>(
+    `/api/occupysaas/servidora/incidents/${enc(incidentId)}/escalate`,
+    { body: { project }, timeoutMs: 8000 },
+  )

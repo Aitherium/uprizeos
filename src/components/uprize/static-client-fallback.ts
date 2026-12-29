@@ -942,3 +942,48 @@ export function buildClientMcpUiProjection(
     hotbar_actions: [{ key: 'F1', id: 'btn_run', label: `Run ${tool}`, actionName: 'mcp.invoke' }],
   }
 }
+
+export interface OccupySaasStaticPreviewApp {
+  id: 'zeroauthy' | 'salescompel' | 'gidora' | 'signxline' | 'sophidora' | 'servidora'
+  name: string
+  replaces: string
+  category: string
+  port: number
+  accent: string
+  summary: string
+  repo: string
+}
+
+export interface OccupySaasStaticPreviewState {
+  mode: 'static_preview'
+  apps: readonly OccupySaasStaticPreviewApp[]
+  bundles: ReadonlyArray<{ id: string; name: string; description: string; apps: string[] }>
+  engines: ReadonlyArray<{ id: string; label: string; summary: string }>
+}
+
+export function getOccupySaasStaticPreview(): OccupySaasStaticPreviewState {
+  return {
+    mode: 'static_preview',
+    apps: [
+      { id: 'zeroauthy', name: 'ZeroAuthy', replaces: 'Auth0 / Okta', category: 'Identity & SSO', port: 8443, accent: '#10B981', summary: 'OpenID Certified OIDC, SAML 2.0, Passkeys, MFA & SCIM', repo: 'https://github.com/occupysaas/zeroauthy' },
+      { id: 'salescompel', name: 'SalesCompel', replaces: 'Salesforce CRM', category: 'Revenue & CRM', port: 8080, accent: '#38BDF8', summary: 'Salesforce API-compatible accounts, deals & pipeline', repo: 'https://github.com/occupysaas/salescompel' },
+      { id: 'gidora', name: 'Gidora', replaces: 'Jira Cloud', category: 'Engineering & Issues', port: 8084, accent: '#60A5FA', summary: 'Jira Cloud REST API projects, sprints, boards & automation', repo: 'https://github.com/occupysaas/gidora' },
+      { id: 'signxline', name: 'SignXLine', replaces: 'DocuSign eSignature', category: 'Legal & eSignature', port: 8444, accent: '#F59E0B', summary: 'DocuSign REST v2.1 wire-compatible signing & PDF seals', repo: 'https://github.com/occupysaas/signxline' },
+      { id: 'sophidora', name: 'Sophidora', replaces: 'Confluence Wiki', category: 'Knowledge & Docs', port: 8086, accent: '#A78BFA', summary: 'Confluence-compatible versioned team wiki & XML import', repo: 'https://github.com/occupysaas/sophidora' },
+      { id: 'servidora', name: 'Servidora', replaces: 'ServiceNow ITSM', category: 'IT Service Desk', port: 8088, accent: '#34D399', summary: 'ServiceNow Table API IT service desk, incidents & CMDB', repo: 'https://github.com/occupysaas/servidora' },
+    ],
+    bundles: [
+      { id: 'full-suite', name: 'Full OccupySaaS WorkOS (All 6)', description: 'Identity, CRM, Jira Issues, DocuSign eSign, Wiki & ITSM', apps: ['zeroauthy', 'salescompel', 'gidora', 'signxline', 'sophidora', 'servidora'] },
+      { id: 'revenue-ops', name: 'Revenue & Contracts Stack', description: 'ZeroAuthy SSO + SalesCompel CRM + SignXLine eSignature', apps: ['zeroauthy', 'salescompel', 'signxline'] },
+      { id: 'engineering-ops', name: 'Engineering & Knowledge Stack', description: 'ZeroAuthy SSO + Gidora Issues + Sophidora Team Wiki', apps: ['zeroauthy', 'gidora', 'sophidora'] },
+      { id: 'it-ops', name: 'IT Service & Operations Stack', description: 'ZeroAuthy SSO + Servidora ITSM + Gidora + Sophidora KB', apps: ['zeroauthy', 'servidora', 'gidora', 'sophidora'] },
+      { id: 'identity-core', name: 'Identity Core', description: 'ZeroAuthy OIDC/SAML/MFA foundation for WorkOS', apps: ['zeroauthy'] },
+    ],
+    engines: [
+      { id: 'aitherzero', label: 'AitherZero (.psd1 + pwsh)', summary: 'Declarative 3069_Deploy-OccupySaaSSuite.ps1 playbook & Quadlets' },
+      { id: 'awrun', label: 'awrun Priority Queue', summary: 'Audited job queue (`awrun submit --kind aitherzero|comet-deploy`)' },
+      { id: 'aithercomet', label: 'AitherComet Fleet', summary: 'Multi-node Podman Quadlet orchestration over AitherMesh' },
+      { id: 'quadlet', label: 'Local Podman Quadlet', summary: 'Rootless systemd user quadlets directly on this UprizeOS workstation' },
+    ],
+  }
+}

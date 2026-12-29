@@ -59,6 +59,7 @@ import { invokeNativeSpatial, isNativeSpatialDesktop } from './native-bridge'
 import { resolveBasicAppUrl } from './uprize-basics'
 import { A2uiBlock } from '../a2ui/a2ui-block'
 import { EnterpriseWorkOsWindow } from './enterprise-workos-window'
+import { OccupySaasSuiteWindow } from './occupysaas-suite-window'
 import {
   createAitherOneProposal,
   createDeal,
@@ -101,7 +102,7 @@ import {
 
 export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
 
-export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos'
+export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos' | 'occupysaas'
 
 export interface BasicWindowCustomSnapshot {
   html: string
@@ -214,6 +215,7 @@ const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
   salescompel: ['Deal funnel & forecast chart', 'Lead triage kanban', 'Quarterly KPI board'],
   proton: ['SoD & escrow compliance audit', 'Encrypted mail triage deck', 'Lumo AI zero-log workspace'],
   workos: ['Executive SOC2 & audit summary', 'SSO & domain readiness matrix', 'RBAC policy simulator'],
+  occupysaas: ['Full 6-app suite topology & SSO graph', 'Revenue-to-eSignature funnel board', 'ITSM-to-Jira incident escalation cockpit'],
 }
 
 function BrowserBody({
@@ -3472,6 +3474,9 @@ export function UprizeBasicWindowHost({
           )}
           {win.id === 'workos' && (
             <EnterpriseWorkOsWindow accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
+          )}
+          {win.id === 'occupysaas' && (
+            <OccupySaasSuiteWindow accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
           )}
           {win.id === 'settings' && (
             <SettingsBody

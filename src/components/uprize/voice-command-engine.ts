@@ -221,6 +221,9 @@ export function parseShellCommand(raw: string): ShellIntent {
   if (/^(?:open|launch|show)?\s*(?:proton(?:\s+suite|\s+mail|\s+pass|\s+drive|\s+vpn)?)$/.test(lower)) {
     return { kind: 'open_app', appId: 'proton', label: 'Proton Sovereign Suite' }
   }
+  if (/^(?:open|launch|show|deploy)?\s*(?:occupy\s*saas|business\s+suite|suite|gidora|jira|signxline|sign\s*x\s*line|docusign|esign|sophidora|confluence|wiki|servidora|servicenow|itsm)$/.test(lower)) {
+    return { kind: 'open_app', appId: 'occupysaas', label: 'OccupySaaS Business Suite' }
+  }
 
   // ── Voice-First OS Tier Switching ──
   const tierMatch = lower.match(
@@ -314,6 +317,11 @@ export function parseShellCommand(raw: string): ShellIntent {
       'context',
       'proton',
       'workos',
+      'occupysaas',
+      'gidora',
+      'signxline',
+      'sophidora',
+      'servidora',
       'zeroauthy',
       'salescompel',
       'copilot',

@@ -512,6 +512,17 @@ function DynamicWindowCard({
             } catch { /* ignore */ }
             if (r.lw !== r.ow || r.lh !== r.oh) onResize(r.lw, r.lh)
           }}
+          onPointerCancel={(e) => {
+            const r = resizeRef.current
+            if (!r || r.pointerId !== e.pointerId) return
+            resizeRef.current = null
+            setResizing(false)
+          }}
+          onLostPointerCapture={() => {
+            if (!resizeRef.current) return
+            resizeRef.current = null
+            setResizing(false)
+          }}
           style={{ touchAction: 'none' }}
           className="absolute bottom-0 right-0 z-20 h-4 w-4 cursor-nwse-resize"
           title="Drag to resize"
@@ -543,8 +554,9 @@ export function DynamicAiWindowHost({
 
   return (
     <div
+      aria-hidden={swept}
       className={`pointer-events-none absolute inset-0 z-[24] transition-all duration-300 ${
-        swept ? 'opacity-0 scale-[0.94] -translate-x-8' : 'opacity-100'
+        swept ? 'opacity-0 scale-[0.94] -translate-x-8 [&_*]:!pointer-events-none' : 'opacity-100'
       }`}
     >
       {visible.map((win) => (

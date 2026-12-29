@@ -146,7 +146,18 @@ export function UprizeOnboardingModal({
 
   const copyText = (id: string, text: string) => {
     try {
-      void navigator.clipboard.writeText(text)
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(text)
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        document.body.removeChild(ta)
+      }
     } catch {
       /* ignore */
     }
@@ -596,6 +607,7 @@ export function UprizeOnboardingModal({
                               : `${staticSiteOrigin}/install.sh`
                             : `/api/uprize/bootstrap?${bootstrapParams}&download=1`
                         }
+                        download={targetOs === 'windows' ? 'uprizeos-setup.ps1' : 'uprizeos-setup.sh'}
                         onClick={handleDownloadScript}
                         className="flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-950"
                         style={{ backgroundColor: accentHex }}

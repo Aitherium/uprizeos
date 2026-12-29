@@ -493,7 +493,7 @@ export function ShadowBrokerEarthGlobe({
             {/* Enlarged Spinnable 3D Planet Earth */}
             <div className="flex flex-col items-center justify-center">
               <EarthCanvas
-                size={410}
+                size={typeof window !== 'undefined' && window.innerWidth < 460 ? Math.max(240, window.innerWidth - 76) : 410}
                 accentHex={accentHex}
                 hotspots={hotspots}
                 rotLonRef={rotLonRef}

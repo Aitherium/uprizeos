@@ -264,6 +264,10 @@ export async function platformFetch<T = Record<string, unknown>>(
       cache: 'no-store',
       signal: AbortSignal.timeout(opts.timeoutMs ?? 6000),
     })
+    const ctype = (res.headers.get('content-type') || '').toLowerCase()
+    if (res.status === 404 && !ctype.includes('application/json')) {
+      return { ok: false, status: 404, offline: true, data: {} as T, error: LOCAL_HOST_REQUIRED }
+    }
     const data = (await res.json().catch(() => ({}))) as T & { ok?: boolean; error?: string; detail?: string }
     const ok = res.ok && data?.ok !== false
     return {

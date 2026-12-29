@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Activity, Bot, Briefcase, Building2, ChevronRight, RefreshCw, Send, Sparkles, X } from 'lucide-react'
 import { stripVendorCopy } from './uprize-basics'
 import { isStaticOnlyHost } from './static-client-fallback'
-import { delegateA2aTask, formatMoney, isPlatformBridgeAvailable } from './platform-bridge'
+import { delegateA2aTask, formatMoney, isPlatformBridgeAvailable, platformFetch } from './platform-bridge'
 import {
   dispatchComputerUse,
   getSavedComputerUseTarget,
@@ -130,6 +130,12 @@ export function AgentWorkBeadspace({
   const runA2a = async () => {
     const p = a2aPrompt.trim()
     if (!p) return
+    if (!bridge) {
+      onAskAgent?.(a2aAgent, p)
+      setA2aPrompt('')
+      setA2aNote(`Sent to @${a2aAgent} in workspace ✓`)
+      return
+    }
     setA2aBusy(true)
     setA2aNote('')
     const r = await delegateA2aTask(a2aAgent, p)
@@ -138,6 +144,10 @@ export function AgentWorkBeadspace({
       setA2aPrompt('')
       setA2aNote(`Delegated to @${a2aAgent} ✓`)
       void refresh()
+    } else if (r.offline && onAskAgent) {
+      onAskAgent(a2aAgent, p)
+      setA2aPrompt('')
+      setA2aNote(`Local A2A bridge offline — routed to @${a2aAgent} workspace ✓`)
     } else {
       setA2aNote(`Delegate failed: ${r.error || 'offline'}`)
     }
@@ -211,18 +221,17 @@ export function AgentWorkBeadspace({
     }
 
     try {
-      const res = await fetch('/api/agents/graph', { cache: 'no-store' })
-      const ctype = res.headers.get('content-type') || ''
-      if (!res.ok || !ctype.includes('application/json')) {
-        applyGraph(fallbackNodes, fallbackEdges, false)
-        return
-      }
-      const data = (await res.json()) as {
+      const res = await platformFetch<{
         nodes?: RawWorkNode[]
         edges?: Array<{ from: string; to: string; kind: string }>
         live?: boolean
         summary?: Record<string, unknown>
+      }>('/api/agents/graph', { timeoutMs: 5000 })
+      if (!res.ok || !res.data) {
+        applyGraph(fallbackNodes, fallbackEdges, false)
+        return
       }
+      const data = res.data
       const list = Array.isArray(data.nodes) && data.nodes.length > 0 ? data.nodes : fallbackNodes
       const edgeList = Array.isArray(data.edges) && data.edges.length > 0 ? data.edges : fallbackEdges
       applyGraph(list, edgeList, Boolean(data.live), data.summary)
@@ -392,7 +401,7 @@ export function AgentWorkBeadspace({
           />
           <button
             type="submit"
-            disabled={!bridge || a2aBusy || !a2aPrompt.trim()}
+            disabled={(!bridge && !onAskAgent) || a2aBusy || !a2aPrompt.trim()}
             className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[10.5px] font-semibold text-slate-950 disabled:opacity-40"
             style={{ backgroundColor: accentHex }}
           >

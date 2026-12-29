@@ -87,7 +87,7 @@ import { SpatialCopilotDrawer } from '../../uprize/spatial-copilot-drawer'
 import { ExtensionStoreDrawer, type StoreTab } from '../../uprize/extension-store-drawer'
 import { AitherBrainDrawer, type BrainDrawerTab } from '../../uprize/aither-cortana-brain-drawer'
 import { McpUiProjectorCard } from '../../a2ui/a2ui-block'
-import { isPlatformBridgeAvailable, listBackends, type BackendsSnapshot } from '../../uprize/platform-bridge'
+import { isPlatformBridgeAvailable, listBackends, platformFetch, type BackendsSnapshot } from '../../uprize/platform-bridge'
 import { fetchLocalXrStatus, sendLocalXrGesture, setLocalXrDisplayMode, type XrHostStatus } from '../../uprize/xr-bridge'
 import { XrSpatialHud, type XrHudTab } from '../../uprize/xr-spatial-hud'
 import {
@@ -844,7 +844,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           previousHtml: opts?.previousHtml,
           action: opts?.action,
         })
-        if (!data.ok || !data.htmlSource) {
+        if (!data.ok || (!data.htmlSource && !data.a2uiSource)) {
           throw new Error('Dynamic UI generation failed')
         }
 
@@ -984,15 +984,19 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     if (isStaticOnlyHost()) return
     let cancelled = false
     const poll = () => {
-      fetch('/api/platform-pulse', { signal: AbortSignal.timeout(4500) })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (cancelled || !d || typeof d !== 'object') return
+      void platformFetch<{
+        agents?: { online?: number }
+        llm?: { in_flight?: number }
+        gpu?: { pools?: Array<{ percent?: number }> }
+      }>('/api/platform-pulse', { timeoutMs: 4500 })
+        .then((res) => {
+          if (cancelled || !res.ok || !res.data) return
+          const d = res.data
           const pools = Array.isArray(d.gpu?.pools) ? d.gpu.pools : []
           const pcts = pools
-            .map((p: { percent?: number }) => (typeof p?.percent === 'number' ? p.percent : null))
-            .filter((n: number | null): n is number => n !== null)
-          const avgPct = pcts.length > 0 ? Math.round(pcts.reduce((a: number, b: number) => a + b, 0) / pcts.length) : 50
+            .map((p) => (typeof p?.percent === 'number' ? p.percent : null))
+            .filter((n): n is number => n !== null)
+          const avgPct = pcts.length > 0 ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : 50
           setCompute({
             agentsOnline: typeof d.agents?.online === 'number' ? d.agents.online : 12,
             llmInFlight: typeof d.llm?.in_flight === 'number' ? d.llm.in_flight : 0,
@@ -1002,16 +1006,19 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         })
         .catch(() => { /* stay resilient */ })
 
-      fetch('/api/beadspace/graph?view=public', { signal: AbortSignal.timeout(5000) })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((b) => {
-          if (cancelled || !b || typeof b !== 'object') return
+      void platformFetch<{
+        meta?: { total_beads?: number; total?: number; active?: number; clusters?: string[]; sources?: Record<string, string> }
+        nodes?: Array<{ status?: string }>
+      }>('/api/beadspace/graph?view=public', { timeoutMs: 5000 })
+        .then((res) => {
+          if (cancelled || !res.ok || !res.data) return
+          const b = res.data
           const meta = b.meta || {}
           const nodes = Array.isArray(b.nodes) ? b.nodes : []
           const rawClusters: string[] = Array.isArray(meta.clusters) ? meta.clusters : []
           setWorkSummary({
-            totalBeads: typeof meta.total_beads === 'number' ? meta.total_beads : nodes.length,
-            activeCount: typeof meta.active === 'number' ? meta.active : nodes.filter((n: { status?: string }) => n.status === 'in_progress').length,
+            totalBeads: typeof meta.total_beads === 'number' ? meta.total_beads : typeof meta.total === 'number' ? meta.total : nodes.length,
+            activeCount: typeof meta.active === 'number' ? meta.active : nodes.filter((n) => n.status === 'in_progress').length,
             clusters: Array.from(new Set(rawClusters.map(cleanAgentRole))),
             sources: meta.sources || {},
             live: true,
@@ -1031,18 +1038,24 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   useEffect(() => {
     if (isStaticOnlyHost()) return
     let cancelled = false
-    fetch(`/api/activity-rings?mode=${encodeURIComponent(activeVerbId)}&device=desktop`, {
-      signal: AbortSignal.timeout(4500),
+    void platformFetch<{
+      verbs?: ActivityVerb[]
+      liveExtras?: Record<string, ActivityNode[]>
+      headlines?: EarthOsintHeadline[]
+      shadowbroker?: { headlines?: EarthOsintHeadline[] }
+      aithernet?: { headlines?: EarthOsintHeadline[] }
+    }>(`/api/activity-rings?mode=${encodeURIComponent(activeVerbId)}&device=desktop`, {
+      timeoutMs: 4500,
     })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (cancelled || !data) return
+      .then((res) => {
+        if (cancelled || !res.ok || !res.data) return
+        const data = res.data
         if (Array.isArray(data.verbs) && data.verbs.length >= 11) {
-          setVerbs((data.verbs as ActivityVerb[]).map(sanitizeVerbForUprize))
+          setVerbs(data.verbs.map(sanitizeVerbForUprize))
         }
         if (data.liveExtras && typeof data.liveExtras === 'object') {
           const cleanExtras: Record<string, ActivityNode[]> = {}
-          for (const [k, arr] of Object.entries(data.liveExtras as Record<string, ActivityNode[]>)) {
+          for (const [k, arr] of Object.entries(data.liveExtras)) {
             if (Array.isArray(arr)) {
               cleanExtras[k] = arr.map((n) => ({
                 ...n,
@@ -1054,7 +1067,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           }
           setLiveExtras(cleanExtras)
         }
-        if (Array.isArray(data.shadowbroker?.headlines)) setHeadlines(data.shadowbroker.headlines)
+        const liveHeadlines = Array.isArray(data.headlines)
+          ? data.headlines
+          : Array.isArray(data.shadowbroker?.headlines)
+            ? data.shadowbroker.headlines
+            : Array.isArray(data.aithernet?.headlines)
+              ? data.aithernet.headlines
+              : null
+        if (liveHeadlines) setHeadlines(liveHeadlines)
       })
       .catch(() => { /* offline fallback active */ })
     return () => { cancelled = true }
@@ -1408,6 +1428,16 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           if (intent.overlay === 'radial') setRadialOpen(intent.force ?? true)
           if (intent.overlay === 'copilot') toggleCopilot(intent.force)
           if (intent.overlay === 'onboarding') openOnboarding(intent.tab || 'tour')
+          if (intent.overlay === 'extensions') {
+            setExtensionsTab('packs')
+            toggleExtensions(intent.force ?? true)
+          }
+          if (intent.overlay === 'backends') {
+            setExtensionsTab('backends')
+            toggleExtensions(intent.force ?? true)
+          }
+          if (intent.overlay === 'brain') toggleBrain(intent.force ?? true)
+          if (intent.overlay === 'xr') setXrHudOpen(intent.force ?? true)
           pushDispatch(source.toUpperCase(), `Opened ${intent.overlay}`)
           return
         case 'window_action':
@@ -1481,13 +1511,16 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       focusedAiWindow,
       focusedBasicWindow,
       openBasicWindow,
+      openOnboarding,
       pushDispatch,
       selectVerb,
       selectWorkspace,
       showDesktop,
       spawnMcpUiWindow,
       spawnOrUpdateDynamicUi,
+      toggleBrain,
       toggleCopilot,
+      toggleExtensions,
       toggleRolodex,
       ttsEnabled,
     ],
@@ -1643,7 +1676,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     if (barLane === 'window') {
       if (windowSubIdx === 1) {
         const slots: AdaptiveSlot[] = [
-          ...UPRIZE_BASIC_APPS.map((app, i) =>
+          ...UPRIZE_BASIC_APPS.slice(0, 6).map((app, i) =>
             mk(i, app.id, app.icon, app.label, app.hint, app.accent, () => {
               if (app.dynamicPrompt) void spawnOrUpdateDynamicUi(app.dynamicPrompt, { verb: 'create' })
               else openBasicWindow(app.basicWindowId, resolveBasicAppUrl(app))
@@ -1806,10 +1839,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       const isApps = copilotSubIdx === 1
       const slots: AdaptiveSlot[] = isApps
         ? [
-            ...UPRIZE_BASIC_APPS.map((app, i) =>
+            ...UPRIZE_BASIC_APPS.slice(0, 6).map((app, i) =>
               mk(i, `cp_${app.id}`, app.icon, app.label, app.hint, app.accent, () => {
                 if (app.dynamicPrompt) void spawnOrUpdateDynamicUi(app.dynamicPrompt, { verb: 'create' })
-                else openBasicWindow(app.basicWindowId, app.url)
+                else openBasicWindow(app.basicWindowId, resolveBasicAppUrl(app))
               }),
             ),
             mk(6, 'cp_earth', '◎', 'Planet Earth', 'Enlarge 3D Globe', '#F97316', () => setEarthExpanded(true)),
@@ -1819,8 +1852,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           ]
         : [
             mk(0, 'cp_tog', '✦', copilotOpen ? 'Hide Rail' : 'Open Copilot', 'Toggle Copilot drawer (Alt+C)', '#38BDF8', () => toggleCopilot(), copilotOpen),
-            mk(1, 'cp_gen', '⚡', 'Generate App', 'Describe any app to build live (/)', ACCENT_HEX, () => promptRef.current?.focus(), true),
-            mk(2, 'cp_mcp', '◈', 'MCP-to-UI', 'Mount an MCP App URL', '#38BDF8', () => { setPromptInput('mcp https://'); promptRef.current?.focus() }),
+            mk(1, 'cp_gen', '⚡', 'Generate App', 'Describe any app to build live (/)', ACCENT_HEX, () => { setWorkspace(1); setStaged(true); setFieldOnly(false); setTimeout(() => promptRef.current?.focus(), 40) }, true),
+            mk(2, 'cp_mcp', '◈', 'MCP-to-UI', 'Mount an MCP App URL', '#38BDF8', () => { setWorkspace(1); setStaged(true); setFieldOnly(false); setPromptInput('mcp https://'); setTimeout(() => promptRef.current?.focus(), 40) }),
             mk(3, 'cp_ws4', '◫', `AI Apps (${aiWindows.length})`, 'Workspace 4 — Dynamic Apps', ACCENT_HEX, () => selectWorkspace(4)),
             mk(4, 'cp_ag', '✦', `${workSummary.activeCount} Working`, 'Agents Working', '#A78BFA', () => selectWorkspace(2)),
             mk(5, 'cp_earth', '◎', 'Planet Earth', 'Enlarge 3D Globe', '#F97316', () => setEarthExpanded(true)),
@@ -1877,11 +1910,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       slots.push(mk(slots.length, 't_cop', '✦', 'Copilot', 'Toggle Copilot', '#38BDF8', () => toggleCopilot()))
       slots.push(mk(slots.length, 't_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice command', ACCENT_HEX, triggerVoice, voiceListening))
     } else {
-      for (const app of UPRIZE_BASIC_APPS) {
+      for (const app of UPRIZE_BASIC_APPS.slice(0, 6)) {
         slots.push(
           mk(slots.length, `ra_${app.id}`, app.icon, app.label, app.hint, app.accent, () => {
             if (app.dynamicPrompt) void spawnOrUpdateDynamicUi(app.dynamicPrompt, { verb: 'create' })
-            else openBasicWindow(app.basicWindowId, app.url)
+            else openBasicWindow(app.basicWindowId, resolveBasicAppUrl(app))
           }),
         )
       }
@@ -1949,11 +1982,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         sub: 'Voice & AI Apps',
         icon: '✦',
         color: ACCENT_HEX,
-        onDefault: () => { setFieldOnly(false); promptRef.current?.focus() },
+        onDefault: () => { setWorkspace(1); setStaged(true); setFieldOnly(false); setTimeout(() => promptRef.current?.focus(), 40) },
         children: [
           { id: 'gen-voice', label: 'Talk Now', hint: 'Alt+V', icon: '◉', onRun: triggerVoice },
-          { id: 'gen-app', label: 'Generate App', hint: 'A2UI v0.9', icon: '⚡', onRun: () => { setFieldOnly(false); promptRef.current?.focus() } },
-          { id: 'gen-mcp', label: 'Mount MCP UI', hint: 'ui:// URL', icon: '◈', onRun: () => { setPromptInput('mcp https://'); promptRef.current?.focus() } },
+          { id: 'gen-app', label: 'Generate App', hint: 'A2UI v0.9', icon: '⚡', onRun: () => { setWorkspace(1); setStaged(true); setFieldOnly(false); setTimeout(() => promptRef.current?.focus(), 40) } },
+          { id: 'gen-mcp', label: 'Mount MCP UI', hint: 'ui:// URL', icon: '◈', onRun: () => { setWorkspace(1); setStaged(true); setFieldOnly(false); setPromptInput('mcp https://'); setTimeout(() => promptRef.current?.focus(), 40) } },
           { id: 'gen-copilot', label: 'Copilot Rail', hint: 'Alt+C', icon: '✦', onRun: () => toggleCopilot(true) },
           { id: 'gen-agents', label: 'Agents Work', hint: 'Workspace 2', icon: '●', onRun: () => selectWorkspace(2) },
           { id: 'gen-earth', label: 'Planet Earth', hint: 'Workspace 3', icon: '◎', onRun: () => setEarthExpanded(true) },
@@ -2147,6 +2180,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (rolodexOpen || radialOpen || earthExpanded) return
 
       if (e.key === 'Escape') {
+        if (xrHudOpen) return setXrHudOpen(false)
         if (showTaskBar) return setShowTaskBar(false)
         if (inInput) return (e.target as HTMLElement).blur()
         if (mcpUiOpen) return setMcpUiOpen(false)
@@ -2223,6 +2257,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     triggerVoice,
     verbs,
     workspace,
+    xrHudOpen,
   ])
 
   const activeSceneMeta = AETHER_SCENES[sceneId] ?? AETHER_SCENES[0]
@@ -2369,19 +2404,22 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   }, [localNodeOptIn, applyNativeDriveTelemetry])
 
   const dispatchDriveModeAction = useCallback(
-    async (action: 'drive' | 'guide' | 'voice' | 'toggle' | 'stop', prompt?: string) => {
+    async (action: 'drive' | 'guide' | 'voice' | 'toggle' | 'stop', prompt?: string): Promise<boolean> => {
       const clean = (prompt || '').trim()
       const localRes = await postLocalDriveAction(action, clean || undefined)
-      if (!localRes.ok) {
+      let dispatched = localRes.ok
+      if (!dispatched) {
         const mapped = action === 'drive' ? 'drive' : action
-        await sendAwdiveAction(
+        const directRes = await sendAwdiveAction(
           mapped,
           clean ? { prompt: clean, goal: clean } : {},
           undefined,
           { userInitiated: true },
         )
+        dispatched = directRes.ok
       }
       void refreshAwdiveStatus()
+      return dispatched
     },
     [refreshAwdiveStatus],
   )
@@ -2395,12 +2433,21 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   }, [dispatchDriveModeAction])
 
   const handleAwdiveVoice = useCallback(() => {
+    if (composerMode === 'spatial' || !awdiveStatus.online) {
+      triggerVoice()
+      return
+    }
     setDriveWhisperNote('🎙 Listening for Drive voice command…')
     pushDispatch('DRIVE', 'Voice barge-in toggled')
     firePulse()
-    void dispatchDriveModeAction('voice')
+    void dispatchDriveModeAction('voice').then((ok) => {
+      if (!ok) {
+        setDriveWhisperNote('Drive (:9452) offline — using browser voice (Alt+V)')
+        triggerVoice()
+      }
+    })
     setTimeout(() => setDriveWhisperNote(''), 4000)
-  }, [dispatchDriveModeAction, firePulse, pushDispatch])
+  }, [awdiveStatus.online, composerMode, dispatchDriveModeAction, firePulse, pushDispatch, triggerVoice])
 
   const handleAwdiveStop = useCallback(() => {
     setDriveWhisperNote('')
@@ -2421,7 +2468,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     )
     pushDispatch(mode === 'guide' ? 'GUIDE' : 'DRIVE', clean || `Opened ${mode} HUD`)
     firePulse()
-    void dispatchDriveModeAction(mode, clean || undefined)
+    void dispatchDriveModeAction(mode, clean || undefined).then((ok) => {
+      if (!ok) {
+        const msg = 'awdive daemon (:9452) offline — start awdive locally or switch to Spatial / Copilot'
+        setDriveWhisperNote(msg)
+        pushDispatch('DRIVE', msg)
+      }
+    })
     setTimeout(() => setDriveWhisperNote(''), 4500)
   }, [dispatchDriveModeAction, firePulse, pushDispatch])
 
@@ -2463,7 +2516,16 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               : 'Switching to ✦ Zen Mode',
       )
       firePulse()
-      await switchNativeStage(target)
+      const res = await switchNativeStage(target)
+      if (!res.ok) {
+        setStageSwitching(null)
+        const hint =
+          target === 'fairies'
+            ? 'Local tier switcher requires awnix desktop host — open https://fairies.space for FAIRIES Server OS'
+            : 'Tier switching requires local AitherOS / UprizeOS desktop host (click Setup to install locally)'
+        pushDispatch('STAGE', hint)
+        return
+      }
       setTimeout(() => setStageSwitching(null), 1600)
     },
     [firePulse, pushDispatch],
@@ -2577,12 +2639,55 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         void setLocalXrDisplayMode('virtual-add')
         return
       }
+      if (action === 'host.window.maximize') {
+        if (focusedAiWindow) {
+          setAiWindows((p) => p.map((w) => (w.id === focusedAiWindow.id ? { ...w, maximized: !w.maximized } : w)))
+        } else if (focusedBasicWindow) {
+          setBasicWindows((p) => p.map((w) => (w.id === focusedBasicWindow.id ? { ...w, maximized: !w.maximized } : w)))
+        }
+        void sendLocalXrGesture('window.maximize')
+        return
+      }
+      if (action === 'host.window.minimize') {
+        if (focusedAiWindow) {
+          setAiWindows((p) => p.map((w) => (w.id === focusedAiWindow.id ? { ...w, minimized: true } : w)))
+        } else if (focusedBasicWindow) {
+          setBasicWindows((p) => p.map((w) => (w.id === focusedBasicWindow.id ? { ...w, minimized: true } : w)))
+        }
+        void sendLocalXrGesture('window.minimize')
+        return
+      }
+      if (action === 'host.window.snap_left' || action === 'host.window.snap_right') {
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1920
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 1080
+        const halfW = Math.max(360, Math.floor((vw - 48) / 2))
+        const snapX = action === 'host.window.snap_left' ? 16 : halfW + 32
+        const snapH = Math.max(420, vh - 160)
+        if (focusedAiWindow) {
+          setAiWindows((p) =>
+            p.map((w) => (w.id === focusedAiWindow.id ? { ...w, maximized: false, x: snapX, y: 18, w: halfW, h: snapH } : w)),
+          )
+        } else if (focusedBasicWindow) {
+          setBasicWindows((p) =>
+            p.map((w) => (w.id === focusedBasicWindow.id ? { ...w, maximized: false, x: snapX, y: 18, w: halfW, h: snapH } : w)),
+          )
+        }
+        void sendLocalXrGesture(action.slice(5))
+        return
+      }
+      if (action === 'host.mission_control') {
+        spreadWindowsInXrArc()
+        void sendLocalXrGesture('mission_control')
+        return
+      }
       if (action.startsWith('host.')) {
         void sendLocalXrGesture(action.slice(5))
       }
     },
     [
       firePulse,
+      focusedAiWindow,
+      focusedBasicWindow,
       handleAwdiveRun,
       openBasicWindow,
       selectWorkspace,
@@ -2918,15 +3023,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   <button
                     type="button"
                     onClick={handleAwdiveVoice}
-                    title="Drive Voice barge-in (Ctrl+Alt+Space)"
+                    title={composerMode === 'spatial' || !awdiveStatus.online ? 'Voice command (Alt+V)' : 'Drive Voice barge-in (Ctrl+Alt+Space)'}
                     className={`flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] ${
-                      awdiveStatus.listening
+                      awdiveStatus.listening || voiceListening
                         ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100 animate-pulse'
                         : 'border-white/[0.14] bg-white/[0.05] text-slate-200'
                     }`}
                   >
                     <Mic className="h-3 w-3" />
-                    <span>{awdiveStatus.listening ? 'Listening' : 'Voice'}</span>
+                    <span>{awdiveStatus.listening || voiceListening ? 'Listening' : 'Voice'}</span>
                   </button>
                 </div>
                 {(driveBusy || driveWhisperText) && (
@@ -3250,10 +3355,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   <button
                     type="button"
                     onClick={handleAwdiveVoice}
-                    title="Drive Voice barge-in (Ctrl+Alt+Space)"
-                    aria-label="Drive Voice"
+                    title={composerMode === 'spatial' || !awdiveStatus.online ? 'Voice command (Alt+V)' : 'Drive Voice barge-in (Ctrl+Alt+Space)'}
+                    aria-label="Voice Command"
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition ${
-                      awdiveStatus.listening
+                      awdiveStatus.listening || voiceListening
                         ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.45)] animate-pulse'
                         : 'border-white/[0.12] bg-black/50 text-slate-300 hover:border-emerald-400/50 hover:text-emerald-200'
                     }`}
@@ -3729,8 +3834,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           type="button"
           aria-pressed={extensionsOpen && extensionsTab === 'backends'}
           onClick={() => {
-            setExtensionsTab('backends')
-            toggleExtensions(true)
+            if (extensionsOpen && extensionsTab === 'backends') {
+              toggleExtensions(false)
+            } else {
+              setExtensionsTab('backends')
+              toggleExtensions(true)
+            }
           }}
           title="AI Backends & Routing Mode — Local ($0), Hybrid Fusion & Cloud/BYOK"
           data-uprize-backend-pill="true"
@@ -3754,8 +3863,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           type="button"
           aria-pressed={extensionsOpen && extensionsTab !== 'backends'}
           onClick={() => {
-            setExtensionsTab('packs')
-            toggleExtensions()
+            if (extensionsOpen && extensionsTab !== 'backends') {
+              toggleExtensions(false)
+            } else {
+              setExtensionsTab('packs')
+              toggleExtensions(true)
+            }
           }}
           title="Extensions, Packs, Skills & Hardware Models (Alt+X)"
           className={`rounded-full px-3 py-1 font-medium transition ${
@@ -3805,10 +3918,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         </button>
         <button
           type="button"
-          onClick={() => {
-            setOnboardingTab('demo')
-            setOnboardingOpen(true)
-          }}
+          onClick={() => openOnboarding('demo')}
           data-uprize-demo-pill="true"
           title="Open 60-second Enterprise & SMB Demo Flow (WorkOS, CRM, Backends, A2UI & XR)"
           className="rounded-full border border-amber-400/35 bg-amber-500/12 px-3 py-1 font-medium text-amber-200 transition hover:bg-amber-500/22"

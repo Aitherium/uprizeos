@@ -12,7 +12,8 @@ import {
   absolutePath, buildAction, failedChecks, getAt, isPathRef, load, resolve, resolveText,
 } from '@/lib/a2ui/protocol'
 import { encodeEvent } from '@/lib/a2ui/chat'
-import { isPlatformBridgeAvailable, LOCAL_HOST_REQUIRED } from '../uprize/platform-bridge'
+import { platformFetch } from '@/components/uprize/platform-bridge'
+import { buildClientMcpUiProjection } from '@/components/uprize/static-client-fallback'
 
 export interface A2uiBlockProps {
   source: string
@@ -290,50 +291,58 @@ export function McpUiProjectorCard({
   const [error, setError] = useState('')
 
   const project = useCallback(async (pName = pack, tName = tool) => {
-    if (!isPlatformBridgeAvailable()) {
-      setError(LOCAL_HOST_REQUIRED)
-      return
-    }
     setLoading(true)
     setError('')
     try {
-      const res = await fetch('/api/mcp-ui/project', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pack: pName, tool_name: tName, skin: 'uprizeos', ...(schema ? { schema } : {}) }),
-        cache: 'no-store',
-        signal: AbortSignal.timeout(10000),
-      })
-      const ctype = (res.headers.get('content-type') || '').toLowerCase()
-      if (!res.ok && !ctype.includes('application/json')) {
-        setError(LOCAL_HOST_REQUIRED)
-        return
-      }
-      const data = (await res.json().catch(() => ({}))) as {
+      const res = await platformFetch<{
         ok?: boolean
         via?: string
         a2uiSource?: string
         a2ui_messages?: Array<Record<string, unknown>>
         hotbar_actions?: Array<{ key?: string; label?: string; actionName?: string }>
         error?: string
-      }
+      }>('/api/mcp-ui/project', {
+        method: 'POST',
+        body: { pack: pName, tool_name: tName, skin: 'uprizeos', ...(schema ? { schema } : {}) },
+        timeoutMs: 10000,
+      })
+      const data = res.data || {}
       const src =
-        typeof data.a2uiSource === 'string' && data.a2uiSource.trim()
+        res.ok && typeof data.a2uiSource === 'string' && data.a2uiSource.trim()
           ? data.a2uiSource
-          : Array.isArray(data.a2ui_messages)
+          : res.ok && Array.isArray(data.a2ui_messages) && data.a2ui_messages.length > 0
             ? data.a2ui_messages.map((m) => JSON.stringify(m)).join('\n')
             : ''
-      if (!res.ok || !src) {
-        setError(data.error || 'No A2UI surface returned')
-      } else {
+      if (src) {
         setSource(src)
         setVia(String(data.via || 'a2ui-host'))
         const nextHotbar = Array.isArray(data.hotbar_actions) ? data.hotbar_actions : []
         setHotbar(nextHotbar)
         onHotbarActions?.(nextHotbar)
+      } else {
+        const preview = buildClientMcpUiProjection(
+          pName,
+          tName,
+          schema as { properties?: Record<string, { type?: string; title?: string; description?: string; default?: unknown; enum?: string[] }> } | undefined,
+        )
+        setSource(preview.a2uiSource)
+        setVia(preview.via)
+        setHotbar(preview.hotbar_actions)
+        onHotbarActions?.(preview.hotbar_actions)
+        if (!res.offline && data.error) {
+          setError(`Host returned "${data.error}" — showing interactive client preview`)
+        }
       }
     } catch {
-      setError('Local MCP-to-UI projector unavailable (requires local desktop host)')
+      const preview = buildClientMcpUiProjection(
+        pName,
+        tName,
+        schema as { properties?: Record<string, { type?: string; title?: string; description?: string; default?: unknown; enum?: string[] }> } | undefined,
+      )
+      setSource(preview.a2uiSource)
+      setVia(preview.via)
+      setHotbar(preview.hotbar_actions)
+      onHotbarActions?.(preview.hotbar_actions)
     } finally {
       setLoading(false)
     }

@@ -132,7 +132,8 @@ export function AitherBrainDrawer({
   const [promoting, setPromoting] = useState(false)
   const [withDecision, setWithDecision] = useState(true)
   const pollRef = useRef<number | null>(null)
-  const bridge = isPlatformBridgeAvailable()
+  const [bridgeLive, setBridgeLive] = useState<boolean>(() => isPlatformBridgeAvailable())
+  const bridge = bridgeLive
 
   useEffect(() => {
     setTab(initialTab)
@@ -141,21 +142,38 @@ export function AitherBrainDrawer({
   const refreshStatus = useCallback(async () => {
     const r = await getBrainStatus()
     setStatus(r.ok ? r.data : null)
-    if (r.offline) setNotice({ tone: 'warn', text: r.error || LOCAL_HOST_REQUIRED })
+    if (r.offline) {
+      setBridgeLive(false)
+      setNotice({ tone: 'warn', text: r.error || LOCAL_HOST_REQUIRED })
+    } else if (r.ok) {
+      setBridgeLive(true)
+    }
   }, [])
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      if (pollRef.current) {
+        window.clearInterval(pollRef.current)
+        pollRef.current = null
+      }
+      return
+    }
     void refreshStatus()
     if (tab === 'graph' && bridge && !graphStats) {
       void getCodeGraphStats().then((r) => {
         if (r.ok) setGraphStats((r.data.stats as Record<string, unknown>) || (r.data as unknown as Record<string, unknown>))
       })
     }
-    return () => {
-      if (pollRef.current) window.clearInterval(pollRef.current)
-    }
   }, [open, tab, bridge, graphStats, refreshStatus])
+
+  useEffect(() => {
+    return () => {
+      if (pollRef.current) {
+        window.clearInterval(pollRef.current)
+        pollRef.current = null
+      }
+    }
+  }, [])
 
   const changeMode = (next: ScopeMode) => {
     setMode(next)
@@ -606,7 +624,7 @@ export function AitherBrainDrawer({
               <div key={i} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="text-xs font-semibold text-white">{w.title || w.url || 'Result'}</div>
-                  {w.url && (
+                  {w.url && /^https?:\/\//i.test(w.url) && (
                     <a href={w.url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-emerald-300 hover:text-emerald-200">
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>

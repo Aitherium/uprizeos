@@ -10,7 +10,7 @@
      • Activity: live AG-UI event stream (`RUN_STARTED`, `A2UI_SURFACE`, ...)
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Activity,
   AppWindow,
@@ -90,7 +90,9 @@ export function SpatialCopilotDrawer({
   const [tab, setTab] = useState<'chat' | 'apps' | 'activity'>('chat')
   const [input, setInput] = useState('')
   const [mcpUrl, setMcpUrl] = useState('')
+  const [mcpError, setMcpError] = useState('')
   const [busy, setBusy] = useState(false)
+  const didInitPinRef = useRef(false)
   const [events, setEvents] = useState<readonly AgUiEvent[]>(() => agUiBus.recent(16))
   const [messages, setMessages] = useState<CopilotMessage[]>([
     {
@@ -101,6 +103,8 @@ export function SpatialCopilotDrawer({
   ])
 
   useEffect(() => {
+    if (didInitPinRef.current) return
+    didInitPinRef.current = true
     try {
       const saved = window.localStorage.getItem(COPILOT_PIN_KEY)
       if (saved === '1') {
@@ -155,7 +159,7 @@ export function SpatialCopilotDrawer({
           engine: data.engine,
           verb: data.verb,
           prompt: q,
-          htmlSource: data.htmlSource,
+          htmlSource: data.htmlSource || undefined,
           a2uiSource: data.a2uiSource,
           actions: Array.isArray(data.actions) ? data.actions : [],
         },
@@ -387,7 +391,11 @@ export function SpatialCopilotDrawer({
               onSubmit={(e) => {
                 e.preventDefault()
                 const u = mcpUrl.trim()
-                if (!/^https?:\/\//i.test(u)) return
+                if (!/^https?:\/\//i.test(u)) {
+                  setMcpError('Enter a valid http:// or https:// MCP App URL.')
+                  return
+                }
+                setMcpError('')
                 let title = 'MCP App'
                 try { title = `MCP · ${new URL(u).hostname.replace(/^www\./, '')}` } catch { /* ignore */ }
                 onMountMcpUi?.(u, title)
@@ -399,7 +407,10 @@ export function SpatialCopilotDrawer({
               <div className="flex gap-1.5">
                 <input
                   value={mcpUrl}
-                  onChange={(e) => setMcpUrl(e.target.value)}
+                  onChange={(e) => {
+                    setMcpUrl(e.target.value)
+                    if (mcpError) setMcpError('')
+                  }}
                   placeholder="https://... (MCP App URL)"
                   className="flex-1 rounded-lg border border-white/[0.09] bg-black/50 px-2 py-1 font-mono text-[11px] text-white placeholder:text-slate-500 focus:outline-none"
                 />
@@ -411,6 +422,7 @@ export function SpatialCopilotDrawer({
                   Mount
                 </button>
               </div>
+              {mcpError && <div className="font-mono text-[10px] text-amber-300">{mcpError}</div>}
             </form>
 
             <div className="space-y-1.5">

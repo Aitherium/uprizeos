@@ -315,13 +315,24 @@ export function EnterpriseWorkOsWindow({
 
   const copyText = useCallback(async (id: string, value: string) => {
     try {
-      await navigator.clipboard.writeText(value)
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value)
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = value
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        document.body.removeChild(ta)
+      }
       setCopiedId(id)
       setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1600)
     } catch {
-      /* clipboard unavailable */
+      flash('err', 'Clipboard unavailable — copy manually.')
     }
-  }, [])
+  }, [flash])
 
   const refreshAll = useCallback(async () => {
     if (!bridgeAvailable) {
@@ -332,7 +343,7 @@ export function EnterpriseWorkOsWindow({
     setLoading(true)
     const tid = tenantId.trim() || 'default'
     const st = await getWorkOsStatus(tid)
-    if (st.offline) {
+    if (st.offline || st.status === 404) {
       setStatusOffline(true)
       setStatus(null)
       setLoading(false)
@@ -1640,7 +1651,13 @@ export function EnterpriseWorkOsWindow({
                 />
                 <button
                   type="submit"
-                  disabled={liveMode === 'static_preview' || busyAction === 'rbac_explain'}
+                  disabled={
+                    liveMode === 'static_preview' ||
+                    busyAction === 'rbac_explain' ||
+                    !rbacSubject.trim() ||
+                    !rbacAction.trim() ||
+                    !rbacResource.trim()
+                  }
                   className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-45"
                   style={{ backgroundColor: accentHex }}
                 >

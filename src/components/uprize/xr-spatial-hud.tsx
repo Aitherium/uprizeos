@@ -847,11 +847,11 @@ export function XrSpatialHud({
                     ['◂ Prev WS', async () => { onSelectWorkspace((workspace === 1 ? 4 : workspace - 1) as UprizeWorkspaceId); const ok = await sendLocalXrGesture('workspace.prev'); notify(ok ? 'Prev WS' : 'Workspace switched (host :9455 offline)') }],
                     ['Next WS ▸', async () => { onSelectWorkspace((workspace === 4 ? 1 : workspace + 1) as UprizeWorkspaceId); const ok = await sendLocalXrGesture('workspace.next'); notify(ok ? 'Next WS' : 'Workspace switched (host :9455 offline)') }],
                     ['◫ 3D Arc', () => { onSpreadWindowsArc(); notify('Windows arranged in 70° FOV arc') }],
-                    ['◧ Snap L', async () => { const ok = await sendLocalXrGesture('window.snap_left'); notify(ok ? 'Snap Left' : 'Standalone XR (:9455 offline)') }],
-                    ['◨ Snap R', async () => { const ok = await sendLocalXrGesture('window.snap_right'); notify(ok ? 'Snap Right' : 'Standalone XR (:9455 offline)') }],
-                    ['⛶ Max', async () => { const ok = await sendLocalXrGesture('window.maximize'); notify(ok ? 'Maximize' : 'Standalone XR (:9455 offline)') }],
-                    ['↓ Park', async () => { const ok = await sendLocalXrGesture('window.minimize'); notify(ok ? 'Parked to Stage' : 'Standalone XR (:9455 offline)') }],
-                    ['⊞ Mission', async () => { const ok = await sendLocalXrGesture('mission_control'); notify(ok ? 'Mission Control' : 'Standalone XR (:9455 offline)') }],
+                    ['◧ Snap L', () => { onExecuteAction('host.window.snap_left'); notify('Snap Left') }],
+                    ['◨ Snap R', () => { onExecuteAction('host.window.snap_right'); notify('Snap Right') }],
+                    ['⛶ Max', () => { onExecuteAction('host.window.maximize'); notify('Toggle Maximize') }],
+                    ['↓ Park', () => { onExecuteAction('host.window.minimize'); notify('Parked to Stage') }],
+                    ['⊞ Mission', () => { onExecuteAction('host.mission_control'); notify('Mission Control') }],
                   ].map(([label, fn]) => (
                     <button
                       key={label as string}

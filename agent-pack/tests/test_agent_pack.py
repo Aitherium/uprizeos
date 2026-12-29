@@ -246,10 +246,17 @@ class AgentPackTests(unittest.TestCase):
         self.assertTrue(pack.is_blocked_provider("anthropic/claudev2"))
         self.assertFalse(pack.is_blocked_provider("claudette"))
 
-        # Escaped-quote kv_secret parity
+        # Escaped-quote kv_secret parity (long, short <4 chars, and spaced values)
         scrubbed_esc = pack.scrub_sensitive_text(r'{\"password\":\"secret1234\",\"api_key\":\"key_998877\"}')
         self.assertNotIn("secret1234", scrubbed_esc)
         self.assertNotIn("key_998877", scrubbed_esc)
+        scrubbed_short = pack.scrub_sensitive_text(r'{\"password\":\"abc\", \"broken\":')
+        self.assertNotIn("abc", scrubbed_short)
+        self.assertIn("password=[REDACTED]", scrubbed_short)
+        scrubbed_spaced = pack.scrub_sensitive_text(r'{\"password\":\"my secret pass\", \"broken\":')
+        self.assertNotIn("my secret pass", scrubbed_spaced)
+        self.assertIn("password=[REDACTED]", scrubbed_spaced)
+        self.assertEqual(pack.scrub_sensitive_text("password=ok secret: "), "password=ok secret:")
 
         # [60ms primary, None secondary] keeps 60ms primary without claiming '90s cooldown'
         pack.reset_router_state()
@@ -413,6 +420,16 @@ class AgentPackTests(unittest.TestCase):
 
             selected = asyncio.run(_run_fallthrough())
             self.assertEqual(selected, "aithercore-14b-omni")
+
+            async def _run_blocked_base_with_uprize_model():
+                transport = httpx.MockTransport(lambda _r: httpx.Response(200, json={"data": [{"id": "aithercore-14b-omni"}]}))
+                mod.OPENAI_BASE_URL = "https://api.anthropic.com/v1"
+                mod.UPRIZE_MODEL = "aithercore-14b-omni"
+                mod._CACHED_DISCOVERED_MODEL = None
+                async with httpx.AsyncClient(transport=transport) as client:
+                    return await mod.resolve_urbot_model(client, {})
+
+            self.assertIsNone(asyncio.run(_run_blocked_base_with_uprize_model()))
         finally:
             if prev_discord is None:
                 sys.modules.pop("discord", None)

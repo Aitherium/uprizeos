@@ -110,3 +110,49 @@ test('requestUprizeGenerateUi defaults omitted engine to a2ui-compiler on a2uiSo
   })
   assert.equal(staticScrubbed.htmlSource.includes('ghp_1234567890abcdefghij1234567890'), false)
 })
+
+test('requestUprizeGenerateUi scrubs appContext, previousHtml, and action secrets in fallback and SSR payloads', async () => {
+  resetQuotaTelemetry()
+  const fallbackRes = await requestUprizeGenerateUi({
+    prompt: 'Build app',
+    appContext: 'ws:ghp_1234567890abcdefghij1234567890',
+  })
+  assert.equal(fallbackRes.ok, true)
+  assert.equal(fallbackRes.htmlSource.includes('ghp_1234567890abcdefghij1234567890'), false)
+  assert.equal(fallbackRes.subtitle.includes('ghp_1234567890abcdefghij1234567890'), false)
+  assert.ok(fallbackRes.htmlSource.includes('[REDACTED:GITHUB_TOKEN]'))
+
+  let capturedBody = ''
+  const origFetch = globalThis.fetch
+  const origWin = (globalThis as { window?: unknown }).window
+  ;(globalThis as { window?: unknown }).window = {
+    location: { hostname: 'localhost', port: '3000', origin: 'http://localhost:3000' },
+  }
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    capturedBody = String(init?.body || '')
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        engine: 'a2ui-compiler',
+        title: 'Scrubbed SSR',
+        a2uiSource: '[{"version":"v0.9","createSurface":{"surfaceId":"up_scrub","catalogId":"basic"}}]',
+        htmlSource: '',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )
+  }) as typeof fetch
+  try {
+    await requestUprizeGenerateUi({
+      prompt: 'Build board',
+      appContext: 'ctx:sk-proj-secret12345678901234',
+      previousHtml: '<div>password="my secret pass"</div>',
+      action: { name: 'save', context: { nested: '{"password":"abc"}' } },
+    })
+    assert.equal(capturedBody.includes('sk-proj-secret'), false)
+    assert.equal(capturedBody.includes('my secret pass'), false)
+    assert.equal(capturedBody.includes('"abc"'), false)
+  } finally {
+    globalThis.fetch = origFetch
+    ;(globalThis as { window?: unknown }).window = origWin
+  }
+})

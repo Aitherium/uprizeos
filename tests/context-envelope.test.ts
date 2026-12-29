@@ -174,3 +174,47 @@ test('scrubStructuredValue redacts nested JSON strings, short sensitive keys, es
   assert.equal(JSON.stringify(scrubbed.deep).includes('too_deep'), false)
   assert.ok(JSON.stringify(scrubbed.deep).includes('[TRUNCATED]'))
 })
+
+test('scrubStructuredValue redacts malformed short/spaced quoted secrets, truncates depth-6 JSON strings, and preserves DAG refs', () => {
+  const shortMalformed = '{\\"password\\":\\"abc\\", \\"broken\\":'
+  const spacedMalformed = '{\\"password\\":\\"my secret pass\\", \\"broken\\":'
+  const depth6Json = { a: { b: { c: { d: { e: { f: '{"password":"abc"}' } } } } } }
+  const shared = { note: 'hello', password: 'abc' }
+  const dag = { a: shared, b: shared }
+
+  const out = scrubStructuredValue(
+    {
+      shortMalformed,
+      spacedMalformed,
+      dag,
+      benignProse: 'password=ok secret: ',
+    },
+    0,
+    { maxDepth: 6, maxStringChars: 800 },
+  ) as Record<string, unknown>
+
+  const outDepth6 = scrubStructuredValue(depth6Json, 0, { maxDepth: 6, maxStringChars: 800 }) as Record<
+    string,
+    unknown
+  >
+
+  assert.equal(String(out.shortMalformed).includes('abc'), false)
+  assert.ok(String(out.shortMalformed).includes('password=[REDACTED]'))
+  assert.equal(String(out.spacedMalformed).includes('my secret pass'), false)
+  assert.ok(String(out.spacedMalformed).includes('password=[REDACTED]'))
+
+  assert.equal(JSON.stringify(outDepth6).includes('abc'), false)
+  const a = outDepth6.a as Record<string, unknown>
+  const b = a.b as Record<string, unknown>
+  const c = b.c as Record<string, unknown>
+  const d = c.d as Record<string, unknown>
+  const e = d.e as Record<string, unknown>
+  assert.equal(e.f, '[TRUNCATED]')
+
+  assert.deepEqual(out.dag, {
+    a: { note: 'hello', password: '[REDACTED]' },
+    b: { note: 'hello', password: '[REDACTED]' },
+  })
+
+  assert.equal(out.benignProse, 'password=ok secret:')
+})

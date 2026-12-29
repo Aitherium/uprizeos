@@ -53,13 +53,13 @@ def _is_blocked_provider(value: str) -> bool:
 
 async def resolve_urbot_model(client: httpx.AsyncClient, headers: dict[str, str]) -> str | None:
     global _CACHED_DISCOVERED_MODEL
+    if _is_blocked_provider(OPENAI_BASE_URL):
+        return None
     if UPRIZE_MODEL:
         if _is_blocked_provider(UPRIZE_MODEL):
             return None
         if not NON_CHAT_MODEL_RE.search(UPRIZE_MODEL):
             return UPRIZE_MODEL
-    if _is_blocked_provider(OPENAI_BASE_URL):
-        return None
     now = time.monotonic()
     if _CACHED_DISCOVERED_MODEL and now < _CACHED_DISCOVERED_MODEL[1]:
         return _CACHED_DISCOVERED_MODEL[0]

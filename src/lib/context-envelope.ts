@@ -124,6 +124,11 @@ const SECRET_PATTERNS: ReadonlyArray<{ kind: string; re: RegExp; replacement: st
     replacement: '[REDACTED:JWT]',
   },
   {
+    kind: 'kv_secret_quoted',
+    re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*(?:\\"(?:[^"\\\r\n]|\\[^"\r\n])+\\"|\\'(?:[^'\\\r\n]|\\[^'\r\n])+\\'|"(?:[^"\\\r\n]|\\.)+"|'(?:[^'\\\r\n]|\\.)+')/gi,
+    replacement: '$1=[REDACTED]',
+  },
+  {
     kind: 'kv_secret',
     re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*((?:\\?['"])?)[^\s'"\n,}\]]{4,}\2/gi,
     replacement: '$1=[REDACTED]',
@@ -201,7 +206,8 @@ export function scrubStructuredValue(
         (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
         (trimmed.startsWith('[') && trimmed.endsWith(']')) ||
         (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"'))
-      if (looksJson && d < maxDepth) {
+      if (looksJson) {
+        if (d >= maxDepth) return '[TRUNCATED]'
         try {
           const parsed = JSON.parse(trimmed) as unknown
           const scrubbedInner = walk(parsed, d + 1, seen)
@@ -217,26 +223,34 @@ export function scrubStructuredValue(
       if (d >= maxDepth) return ['[TRUNCATED]']
       if (seen.has(cur)) return ['[CIRCULAR]']
       seen.add(cur)
-      return cur.slice(0, maxArrayLength).map((item) => walk(item, d + 1, seen))
+      try {
+        return cur.slice(0, maxArrayLength).map((item) => walk(item, d + 1, seen))
+      } finally {
+        seen.delete(cur)
+      }
     }
     if (typeof cur === 'object') {
       if (d >= maxDepth) return '[TRUNCATED]'
       if (seen.has(cur)) return '[CIRCULAR]'
       seen.add(cur)
-      const out: Record<string, unknown> = {}
-      for (const [rawKey, rawVal] of Object.entries(cur as Record<string, unknown>).slice(0, maxKeys)) {
-        const cleanKey = scrubSensitiveText(rawKey, 80).text || 'key'
-        if (SENSITIVE_FIELD_KEY_RE.test(rawKey) || SENSITIVE_FIELD_KEY_RE.test(cleanKey)) {
-          if (rawVal !== undefined && rawVal !== null && rawVal !== '') {
-            out[cleanKey] = '[REDACTED]'
+      try {
+        const out: Record<string, unknown> = {}
+        for (const [rawKey, rawVal] of Object.entries(cur as Record<string, unknown>).slice(0, maxKeys)) {
+          const cleanKey = scrubSensitiveText(rawKey, 80).text || 'key'
+          if (SENSITIVE_FIELD_KEY_RE.test(rawKey) || SENSITIVE_FIELD_KEY_RE.test(cleanKey)) {
+            if (rawVal !== undefined && rawVal !== null && rawVal !== '') {
+              out[cleanKey] = '[REDACTED]'
+            } else if (rawVal !== undefined) {
+              out[cleanKey] = rawVal
+            }
           } else if (rawVal !== undefined) {
-            out[cleanKey] = rawVal
+            out[cleanKey] = walk(rawVal, d + 1, seen)
           }
-        } else if (rawVal !== undefined) {
-          out[cleanKey] = walk(rawVal, d + 1, seen)
         }
+        return out
+      } finally {
+        seen.delete(cur)
       }
-      return out
     }
     return scrubSensitiveText(String(cur), maxStringChars).text
   }

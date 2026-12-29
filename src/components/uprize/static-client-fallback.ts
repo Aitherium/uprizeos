@@ -18,6 +18,7 @@ import {
   fenceContextForPrompt,
   reScrubContextEnvelope,
   scrubSensitiveText,
+  scrubStructuredValue,
   type AitherContextEnvelopeV1,
   type OsTierId,
 } from '@/lib/context-envelope'
@@ -442,6 +443,32 @@ export async function requestUprizeGenerateUi(params: {
   osTier?: OsTierId
 }): Promise<GeneratedUiResult> {
   const prompt = scrubSensitiveText(String(params.prompt || '').trim(), 600).text
+  const appContext =
+    params.appContext !== undefined
+      ? scrubSensitiveText(String(params.appContext), 120).text
+      : undefined
+  const previousHtml =
+    params.previousHtml !== undefined
+      ? scrubSensitiveText(String(params.previousHtml), 9000).text
+      : undefined
+  const scrubbedAction = params.action
+    ? {
+        ...(params.action.name !== undefined
+          ? { name: scrubSensitiveText(String(params.action.name), 80).text }
+          : {}),
+        ...(params.action.sourceComponentId !== undefined
+          ? { sourceComponentId: scrubSensitiveText(String(params.action.sourceComponentId), 80).text }
+          : {}),
+        ...(params.action.context !== undefined
+          ? {
+              context: scrubStructuredValue(params.action.context, 0, {
+                maxDepth: 6,
+                maxStringChars: 600,
+              }) as Record<string, unknown>,
+            }
+          : {}),
+      }
+    : undefined
   const verb = inferVerb(prompt, params.verb)
   const accent = VERB_ACCENT[verb] || '#10B981'
   const title = makeTitle(prompt, verb)
@@ -450,7 +477,7 @@ export async function requestUprizeGenerateUi(params: {
   const osTier: OsTierId = params.osTier || scrubbedCtx?.os_tier || 'uprizeos'
   const taskClass = classifyPromptTask(prompt, {
     explicitTaskClass: params.taskClass,
-    hasAction: Boolean(params.action?.name),
+    hasAction: Boolean(scrubbedAction?.name),
   })
 
   // 1. Primary: Local Python loopback server (127.0.0.1:47940) or AitherVeil SSR /api/uprize/generate-ui
@@ -463,6 +490,9 @@ export async function requestUprizeGenerateUi(params: {
         body: JSON.stringify({
           ...params,
           prompt,
+          ...(appContext !== undefined ? { appContext } : {}),
+          ...(previousHtml !== undefined ? { previousHtml } : {}),
+          ...(scrubbedAction !== undefined ? { action: scrubbedAction } : {}),
           ...(scrubbedCtx ? { contextEnvelope: scrubbedCtx } : {}),
           taskClass,
           osTier,
@@ -513,8 +543,8 @@ export async function requestUprizeGenerateUi(params: {
     verb,
     title,
     accent,
-    params.previousHtml,
-    params.appContext,
+    previousHtml,
+    appContext,
     Boolean(params.allowLocalLlm),
     scrubbedCtx || undefined,
     taskClass,
@@ -541,7 +571,7 @@ export async function requestUprizeGenerateUi(params: {
     verb,
     title,
     accent,
-    params.appContext || (scrubbedCtx ? `${scrubbedCtx.os_tier}·ws${scrubbedCtx.workspace_id}` : undefined),
+    appContext || (scrubbedCtx ? `${scrubbedCtx.os_tier}·ws${scrubbedCtx.workspace_id}` : undefined),
   )
   recordLocalModelUsage({
     tokensEst: Math.ceil((prompt.length + fallbackHtml.length) / 4),
@@ -553,7 +583,7 @@ export async function requestUprizeGenerateUi(params: {
     ok: true,
     engine: 'a2ui-compiler',
     title,
-    subtitle: params.appContext ? `Customized ${params.appContext}` : 'Interactive Workspace (Static/Local)',
+    subtitle: appContext ? `Customized ${appContext}` : 'Interactive Workspace (Static/Local)',
     verb,
     accent,
     surfaceId,

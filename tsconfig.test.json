@@ -1,0 +1,31 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "outDir": ".test-dist",
+    "rootDir": ".",
+    "noEmit": false,
+    "declaration": false,
+    "incremental": false,
+    "isolatedModules": false,
+    "jsx": "react-jsx"
+  },
+  "include": [
+    "src/lib/**/*.ts",
+    "src/components/uprize/voice-command-engine.ts",
+    "src/components/uprize/static-client-fallback.ts",
+    "src/components/uprize/adaptive-action-bar.tsx",
+    "src/components/uprize/uprize-basics.ts",
+    "src/app/api/uprize/generate-ui/route.ts",
+    "src/app/api/uprize/telemetry/route.ts",
+    "src/app/api/uprize/triage/route.ts",
+    "tests/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    ".next",
+    "out",
+    ".test-dist"
+  ]
+}

@@ -34,7 +34,9 @@ import {
   applyPosture,
   configureBackend,
   deleteCustomBackend,
+  getEdgeWorkerTelemetry,
   getPosturePlan,
+  getQuotaUsage,
   isPlatformBridgeAvailable,
   listBackends,
   listExtensions,
@@ -51,6 +53,8 @@ import {
   type PosturePlan,
   type RoutingMode,
 } from './platform-bridge'
+import type { UnifiedQuotaSnapshot } from '@/lib/quota-telemetry'
+import type { TelemetrySummaryResponse } from '@/lib/edge-triage'
 
 export const EXTENSION_STORE_DRAWER_MARKER = 'uprize-extension-store-drawer-v2'
 
@@ -128,6 +132,8 @@ export function ExtensionStoreDrawer({
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [plan, setPlan] = useState<PosturePlan | null>(null)
   const [backends, setBackends] = useState<BackendsSnapshot | null>(null)
+  const [quotaSnap, setQuotaSnap] = useState<UnifiedQuotaSnapshot | null>(null)
+  const [edgeTelemetry, setEdgeTelemetry] = useState<TelemetrySummaryResponse | null>(null)
   const [keyEditId, setKeyEditId] = useState<string | null>(null)
   const [keyInput, setKeyInput] = useState('')
   const [modelDrafts, setModelDrafts] = useState<Record<string, string>>({})
@@ -155,7 +161,13 @@ export function ExtensionStoreDrawer({
       else if (r.data?.available === false) setNotice({ tone: 'warn', text: r.data.detail || 'Hardware posture helper not installed yet' })
       else setNotice(null)
     } else if (tab === 'backends') {
-      const r = await listBackends(probeAll)
+      const [r, qSnap, edgeTel] = await Promise.all([
+        listBackends(probeAll),
+        getQuotaUsage(),
+        getEdgeWorkerTelemetry(),
+      ])
+      setQuotaSnap(qSnap)
+      setEdgeTelemetry(edgeTel)
       if (r.ok && r.data) {
         setBackends(r.data)
         onBackendChanged?.(r.data)
@@ -754,6 +766,54 @@ export function ExtensionStoreDrawer({
                   {Array.isArray(backends?.blocked_providers) && backends.blocked_providers.length > 0 && (
                     <div className="text-[8.5px] text-slate-500">
                       Policy blocklist enforced: {backends.blocked_providers.join(', ')}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Unified Quota & Cloudflare Edge Worker Telemetry (works in SSR, static, and loopback modes) */}
+              {(quotaSnap || edgeTelemetry) && (
+                <div
+                  data-uprize-unified-quota-card="true"
+                  className="space-y-1.5 rounded-xl border border-white/[0.08] bg-white/[0.02] p-2.5 font-mono text-[9.5px]"
+                >
+                  {quotaSnap && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-slate-300">
+                      <span className="text-emerald-300 font-semibold">Quota ({quotaSnap.source}):</span>
+                      <span>{quotaSnap.local.requests} req</span>
+                      <span>·</span>
+                      <span>{quotaSnap.local.tokens_est.toLocaleString()} tok</span>
+                      <span>·</span>
+                      <span>Rate {quotaSnap.local.rate_remaining}/{quotaSnap.local.rate_limit}</span>
+                      <span>·</span>
+                      <span className={quotaSnap.cloud.used_usd === 0 ? 'text-emerald-300' : 'text-sky-300'}>
+                        ${quotaSnap.cloud.used_usd.toFixed(2)} ({quotaSnap.sovereign_pct}% $0)
+                      </span>
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-200">
+                        Swarm {quotaSnap.swarms.microswarm_runs}
+                      </span>
+                      <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200">
+                        Edge {quotaSnap.swarms.worker_offloads}
+                      </span>
+                    </div>
+                  )}
+                  {edgeTelemetry && edgeTelemetry.edge_workers.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="text-slate-400">Workers:</span>
+                      {edgeTelemetry.edge_workers.map((w) => (
+                        <span
+                          key={w.id}
+                          title={w.detail}
+                          className={`rounded border px-1.5 py-0.5 text-[9px] ${
+                            w.online
+                              ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+                              : 'border-white/10 bg-black/40 text-slate-400'
+                          }`}
+                        >
+                          {w.online ? '●' : '○'} {w.label}
+                          {w.cf_colo ? ` (${w.cf_colo})` : ''}
+                        </span>
+                      ))}
                     </div>
                   )}
                 </div>

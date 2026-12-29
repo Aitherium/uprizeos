@@ -844,19 +844,19 @@ export function XrSpatialHud({
               <>
                 <div className="flex flex-wrap gap-2">
                   {[
-                    ['◂ Prev WS', () => { onSelectWorkspace((workspace === 1 ? 4 : workspace - 1) as UprizeWorkspaceId); void sendLocalXrGesture('workspace.prev') }],
-                    ['Next WS ▸', () => { onSelectWorkspace((workspace === 4 ? 1 : workspace + 1) as UprizeWorkspaceId); void sendLocalXrGesture('workspace.next') }],
+                    ['◂ Prev WS', async () => { onSelectWorkspace((workspace === 1 ? 4 : workspace - 1) as UprizeWorkspaceId); const ok = await sendLocalXrGesture('workspace.prev'); notify(ok ? 'Prev WS' : 'Workspace switched (host :9455 offline)') }],
+                    ['Next WS ▸', async () => { onSelectWorkspace((workspace === 4 ? 1 : workspace + 1) as UprizeWorkspaceId); const ok = await sendLocalXrGesture('workspace.next'); notify(ok ? 'Next WS' : 'Workspace switched (host :9455 offline)') }],
                     ['◫ 3D Arc', () => { onSpreadWindowsArc(); notify('Windows arranged in 70° FOV arc') }],
-                    ['◧ Snap L', () => { void sendLocalXrGesture('window.snap_left'); notify('Snap Left') }],
-                    ['◨ Snap R', () => { void sendLocalXrGesture('window.snap_right'); notify('Snap Right') }],
-                    ['⛶ Max', () => { void sendLocalXrGesture('window.maximize'); notify('Maximize') }],
-                    ['↓ Park', () => { void sendLocalXrGesture('window.minimize'); notify('Parked to Stage') }],
-                    ['⊞ Mission', () => { void sendLocalXrGesture('mission_control'); notify('Mission Control') }],
+                    ['◧ Snap L', async () => { const ok = await sendLocalXrGesture('window.snap_left'); notify(ok ? 'Snap Left' : 'Standalone XR (:9455 offline)') }],
+                    ['◨ Snap R', async () => { const ok = await sendLocalXrGesture('window.snap_right'); notify(ok ? 'Snap Right' : 'Standalone XR (:9455 offline)') }],
+                    ['⛶ Max', async () => { const ok = await sendLocalXrGesture('window.maximize'); notify(ok ? 'Maximize' : 'Standalone XR (:9455 offline)') }],
+                    ['↓ Park', async () => { const ok = await sendLocalXrGesture('window.minimize'); notify(ok ? 'Parked to Stage' : 'Standalone XR (:9455 offline)') }],
+                    ['⊞ Mission', async () => { const ok = await sendLocalXrGesture('mission_control'); notify(ok ? 'Mission Control' : 'Standalone XR (:9455 offline)') }],
                   ].map(([label, fn]) => (
                     <button
                       key={label as string}
                       type="button"
-                      onClick={fn as () => void}
+                      onClick={() => { void (fn as () => void | Promise<void>)() }}
                       className="min-h-[42px] rounded-xl border border-cyan-400/30 bg-[#050B14] px-3.5 text-xs font-bold text-slate-100 hover:border-cyan-400 hover:bg-cyan-500/15"
                     >
                       {label as string}
@@ -886,14 +886,14 @@ export function XrSpatialHud({
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => { void sendLocalXrGesture('pointer.click'); notify('Left Click') }}
+                    onClick={() => { void sendLocalXrGesture('pointer.click').then((ok) => notify(ok ? 'Left Click' : 'Standalone XR (:9455 offline)')) }}
                     className="min-h-[42px] rounded-xl border border-cyan-400/60 bg-cyan-500/20 px-4 text-xs font-bold text-cyan-200"
                   >
                     Left Click
                   </button>
                   <button
                     type="button"
-                    onClick={() => { void sendLocalXrGesture('pointer.rclick'); notify('Right Click') }}
+                    onClick={() => { void sendLocalXrGesture('pointer.rclick').then((ok) => notify(ok ? 'Right Click' : 'Standalone XR (:9455 offline)')) }}
                     className="min-h-[42px] rounded-xl border border-white/15 bg-[#050B14] px-4 text-xs font-bold text-slate-200"
                   >
                     Right Click
@@ -903,8 +903,9 @@ export function XrSpatialHud({
                     onClick={() => {
                       const next = !grabActive
                       setGrabActive(next)
-                      void sendLocalXrGesture(next ? 'window.grab_begin' : 'window.grab_end')
-                      notify(next ? 'Window Grab ON' : 'Window Released')
+                      void sendLocalXrGesture(next ? 'window.grab_begin' : 'window.grab_end').then((ok) =>
+                        notify(ok ? (next ? 'Window Grab ON' : 'Window Released') : 'Standalone XR (:9455 offline)'),
+                      )
                     }}
                     className={`min-h-[42px] rounded-xl border px-4 text-xs font-bold ${
                       grabActive
@@ -916,14 +917,14 @@ export function XrSpatialHud({
                   </button>
                   <button
                     type="button"
-                    onClick={() => { void sendLocalXrGesture('draw_type.open'); notify('Draw-to-Type OCR') }}
+                    onClick={() => { void sendLocalXrGesture('draw_type.open').then((ok) => notify(ok ? 'Draw-to-Type OCR' : 'Standalone XR (:9455 offline)')) }}
                     className="min-h-[42px] rounded-xl border border-white/15 bg-[#050B14] px-4 text-xs font-bold text-slate-200"
                   >
                     ✎ Draw-Type OCR
                   </button>
                   <button
                     type="button"
-                    onClick={() => { void sendLocalXrGesture('vision.ask'); notify('Vision Snip') }}
+                    onClick={() => { void sendLocalXrGesture('vision.ask').then((ok) => notify(ok ? 'Vision Snip' : 'Standalone XR (:9455 offline)')) }}
                     className="min-h-[42px] rounded-xl border border-white/15 bg-[#050B14] px-4 text-xs font-bold text-slate-200"
                   >
                     👁 Vision Ask
@@ -1228,14 +1229,14 @@ export function XrSpatialHud({
                   <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
-                      onClick={() => { void setLocalXrDisplayMode('virtual-add'); notify('+ Virtual XR Monitor (XREAL-V1)') }}
+                      onClick={() => { void setLocalXrDisplayMode('virtual-add').then((ok) => notify(ok ? '+ Virtual XR Monitor (XREAL-V1)' : 'Virtual display requires host :9455')) }}
                       className="min-h-[36px] rounded-lg border border-white/15 bg-black px-3 text-xs font-bold text-slate-200"
                     >
                       + Virtual XR Monitor
                     </button>
                     <button
                       type="button"
-                      onClick={() => { void setLocalXrDisplayMode('virtual-remove'); notify('Removed XREAL-V1') }}
+                      onClick={() => { void setLocalXrDisplayMode('virtual-remove').then((ok) => notify(ok ? 'Removed XREAL-V1' : 'Virtual display requires host :9455')) }}
                       className="min-h-[36px] rounded-lg border border-white/15 bg-black px-3 text-xs font-bold text-slate-400"
                     >
                       − Virtual Monitor

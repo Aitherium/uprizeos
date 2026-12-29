@@ -9,6 +9,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { enableLocalNodeProbing, hasLocalNodeOptIn, isLoopbackUrl } from '@/lib/local-node-optin'
+import type { AitherContextEnvelopeV1 } from '@/lib/context-envelope'
 
 export const UPRIZE_AWDIVE_BRIDGE_MARKER = 'UPRIZE_AWDIVE_BRIDGE_V2'
 
@@ -38,7 +39,7 @@ export function setSavedComputerUseTarget(target: ComputerUseTarget): void {
 export async function dispatchComputerUse(
   target: ComputerUseTarget,
   task: string,
-  opts?: { url?: string; userInitiated?: boolean },
+  opts?: { url?: string; userInitiated?: boolean; context_envelope?: AitherContextEnvelopeV1 },
 ): Promise<{ ok: boolean; target: ComputerUseTarget; error?: string; data?: Record<string, unknown> }> {
   const cleanTask = String(task || '').trim()
   if (!cleanTask) return { ok: false, target, error: 'Task prompt required' }
@@ -47,7 +48,12 @@ export async function dispatchComputerUse(
       const res = await fetch('/api/skydive/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target, task: cleanTask, ...(opts?.url ? { url: opts.url } : {}) }),
+        body: JSON.stringify({
+          target,
+          task: cleanTask,
+          ...(opts?.url ? { url: opts.url } : {}),
+          ...(opts?.context_envelope ? { context_envelope: opts.context_envelope } : {}),
+        }),
         cache: 'no-store',
         signal: AbortSignal.timeout(8000),
       })
@@ -65,9 +71,19 @@ export async function dispatchComputerUse(
     }
   }
   if (target === 'awdive') {
-    const res = await sendAwdiveAction('drive', { prompt: cleanTask, goal: cleanTask }, DEFAULT_AWDIVE_BASE, {
-      userInitiated: opts?.userInitiated ?? true,
-    })
+    const res = await sendAwdiveAction(
+      'drive',
+      {
+        prompt: cleanTask,
+        goal: cleanTask,
+        ...(opts?.context_envelope ? { context_envelope: opts.context_envelope } : {}),
+      },
+      DEFAULT_AWDIVE_BASE,
+      {
+        userInitiated: opts?.userInitiated ?? true,
+        context_envelope: opts?.context_envelope,
+      },
+    )
     return { ...res, target: 'awdive' }
   }
   return { ok: false, target: 'skydive', error: 'AitherSkyDive requires the local desktop host (127.0.0.1)' }
@@ -107,7 +123,7 @@ export const OFFLINE_AWDIVE_STATUS: AwdiveLiveStatus = {
   phase: 'offline',
   state: 'offline',
   goal: '',
-  statusText: 'Standby',
+  statusText: 'Offline',
   osBrand: 'UprizeOS',
   uiShell: 'uprizeos',
   layoutMode: 'command',
@@ -177,7 +193,7 @@ export async function sendAwdiveAction(
   action: 'drive' | 'toggle' | 'guide' | 'voice' | 'stop' | 'run' | 'privacy' | 'scope' | 'sync-theme',
   payload: Record<string, unknown> = {},
   baseUrl = DEFAULT_AWDIVE_BASE,
-  opts?: { userInitiated?: boolean },
+  opts?: { userInitiated?: boolean; context_envelope?: AitherContextEnvelopeV1 },
 ): Promise<{ ok: boolean; error?: string; data?: Record<string, unknown> }> {
   if (opts?.userInitiated) {
     enableLocalNodeProbing()
@@ -185,12 +201,16 @@ export async function sendAwdiveAction(
   if (isLoopbackUrl(baseUrl) && !hasLocalNodeOptIn()) {
     return { ok: false, error: 'Local awdive probing requires explicit user opt-in' }
   }
+  const mergedPayload =
+    opts?.context_envelope && !payload.context_envelope
+      ? { ...payload, context_envelope: opts.context_envelope }
+      : payload
   try {
     const res = await fetch(`${baseUrl}/${action}`, {
       method: 'POST',
       mode: 'cors',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(mergedPayload),
       signal: AbortSignal.timeout(3500),
     })
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>

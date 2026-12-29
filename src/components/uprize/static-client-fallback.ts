@@ -13,7 +13,22 @@
    app synthesis when no server backend is present.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { hasLocalNodeOptIn, isLoopbackUrl } from '@/lib/local-node-optin'
+import { hasLocalNodeOptIn, isLoopbackHostname, isLoopbackUrl } from '@/lib/local-node-optin'
+import {
+  fenceContextForPrompt,
+  reScrubContextEnvelope,
+  type AitherContextEnvelopeV1,
+  type OsTierId,
+} from '@/lib/context-envelope'
+import {
+  classifyPromptTask,
+  discoverModelsForEndpoint,
+  executeWithModelFallback,
+  normalizeOpenAiRoot,
+  selectModelRoute,
+  type ModelRouteDecision,
+} from '@/lib/model-router'
+import { ingestRateLimitHeaders, recordLocalModelUsage } from '@/lib/quota-telemetry'
 
 export interface GeneratedUiAction {
   id: string
@@ -33,6 +48,7 @@ export interface GeneratedUiResult {
   htmlSource: string
   a2uiSource?: string
   actions: GeneratedUiAction[]
+  modelRoute?: ModelRouteDecision
 }
 
 export interface IntegrationProbeSummary {
@@ -298,33 +314,77 @@ async function tryDirectLocalLoopbackLlm(
   previousHtml?: string,
   appContext?: string,
   allowLocalLlm = false,
-): Promise<{ html: string; title: string; subtitle: string } | null> {
+  contextEnvelope?: AitherContextEnvelopeV1,
+  taskClassInput?: string,
+  osTier: OsTierId = 'uprizeos',
+): Promise<{ html: string; title: string; subtitle: string; modelRoute: ModelRouteDecision } | null> {
   if (!allowLocalLlm && !hasLocalNodeOptIn()) {
     return null
   }
-  const bases = ['http://127.0.0.1:8150']
-  for (const base of bases) {
+  const taskClass = classifyPromptTask(prompt, { explicitTaskClass: taskClassInput })
+
+  // Check :47940 /api/backends/route first when running on same-origin loopback host
+  let routedEndpoint: string | undefined
+  let routedModel: string | undefined
+  if (typeof window !== 'undefined' && isLoopbackHostname()) {
     try {
-      const mRes = await fetch(`${base}/v1/models`, {
-        method: 'GET',
-        signal: AbortSignal.timeout(450),
+      const rRes = await fetch('/api/backends/route', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ task_class: taskClass, os_tier: osTier }),
+        signal: AbortSignal.timeout(700),
       })
-      if (!mRes.ok) continue
-      const mJson = (await mRes.json().catch(() => null)) as { data?: Array<{ id?: string }> } | null
-      const modelId = mJson?.data?.[0]?.id || 'aitherzeal-35b'
-      const sysPrompt = [
-        'You are the UprizeOS Generative UI Engine. Output ONLY a single, complete, self-contained HTML5 document (<!DOCTYPE html><html>...</html>) with ZERO markdown fences.',
-        `Obsidian dark theme: #070B12 background, #0D1320 cards, 1px rgba(255,255,255,0.09) borders, #F1F5F9 text, primary accent ${accent}.`,
-        'Inline <style> and inline <script> ONLY. Annotate 3-6 action buttons with data-uprize-action="slug". Keep under 160 lines.',
-      ].join('\n')
-      const userMsg = previousHtml?.trim()
-        ? `Customize and evolve this HTML5 app${appContext ? ` (${appContext})` : ''} for: "${prompt}". Output the complete updated <!DOCTYPE html> document.\n\nEXISTING HTML:\n${previousHtml.slice(0, 9000)}`
-        : `Build a genuinely interactive HTML5/CSS/JS application${appContext ? ` (${appContext})` : ''} for: "${prompt}" (category: ${verb}).`
+      if (rRes.ok) {
+        const rDoc = (await rRes.json().catch(() => null)) as { base_url?: string; model?: string; blocked?: boolean } | null
+        if (rDoc && !rDoc.blocked && rDoc.base_url) {
+          routedEndpoint = normalizeOpenAiRoot(rDoc.base_url)
+          routedModel = rDoc.model
+        }
+      }
+    } catch {
+      /* continue to direct loopback discovery */
+    }
+  }
+
+  const discoveredByEndpoint: Record<string, string[]> = {}
+  const [m10000, m8150] = await Promise.all([
+    discoverModelsForEndpoint('http://127.0.0.1:10000', { timeoutMs: 450 }),
+    discoverModelsForEndpoint('http://127.0.0.1:8150', { timeoutMs: 450 }),
+  ])
+  if (m10000.length > 0) discoveredByEndpoint['http://127.0.0.1:10000'] = m10000
+  if (m8150.length > 0) discoveredByEndpoint['http://127.0.0.1:8150'] = m8150
+
+  const decision = selectModelRoute({
+    taskClass,
+    osTier,
+    configuredBaseUrl: routedEndpoint,
+    configuredModel: routedModel,
+    discoveredByEndpoint,
+    allowLocalLoopback: true,
+    allowCloudByok: false,
+  })
+
+  const scrubbedCtx = reScrubContextEnvelope(contextEnvelope)
+  const fencedCtx = scrubbedCtx ? `\n\n${fenceContextForPrompt(scrubbedCtx, 1200)}` : ''
+  const sysPrompt = [
+    'You are the UprizeOS Generative UI Engine. Output ONLY a single, complete, self-contained HTML5 document (<!DOCTYPE html><html>...</html>) with ZERO markdown fences.',
+    `Obsidian dark theme: #070B12 background, #0D1320 cards, 1px rgba(255,255,255,0.09) borders, #F1F5F9 text, primary accent ${accent}.`,
+    'Inline <style> and inline <script> ONLY. Annotate 3-6 action buttons with data-uprize-action="slug". Keep under 160 lines.',
+  ].join('\n')
+  const userMsg = previousHtml?.trim()
+    ? `Customize and evolve this HTML5 app${appContext ? ` (${appContext})` : ''} for: "${prompt}". Output the complete updated <!DOCTYPE html> document.${fencedCtx}\n\nEXISTING HTML:\n${previousHtml.slice(0, 9000)}`
+    : `Build a genuinely interactive HTML5/CSS/JS application${appContext ? ` (${appContext})` : ''} for: "${prompt}" (category: ${verb}).${fencedCtx}`
+
+  const exec = await executeWithModelFallback<{ html: string; title: string; subtitle: string }>({
+    decision,
+    invoke: async (cand) => {
+      const base = normalizeOpenAiRoot(cand.endpoint)
+      const t0 = Date.now()
       const cRes = await fetch(`${base}/v1/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: modelId,
+          model: cand.model,
           temperature: 0.35,
           max_tokens: 1600,
           chat_template_kwargs: { enable_thinking: false },
@@ -335,22 +395,35 @@ async function tryDirectLocalLoopbackLlm(
         }),
         signal: AbortSignal.timeout(42000),
       })
-      if (!cRes.ok) continue
+      if (!cRes.ok) return { ok: false, error: `HTTP ${cRes.status}` }
       const cJson = (await cRes.json().catch(() => null)) as {
         choices?: Array<{ message?: { content?: string } }>
       } | null
       const raw = cJson?.choices?.[0]?.message?.content?.trim() || ''
-      const html = raw ? sanitizeClientHtml(raw, title, accent) : null
-      if (!html) continue
+      if (!raw) return { ok: false, emptyOutput: true, error: 'Empty output' }
+      const html = sanitizeClientHtml(raw, title, accent)
+      if (!html) return { ok: false, emptyOutput: true, error: 'Unrenderable HTML' }
+      const latencyMs = Math.max(1, Date.now() - t0)
+      recordLocalModelUsage({
+        tokensEst: Math.ceil((sysPrompt.length + userMsg.length + raw.length) / 4),
+        latencyMs,
+        costUsd: 0,
+        sovereign: true,
+      })
       const titleMatch = html.match(/<title>([^<]{2,64})<\/title>/i)
       return {
-        html,
-        title: titleMatch?.[1]?.trim() || title,
-        subtitle: appContext ? `Customized ${appContext} · Local AI` : `Local Sovereign AI (${modelId})`,
+        ok: true,
+        value: {
+          html,
+          title: titleMatch?.[1]?.trim() || title,
+          subtitle: appContext ? `Customized ${appContext} · Local AI` : `Local Sovereign AI (${cand.model})`,
+        },
       }
-    } catch {
-      /* try next local inference port */
-    }
+    },
+  })
+
+  if (exec.ok && exec.value) {
+    return { ...exec.value, modelRoute: exec.route }
   }
   return null
 }
@@ -363,29 +436,58 @@ export async function requestUprizeGenerateUi(params: {
   appContext?: string
   action?: { name?: string; sourceComponentId?: string; context?: Record<string, unknown> }
   allowLocalLlm?: boolean
+  contextEnvelope?: AitherContextEnvelopeV1
+  taskClass?: string
+  osTier?: OsTierId
 }): Promise<GeneratedUiResult> {
   const prompt = String(params.prompt || '').trim().slice(0, 600)
   const verb = inferVerb(prompt, params.verb)
   const accent = VERB_ACCENT[verb] || '#10B981'
   const title = makeTitle(prompt, verb)
   const surfaceId = params.surfaceId || `up_${verb}_${Date.now().toString(36)}`
+  const scrubbedCtx = reScrubContextEnvelope(params.contextEnvelope)
+  const osTier: OsTierId = params.osTier || scrubbedCtx?.os_tier || 'uprizeos'
+  const taskClass = classifyPromptTask(prompt, {
+    explicitTaskClass: params.taskClass,
+    hasAction: Boolean(params.action?.name),
+  })
 
   // 1. Primary: Local Python loopback server (127.0.0.1:47940) or AitherVeil SSR /api/uprize/generate-ui
   if (!isStaticOnlyHost()) {
+    const t0 = Date.now()
     try {
       const res = await fetch('/api/uprize/generate-ui', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(params),
+        body: JSON.stringify({
+          ...params,
+          ...(scrubbedCtx ? { contextEnvelope: scrubbedCtx } : {}),
+          taskClass,
+          osTier,
+        }),
         signal: AbortSignal.timeout(50000),
       })
+      ingestRateLimitHeaders(res.headers)
       const ctype = res.headers.get('content-type') || ''
       if (res.ok && ctype.includes('application/json')) {
-        const data = (await res.json()) as Partial<GeneratedUiResult>
+        const data = (await res.json()) as Partial<GeneratedUiResult> & {
+          usage?: { prompt_tokens_est?: number; completion_tokens_est?: number; cost_usd?: number; latency_ms?: number; sovereign?: boolean }
+        }
         if (data?.ok && (data.htmlSource || data.a2uiSource)) {
+          recordLocalModelUsage({
+            tokensEst:
+              (data.usage?.prompt_tokens_est ?? 0) + (data.usage?.completion_tokens_est ?? 0) ||
+              Math.ceil((prompt.length + (data.htmlSource?.length || data.a2uiSource?.length || 0)) / 4),
+            latencyMs: data.usage?.latency_ms ?? Math.max(1, Date.now() - t0),
+            costUsd: data.usage?.cost_usd ?? 0,
+            sovereign: data.usage?.sovereign ?? true,
+          })
           return {
             ok: true,
-            engine: data.engine || 'local-html',
+            engine:
+              (data.engine as string) === 'openai-compatible-llm'
+                ? 'local-llm'
+                : data.engine || 'local-html',
             title: data.title || title,
             subtitle: data.subtitle || 'Live AI App',
             verb: data.verb || verb,
@@ -394,6 +496,7 @@ export async function requestUprizeGenerateUi(params: {
             htmlSource: data.htmlSource || '',
             a2uiSource: data.a2uiSource,
             actions: Array.isArray(data.actions) ? data.actions : extractActionsFromHtml(data.htmlSource || ''),
+            modelRoute: data.modelRoute,
           }
         }
       }
@@ -402,7 +505,7 @@ export async function requestUprizeGenerateUi(params: {
     }
   }
 
-  // 2. Direct sovereign loopback LLM (127.0.0.1:8150) only when opted in or on loopback origin
+  // 2. Direct sovereign loopback LLM (127.0.0.1:10000 -> 127.0.0.1:8150) only when opted in or on loopback origin
   const direct = await tryDirectLocalLoopbackLlm(
     prompt,
     verb,
@@ -411,6 +514,9 @@ export async function requestUprizeGenerateUi(params: {
     params.previousHtml,
     params.appContext,
     Boolean(params.allowLocalLlm),
+    scrubbedCtx || undefined,
+    taskClass,
+    osTier,
   )
   if (direct) {
     return {
@@ -423,11 +529,24 @@ export async function requestUprizeGenerateUi(params: {
       surfaceId,
       htmlSource: direct.html,
       actions: extractActionsFromHtml(direct.html),
+      modelRoute: direct.modelRoute,
     }
   }
 
   // 3. Guaranteed offline / static-export interactive HTML5 fallback (never errors)
-  const fallbackHtml = buildClientFallbackHtml(prompt, verb, title, accent, params.appContext)
+  const fallbackHtml = buildClientFallbackHtml(
+    prompt,
+    verb,
+    title,
+    accent,
+    params.appContext || (scrubbedCtx ? `${scrubbedCtx.os_tier}·ws${scrubbedCtx.workspace_id}` : undefined),
+  )
+  recordLocalModelUsage({
+    tokensEst: Math.ceil((prompt.length + fallbackHtml.length) / 4),
+    latencyMs: 4,
+    costUsd: 0,
+    sovereign: true,
+  })
   return {
     ok: true,
     engine: 'a2ui-compiler',
@@ -438,6 +557,12 @@ export async function requestUprizeGenerateUi(params: {
     surfaceId,
     htmlSource: fallbackHtml,
     actions: extractActionsFromHtml(fallbackHtml),
+    modelRoute: selectModelRoute({
+      taskClass,
+      osTier,
+      allowLocalLoopback: false,
+      allowCloudByok: false,
+    }),
   }
 }
 

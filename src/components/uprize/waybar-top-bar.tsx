@@ -102,6 +102,9 @@ export interface WaybarTopBarProps {
   onAwdiveRun?: (goal: string, mode?: 'drive' | 'guide') => void
   onAwdiveTogglePrivacy?: () => void
   onAwdiveRefresh?: () => void
+  quotaLabel?: string
+  quotaTitle?: string
+  onOpenBackends?: () => void
 }
 
 const WORKSPACES: readonly { id: UprizeWorkspaceId; title: string }[] = [
@@ -158,6 +161,9 @@ export function WaybarTopBar({
   onAwdiveRun,
   onAwdiveTogglePrivacy,
   onAwdiveRefresh,
+  quotaLabel,
+  quotaTitle,
+  onOpenBackends,
 }: WaybarTopBarProps) {
   const [sysOpen, setSysOpen] = useState(false)
   const [modeOpen, setModeOpen] = useState(false)
@@ -550,7 +556,7 @@ export function WaybarTopBar({
                   </span>
                 </div>
                 <span className="rounded border border-white/[0.10] bg-white/[0.04] px-1.5 py-0.5 text-[9px] text-slate-300">
-                  {awdiveStatus.online ? `:9452 · ${awdiveStatus.osBrand}` : 'STANDBY'}
+                  {awdiveStatus.online ? `:9452 · ${awdiveStatus.osBrand}` : 'OFFLINE'}
                 </span>
               </div>
 
@@ -757,6 +763,19 @@ export function WaybarTopBar({
           <span className="text-amber-200/75">{computePct}%</span>
           <ShieldCheck className="h-3 w-3 text-amber-300/90" />
         </button>
+
+        {/* Capsule 2c: Sovereign Usage & Quota Headroom */}
+        {quotaLabel && (
+          <button
+            type="button"
+            data-uprize-waybar-quota="true"
+            onClick={onOpenBackends}
+            title={quotaTitle || 'AI Usage & Quota Headroom'}
+            className="hidden h-[24px] items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 text-[10px] font-semibold text-emerald-200 transition hover:border-emerald-300/55 hover:bg-emerald-500/20 lg:flex"
+          >
+            <span>{quotaLabel}</span>
+          </button>
+        )}
 
         {/* Capsule 3: Network + Rolodex + Copilot + Radial (`[📶 ▤ ◈ 🧭]`) — hidden on narrow phones where bottom nav already exposes them */}
         <div className="hidden h-[24px] items-center gap-1 rounded-full border border-white/[0.10] bg-[#101521] px-2 text-slate-300 sm:flex">

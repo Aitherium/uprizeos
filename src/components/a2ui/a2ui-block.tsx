@@ -262,6 +262,7 @@ export interface McpUiProjectorProps {
   accentHex?: string
   autoProject?: boolean
   onActionResult?: (label: string, msg: ActionMessage | ErrorMessage) => void
+  onHotbarActions?: (actions: Array<{ key?: string; label?: string; actionName?: string }>) => void
 }
 
 /**
@@ -276,6 +277,7 @@ export function McpUiProjectorCard({
   accentHex = '#10B981',
   autoProject = false,
   onActionResult,
+  onHotbarActions,
 }: McpUiProjectorProps) {
   const [pack, setPack] = useState(initialPack)
   const [tool, setTool] = useState(initialTool)
@@ -316,7 +318,9 @@ export function McpUiProjectorCard({
       } else {
         setSource(src)
         setVia(String(data.via || 'a2ui-host'))
-        setHotbar(Array.isArray(data.hotbar_actions) ? data.hotbar_actions : [])
+        const nextHotbar = Array.isArray(data.hotbar_actions) ? data.hotbar_actions : []
+        setHotbar(nextHotbar)
+        onHotbarActions?.(nextHotbar)
       }
     } catch {
       setError('Local MCP-to-UI projector unavailable (requires local desktop host)')

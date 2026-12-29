@@ -46,6 +46,15 @@ import { AETHER_SCENES } from './aether-particle-field'
 import type { UprizeShellMode } from './waybar-top-bar'
 import { probeUprizeIntegrationsClient } from './static-client-fallback'
 import { enableLocalNodeProbing, hasLocalNodeOptIn, isLoopbackUrl } from '@/lib/local-node-optin'
+import {
+  applyOsControlWithReadBack,
+  getLatestOsControlReceipts,
+  readClientOsState,
+  type ClientOsState,
+  type OsControlReceipt,
+} from '@/lib/os-control'
+import type { OsTierId } from '@/lib/context-envelope'
+import { isBrowserVoiceSupported } from './voice-command-engine'
 import { invokeNativeSpatial, isNativeSpatialDesktop } from './native-bridge'
 import { resolveBasicAppUrl } from './uprize-basics'
 import { EnterpriseWorkOsWindow } from './enterprise-workos-window'
@@ -709,6 +718,12 @@ function SettingsBody({
   const [careSnap, setCareSnap] = useState<HostSystemCareSnap | null>(null)
   const [careState, setCareState] = useState<'idle' | 'loading' | 'online' | 'offline'>('idle')
   const [localOptIn, setLocalOptIn] = useState<boolean>(() => hasLocalNodeOptIn())
+  const [osState, setOsState] = useState<ClientOsState>(() => readClientOsState())
+  const [lastReceipt, setLastReceipt] = useState<OsControlReceipt | null>(
+    () => getLatestOsControlReceipts()[0] ?? null,
+  )
+  const [settingsNotice, setSettingsNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
+  const [ctrlBusy, setCtrlBusy] = useState(false)
 
   const probeSystemCare = async (userInitiated = false) => {
     if (userInitiated) {
@@ -745,33 +760,253 @@ function SettingsBody({
     void probeSystemCare(false)
   }, [localOptIn])
 
-  const handleToggleReduceMotion = () => {
+  const runOsControl = async (
+    controlId: string,
+    params: Record<string, unknown> = {},
+    utterance?: string,
+  ) => {
+    setCtrlBusy(true)
+    const res = await applyOsControlWithReadBack({
+      control_id: controlId,
+      params,
+      utterance,
+      source: 'ui',
+    })
+    setCtrlBusy(false)
+    setOsState(readClientOsState())
+    setLastReceipt(res)
+    if (res.ok && res.read_back_match) {
+      setSettingsNotice({
+        tone: 'ok',
+        text: `${res.spoken_reply} · read-back verified (${res.via} · ${res.receipt_id})`,
+      })
+    } else {
+      setSettingsNotice({
+        tone: 'err',
+        text: res.error || `${controlId} failed read-back (${res.via})`,
+      })
+    }
+    return res
+  }
+
+  const handleToggleReduceMotion = async () => {
     const next = !reduceMotion
     setReduceMotion(next)
     applyReduceMotionPref(next)
-    if (hasLocalNodeOptIn()) {
-      void fetch('https://127.0.0.1:9443/api/desktop/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ section: 'motion', reduce_motion: next }),
-      }).catch(() => undefined)
+    await runOsControl('ui.reduce_motion.set', { enabled: next })
+  }
+
+  const handleToggleCalm = async () => {
+    const next = careSnap?.calm ? !careSnap.calm.enabled : !osState.calm_enabled
+    const res = await runOsControl('power.calm.set', { enabled: next })
+    if (res.via === 'system-care-9443') {
+      void probeSystemCare(false)
     }
   }
 
-  const handleToggleCalm = () => {
-    if (!hasLocalNodeOptIn() || !careSnap?.calm) return
-    const next = !careSnap.calm.enabled
-    void fetch('https://127.0.0.1:9443/api/desktop/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ section: 'calm', enabled: next }),
-    })
-      .then(() => probeSystemCare(false))
-      .catch(() => undefined)
-  }
-
   return (
-    <div className="space-y-4 overflow-y-auto p-4 text-xs text-slate-200">
+    <div className="space-y-4 overflow-y-auto p-4 text-xs text-slate-200" data-uprize-settings-body="true">
+      {settingsNotice && (
+        <div
+          data-uprize-settings-receipt="true"
+          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 font-mono text-[10.5px] ${
+            settingsNotice.tone === 'ok'
+              ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200'
+              : 'border-rose-400/40 bg-rose-500/12 text-rose-200'
+          }`}
+        >
+          <span className="truncate">{settingsNotice.text}</span>
+          {lastReceipt && lastReceipt.control_id !== 'os.undo' && (
+            <button
+              type="button"
+              disabled={ctrlBusy}
+              onClick={() => void runOsControl('os.undo')}
+              className="shrink-0 rounded-lg border border-white/15 bg-black/40 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-white/10"
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* OS Control: Audio & Display with Live Read-Back */}
+      <div className="space-y-2.5 rounded-xl border border-white/[0.08] bg-black/40 p-3">
+        <div className="flex items-center justify-between">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+            OS Audio &amp; Display Controls (Apply + Read-Back)
+          </span>
+          {lastReceipt && (
+            <span
+              className={`rounded-full border px-2 py-0.5 font-mono text-[9px] ${
+                lastReceipt.read_back_match
+                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                  : 'border-rose-400/40 bg-rose-500/15 text-rose-200'
+              }`}
+            >
+              {lastReceipt.read_back_match ? 'READ-BACK ✓' : 'READ-BACK MISMATCH'} · {lastReceipt.via}
+            </span>
+          )}
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-2.5">
+            <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
+              <span>Volume: {osState.audio_volume}%</span>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  disabled={ctrlBusy}
+                  onClick={() => void runOsControl('audio.volume.mute', { muted: !osState.audio_muted })}
+                  className="rounded border border-white/10 px-1.5 py-0.5 text-[9.5px] text-slate-200 hover:bg-white/10"
+                >
+                  {osState.audio_muted ? 'Unmute' : 'Mute'}
+                </button>
+                <button
+                  type="button"
+                  disabled={ctrlBusy}
+                  onClick={() => void runOsControl('audio.mic.mute', { muted: !osState.mic_muted })}
+                  className="rounded border border-white/10 px-1.5 py-0.5 text-[9.5px] text-slate-200 hover:bg-white/10"
+                >
+                  {osState.mic_muted ? 'Mic Off' : 'Mic On'}
+                </button>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={osState.audio_volume}
+              onChange={(e) => void runOsControl('audio.volume.set', { level: Number(e.target.value) })}
+              className="w-full accent-emerald-400"
+            />
+          </div>
+
+          <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-2.5">
+            <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
+              <span>Brightness: {osState.display_brightness}%</span>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  disabled={ctrlBusy}
+                  onClick={() => void runOsControl('display.nightlight.set', { enabled: !osState.nightlight })}
+                  className="rounded border border-white/10 px-1.5 py-0.5 text-[9.5px] text-slate-200 hover:bg-white/10"
+                >
+                  {osState.nightlight ? 'Night ON' : 'Night OFF'}
+                </button>
+                <button
+                  type="button"
+                  disabled={ctrlBusy}
+                  onClick={() => void runOsControl('display.xr.toggle', { enabled: !osState.xr_enabled })}
+                  className="rounded border border-white/10 px-1.5 py-0.5 text-[9.5px] text-cyan-200 hover:bg-white/10"
+                >
+                  {osState.xr_enabled ? 'XR ON' : 'XR OFF'}
+                </button>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={10}
+              max={100}
+              value={osState.display_brightness}
+              onChange={(e) => void runOsControl('display.brightness.set', { level: Number(e.target.value) })}
+              className="w-full accent-sky-400"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+          <button
+            type="button"
+            disabled={ctrlBusy}
+            onClick={() => void runOsControl('net.wifi.set', { enabled: !osState.wifi_enabled })}
+            className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 hover:bg-white/10"
+          >
+            Wi-Fi: {osState.wifi_enabled ? 'ON' : 'OFF'}
+          </button>
+          <button
+            type="button"
+            disabled={ctrlBusy}
+            onClick={() => void runOsControl('net.bluetooth.set', { enabled: !osState.bluetooth_enabled })}
+            className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 hover:bg-white/10"
+          >
+            Bluetooth: {osState.bluetooth_enabled ? 'ON' : 'OFF'}
+          </button>
+          <button
+            type="button"
+            disabled={ctrlBusy}
+            onClick={() => void runOsControl('power.dnd.set', { enabled: !osState.dnd_enabled })}
+            className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 hover:bg-white/10"
+          >
+            DND: {osState.dnd_enabled ? 'ON' : 'OFF'}
+          </button>
+          <button
+            type="button"
+            disabled={ctrlBusy}
+            onClick={() => void runOsControl('os.status')}
+            className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-200 hover:bg-emerald-500/20"
+          >
+            Read-Back Status
+          </button>
+        </div>
+      </div>
+
+      {/* OS Tier & Model Routing Mode */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">OS Tier</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {([
+              { id: 'hearth' as OsTierId, label: '✿ HomeOS' },
+              { id: 'aitheros' as OsTierId, label: '◈ AitherOS' },
+              { id: 'uprizeos' as OsTierId, label: '▲ UprizeOS' },
+              { id: 'fairies' as OsTierId, label: '✦ FAIRIES' },
+            ]).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                disabled={ctrlBusy}
+                onClick={() => void runOsControl('os.tier', { tier: t.id })}
+                className={`rounded-xl border px-2.5 py-1.5 text-left font-mono text-[10.5px] transition ${
+                  osState.os_tier === t.id
+                    ? 'border-emerald-400/60 bg-emerald-500/15 font-semibold text-white'
+                    : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
+            Model Routing Mode
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {([
+              { id: 'local_only', label: 'Local Only ($0)' },
+              { id: 'local_first', label: 'Local First' },
+              { id: 'hybrid_fusion', label: 'Hybrid Fusion' },
+              { id: 'cloud_primary', label: 'Cloud / BYOK' },
+            ]).map((rm) => (
+              <button
+                key={rm.id}
+                type="button"
+                disabled={ctrlBusy}
+                onClick={() => void runOsControl('model.routing_mode', { routing_mode: rm.id })}
+                className={`rounded-xl border px-2.5 py-1.5 text-left font-mono text-[10.5px] transition ${
+                  osState.routing_mode === rm.id
+                    ? 'border-sky-400/60 bg-sky-500/15 font-semibold text-white'
+                    : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
+                }`}
+              >
+                {rm.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
       <div>
         <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">Shell Mode</div>
         <div className="grid grid-cols-3 gap-2">
@@ -844,12 +1079,15 @@ function SettingsBody({
         <div>
           <div className="font-medium text-white">Spoken Voice Feedback (TTS)</div>
           <div className="font-mono text-[10px] text-slate-400">
-            Speak short confirmations after voice commands & generated apps
+            Engine: {isBrowserVoiceSupported() ? 'Web Speech + AitherVoice fallback' : 'AitherVoice (/api/voice/*)'}
           </div>
         </div>
         <button
           type="button"
-          onClick={onToggleTts}
+          onClick={() => {
+            onToggleTts()
+            void runOsControl('voice.tts.set', { enabled: !ttsEnabled })
+          }}
           className="rounded-lg px-3 py-1 font-mono text-[10px] font-semibold"
           style={{
             backgroundColor: ttsEnabled ? `${accentHex}28` : 'rgba(255,255,255,0.08)',
@@ -869,7 +1107,7 @@ function SettingsBody({
         </div>
         <button
           type="button"
-          onClick={handleToggleReduceMotion}
+          onClick={() => void handleToggleReduceMotion()}
           className="rounded-lg px-3 py-1 font-mono text-[10px] font-semibold"
           style={{
             backgroundColor: reduceMotion ? `${accentHex}28` : 'rgba(255,255,255,0.08)',
@@ -912,7 +1150,7 @@ function SettingsBody({
           <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-[10px]">
             <button
               type="button"
-              onClick={handleToggleCalm}
+              onClick={() => void handleToggleCalm()}
               className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-2 text-left transition hover:border-emerald-400/40"
             >
               <div className="text-[9px] uppercase text-slate-400">Calm Mode</div>
@@ -1378,6 +1616,7 @@ function SalesCompelBody({
   const [obscuraUrl, setObscuraUrl] = useState('https://login.salesforce.com')
   const [obscuraOnline, setObscuraOnline] = useState(false)
   const [showLost, setShowLost] = useState(false)
+  const [mailToDraft, setMailToDraft] = useState('')
   const [pendingMail, setPendingMail] = useState<{ deal: Deal; to: string; subject: string; body: string; token: string } | null>(null)
 
   const probe = async (userInitiated = false) => {
@@ -1499,7 +1738,7 @@ function SalesCompelBody({
         ? r.data.lease_restored
           ? 'VRAM lease yielded → restored ✓'
           : 'VRAM lease yielded'
-        : r.data.vram_lease || 'standby'
+        : r.data.vram_lease || 'host-managed (no lease required)'
       setNote({
         tone: 'ok',
         text: `ArtCraft (:12345 ${r.data.reachable ? 'online' : 'staged'}) · ${leaseTxt}`,
@@ -1510,7 +1749,12 @@ function SalesCompelBody({
   }
 
   const requestEmail = async (deal: Deal) => {
-    const to = `sales@${(deal.account_name || deal.account || 'customer').toLowerCase().replace(/[^a-z0-9]+/g, '') || 'customer'}.example`
+    const slug = (deal.account_name || deal.account || 'customer').toLowerCase().replace(/[^a-z0-9]+/g, '')
+    const to = mailToDraft.trim() || (slug ? `sales@${slug}.com` : '')
+    if (!to || !to.includes('@')) {
+      setNote({ tone: 'warn', text: 'Enter a valid recipient email address in the Pipeline bar before sending.' })
+      return
+    }
     const subject = `Proposal Update · ${deal.name}`
     const body = `Sharing latest proposal and timeline for ${deal.name} (${formatMoney(deal.amount, deal.currency)}).`
     setBusy(`mail:${deal.id}`)
@@ -1652,6 +1896,7 @@ function SalesCompelBody({
               <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="New deal name" className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none" />
               <input value={form.account_name} onChange={(e) => setForm({ ...form, account_name: e.target.value })} placeholder="Account" className="w-28 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none" />
               <input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="$ Amount" inputMode="decimal" className="w-24 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none" />
+              <input value={mailToDraft} onChange={(e) => setMailToDraft(e.target.value)} placeholder="Contact email (optional)" className="w-40 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none" />
               <select value={form.stage} onChange={(e) => setForm({ ...form, stage: e.target.value })} className="rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none">
                 {DEAL_STAGES.map((s) => (
                   <option key={s.id} value={s.id}>{s.label}</option>
@@ -1964,11 +2209,20 @@ function ProtonSuiteBody({
   useEffect(() => {
     if (!bridge) return
     if (tab === 'pass' && !vaults) {
-      void getProtonPassVaults().then((r) => setVaults(r.data))
+      void getProtonPassVaults().then((r) => {
+        if (!r.ok) setNote(`Proton Pass (${r.status}): ${r.error || 'unavailable'}`)
+        setVaults(r.data)
+      })
     } else if (tab === 'drive' && !driveList) {
-      void getProtonDriveList(drivePath).then((r) => setDriveList(r.data))
+      void getProtonDriveList(drivePath).then((r) => {
+        if (!r.ok) setNote(`Proton Drive (${r.status}): ${r.error || 'unavailable'}`)
+        setDriveList(r.data)
+      })
     } else if (tab === 'mail' && !inbox) {
-      void getProtonMailInbox(15).then((r) => setInbox(r.data))
+      void getProtonMailInbox(15).then((r) => {
+        if (!r.ok) setNote(`Proton Mail (${r.status}): ${r.error || 'unavailable'}`)
+        setInbox(r.data)
+      })
     }
   }, [bridge, tab]) // eslint-disable-line react-hooks/exhaustive-deps
 

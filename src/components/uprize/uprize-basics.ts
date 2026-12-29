@@ -233,7 +233,17 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     target: 'salescompel',
     deck: 'Ops',
     favorite: true,
-    order: 7,
+    order: 8,
+  },
+  {
+    id: 'up_basic_proton',
+    title: 'Proton Sovereign Suite',
+    subtitle: 'Mail, Bridge, Pass SoD, Drive Escrow, VPN & Lumo AI',
+    kind: 'app',
+    target: 'proton',
+    deck: 'Ops',
+    favorite: true,
+    order: 9,
   },
   {
     id: 'up_basic_notes',
@@ -243,7 +253,7 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     target: 'dynamic:notes',
     deck: 'Create',
     favorite: true,
-    order: 6,
+    order: 10,
   },
   {
     id: 'up_basic_settings',
@@ -253,7 +263,7 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     target: 'settings',
     deck: 'Custom',
     favorite: false,
-    order: 7,
+    order: 11,
   },
 ]
 

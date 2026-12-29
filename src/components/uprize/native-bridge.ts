@@ -10,6 +10,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { isLoopbackHostname } from '@/lib/local-node-optin'
+import type { AitherContextEnvelopeV1 } from '@/lib/context-envelope'
 
 export interface NativeDriveState {
   up?: boolean
@@ -149,11 +150,15 @@ export async function switchNativeStage(
 export async function postLocalDriveAction(
   action: 'drive' | 'guide' | 'voice' | 'toggle' | 'stop' | 'status',
   prompt?: string,
+  opts?: { context_envelope?: AitherContextEnvelopeV1 },
 ): Promise<{ ok: boolean; via?: 'http' | 'native'; data?: Record<string, unknown>; error?: string }> {
   const cleanPrompt = typeof prompt === 'string' ? prompt.trim() : ''
+  const contextPayload = opts?.context_envelope ? { context_envelope: opts.context_envelope } : {}
   if (typeof window !== 'undefined' && isLoopbackHostname()) {
     try {
-      const payload: Record<string, unknown> = cleanPrompt ? { action, prompt: cleanPrompt } : { action }
+      const payload: Record<string, unknown> = cleanPrompt
+        ? { action, prompt: cleanPrompt, ...contextPayload }
+        : { action, ...contextPayload }
       const res = await fetch('/api/drive', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -170,7 +175,13 @@ export async function postLocalDriveAction(
       /* fall through to WebKit native bridge */
     }
   }
-  if (action !== 'status' && invokeNativeSpatial(`awdive.${action}`, cleanPrompt ? { prompt: cleanPrompt } : {})) {
+  if (
+    action !== 'status' &&
+    invokeNativeSpatial(
+      `awdive.${action}`,
+      cleanPrompt ? { prompt: cleanPrompt, ...contextPayload } : contextPayload,
+    )
+  ) {
     return { ok: true, via: 'native' }
   }
   return { ok: false, error: 'Local Drive endpoint unavailable' }

@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uprize-agent-pack"
+version = "0.2.0"
+description = "Clean-room vendor-neutral UprizeOS Agent Pack (Apache-2.0): voice routing, bounded context, optimized model selection, and OS control."
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["uprize_agent_pack*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["agent-pack"]
+testpaths = ["agent-pack/tests"]

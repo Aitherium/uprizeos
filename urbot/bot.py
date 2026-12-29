@@ -32,9 +32,55 @@ GITHUB_REPO = os.environ.get("UPRIZE_GITHUB_REPO", "https://github.com/Aitherium
 WORKSPACE_ID = os.environ.get("UPRIZE_WORKSPACE_ID", "ws_occupysaas")
 OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL", "").rstrip("/")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
-UPRIZE_MODEL = os.environ.get("UPRIZE_MODEL", "qwen2.5-coder:14b")
+UPRIZE_MODEL = os.environ.get("UPRIZE_MODEL", "").strip()
 STATE_DIR = Path(os.environ.get("URBOT_STATE_DIR", "/data"))
 CLAIMS_FILE = STATE_DIR / "claims.json"
+
+BLOCKED_PROVIDER_RE = re.compile(r"(?:^|[:/_.\-\s])(?:anthropic|claude)(?:$|[:/_.\-\s])|api\.anthropic\.com", re.I)
+NON_CHAT_MODEL_RE = re.compile(r"(?:embed|whisper|tts|chatterbox|kokoro|sana|flux|image)", re.I)
+_CACHED_DISCOVERED_MODEL: tuple[str, float] | None = None
+
+
+def _is_blocked_provider(value: str) -> bool:
+    return bool(BLOCKED_PROVIDER_RE.search(value or ""))
+
+
+async def resolve_urbot_model(client: httpx.AsyncClient, headers: dict[str, str]) -> str | None:
+    global _CACHED_DISCOVERED_MODEL
+    if UPRIZE_MODEL:
+        return None if _is_blocked_provider(UPRIZE_MODEL) else UPRIZE_MODEL
+    if _is_blocked_provider(OPENAI_BASE_URL):
+        return None
+    now = time.monotonic()
+    if _CACHED_DISCOVERED_MODEL and now < _CACHED_DISCOVERED_MODEL[1]:
+        return _CACHED_DISCOVERED_MODEL[0]
+    try:
+        root = re.sub(r"/v1/?$", "", OPENAI_BASE_URL, flags=re.I).rstrip("/")
+        resp = await client.get(f"{root}/v1/models", headers=headers, timeout=4.0)
+        if resp.status_code == 200:
+            data = resp.json().get("data") or []
+            ids = [
+                str(m.get("id", "")).strip()
+                for m in data
+                if isinstance(m, dict)
+                and m.get("id")
+                and (m.get("aither") or {}).get("available", True) is not False
+            ]
+            ids = [
+                mid
+                for mid in ids
+                if mid
+                and not mid.lower().startswith(("byok:", "byok/"))
+                and not _is_blocked_provider(mid)
+                and not NON_CHAT_MODEL_RE.search(mid)
+            ]
+            ids.sort(key=lambda mid: 0 if re.match(r"^(?:aithercore|aitherbits|aitherzeal|bonsai2)", mid, re.I) else 1)
+            if ids:
+                _CACHED_DISCOVERED_MODEL = (ids[0], now + 30.0)
+                return ids[0]
+    except Exception:
+        pass
+    return None
 
 ISSUE_URL_RE = re.compile(
     r"^https://github\.com/(Aitherium/uprizeos|occupysaas/[a-zA-Z0-9._-]+)/issues/(\d+)(?:[#?].*)?$"
@@ -96,11 +142,16 @@ class UrbotClient(discord.Client):
         async with message.channel.typing():
             try:
                 async with httpx.AsyncClient(timeout=30.0) as client:
+                    model_id = await resolve_urbot_model(client, headers)
+                    if not model_id:
+                        await message.reply("No non-blocked chat model discovered on `OPENAI_BASE_URL/v1/models` (or `UPRIZE_MODEL` is blocked).")
+                        return
+                    root = re.sub(r"/v1/?$", "", OPENAI_BASE_URL, flags=re.I).rstrip("/")
                     resp = await client.post(
-                        f"{OPENAI_BASE_URL}/v1/chat/completions",
+                        f"{root}/v1/chat/completions",
                         headers=headers,
                         json={
-                            "model": UPRIZE_MODEL,
+                            "model": model_id,
                             "messages": [
                                 {"role": "system", "content": SYSTEM_PROMPT},
                                 {"role": "user", "content": prompt[:1200]},

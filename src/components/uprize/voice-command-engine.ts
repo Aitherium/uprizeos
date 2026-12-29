@@ -40,6 +40,21 @@ export type ShellIntent =
   | { kind: 'action_bar'; op: 'select_lane' | 'next_lane' | 'prev_lane' | 'next_deck' | 'prev_deck'; lane?: ActionBarLane }
   | { kind: 'context_op'; op: 'pin' | 'unpin' | 'clear' | 'scope' | 'status'; target?: string }
   | { kind: 'model_switch'; routingMode?: string; posture?: string; taskClass?: string }
+  | {
+      kind: 'server_copilot'
+      action:
+        | 'open_server_manager'
+        | 'plan_blueprint'
+        | 'plan_exposure'
+        | 'open_join_code'
+        | 'open_oobe'
+      tab?: 'roles' | 'solutions' | 'blueprints' | 'domain' | 'ingress'
+      blueprintId?: string
+      itemId?: string
+      exposureMode?: 'private' | 'public-acme' | 'public-tunnel'
+      dryRunOnly: true
+      label: string
+    }
   | { kind: 'generate_ui'; prompt: string; verbHint?: string }
 
 const VERB_KEYWORDS: Record<string, string> = {
@@ -221,6 +236,98 @@ export function parseShellCommand(raw: string): ShellIntent {
   if (/^(?:open|launch|show)?\s*(?:proton(?:\s+suite|\s+mail|\s+pass|\s+drive|\s+vpn)?)$/.test(lower)) {
     return { kind: 'open_app', appId: 'proton', label: 'Proton Sovereign Suite' }
   }
+
+  // ── Voice Server Copilot Intents (ALWAYS dry-run preview before any mutation!) ──
+  if (/^(?:open|launch|run|start|show)\s+(?:the\s+)?(?:server\s+setup|server\s+oobe|first[- ]boot\s+server(?:\s+setup|\s+oobe)?)$|^server\s+(?:setup|oobe)$/.test(lower)) {
+    return {
+      kind: 'server_copilot',
+      action: 'open_oobe',
+      dryRunOnly: true,
+      label: 'Server Setup OOBE',
+    }
+  }
+  if (/^(?:open|launch|show)?\s*(?:server\s+manager|server\s+roles|add\s+roles(?:\s+and\s+features)?|manage\s+server\s+roles)$/.test(lower)) {
+    return {
+      kind: 'server_copilot',
+      action: 'open_server_manager',
+      tab: 'roles',
+      dryRunOnly: true,
+      label: 'Server Manager',
+    }
+  }
+  if (/^(?:generate|create|mint|issue|new)?\s*(?:a\s+)?(?:workstation\s+)?join\s+code$|^join\s+(?:a\s+)?workstation$|^(?:open|show)\s+(?:domain\s+(?:and|&)\s+workstations|workstation\s+fleet|group\s+policy|gpo)$/.test(lower)) {
+    return {
+      kind: 'server_copilot',
+      action: 'open_join_code',
+      tab: 'domain',
+      dryRunOnly: true,
+      label: 'Workstation Join Code',
+    }
+  }
+  const blueprintDeployMatch = lower.match(
+    /^(?:deploy|plan|preview|install|setup)\s+(?:the\s+)?(small\s+business\s+in\s+a\s+box|smb\s+in\s+a\s+box|engineering(?:\s+(?:&|and))?\s+agency|creative\s+studio|it(?:\s+(?:&|and))?\s+compliance(?:\s+core)?)(?:\s+blueprint)?$/,
+  )
+  if (blueprintDeployMatch) {
+    const rawBp = blueprintDeployMatch[1].replace(/\s+/g, ' ').trim()
+    const blueprintMap: Array<{ re: RegExp; id: string; name: string }> = [
+      { re: /^(?:small business|smb) in a box$/, id: 'smb-in-a-box', name: 'Small Business in a Box' },
+      { re: /^engineering(?: (?:&|and))? agency$/, id: 'engineering-agency', name: 'Engineering & Agency' },
+      { re: /^creative studio$/, id: 'creative-studio', name: 'Creative Studio' },
+      { re: /^it(?: (?:&|and))? compliance(?: core)?$/, id: 'it-compliance-core', name: 'IT & Compliance Core' },
+    ]
+    const hit = blueprintMap.find((b) => b.re.test(rawBp))
+    if (hit) {
+      return {
+        kind: 'server_copilot',
+        action: 'plan_blueprint',
+        tab: 'blueprints',
+        blueprintId: hit.id,
+        dryRunOnly: true,
+        label: `Dry-Run Plan: ${hit.name}`,
+      }
+    }
+  }
+  const exposePublicMatch = lower.match(
+    /^(?:expose|publish|make)\s+([a-z0-9][a-z0-9\s._-]{1,36}?)\s+(?:publicly|public|via\s+(?:acme|tunnel)|with\s+(?:acme|tunnel)|over\s+(?:acme|tunnel))$/,
+  )
+  const makePrivateMatch = lower.match(
+    /^(?:make|set|keep|switch)\s+([a-z0-9][a-z0-9\s._-]{1,36}?)\s+private$/,
+  )
+  if (exposePublicMatch || makePrivateMatch) {
+    const rawApp = (exposePublicMatch?.[1] || makePrivateMatch?.[1] || '').trim()
+    const resolveExposureItemId = (token: string): string => {
+      const t = token.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+      if (/^(?:crm|salescompel|salesforce)$/.test(t)) return 'crm-salescompel'
+      if (/^(?:issues|gidora|jira)$/.test(t)) return 'issues-gidora'
+      if (/^(?:sign|signxline|docusign|esign)$/.test(t)) return 'esign-signxline'
+      if (/^(?:wiki|sophidora|confluence)$/.test(t)) return 'wiki-sophidora'
+      if (/^(?:desk|servidora|servicenow|itsm)$/.test(t)) return 'itsm-servidora'
+      if (/^(?:community|discourse|forum)$/.test(t)) return 'community-discourse'
+      if (/^(?:office|aitherone|aitherone office)$/.test(t)) return 'office-aitherone'
+      if (/^(?:forms|formbridge)$/.test(t)) return 'forms-formbridge'
+      if (/^(?:brain|aithernexus|aithernexus brain|company brain)$/.test(t)) return 'company-brain'
+      if (/^(?:ops|smb field kit|field kit)$/.test(t)) return 'smb-field-kit'
+      if (/^(?:tax|taxdesk)$/.test(t)) return 'taxdesk'
+      if (/^(?:auth|zeroauthy|zeroauthy dc)$/.test(t)) return 'zeroauthy-dc'
+      return t.replace(/\s+/g, '-')
+    }
+    const itemId = resolveExposureItemId(rawApp)
+    const exposureMode: 'private' | 'public-acme' | 'public-tunnel' = makePrivateMatch
+      ? 'private'
+      : /\btunnel\b/.test(lower)
+        ? 'public-tunnel'
+        : 'public-acme'
+    return {
+      kind: 'server_copilot',
+      action: 'plan_exposure',
+      tab: 'ingress',
+      itemId,
+      exposureMode,
+      dryRunOnly: true,
+      label: `Dry-Run Exposure: ${itemId} → ${exposureMode}`,
+    }
+  }
+
   if (/^(?:open|launch|show|deploy)?\s*(?:occupy\s*saas|business\s+suite|suite|gidora|jira|signxline|sign\s*x\s*line|docusign|esign|sophidora|confluence|wiki|servidora|servicenow|itsm)$/.test(lower)) {
     return { kind: 'open_app', appId: 'occupysaas', label: 'OccupySaaS Business Suite' }
   }

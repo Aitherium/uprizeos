@@ -12,9 +12,9 @@ const UPRIZE_FAVICON_SVG =
   )
 
 export const metadata: Metadata = {
-  title: 'UprizeOS — Enterprise Workstation OS (FAIRIES Server OS)',
+  title: 'UprizeOS — Business & Organization Server OS',
   description:
-    'Enterprise Workstation OS enrolled in FAIRIES Server OS — full WorkOS parity (SSO/SAML/OIDC, Domain Verification, Admin Portal, SCIM/awiam, RBAC/FGA, AitherSecrets/awseal, awdit SIEM), live A2UI v0.9 / MCP-to-UI apps, and 1M-particle spatial shell.',
+    'Tier 3 Sovereign Business & Organization Server OS (Server Core + Desktop Experience) — Unified Server Manager, pure Apache-2.0 ZeroAuthy Domain Controller, 6-app OccupySaaS Suite, Caddy split-horizon Ingress, 1-Code Workstation Domain Join & optional FAIRIES GPU Cluster uplink.',
   icons: {
     icon: UPRIZE_FAVICON_SVG,
     shortcut: UPRIZE_FAVICON_SVG,

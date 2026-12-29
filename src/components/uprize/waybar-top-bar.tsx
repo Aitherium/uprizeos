@@ -27,6 +27,7 @@ import {
   Mic,
   MicOff,
   Plus,
+  Server,
   ShieldCheck,
   Sparkles,
   Square,
@@ -105,6 +106,8 @@ export interface WaybarTopBarProps {
   quotaLabel?: string
   quotaTitle?: string
   onOpenBackends?: () => void
+  onOpenServerManager?: () => void
+  onOpenServerOobe?: () => void
 }
 
 const WORKSPACES: readonly { id: UprizeWorkspaceId; title: string }[] = [
@@ -164,6 +167,8 @@ export function WaybarTopBar({
   quotaLabel,
   quotaTitle,
   onOpenBackends,
+  onOpenServerManager,
+  onOpenServerOobe,
 }: WaybarTopBarProps) {
   const [sysOpen, setSysOpen] = useState(false)
   const [modeOpen, setModeOpen] = useState(false)
@@ -229,21 +234,50 @@ export function WaybarTopBar({
               backgroundColor: `${accentHex}14`,
               color: accentHex,
             }}
-            title="UprizeOS Enterprise Workstation OS · Enrolled in FAIRIES Server OS"
+            title="UprizeOS Business & Organization Server OS · Tier 3 Sovereign Server"
           >
             <span>▲</span>
             <span>uprizeos</span>
             <span className="hidden rounded bg-emerald-500/15 px-1 text-[9px] uppercase tracking-wider text-emerald-300/90 lg:inline">
-              Workstation
+              Server OS
             </span>
           </button>
 
           {sysOpen && (
-            <div className="absolute left-0 top-[30px] z-[65] w-56 rounded-xl border border-white/[0.12] bg-[#070B12]/96 p-1.5 shadow-2xl backdrop-blur-2xl">
+            <div className="absolute left-0 top-[30px] z-[65] w-60 rounded-xl border border-white/[0.12] bg-[#070B12]/96 p-1.5 shadow-2xl backdrop-blur-2xl">
               <div className="px-2 py-1 text-[9px] uppercase tracking-wider text-slate-500">
-                UprizeOS · Enterprise Workstation
-                <div className="text-[8.5px] normal-case text-emerald-400/80">Enrolled in FAIRIES Server OS</div>
+                UprizeOS · Tier 3 Business Server OS
+                <div className="text-[8.5px] normal-case text-emerald-400/80">ZeroAuthy DC · OccupySaaS · Caddy Ingress</div>
               </div>
+              {onOpenServerManager && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSysOpen(false)
+                    onOpenServerManager()
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/15"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Server className="h-3 w-3 text-emerald-400" />
+                    <span>Server Manager</span>
+                  </span>
+                  <span className="text-[9px] text-emerald-300/80">Roles</span>
+                </button>
+              )}
+              {onOpenServerOobe && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSysOpen(false)
+                    onOpenServerOobe()
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-sky-200 hover:bg-sky-500/15"
+                >
+                  <span>Server Setup OOBE (4-Step)</span>
+                  <span className="text-[9px] text-sky-300/80">Setup</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -368,8 +402,20 @@ export function WaybarTopBar({
           )}
         </div>
 
-        {/* Waybar Quick OS Basic Launchers: Files · Terminal · Browser */}
+        {/* Waybar Quick OS Basic Launchers: Server Manager · Files · Terminal · Browser */}
         <div className="hidden items-center gap-0.5 sm:flex">
+          {onOpenServerManager && (
+            <button
+              type="button"
+              data-waybar-server-manager="true"
+              onClick={onOpenServerManager}
+              title="UprizeOS Server Manager — Roles, Business Solutions, Blueprints, Domain Join & Caddy Ingress"
+              className="mr-0.5 flex h-[24px] items-center gap-1 rounded-md border border-emerald-400/35 bg-emerald-500/12 px-2 text-[10px] font-semibold text-emerald-200 transition hover:border-emerald-300/60 hover:bg-emerald-500/22"
+            >
+              <Server className="h-3 w-3 text-emerald-300" />
+              <span className="hidden xl:inline">Server</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenFiles}

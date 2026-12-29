@@ -31,6 +31,19 @@ import {
   type ModelRouteDecision,
 } from '@/lib/model-router'
 import { ingestRateLimitHeaders, recordLocalModelUsage } from '@/lib/quota-telemetry'
+import type {
+  ServerBlockedAddon,
+  ServerBlueprint,
+  ServerBusinessSolution,
+  ServerCatalogResponse,
+  ServerCoreRole,
+  ServerExposureEntry,
+  ServerExposureMode,
+  ServerGpoPolicy,
+  ServerOobeState,
+  ServerPlanRequest,
+  ServerPlanResponse,
+} from './platform-bridge'
 
 export interface GeneratedUiAction {
   id: string
@@ -985,5 +998,818 @@ export function getOccupySaasStaticPreview(): OccupySaasStaticPreviewState {
       { id: 'aithercomet', label: 'AitherComet Fleet', summary: 'Multi-node Podman Quadlet orchestration over AitherMesh' },
       { id: 'quadlet', label: 'Local Podman Quadlet', summary: 'Rootless systemd user quadlets directly on this UprizeOS workstation' },
     ],
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// UPRIZEOS BUSINESS SERVER OS — Static Preview Catalog, Dry-Run Planner & Caddyfile
+// ═══════════════════════════════════════════════════════════════════════════
+
+export const SERVER_STATIC_PREVIEW_BANNER =
+  'Static Preview — Connect UprizeOS Server Bridge (:47940) to apply'
+
+export function normalizeOrgSlug(raw?: string): string {
+  const clean = String(raw || 'acme')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/^-+|-+$/g, '')
+  return clean || 'acme'
+}
+
+export function getServerManagerStaticCatalog(
+  orgInput = 'acme',
+  internalDomainInput?: string,
+  publicDomainInput = '',
+  entitledPacks: readonly string[] = [],
+): ServerCatalogResponse {
+  const org = normalizeOrgSlug(orgInput)
+  const internalDomain = (internalDomainInput || `${org}.internal`).trim().toLowerCase() || `${org}.internal`
+  const publicDomain = publicDomainInput.trim().toLowerCase()
+  const entitledSet = new Set(entitledPacks)
+
+  const coreRoles: ServerCoreRole[] = [
+    {
+      id: 'zeroauthy-dc',
+      name: 'Domain & Identity Controller',
+      summary: 'Pure Apache-2.0 ZeroAuthy (:8443) — OIDC, SAML 2.0, Passkeys, MFA, SCIM & org directory. Zero AitherIdentity monolith dependency.',
+      license: 'core',
+      entitled: true,
+      port: 8443,
+      subdomain: 'auth',
+      scheme: 'https',
+      ram_mb: 384,
+      disk_gb: 2,
+      aw_bricks: ['awdit', 'awseal', 'awsettings'],
+      requires_roles: [],
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      category: 'Identity & Directory',
+    },
+    {
+      id: 'ingress-caddy',
+      name: 'Ingress, DNS & Internal CA',
+      summary: `Built-in Caddy split-horizon reverse proxy (*.${internalDomain} internal CA TLS + optional public ACME or AitherTunnel HTTPS).`,
+      license: 'core',
+      entitled: true,
+      port: 443,
+      subdomain: 'server',
+      scheme: 'https',
+      ram_mb: 256,
+      disk_gb: 1,
+      aw_bricks: ['awdit', 'awseal', 'awrise'],
+      requires_roles: [],
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      category: 'Networking & TLS',
+    },
+    {
+      id: 'storage-strata',
+      name: 'Object & File Storage',
+      summary: 'S3-compatible AitherStrata buckets for attachments, signed PDFs, wiki media, and encrypted snapshots.',
+      license: 'core',
+      entitled: true,
+      port: 8119,
+      subdomain: 'files',
+      scheme: 'http',
+      ram_mb: 512,
+      disk_gb: 20,
+      aw_bricks: ['awdit', 'awshare'],
+      requires_roles: ['ingress-caddy'],
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      category: 'Storage',
+    },
+    {
+      id: 'mail-smtp',
+      name: 'Transactional Mail & Relay',
+      summary: 'Sovereign SMTP / AitherMail relay for invites, SignXLine e-signature links, alerts, and ITSM ticket mail.',
+      license: 'core',
+      entitled: true,
+      port: 1025,
+      subdomain: 'mail',
+      scheme: 'http',
+      ram_mb: 256,
+      disk_gb: 4,
+      aw_bricks: ['awdit', 'awdecide'],
+      requires_roles: ['zeroauthy-dc'],
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      category: 'Messaging',
+    },
+    {
+      id: 'ai-local-engine',
+      name: 'Local AI Engine',
+      summary: 'Local Bonsai / awzeal $0 inference lane for private company copilots, doc search, and voice server control.',
+      license: 'core',
+      entitled: true,
+      port: 10000,
+      subdomain: 'ai',
+      scheme: 'http',
+      ram_mb: 2048,
+      disk_gb: 8,
+      aw_bricks: ['awdk', 'awrun', 'awdit'],
+      requires_roles: [],
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      category: 'Local AI',
+    },
+    {
+      id: 'backup-recover',
+      name: 'Backup & Recovery',
+      summary: 'Scheduled awrise-driven snapshots, encrypted volume exports, and automated restore verification.',
+      license: 'core',
+      entitled: true,
+      port: null,
+      subdomain: 'backup',
+      scheme: 'https',
+      ram_mb: 256,
+      disk_gb: 15,
+      aw_bricks: ['awrise', 'awseal', 'awdit'],
+      requires_roles: [],
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      category: 'Resilience',
+    },
+    {
+      id: 'workstation-fleet',
+      name: 'Workstation Domain & GPO',
+      summary: '1-Code Workstation Join issuer (UPRIZE-ORG-XXXX-XXXX), awsettings Group Policy server, and enrolled PC inventory.',
+      license: 'core',
+      entitled: true,
+      port: 47940,
+      subdomain: 'join',
+      scheme: 'https',
+      ram_mb: 256,
+      disk_gb: 2,
+      aw_bricks: ['awsettings', 'awseal', 'awdit', 'awshare'],
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      category: 'Fleet & Policy',
+    },
+    {
+      id: 'soc-microsec',
+      name: 'Autonomous SOC (AitherMicroSec)',
+      summary: 'Continuous threat telemetry, behavioral guardrails, compliance posture & response (flat per-server commercial pack).',
+      license: 'addon:microsec',
+      entitled: entitledSet.has('addon:microsec'),
+      port: 8215,
+      subdomain: 'soc',
+      scheme: 'https',
+      ram_mb: 1024,
+      disk_gb: 10,
+      aw_bricks: ['awdit', 'awdecide', 'awrise'],
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      category: 'Security & SOC',
+    },
+  ]
+
+  const solutions: ServerBusinessSolution[] = [
+    {
+      id: 'crm-salescompel',
+      name: 'SalesCompel',
+      replaces: 'Salesforce CRM',
+      category: 'Revenue & CRM',
+      subdomain: 'crm',
+      port: 8080,
+      scheme: 'http',
+      health_path: '/',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      license: 'core',
+      entitled: true,
+      ram_mb: 512,
+      disk_gb: 4,
+      aw_bricks: ['awdit', 'awrun', 'awdk'],
+      occupysaas_id: 'salescompel',
+      summary: 'Apache-2.0 Salesforce API-compatible accounts, deals, forecasts & pipeline.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://crm.${internalDomain}`,
+    },
+    {
+      id: 'issues-gidora',
+      name: 'Gidora',
+      replaces: 'Jira Cloud',
+      category: 'Engineering & Issues',
+      subdomain: 'issues',
+      port: 8084,
+      scheme: 'http',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      license: 'core',
+      entitled: true,
+      ram_mb: 512,
+      disk_gb: 4,
+      aw_bricks: ['awdit', 'awrun'],
+      occupysaas_id: 'gidora',
+      summary: 'Apache-2.0 Jira Cloud REST API projects, sprints, boards & issue workflows.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://issues.${internalDomain}`,
+    },
+    {
+      id: 'esign-signxline',
+      name: 'SignXLine',
+      replaces: 'DocuSign eSign',
+      category: 'Legal & eSignature',
+      subdomain: 'sign',
+      port: 8444,
+      scheme: 'https',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      license: 'core',
+      entitled: true,
+      ram_mb: 384,
+      disk_gb: 6,
+      aw_bricks: ['awseal', 'awdit', 'awdecide'],
+      occupysaas_id: 'signxline',
+      summary: 'Apache-2.0 DocuSign REST v2.1 eSignature envelopes with SHA-256 & awseal audit seals.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://sign.${internalDomain}`,
+    },
+    {
+      id: 'wiki-sophidora',
+      name: 'Sophidora',
+      replaces: 'Confluence Wiki',
+      category: 'Knowledge & Docs',
+      subdomain: 'wiki',
+      port: 8086,
+      scheme: 'http',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      license: 'core',
+      entitled: true,
+      ram_mb: 384,
+      disk_gb: 5,
+      aw_bricks: ['awdit', 'awshare'],
+      occupysaas_id: 'sophidora',
+      summary: 'Apache-2.0 Confluence-compatible versioned team wiki, spaces & runbooks.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://wiki.${internalDomain}`,
+    },
+    {
+      id: 'itsm-servidora',
+      name: 'Servidora',
+      replaces: 'ServiceNow ITSM',
+      category: 'IT Service Desk',
+      subdomain: 'desk',
+      port: 8088,
+      scheme: 'http',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      license: 'core',
+      entitled: true,
+      ram_mb: 512,
+      disk_gb: 4,
+      aw_bricks: ['awdit', 'awrun', 'awdecide'],
+      occupysaas_id: 'servidora',
+      summary: 'Apache-2.0 ServiceNow Table API IT service desk, incidents, CMDB & Gidora escalation.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://desk.${internalDomain}`,
+    },
+    {
+      id: 'community-discourse',
+      name: 'Discourse',
+      replaces: 'Community / Forum',
+      category: 'Community',
+      subdomain: 'community',
+      port: 8090,
+      scheme: 'http',
+      health_path: '/srv/status',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      license: 'core',
+      entitled: true,
+      ram_mb: 1024,
+      disk_gb: 8,
+      aw_bricks: ['awdit', 'awshare'],
+      occupysaas_id: null,
+      summary: 'Open-source GPLv2 team & customer discussion forum wired to ZeroAuthy OIDC SSO.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://community.${internalDomain}`,
+    },
+    {
+      id: 'office-aitherone',
+      name: 'AitherOne Office',
+      replaces: 'Google Docs / O365',
+      category: 'Docs & Productivity',
+      subdomain: 'office',
+      port: 8092,
+      scheme: 'http',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy', 'storage-strata'],
+      license: 'addon:office',
+      entitled: entitledSet.has('addon:office'),
+      ram_mb: 1024,
+      disk_gb: 10,
+      aw_bricks: ['awshare', 'awdit', 'awdk'],
+      occupysaas_id: null,
+      summary: 'Collaborative sovereign Docs, Sheets, Slides & publishing backed by AitherStrata S3.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://office.${internalDomain}`,
+    },
+    {
+      id: 'forms-formbridge',
+      name: 'FormBridge',
+      replaces: 'Typeform / Jotform',
+      category: 'Forms & Intake',
+      subdomain: 'forms',
+      port: 8094,
+      scheme: 'http',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      license: 'addon:office',
+      entitled: entitledSet.has('addon:office'),
+      ram_mb: 256,
+      disk_gb: 3,
+      aw_bricks: ['awdit', 'awrun'],
+      occupysaas_id: null,
+      summary: 'Sovereign intake forms, approvals & webhook routing into CRM and ITSM.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://forms.${internalDomain}`,
+    },
+    {
+      id: 'company-brain',
+      name: 'AitherNexus Brain',
+      replaces: 'Glean / Enterprise Search',
+      category: 'Knowledge AI',
+      subdomain: 'brain',
+      port: 8190,
+      scheme: 'http',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy', 'ai-local-engine'],
+      license: 'addon:company-brain',
+      entitled: entitledSet.has('addon:company-brain'),
+      ram_mb: 1536,
+      disk_gb: 12,
+      aw_bricks: ['awdk', 'awdit', 'awdecide'],
+      occupysaas_id: null,
+      summary: 'Permission-aware company RAG & semantic search across Deals, Issues, Wiki & Docs.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://brain.${internalDomain}`,
+    },
+    {
+      id: 'smb-field-kit',
+      name: 'SMB Field Kit (5 Packs)',
+      replaces: 'Multi-tool SaaS Ops',
+      category: 'SMB Operations',
+      subdomain: 'ops',
+      port: 8096,
+      scheme: 'http',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy', 'ai-local-engine'],
+      license: 'addon:smb-field-kit',
+      entitled: entitledSet.has('addon:smb-field-kit'),
+      ram_mb: 768,
+      disk_gb: 6,
+      aw_bricks: ['awrun', 'awrise', 'awdk', 'awdit'],
+      occupysaas_id: null,
+      summary: '5 turnkey vertical operations packs (dispatch, invoicing, scheduling, SOPs & client portal).',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://ops.${internalDomain}`,
+    },
+    {
+      id: 'taxdesk',
+      name: 'TaxDesk',
+      replaces: 'Tax & Bookkeeping Prep',
+      category: 'Finance & Tax',
+      subdomain: 'tax',
+      port: 8097,
+      scheme: 'http',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy', 'storage-strata'],
+      license: 'addon:taxdesk',
+      entitled: entitledSet.has('addon:taxdesk'),
+      ram_mb: 512,
+      disk_gb: 6,
+      aw_bricks: ['awseal', 'awdit', 'awshare'],
+      occupysaas_id: null,
+      summary: 'Local-first receipt vault, ledger categorization & CPA export packs with zero cloud leakage.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://tax.${internalDomain}`,
+    },
+  ]
+
+  const blueprints: ServerBlueprint[] = [
+    {
+      id: 'smb-in-a-box',
+      label: 'Small Business in a Box',
+      description: 'Complete sovereign company server: ZeroAuthy DC, Caddy TLS, Backups, Workstation Join/GPO, SalesCompel CRM, Gidora Issues & SignXLine eSign.',
+      audience: 'SMBs & Teams (5–250 seats)',
+      roles: ['zeroauthy-dc', 'ingress-caddy', 'backup-recover', 'workstation-fleet'],
+      solutions: ['crm-salescompel', 'issues-gidora', 'esign-signxline'],
+      min_vcpu: 4,
+      min_ram_gb: 8,
+      footprint: '4 vCPU / 8 GiB RAM · 100% Free Core',
+      free_core_only: true,
+      required_addons: [],
+    },
+    {
+      id: 'engineering-agency',
+      label: 'Engineering & Agency',
+      description: 'ZeroAuthy SSO, Caddy Ingress, Strata S3, Backups, Local AI Engine, Gidora Issues, Sophidora Wiki & Servidora ITSM.',
+      audience: 'Software Teams & Consultancies',
+      roles: ['zeroauthy-dc', 'ingress-caddy', 'storage-strata', 'backup-recover', 'ai-local-engine'],
+      solutions: ['issues-gidora', 'wiki-sophidora', 'itsm-servidora'],
+      min_vcpu: 8,
+      min_ram_gb: 16,
+      footprint: '8 vCPU / 16 GiB RAM · 100% Free Core',
+      free_core_only: true,
+      required_addons: [],
+    },
+    {
+      id: 'creative-studio',
+      label: 'Creative Studio',
+      description: 'Identity, Strata storage, Local AI, SalesCompel CRM, SignXLine client contracts & AitherOne collaborative Office.',
+      audience: 'Design, Media & Client Studios',
+      roles: ['zeroauthy-dc', 'ingress-caddy', 'storage-strata', 'backup-recover', 'ai-local-engine'],
+      solutions: ['crm-salescompel', 'esign-signxline', 'office-aitherone'],
+      min_vcpu: 8,
+      min_ram_gb: 16,
+      footprint: '8 vCPU / 16 GiB RAM · Core + addon:office',
+      free_core_only: false,
+      required_addons: ['addon:office'],
+    },
+    {
+      id: 'it-compliance-core',
+      label: 'IT & Compliance Core',
+      description: 'ZeroAuthy DC, Caddy TLS, Backups, Workstation GPO Fleet, Servidora ITSM, Sophidora Runbooks & AitherMicroSec Autonomous SOC.',
+      audience: 'IT Ops, MSPs & Regulated Orgs',
+      roles: ['zeroauthy-dc', 'ingress-caddy', 'backup-recover', 'workstation-fleet', 'soc-microsec'],
+      solutions: ['itsm-servidora', 'wiki-sophidora'],
+      min_vcpu: 8,
+      min_ram_gb: 16,
+      footprint: '8 vCPU / 16 GiB RAM · Core + addon:microsec',
+      free_core_only: false,
+      required_addons: ['addon:microsec'],
+    },
+  ]
+
+  const oobe: ServerOobeState = {
+    completed: false,
+    step: 1,
+    org_name: org === 'acme' ? 'Acme Corporation' : org.toUpperCase(),
+    org_slug: org,
+    internal_domain: internalDomain,
+    public_domain: publicDomain,
+    admin_handle: 'admin',
+    admin_mfa_policy: 'passkey_preferred',
+    mfa_policy: 'passkey_preferred',
+    recovery_confirmed: false,
+    selected_blueprint: 'smb-in-a-box',
+    uplink_mode: 'sovereign-offline',
+  }
+
+  return {
+    ok: true,
+    mode: 'static_preview',
+    edition: 'UprizeOS Business Server OS',
+    form_factor: 'Desktop Experience / Server Core',
+    org,
+    internal_domain: internalDomain,
+    public_domain: publicDomain,
+    license: {
+      tier: 'Free Core · Unlimited Seats',
+      seat_limit: 'Unlimited Users ($0 / seat)',
+      model: 'Flat Per-Server Commercial Packs (/etc/aither/appliance.lic)',
+      license_path: '/etc/aither/appliance.lic',
+      entitled_packs: [...entitledPacks],
+      core_always_free: true,
+      summary: 'Core roles, ZeroAuthy DC, Caddy Ingress, Workstation Join/GPO & all 6 OccupySaaS apps are fail-open Free Forever.',
+    },
+    core_roles: coreRoles,
+    solutions,
+    blueprints,
+    oobe,
+  }
+}
+
+export function getServerDefaultGpo(org = 'acme'): ServerGpoPolicy {
+  return {
+    org: normalizeOrgSlug(org),
+    profile: 'default-workstation',
+    trust_org_ca: true,
+    require_awdit: true,
+    allow_cloud_byok: false,
+    ai_routing_mode: 'local_first',
+    pinned_apps: [
+      'crm-salescompel',
+      'issues-gidora',
+      'esign-signxline',
+      'wiki-sophidora',
+      'itsm-servidora',
+    ],
+    default_shell_tier: 'aitheros',
+  }
+}
+
+export function buildSplitHorizonCaddyfilePreview(opts: {
+  org: string
+  internalDomain: string
+  publicDomain?: string
+  entries: ReadonlyArray<{
+    item_id: string
+    subdomain: string
+    port: number
+    scheme?: 'http' | 'https' | string
+    mode: ServerExposureMode
+  }>
+}): string {
+  const internalDom = opts.internalDomain.trim().toLowerCase() || `${normalizeOrgSlug(opts.org)}.internal`
+  const publicDom = (opts.publicDomain || '').trim().toLowerCase()
+  const lines: string[] = [
+    `# UprizeOS Server OS — Split-Horizon Caddyfile (org=${normalizeOrgSlug(opts.org)})`,
+    `# Default private routes use Org Internal CA (tls internal) — auto-trusted on domain-joined workstations.`,
+    '',
+  ]
+  for (const e of opts.entries) {
+    const sub = e.subdomain.replace(/\.$/, '')
+    const upstream = `${e.scheme === 'https' ? 'https' : 'http'}://127.0.0.1:${e.port}`
+    const internalHost = `${sub}.${internalDom}`
+    lines.push(`${internalHost} {`)
+    lines.push('  tls internal')
+    lines.push(`  reverse_proxy ${upstream}`)
+    lines.push('}')
+    if (e.mode === 'public-acme') {
+      const pubHost = `${sub}.${publicDom || `${normalizeOrgSlug(opts.org)}.example.com`}`
+      lines.push(`# PUBLIC ACME (Let's Encrypt) — opt-in exposure for ${e.item_id}`)
+      lines.push(`${pubHost} {`)
+      lines.push(`  reverse_proxy ${upstream}`)
+      lines.push('}')
+    } else if (e.mode === 'public-tunnel') {
+      const pubHost = `${sub}.${publicDom || `${normalizeOrgSlug(opts.org)}.example.com`}`
+      lines.push(`# PUBLIC TUNNEL (AitherTunnel / Cloudflare zero-port-forward) — opt-in exposure for ${e.item_id}`)
+      lines.push(`http://${pubHost}:8089 {`)
+      lines.push(`  header X-Uprize-Origin "aithertunnel"`)
+      lines.push(`  reverse_proxy ${upstream}`)
+      lines.push('}')
+    }
+    lines.push('')
+  }
+  return lines.join('\n').trim()
+}
+
+export function buildServerStaticExposureEntries(
+  catalog: ServerCatalogResponse,
+  overrides: Readonly<Record<string, ServerExposureMode>> = {},
+): ServerExposureEntry[] {
+  const internalDom = catalog.internal_domain || `${catalog.org}.internal`
+  const publicDom = catalog.public_domain || ''
+  const authMode: ServerExposureMode = overrides['zeroauthy-dc'] || 'private'
+  const entries: ServerExposureEntry[] = [
+    {
+      item_id: 'zeroauthy-dc',
+      name: 'ZeroAuthy DC',
+      subdomain: 'auth',
+      port: 8443,
+      scheme: 'https',
+      mode: authMode,
+      internal_url: `https://auth.${internalDom}`,
+      public_url: authMode === 'private' ? null : `https://auth.${publicDom || `${catalog.org}.example.com`}`,
+      tls_label:
+        authMode === 'private'
+          ? 'Org Internal CA (tls internal)'
+          : authMode === 'public-acme'
+            ? "ACME Let's Encrypt"
+            : 'AitherTunnel Edge TLS',
+    },
+  ]
+  for (const sol of catalog.solutions) {
+    const mode: ServerExposureMode = overrides[sol.id] || sol.exposure || 'private'
+    entries.push({
+      item_id: sol.id,
+      name: sol.name,
+      subdomain: sol.subdomain,
+      port: sol.port,
+      scheme: sol.scheme || 'http',
+      mode,
+      internal_url: `https://${sol.subdomain}.${internalDom}`,
+      public_url: mode === 'private' ? null : `https://${sol.subdomain}.${publicDom || `${catalog.org}.example.com`}`,
+      tls_label:
+        mode === 'private'
+          ? 'Org Internal CA (tls internal)'
+          : mode === 'public-acme'
+            ? "ACME Let's Encrypt"
+            : 'AitherTunnel Edge TLS',
+    })
+  }
+  return entries
+}
+
+/**
+ * Deterministic client-side Dry-Run Plan calculator matching the exact contract
+ * of `POST /api/server/plan`. Resolves transitive `requires_roles`, flags
+ * unentitled commercial `addon:*` packs without ever blocking `core` items,
+ * totals RAM/disk/ports, and renders the split-horizon Caddyfile preview.
+ */
+export function computeServerPlanPreview(
+  req: ServerPlanRequest,
+  catalogOverride?: ServerCatalogResponse,
+  exposureOverrides: Readonly<Record<string, ServerExposureMode>> = {},
+): ServerPlanResponse {
+  const catalog =
+    catalogOverride ||
+    getServerManagerStaticCatalog(req.org, req.internal_domain, req.public_domain || '')
+  const internalDom = (req.internal_domain || catalog.internal_domain || `${catalog.org}.internal`).trim().toLowerCase()
+  const publicDom = (req.public_domain ?? catalog.public_domain ?? '').trim().toLowerCase()
+
+  const roleMap = new Map(catalog.core_roles.map((r) => [r.id, r]))
+  const solMap = new Map(catalog.solutions.map((s) => [s.id, s]))
+
+  const requestedIds = new Set<string>(req.items || [])
+  if (req.blueprint_id) {
+    const bp = catalog.blueprints.find((b) => b.id === req.blueprint_id)
+    if (bp) {
+      for (const r of bp.roles) requestedIds.add(r)
+      for (const s of bp.solutions) requestedIds.add(s)
+    }
+  }
+
+  const resolvedRolesSet = new Set<string>()
+  const resolvedSolutionsSet = new Set<string>()
+  const blockedAddons: ServerBlockedAddon[] = []
+  const blockedSeen = new Set<string>()
+
+  const addRoleWithDeps = (roleId: string) => {
+    const role = roleMap.get(roleId)
+    if (!role) return
+    if (role.license !== 'core' && !role.entitled) {
+      if (!blockedSeen.has(role.id)) {
+        blockedSeen.add(role.id)
+        blockedAddons.push({
+          id: role.id,
+          name: role.name,
+          license: role.license,
+          reason: `Requires flat per-server pack ${role.license} in /etc/aither/appliance.lic — Core roles stay 100% Free & online.`,
+        })
+      }
+      return
+    }
+    if (resolvedRolesSet.has(role.id)) return
+    for (const dep of role.requires_roles || []) {
+      addRoleWithDeps(dep)
+    }
+    resolvedRolesSet.add(role.id)
+  }
+
+  for (const id of requestedIds) {
+    if (roleMap.has(id)) {
+      addRoleWithDeps(id)
+    } else if (solMap.has(id)) {
+      const sol = solMap.get(id)!
+      if (sol.license !== 'core' && !sol.entitled) {
+        if (!blockedSeen.has(sol.id)) {
+          blockedSeen.add(sol.id)
+          blockedAddons.push({
+            id: sol.id,
+            name: sol.name,
+            license: sol.license,
+            reason: `Requires flat per-server pack ${sol.license} in /etc/aither/appliance.lic — Core roles & 6 OccupySaaS apps remain Free Forever.`,
+          })
+        }
+        continue
+      }
+      for (const dep of sol.requires_roles) {
+        addRoleWithDeps(dep)
+      }
+      resolvedSolutionsSet.add(sol.id)
+    }
+  }
+
+  const resolved_roles = [...resolvedRolesSet]
+  const resolved_solutions = [...resolvedSolutionsSet]
+
+  let total_ram_mb = 0
+  let total_disk_gb = 0
+  const portSet = new Set<number>()
+  const brickSet = new Set<string>(['awdit'])
+  const subdomains: ServerPlanResponse['subdomains'] = []
+  const caddyEntries: Array<{
+    item_id: string
+    subdomain: string
+    port: number
+    scheme?: 'http' | 'https' | string
+    mode: ServerExposureMode
+  }> = []
+
+  for (const rid of resolved_roles) {
+    const r = roleMap.get(rid)
+    if (!r) continue
+    total_ram_mb += r.ram_mb
+    total_disk_gb += r.disk_gb
+    if (typeof r.port === 'number') portSet.add(r.port)
+    for (const b of r.aw_bricks) brickSet.add(b)
+    if (r.id === 'zeroauthy-dc' && r.subdomain && typeof r.port === 'number') {
+      const mode = exposureOverrides[r.id] || 'private'
+      const fqdn = `${r.subdomain}.${internalDom}`
+      subdomains.push({
+        item_id: r.id,
+        name: r.name,
+        subdomain: r.subdomain,
+        fqdn,
+        url: `https://${fqdn}`,
+        exposure: mode,
+        port: r.port,
+      })
+      caddyEntries.push({ item_id: r.id, subdomain: r.subdomain, port: r.port, scheme: r.scheme, mode })
+    }
+  }
+
+  for (const sid of resolved_solutions) {
+    const s = solMap.get(sid)
+    if (!s) continue
+    total_ram_mb += s.ram_mb
+    total_disk_gb += s.disk_gb
+    portSet.add(s.port)
+    for (const b of s.aw_bricks) brickSet.add(b)
+    const mode = exposureOverrides[s.id] || s.exposure || 'private'
+    const fqdn = `${s.subdomain}.${internalDom}`
+    subdomains.push({
+      item_id: s.id,
+      name: s.name,
+      subdomain: s.subdomain,
+      fqdn,
+      url: `https://${fqdn}`,
+      exposure: mode,
+      port: s.port,
+    })
+    caddyEntries.push({ item_id: s.id, subdomain: s.subdomain, port: s.port, scheme: s.scheme, mode })
+  }
+
+  const caddyfile_preview = buildSplitHorizonCaddyfilePreview({
+    org: catalog.org,
+    internalDomain: internalDom,
+    publicDomain: publicDom,
+    entries: caddyEntries,
+  })
+
+  const would_actions: string[] = [
+    ...resolved_roles.map((id) => `Enable Core Server Role: ${id}`),
+    ...resolved_solutions.map((id) => `Deploy Business Solution: ${id} (OIDC → auth.${internalDom})`),
+    ...(caddyEntries.length > 0
+      ? [`Render split-horizon Caddyfile (${caddyEntries.length} route${caddyEntries.length === 1 ? '' : 's'}, tls internal default)`]
+      : []),
+    `Record immutable awdit deployment receipt for org=${catalog.org}`,
+  ]
+
+  return {
+    ok: true,
+    mode: catalog.mode || 'static_preview',
+    org: catalog.org,
+    internal_domain: internalDom,
+    public_domain: publicDom,
+    blueprint_id: req.blueprint_id || null,
+    engine: req.engine || 'auto',
+    resolved_roles,
+    resolved_solutions,
+    blocked_addons: blockedAddons,
+    total_ram_mb,
+    total_disk_gb,
+    ports: [...portSet].sort((a, b) => a - b),
+    subdomains,
+    aw_bricks_activated: [...brickSet],
+    caddyfile_preview,
+    would_actions,
   }
 }

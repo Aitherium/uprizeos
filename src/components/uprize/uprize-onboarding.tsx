@@ -30,6 +30,7 @@ import {
   Mic,
   Play,
   Rocket,
+  Server,
   Sparkles,
   Terminal,
   Users,
@@ -65,6 +66,8 @@ export interface UprizeOnboardingModalProps {
   onTryOpenCrm?: () => void
   onTryOpenBackends?: () => void
   onTryToggleXr?: () => void
+  onTryOpenServerManager?: () => void
+  onTryOpenServerOobe?: () => void
 }
 
 function detectClientOs(): TargetOs {
@@ -97,6 +100,8 @@ export function UprizeOnboardingModal({
   onTryOpenCrm,
   onTryOpenBackends,
   onTryToggleXr,
+  onTryOpenServerManager,
+  onTryOpenServerOobe,
 }: UprizeOnboardingModalProps) {
   const [tab, setTab] = useState<OnboardingTab>(initialTab)
   const [targetOs, setTargetOs] = useState<TargetOs>('linux')
@@ -376,13 +381,13 @@ export function UprizeOnboardingModal({
             </span>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-white">UprizeOS — Enterprise Workstation OS</h2>
+                <h2 className="text-sm font-semibold text-white">UprizeOS — Tier 3 Business Server OS</h2>
                 <span className="hidden rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 font-mono text-[10px] text-emerald-300 sm:inline">
                   {doneCount}/5 Tour
                 </span>
               </div>
               <p className="font-mono text-[10px] text-slate-400">
-                Connected to FAIRIES Server OS · WorkOS Parity (SSO, SCIM/awiam, RBAC/FGA, Vault, awdit) · ws_occupysaas
+                Server Manager · Pure Apache-2.0 ZeroAuthy DC · OccupySaaS Suite · Caddy Ingress · Optional FAIRIES GPU Cluster Uplink
               </p>
             </div>
           </div>
@@ -432,23 +437,50 @@ export function UprizeOnboardingModal({
           {/* TAB 0: 60s ENTERPRISE & SMB FLAGSHIP DEMO */}
           {tab === 'demo' && (
             <div className="space-y-3" data-uprize-enterprise-demo="true">
-              <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/8 px-4 py-3">
-                <div className="text-xs font-semibold text-white">
-                  Tier 3 · UprizeOS 60-Second Enterprise &amp; SMB Demo Flow
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/25 bg-emerald-500/8 px-4 py-3">
+                <div>
+                  <div className="text-xs font-semibold text-white">
+                    Tier 3 · UprizeOS Business Server OS — 60-Second Flagship Flow
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-300">
+                    Sovereign Business Server OS (Server Core + Desktop Experience) with optional uplink to <strong>Tier 4 · FAIRIES AI Supercomputer &amp; GPU Cluster OS</strong>:
+                  </div>
                 </div>
-                <div className="mt-0.5 text-[11px] text-slate-300">
-                  Enrolled in <strong>FAIRIES Server OS</strong> (Control Plane + HPC Cluster). Launch each flagship enterprise flow live in one click:
-                </div>
+                {onTryOpenServerOobe && (
+                  <button
+                    type="button"
+                    data-onboarding-open-server-oobe="true"
+                    onClick={() => {
+                      onClose()
+                      onTryOpenServerOobe()
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-emerald-100 hover:bg-emerald-500/30"
+                  >
+                    <Server className="h-3.5 w-3.5" />
+                    <span>Launch 4-Step Server OOBE</span>
+                  </button>
+                )}
               </div>
               <div className="grid gap-2.5 sm:grid-cols-2">
+                {onTryOpenServerManager && (
+                  <button
+                    type="button"
+                    onClick={() => { onClose(); onTryOpenServerManager() }}
+                    className="flex flex-col items-start gap-1 rounded-2xl border border-emerald-400/45 bg-emerald-500/[0.06] p-3.5 text-left transition hover:border-emerald-400/75 hover:bg-emerald-500/15 sm:col-span-2"
+                  >
+                    <span className="font-mono text-[10px] text-emerald-300">00 · UPRIZEOS SERVER MANAGER (ROLES · SOLUTIONS · BLUEPRINTS)</span>
+                    <span className="text-xs font-semibold text-white">Unified Server Manager, 1-Code Workstation Join &amp; Split-Horizon Caddy Ingress</span>
+                    <span className="text-[11px] text-slate-300">Add 8 Core Roles, 11 Business Solutions, or 4 1-Click Blueprints with mandatory live Dry-Run Plan previews ($0/seat Free Core).</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => { onClose(); onTryOpenWorkOs?.() }}
                   className="flex flex-col items-start gap-1 rounded-2xl border border-emerald-400/30 bg-white/[0.03] p-3.5 text-left transition hover:border-emerald-400/60 hover:bg-emerald-500/10"
                 >
-                  <span className="font-mono text-[10px] text-emerald-300">01 · WORKOS PARITY + FAIRIES ENROLL</span>
+                  <span className="font-mono text-[10px] text-emerald-300">01 · ZEROAUTHY DC &amp; WORKOS TRUST</span>
                   <span className="text-xs font-semibold text-white">Enterprise Identity, AuthKit &amp; Radar</span>
-                  <span className="text-[11px] text-slate-400">1-click workstation enroll into FAIRIES Server OS, MFA/Passkeys, SCIM/awiam, Vault &amp; SIEM audit.</span>
+                  <span className="text-[11px] text-slate-400">Pure Apache-2.0 ZeroAuthy DC, MFA/Passkeys, SCIM/awiam, Vault &amp; SIEM audit.</span>
                 </button>
                 <button
                   type="button"
@@ -479,7 +511,7 @@ export function UprizeOnboardingModal({
                 </button>
               </div>
               <div className="rounded-xl border border-white/[0.08] bg-black/30 px-3.5 py-2.5 font-mono text-[10.5px] text-slate-400">
-                4-Tier OS Ladder: <span className="text-amber-300">✿ HomeOS</span> → <span className="text-sky-300">◈ AitherOS</span> → <span className="text-emerald-300 font-semibold">▲ UprizeOS (Active)</span> → <span className="text-amber-200">✦ FAIRIES Server &amp; HPC</span>
+                4-Tier OS Ladder: <span className="text-amber-300">✿ HomeOS</span> → <span className="text-sky-300">◈ AitherOS</span> → <span className="text-emerald-300 font-semibold">▲ UprizeOS Business Server (Active)</span> → <span className="text-amber-200">✦ FAIRIES AI Supercomputer &amp; GPU Cluster</span>
               </div>
             </div>
           )}

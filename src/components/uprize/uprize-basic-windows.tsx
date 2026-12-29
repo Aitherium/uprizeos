@@ -60,6 +60,7 @@ import { resolveBasicAppUrl } from './uprize-basics'
 import { A2uiBlock } from '../a2ui/a2ui-block'
 import { EnterpriseWorkOsWindow } from './enterprise-workos-window'
 import { OccupySaasSuiteWindow } from './occupysaas-suite-window'
+import { ServerManagerWindow, type ServerManagerLaunchCommand } from './server-manager-window'
 import {
   createAitherOneProposal,
   createDeal,
@@ -102,7 +103,7 @@ import {
 
 export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
 
-export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos' | 'occupysaas'
+export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos' | 'occupysaas' | 'server_manager'
 
 export interface BasicWindowCustomSnapshot {
   html: string
@@ -204,6 +205,9 @@ export interface BasicWindowHostProps {
   onChangeDensity: (d: ParticleDensity) => void
   onChangeScene: (s: AetherSceneId) => void
   onToggleTts: () => void
+  serverLaunchCommand?: ServerManagerLaunchCommand | null
+  onOpenServerOobe?: () => void
+  onOpenBasicWindow?: (id: BasicWindowId, url?: string) => void
 }
 
 const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
@@ -216,6 +220,7 @@ const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
   proton: ['SoD & escrow compliance audit', 'Encrypted mail triage deck', 'Lumo AI zero-log workspace'],
   workos: ['Executive SOC2 & audit summary', 'SSO & domain readiness matrix', 'RBAC policy simulator'],
   occupysaas: ['Full 6-app suite topology & SSO graph', 'Revenue-to-eSignature funnel board', 'ITSM-to-Jira incident escalation cockpit'],
+  server_manager: ['Server capacity & RAM/Disk gauge', 'Split-horizon Caddy TLS topology map', 'Workstation GPO compliance matrix'],
 }
 
 function BrowserBody({
@@ -3048,6 +3053,8 @@ function BasicWindowFrame({
       <ShieldCheck className="h-3.5 w-3.5 text-violet-300" />
     ) : win.id === 'workos' ? (
       <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+    ) : win.id === 'server_manager' ? (
+      <Server className="h-3.5 w-3.5 text-emerald-400" />
     ) : (
       <Settings className="h-3.5 w-3.5 text-slate-300" />
     )
@@ -3419,6 +3426,9 @@ export function UprizeBasicWindowHost({
   onChangeDensity,
   onChangeScene,
   onToggleTts,
+  serverLaunchCommand,
+  onOpenServerOobe,
+  onOpenBasicWindow,
 }: BasicWindowHostProps) {
   const visible = windows.filter((w) => !w.minimized)
   if (visible.length === 0) return null
@@ -3476,7 +3486,28 @@ export function UprizeBasicWindowHost({
             <EnterpriseWorkOsWindow accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
           )}
           {win.id === 'occupysaas' && (
-            <OccupySaasSuiteWindow accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
+            <OccupySaasSuiteWindow
+              accentHex={accentHex}
+              onOpenWindow={
+                onOpenBasicWindow
+                  ? (target) => onOpenBasicWindow(target)
+                  : undefined
+              }
+              onGenerateFromText={onGenerateFromText}
+            />
+          )}
+          {win.id === 'server_manager' && (
+            <ServerManagerWindow
+              accentHex={accentHex}
+              launchCommand={serverLaunchCommand}
+              onOpenServerOobe={onOpenServerOobe}
+              onOpenWindow={
+                onOpenBasicWindow
+                  ? (target, url) => onOpenBasicWindow(target, url)
+                  : undefined
+              }
+              onGenerateFromText={onGenerateFromText}
+            />
           )}
           {win.id === 'settings' && (
             <SettingsBody

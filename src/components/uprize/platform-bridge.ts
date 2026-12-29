@@ -662,6 +662,94 @@ export interface BackendEntry {
   active?: boolean
 }
 
+export interface TierRoutingPolicy {
+  os_tier?: string
+  label?: string
+  default_lane?: string
+  routing_mode?: RoutingMode | string
+  max_tier_auto?: number
+  allow_cloud_byok?: boolean
+  allow_mesh_burst?: boolean
+  vram_guard?: string
+  privacy_guard?: string
+}
+
+export interface LocalVramTelemetry {
+  vram_total_mb?: number | null
+  vram_used_mb?: number | null
+  vram_free_mb?: number | null
+  vram_pressure?: boolean
+  gpu_leased?: boolean
+  local_slots_active?: number
+  local_slots_total?: number
+  local_vision_ready?: boolean
+  local_audio_ready?: boolean
+}
+
+export interface TaskRoutingPreviewItem {
+  task_class?: string
+  tier?: number
+  tier_name?: string
+  backend_id?: string
+  model?: string
+  cost_badge?: string
+  cloud_egress?: boolean
+  fallback_reason?: string
+}
+
+export interface ModelRouteDecision {
+  ok?: boolean
+  task_class?: string
+  tier?: number
+  tier_name?: string
+  backend_id?: string
+  model?: string
+  base_url?: string
+  chat_url?: string
+  cost_badge?: string
+  cloud_egress?: boolean
+  fallback_reason?: string
+  latency_budget_ms?: number
+  blocked?: boolean
+  os_tier?: string
+  single_slot_grounder_dedup?: boolean
+  fallback_chain?: Array<{ backend_id?: string; model?: string; base_url?: string }>
+  error?: string
+}
+
+export interface UsageTotals {
+  requests?: number
+  errors?: number
+  tokens_est?: number
+  cost_usd?: number
+  avg_ms?: number
+  microswarm_runs?: number
+  worker_offloads?: number
+  sovereign_pct?: number
+}
+
+export interface UsageLaneEntry {
+  requests?: number
+  errors?: number
+  tokens_est?: number
+  cost_usd?: number
+  avg_ms?: number
+  microswarm_runs?: number
+  worker_offloads?: number
+  last_model?: string
+  last_ts?: string
+}
+
+export interface ModelUsageSummary {
+  ok?: boolean
+  schema?: string
+  usage_path?: string
+  totals?: UsageTotals
+  by_tier?: Record<string, UsageLaneEntry>
+  by_lane?: Record<string, UsageLaneEntry>
+  updated_at?: string
+}
+
 export interface BackendsSnapshot {
   ok?: boolean
   active_backend_id?: string
@@ -671,6 +759,12 @@ export interface BackendsSnapshot {
   fusion_preset?: FusionPreset | string
   billing_badge?: string
   local_only_enforced?: boolean
+  os_tier?: string
+  tier_policy?: TierRoutingPolicy
+  vram_telemetry?: LocalVramTelemetry
+  task_routing_preview?: TaskRoutingPreviewItem[]
+  usage_summary?: ModelUsageSummary
+  blocked_providers?: string[]
   backends?: BackendEntry[]
   error?: string
 }
@@ -687,6 +781,20 @@ export interface BackendProbeResult {
 
 export const listBackends = (probe = false) =>
   platformFetch<BackendsSnapshot>(`/api/backends${probe ? '?probe=1' : ''}`, { timeoutMs: probe ? 12000 : 6000 })
+
+export const routeModelTask = (payload: {
+  task_class: string
+  preferred_model?: string
+  preferred_provider?: string
+  os_tier?: string
+  allow_cloud?: boolean
+  require_vision?: boolean
+  require_audio?: boolean
+}) =>
+  platformFetch<ModelRouteDecision>('/api/backends/route', {
+    body: payload,
+    timeoutMs: 6000,
+  })
 
 export const switchBackend = (payload: {
   backend_id?: string

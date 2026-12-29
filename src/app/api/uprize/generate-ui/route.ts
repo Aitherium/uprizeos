@@ -387,15 +387,84 @@ function buildDynamicFallbackA2ui(
   )
 }
 
+const BLOCKED_PROVIDER_RE = /(?:^|[:/_.-])(?:anthropic|claude)(?:$|[:/_.-])|api\.anthropic\.com/i
+
+function isBlockedProvider(value: string | undefined): boolean {
+  return BLOCKED_PROVIDER_RE.test(String(value || ''))
+}
+
+function normalizeOpenAiRoot(raw: string): string {
+  return raw.trim().replace(/\/v1\/?$/i, '').replace(/\/+$/, '')
+}
+
+let cachedDiscoveredModel: { baseUrl: string; model: string; expiresAt: number } | null = null
+
+async function resolveLiveModel(rootUrl: string, headers: Record<string, string>): Promise<string | null> {
+  const configured = (
+    process.env.UPRIZE_MODEL ||
+    process.env.AITHER_FAST_LLM_MODEL ||
+    process.env.AITHER_LLM_MODEL ||
+    ''
+  ).trim()
+  if (configured) {
+    return isBlockedProvider(configured) ? null : configured
+  }
+
+  const now = Date.now()
+  if (cachedDiscoveredModel && cachedDiscoveredModel.baseUrl === rootUrl && now < cachedDiscoveredModel.expiresAt) {
+    return cachedDiscoveredModel.model || null
+  }
+
+  try {
+    const res = await fetch(`${rootUrl}/v1/models`, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(900),
+    })
+    if (!res.ok) return null
+    const doc = (await res.json()) as { data?: Array<{ id?: string; aither?: { available?: boolean } }> }
+    const ids = (doc.data || [])
+      .filter((m) => m && typeof m.id === 'string' && m.id.trim().length > 0)
+      .filter((m) => m.aither?.available !== false)
+      .map((m) => String(m.id).trim())
+      .filter((id) => !/^byok[:/]/i.test(id) && !isBlockedProvider(id) && !/embed|whisper|tts/i.test(id))
+    const rank = (id: string) =>
+      /^(?:aithercore|aitherbits|aitherzeal|bonsai2)/i.test(id) ? 0 : /bonsai/i.test(id) ? 1 : id.toLowerCase() === 'default' ? 8 : 2
+    ids.sort((a, b) => rank(a) - rank(b))
+    const picked = ids[0] || ''
+    cachedDiscoveredModel = { baseUrl: rootUrl, model: picked, expiresAt: now + 30_000 }
+    return picked || null
+  } catch {
+    return null
+  }
+}
+
 async function tryOpenAiCompatibleA2ui(
   prompt: string,
   verb: string,
   surfaceId: string,
   action?: GenerateUiRequest['action'],
   dataModel?: Record<string, unknown>,
-): Promise<ServerMessage[] | null> {
-  const baseUrl = (process.env.OPENAI_BASE_URL || '').trim()
-  if (!baseUrl) return null
+): Promise<{ messages: ServerMessage[]; model: string } | null> {
+  const rawBase = (
+    process.env.OPENAI_BASE_URL ||
+    process.env.AITHER_FAST_LLM_URL ||
+    process.env.AITHER_LLM_URL ||
+    process.env.AITHER_LOCAL_LLM_URL ||
+    (!process.env.VERCEL && !process.env.CF_PAGES && process.env.UPRIZE_LOCAL_DESKTOP === '1'
+      ? 'http://127.0.0.1:10000'
+      : '')
+  ).trim()
+  if (!rawBase || isBlockedProvider(rawBase)) return null
+
+  const rootUrl = normalizeOpenAiRoot(rawBase)
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (process.env.OPENAI_API_KEY) {
+    headers.Authorization = `Bearer ${process.env.OPENAI_API_KEY}`
+  }
+
+  const model = await resolveLiveModel(rootUrl, headers)
+  if (!model || isBlockedProvider(model)) return null
 
   const sysPrompt = [
     'You are the UprizeOS Dynamic UI Generator. Output ONLY a valid JSON array of A2UI v0.9 messages (no markdown fences, no commentary).',
@@ -410,17 +479,12 @@ async function tryOpenAiCompatibleA2ui(
     ? `Update existing app "${prompt}" (category: ${verb}) after user clicked action "${action.name}" with context ${JSON.stringify(action.context || {})} and data ${JSON.stringify(dataModel || {})}.`
     : `Generate an interactive UprizeOS app window for: "${prompt}" (category: ${verb}).`
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (process.env.OPENAI_API_KEY) {
-    headers.Authorization = `Bearer ${process.env.OPENAI_API_KEY}`
-  }
-
   try {
-    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/v1/chat/completions`, {
+    const res = await fetch(`${rootUrl}/v1/chat/completions`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
-        model: process.env.UPRIZE_MODEL || 'qwen2.5-coder:14b',
+        model,
         temperature: 0.25,
         max_tokens: 900,
         messages: [
@@ -432,6 +496,7 @@ async function tryOpenAiCompatibleA2ui(
     })
     if (!res.ok) return null
     const body = (await res.json()) as {
+      model?: string
       choices?: Array<{ message?: { content?: string } }>
     }
     const raw = body?.choices?.[0]?.message?.content?.trim() || ''
@@ -444,7 +509,9 @@ async function tryOpenAiCompatibleA2ui(
     const validated = loadA2ui(slice)
     if (validated.errors.length > 0 || validated.store.surfaces.size === 0) return null
     const parsed = JSON.parse(slice) as ServerMessage[]
-    return Array.isArray(parsed) && parsed.length >= 2 ? parsed : null
+    return Array.isArray(parsed) && parsed.length >= 2
+      ? { messages: parsed, model: body.model || model }
+      : null
   } catch {
     return null
   }
@@ -478,16 +545,18 @@ export async function POST(req: NextRequest) {
       : `up_${verb}_${Date.now().toString(36)}`
   const accent = VERB_ACCENT[verb] || '#10B981'
 
-  const llmMessages = await tryOpenAiCompatibleA2ui(prompt, verb, surfaceId, body.action, body.dataModel)
+  const llmResult = await tryOpenAiCompatibleA2ui(prompt, verb, surfaceId, body.action, body.dataModel)
   const fallback = buildDynamicFallbackA2ui(prompt, verb, surfaceId, body.action, body.dataModel)
-  const messages = llmMessages || fallback.messages
-  const engine = llmMessages ? 'openai-compatible-llm' : 'a2ui-compiler'
+  const messages = llmResult?.messages || fallback.messages
+  const engine = llmResult ? 'openai-compatible-llm' : 'a2ui-compiler'
   const a2uiSource = JSON.stringify(messages)
   const actions = extractActionsFromMessages(messages)
 
   return NextResponse.json({
     ok: true,
     engine,
+    model: llmResult?.model || 'deterministic-a2ui',
+    routingTier: llmResult ? 1 : 0,
     title: fallback.title,
     subtitle: fallback.subtitle,
     verb,

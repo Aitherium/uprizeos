@@ -2455,10 +2455,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       pushDispatch(
         'STAGE',
         target === 'hearth'
-          ? 'Switching to ✿ Hearth (Home · Seed)'
+          ? 'Switching to ✿ HomeOS (Tier 1 · Family Calm)'
           : target === 'aitheros'
-            ? 'Switching to ◈ AitherOS (Pro · Expanded)'
-            : 'Switching to ✦ Zen Mode',
+            ? 'Switching to ◈ AitherOS (Tier 2 · Operator Workstation)'
+            : target === 'fairies'
+              ? 'Switching to ✦ FAIRIES (Tier 4 · Server & HPC Cluster OS)'
+              : 'Switching to ✦ Zen Mode',
       )
       firePulse()
       await switchNativeStage(target)
@@ -3574,7 +3576,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {/* Hold-Alt Super / Alt Chord HUD */}
       <SuperAltChordHud visible={altHeld && !radialOpen} accentHex={ACCENT_HEX} />
 
-      {/* Built-in Orientation, Self-Service Download & OccupySaaS Dev Onboarding */}
+      {/* Built-in Orientation, Enterprise Demo, Self-Service Download & OccupySaaS Dev Onboarding */}
       <UprizeOnboardingModal
         open={onboardingOpen}
         initialTab={onboardingTab}
@@ -3586,6 +3588,16 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         onTryOpenAgents={() => selectWorkspace(2)}
         onTryVoice={triggerVoice}
         onTryOpenRadial={() => { setRolodexOpen(false); setRadialOpen(true); firePulse() }}
+        onTryOpenWorkOs={() => openBasicWindow('workos')}
+        onTryOpenCrm={() => openBasicWindow('salescompel')}
+        onTryOpenBackends={() => {
+          setExtensionsTab('backends')
+          toggleExtensions(true)
+        }}
+        onTryToggleXr={() => {
+          if (!xrOptics.enabled) updateXrOptics({ enabled: true })
+          setXrHudOpen(true)
+        }}
       />
 
       {/* Native Mobile 5-Button UprizeOS Touch Dock (< 768px, 100% live in-place actions) */}
@@ -3645,47 +3657,64 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         </button>
       </nav>
 
-      {/* Bottom-Left Symmetric Progression Pill: Home (Hearth) ↔ Pro (AitherOS) ↔ Spatial (UprizeOS) */}
+      {/* Bottom-Left Symmetric 4-Tier OS Progression Pill: HomeOS ↔ AitherOS ↔ UprizeOS ↔ FAIRIES */}
       <div
         data-uprize-stage-pill="true"
         role="group"
-        aria-label="Workspace progression: Home, Pro, Spatial"
+        aria-label="4-Tier OS progression: HomeOS, AitherOS, UprizeOS, FAIRIES"
         className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] left-5 z-30 hidden items-center gap-0.5 rounded-full border border-emerald-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
       >
         <button
           type="button"
+          data-uprize-stage-btn="hearth"
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('hearth')}
-          title="Hearth — Home · Start with a seed"
+          title="Tier 1: HomeOS — Calm family desktop & local GobboNet"
           className={`rounded-full px-3 py-1 font-medium transition ${
             stageSwitching === 'hearth'
               ? 'border border-amber-400/50 bg-amber-500/20 text-amber-200 animate-pulse'
               : 'border border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-amber-200'
           }`}
         >
-          ✿ Hearth
+          ✿ HomeOS
         </button>
         <button
           type="button"
+          data-uprize-stage-btn="aitheros"
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('aitheros')}
-          title="AitherOS — Pro · Expanded Command"
+          title="Tier 2: AitherOS — Sovereign AI operator workstation"
           className={`rounded-full px-3 py-1 font-medium transition ${
             stageSwitching === 'aitheros'
-              ? 'border border-cyan-400/50 bg-cyan-500/20 text-cyan-200 animate-pulse'
-              : 'border border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-cyan-200'
+              ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 animate-pulse'
+              : 'border border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-sky-200'
           }`}
         >
           ◈ AitherOS
         </button>
         <button
           type="button"
+          data-uprize-stage-btn="uprizeos"
           aria-pressed="true"
           onClick={() => void handleSwitchStage('uprizeos')}
-          title="UprizeOS — Spatial · 3D Workspace (Active)"
+          title="Tier 3: UprizeOS — Enterprise Workstation OS (WorkOS, CRM, Backends, Spatial XR · Active)"
           className="rounded-full border border-emerald-400/45 bg-emerald-500/18 px-3 py-1 font-semibold text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.22)]"
         >
           ▲ UprizeOS
+        </button>
+        <button
+          type="button"
+          data-uprize-stage-btn="fairies"
+          disabled={stageSwitching !== null}
+          onClick={() => void handleSwitchStage('fairies')}
+          title="Tier 4: FAIRIES — Server & Supercomputer Cluster OS (Control Plane + HPC)"
+          className={`rounded-full px-3 py-1 font-medium transition ${
+            stageSwitching === 'fairies'
+              ? 'border border-amber-400/50 bg-amber-500/20 text-amber-200 animate-pulse'
+              : 'border border-transparent text-amber-300/85 hover:bg-white/[0.05] hover:text-amber-200'
+          }`}
+        >
+          ✦ FAIRIES
         </button>
       </div>
 
@@ -3773,6 +3802,18 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-violet-200"
         >
           🛡 Proton
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setOnboardingTab('demo')
+            setOnboardingOpen(true)
+          }}
+          data-uprize-demo-pill="true"
+          title="Open 60-second Enterprise & SMB Demo Flow (WorkOS, CRM, Backends, A2UI & XR)"
+          className="rounded-full border border-amber-400/35 bg-amber-500/12 px-3 py-1 font-medium text-amber-200 transition hover:bg-amber-500/22"
+        >
+          ▶ Demo
         </button>
         <button
           type="button"

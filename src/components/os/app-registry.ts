@@ -4,6 +4,45 @@ export interface OSAppProps {
   windowMode?: boolean
 }
 
+export interface OsTierLadderEntry {
+  stage: 1 | 2 | 3 | 4
+  id: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
+  label: string
+  role: string
+  domain: string
+}
+
+export const OS_TIER_LADDER: readonly OsTierLadderEntry[] = [
+  {
+    stage: 1,
+    id: 'hearth',
+    label: 'HomeOS',
+    role: 'Consumer & Family Desktop',
+    domain: 'Calm everyday home assistant, private family spaces, local-only GobboNet',
+  },
+  {
+    stage: 2,
+    id: 'aitheros',
+    label: 'AitherOS',
+    role: 'Sovereign AI Operator Workstation',
+    domain: 'DarkGlass multi-agent cockpit, AitherShell, awcopilot & companion fairies',
+  },
+  {
+    stage: 3,
+    id: 'uprizeos',
+    label: 'UprizeOS',
+    role: 'Enterprise & SMB Business Workstation OS',
+    domain: 'WorkOS parity (SSO/AuthKit/Radar/SIEM), SalesCompel CRM, Backends, Proton & Spatial XR',
+  },
+  {
+    stage: 4,
+    id: 'fairies',
+    label: 'FAIRIES',
+    role: 'Server & Supercomputer Cluster OS',
+    domain: 'Dual-Plane: Server OS Control Plane (AitherIdentity/Vault/Registry) + HPC Compute Plane (awzeal-3fs/MoLoRA/PXE)',
+  },
+]
+
 export interface OSAppRegistryEntry {
   id: OSAppId
   title: string

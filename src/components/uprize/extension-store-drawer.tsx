@@ -295,6 +295,14 @@ export function ExtensionStoreDrawer({
       setNotice({ tone: 'warn', text: 'Custom backend ID and OpenAI-compatible base URL are required.' })
       return
     }
+    const blockedRe = /(?:^|[:/_.-])(?:anthropic|claude)(?:$|[:/_.-])|api\.anthropic\.com/i
+    if (blockedRe.test(id) || blockedRe.test(url) || blockedRe.test(customModel.trim())) {
+      setNotice({
+        tone: 'err',
+        text: 'Blocked by AitherMesh sovereignty policy: Anthropic / Claude endpoints and models are permanently prohibited.',
+      })
+      return
+    }
     const secretVal = customKey.trim()
     setCustomKey('') // Clear write-only secret immediately
     setBusyKey('custom:add')
@@ -609,6 +617,11 @@ export function ExtensionStoreDrawer({
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5">
+                  {backends?.os_tier && (
+                    <span className="rounded-full border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 font-mono text-[9px] uppercase text-sky-200">
+                      {backends.os_tier === 'hearth' ? 'HomeOS' : backends.os_tier}
+                    </span>
+                  )}
                   {backends?.local_only_enforced && (
                     <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[9px] text-emerald-200">
                       OFFLINE LOCK
@@ -624,6 +637,127 @@ export function ExtensionStoreDrawer({
                   </button>
                 </div>
               </div>
+
+              {/* OS-Tier Privacy Policy & Live Local VRAM / Slot Telemetry */}
+              {(backends?.tier_policy || backends?.vram_telemetry) && (
+                <div
+                  data-uprize-routing-telemetry="true"
+                  className="space-y-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] p-2.5 font-mono text-[9.5px]"
+                >
+                  {backends?.tier_policy && (
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-slate-300">
+                      <span className="text-emerald-200">
+                        {backends.tier_policy.label || backends.os_tier || 'Sovereign Policy'}
+                      </span>
+                      <span className="text-slate-400">
+                        {backends.tier_policy.allow_cloud_byok ? 'BYOK Allowed' : 'Local/Mesh Only ($0)'}
+                        {backends.tier_policy.allow_mesh_burst === false ? ' · Mesh Off' : ''}
+                      </span>
+                    </div>
+                  )}
+                  {backends?.tier_policy?.privacy_guard && (
+                    <div className="text-[9px] text-slate-400">{backends.tier_policy.privacy_guard}</div>
+                  )}
+                  {backends?.vram_telemetry && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[9px]">
+                      {typeof backends.vram_telemetry.vram_free_mb === 'number' &&
+                        typeof backends.vram_telemetry.vram_total_mb === 'number' &&
+                        backends.vram_telemetry.vram_total_mb > 0 && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 ${
+                              backends.vram_telemetry.vram_pressure
+                                ? 'bg-amber-500/20 text-amber-200'
+                                : 'bg-emerald-500/15 text-emerald-200'
+                            }`}
+                          >
+                            VRAM {(backends.vram_telemetry.vram_free_mb / 1024).toFixed(1)}/
+                            {(backends.vram_telemetry.vram_total_mb / 1024).toFixed(1)} GiB free
+                          </span>
+                        )}
+                      {typeof backends.vram_telemetry.local_slots_total === 'number' &&
+                        backends.vram_telemetry.local_slots_total > 0 && (
+                          <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-slate-200">
+                            Slots {backends.vram_telemetry.local_slots_active ?? 0}/
+                            {backends.vram_telemetry.local_slots_total}
+                          </span>
+                        )}
+                      {backends.vram_telemetry.local_vision_ready && (
+                        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200">Vision ✓</span>
+                      )}
+                      {backends.vram_telemetry.local_audio_ready && (
+                        <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-violet-200">Audio ✓</span>
+                      )}
+                      {backends.vram_telemetry.gpu_leased && (
+                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-200">GPU LEASED</span>
+                      )}
+                    </div>
+                  )}
+                  {Array.isArray(backends?.task_routing_preview) && backends.task_routing_preview.length > 0 && (
+                    <div className="grid grid-cols-2 gap-1 pt-1">
+                      {backends.task_routing_preview.map((tr) => (
+                        <div
+                          key={tr.task_class || String(tr.tier)}
+                          className="rounded-lg border border-white/[0.06] bg-black/40 px-2 py-1"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-[8.5px] uppercase text-slate-400">
+                            <span>T{tr.tier ?? '?'} · {(tr.task_class || '').replace(/_/g, ' ')}</span>
+                            <span className={tr.cloud_egress ? 'text-sky-300' : 'text-emerald-300'}>
+                              {tr.cost_badge || (tr.cloud_egress ? 'BYOK' : '$0')}
+                            </span>
+                          </div>
+                          <div className="truncate text-[9.5px] text-slate-100" title={tr.model || tr.backend_id || ''}>
+                            {tr.model || tr.backend_id || '—'}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {backends?.usage_summary?.totals && (
+                    <div
+                      data-uprize-usage-telemetry="true"
+                      className="flex flex-wrap items-center gap-1.5 rounded-lg border border-white/[0.06] bg-black/35 px-2 py-1 text-[9px] text-slate-300"
+                    >
+                      <span className="text-slate-400">Usage:</span>
+                      <span>{backends.usage_summary.totals.requests ?? 0} req</span>
+                      <span>·</span>
+                      <span>{(backends.usage_summary.totals.tokens_est ?? 0).toLocaleString()} tok</span>
+                      <span>·</span>
+                      <span
+                        className={
+                          (backends.usage_summary.totals.cost_usd ?? 0) === 0
+                            ? 'text-emerald-300'
+                            : 'text-sky-300'
+                        }
+                      >
+                        ${(backends.usage_summary.totals.cost_usd ?? 0).toFixed(2)}
+                      </span>
+                      {typeof backends.usage_summary.totals.avg_ms === 'number' &&
+                        backends.usage_summary.totals.avg_ms > 0 && (
+                          <>
+                            <span>·</span>
+                            <span>{Math.round(backends.usage_summary.totals.avg_ms)}ms avg</span>
+                          </>
+                        )}
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-200">
+                        Swarm {backends.usage_summary.totals.microswarm_runs ?? 0}
+                      </span>
+                      <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200">
+                        Workers {backends.usage_summary.totals.worker_offloads ?? 0}
+                      </span>
+                      {typeof backends.usage_summary.totals.sovereign_pct === 'number' && (
+                        <span className="text-emerald-300">
+                          {Math.round(backends.usage_summary.totals.sovereign_pct)}% $0
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {Array.isArray(backends?.blocked_providers) && backends.blocked_providers.length > 0 && (
+                    <div className="text-[8.5px] text-slate-500">
+                      Policy blocklist enforced: {backends.blocked_providers.join(', ')}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-1.5">
                 {ROUTING_MODES.map((m) => {

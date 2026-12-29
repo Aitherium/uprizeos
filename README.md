@@ -2,7 +2,7 @@
 
 **Enterprise Workstation OS enrolled in FAIRIES Server OS** — delivering full **WorkOS Parity** (SSO/SAML/OIDC, Organization Domain Verification, Self-Serve IT Admin Portal, Directory Sync + `awiam`, RBAC/FGA + `awbac`/`awpermit`, `AitherSecrets` Vault + `awseal`/`awshare`, and `awdit` OCSF/CEF Audit & SIEM Log Streams) alongside clean OS basics, dynamic **A2UI v0.9 / MCP-to-UI** apps generated on demand, 1M-particle WebGL2 swarm canvas, interactive 3D Planet Earth globe, live Agent Swarm view, and built-in **OccupySaaS** dev onboarding.
 
-- **Edition Role:** UprizeOS = Enterprise Workstation OS · FAIRIES = Server OS (Control Plane + Compute/Cluster) · AitherOS = Developers · HomeOS = Families
+- **4-Tier OS Ladder:** Tier 1 **HomeOS** (Families · Calm Local) · Tier 2 **AitherOS** (Developers & AI Operators) · Tier 3 **UprizeOS** (Enterprise & SMB Workstation) · Tier 4 **FAIRIES** (Server OS Control Plane + HPC Supercomputer Cluster OS)
 - **License:** Apache-2.0 (100% clean-room open source, zero proprietary backend dependencies)
 - **Live Demo:** https://uprize.aitherium.com/
 - **OccupySaaS Workspace:** https://occupysaas.aitherium.com/

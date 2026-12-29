@@ -116,9 +116,9 @@ export function subscribeNativeOsState(cb: (state: NativeOsState) => void): () =
   }
 }
 
-export type ProgressionStageId = 'hearth' | 'aitheros' | 'uprizeos' | 'zen'
+export type ProgressionStageId = 'hearth' | 'aitheros' | 'uprizeos' | 'fairies' | 'zen'
 
-/** Switch desktop progression stage (Home ↔ Pro ↔ Spatial ↔ Zen) via loopback /api/stage or native bridge. */
+/** Switch desktop progression stage (HomeOS ↔ AitherOS ↔ UprizeOS ↔ FAIRIES ↔ Zen) via loopback /api/stage or native bridge. */
 export async function switchNativeStage(
   stage: ProgressionStageId,
 ): Promise<{ ok: boolean; via?: 'http' | 'native'; error?: string }> {

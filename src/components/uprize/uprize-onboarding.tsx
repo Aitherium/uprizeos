@@ -37,7 +37,7 @@ import {
 } from 'lucide-react'
 import { buildClientBootstrapScript, isStaticOnlyHost } from './static-client-fallback'
 
-export type OnboardingTab = 'tour' | 'download' | 'occupysaas' | 'urbot' | 'controls'
+export type OnboardingTab = 'demo' | 'tour' | 'download' | 'occupysaas' | 'urbot' | 'controls'
 type TargetOs = 'linux' | 'macos' | 'windows' | 'docker'
 type DevTrack = 'core' | 'zeroauthy' | 'salescompel' | 'agents'
 
@@ -61,6 +61,10 @@ export interface UprizeOnboardingModalProps {
   onTryOpenAgents: () => void
   onTryVoice: () => void
   onTryOpenRadial: () => void
+  onTryOpenWorkOs?: () => void
+  onTryOpenCrm?: () => void
+  onTryOpenBackends?: () => void
+  onTryToggleXr?: () => void
 }
 
 function detectClientOs(): TargetOs {
@@ -82,6 +86,10 @@ export function UprizeOnboardingModal({
   onTryOpenAgents,
   onTryVoice,
   onTryOpenRadial,
+  onTryOpenWorkOs,
+  onTryOpenCrm,
+  onTryOpenBackends,
+  onTryToggleXr,
 }: UprizeOnboardingModalProps) {
   const [tab, setTab] = useState<OnboardingTab>(initialTab)
   const [targetOs, setTargetOs] = useState<TargetOs>('linux')
@@ -373,6 +381,7 @@ export function UprizeOnboardingModal({
         {/* Navigation Tabs (Mobile Scrollable) */}
         <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-white/[0.07] bg-black/35 px-3 py-2 font-mono text-[11px] sm:px-5">
           {([
+            { id: 'demo' as OnboardingTab, label: 'Enterprise Demo', icon: Play },
             { id: 'tour' as OnboardingTab, label: 'Orientation', icon: Rocket },
             { id: 'download' as OnboardingTab, label: 'Download & Run', icon: Download },
             { id: 'occupysaas' as OnboardingTab, label: 'OccupySaaS Devs', icon: Users },
@@ -402,6 +411,61 @@ export function UprizeOnboardingModal({
 
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+          {/* TAB 0: 60s ENTERPRISE & SMB FLAGSHIP DEMO */}
+          {tab === 'demo' && (
+            <div className="space-y-3" data-uprize-enterprise-demo="true">
+              <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/8 px-4 py-3">
+                <div className="text-xs font-semibold text-white">
+                  Tier 3 · UprizeOS 60-Second Enterprise &amp; SMB Demo Flow
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-300">
+                  Enrolled in <strong>FAIRIES Server OS</strong> (Control Plane + HPC Cluster). Launch each flagship enterprise flow live in one click:
+                </div>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => { onClose(); onTryOpenWorkOs?.() }}
+                  className="flex flex-col items-start gap-1 rounded-2xl border border-emerald-400/30 bg-white/[0.03] p-3.5 text-left transition hover:border-emerald-400/60 hover:bg-emerald-500/10"
+                >
+                  <span className="font-mono text-[10px] text-emerald-300">01 · WORKOS PARITY + FAIRIES ENROLL</span>
+                  <span className="text-xs font-semibold text-white">Enterprise Identity, AuthKit &amp; Radar</span>
+                  <span className="text-[11px] text-slate-400">1-click workstation enroll into FAIRIES Server OS, MFA/Passkeys, SCIM/awiam, Vault &amp; SIEM audit.</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { onClose(); onTryOpenCrm?.() }}
+                  className="flex flex-col items-start gap-1 rounded-2xl border border-sky-400/30 bg-white/[0.03] p-3.5 text-left transition hover:border-sky-400/60 hover:bg-sky-500/10"
+                >
+                  <span className="font-mono text-[10px] text-sky-300">02 · REVENUE &amp; OPS</span>
+                  <span className="text-xs font-semibold text-white">SalesCompel Sovereign CRM</span>
+                  <span className="text-[11px] text-slate-400">Inspect live 5-stage pipeline, accounts, and deal telemetry without SaaS lock-in.</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { onClose(); onTryOpenBackends?.() }}
+                  className="flex flex-col items-start gap-1 rounded-2xl border border-amber-400/30 bg-white/[0.03] p-3.5 text-left transition hover:border-amber-400/60 hover:bg-amber-500/10"
+                >
+                  <span className="font-mono text-[10px] text-amber-300">03 · SOVEREIGN ROUTING</span>
+                  <span className="text-xs font-semibold text-white">Local ($0) / Hybrid / BYOK Backends</span>
+                  <span className="text-[11px] text-slate-400">Inspect live GPU VRAM, slot budgets, and tenant-policy cloud escalation guardrails.</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { onClose(); onTryToggleXr?.() }}
+                  className="flex flex-col items-start gap-1 rounded-2xl border border-violet-400/30 bg-white/[0.03] p-3.5 text-left transition hover:border-violet-400/60 hover:bg-violet-500/10"
+                >
+                  <span className="font-mono text-[10px] text-violet-300">04 · SPATIAL XR &amp; A2UI</span>
+                  <span className="text-xs font-semibold text-white">Spatial XR Command Deck</span>
+                  <span className="text-[11px] text-slate-400">Open XREAL OLED Glass mode, 70° FOV window arc, and live A2UI v0.9 app projection.</span>
+                </button>
+              </div>
+              <div className="rounded-xl border border-white/[0.08] bg-black/30 px-3.5 py-2.5 font-mono text-[10.5px] text-slate-400">
+                4-Tier OS Ladder: <span className="text-amber-300">✿ HomeOS</span> → <span className="text-sky-300">◈ AitherOS</span> → <span className="text-emerald-300 font-semibold">▲ UprizeOS (Active)</span> → <span className="text-amber-200">✦ FAIRIES Server &amp; HPC</span>
+              </div>
+            </div>
+          )}
+
           {/* TAB 1: INTERACTIVE ORIENTATION */}
           {tab === 'tour' && (
             <div className="space-y-3">

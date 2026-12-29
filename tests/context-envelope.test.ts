@@ -218,3 +218,55 @@ test('scrubStructuredValue redacts malformed short/spaced quoted secrets, trunca
 
   assert.equal(out.benignProse, 'password=ok secret:')
 })
+
+test('scrubSensitiveText redacts unclosed quoted secrets in linear time without over-redacting closed/benign fields', () => {
+  const unclosedCases: Array<[string, string]> = [
+    ['{"password":"my_unclosed_secret', 'my_unclosed_secret'],
+    ['{"password":"my unclosed secret', 'my unclosed secret'],
+    ['{"password":"abc', 'abc'],
+    ['{\\"password\\":\\"my_unclosed_secret', 'my_unclosed_secret'],
+    ['{\\"password\\":\\"my unclosed secret', 'my unclosed secret'],
+    ['{\\"password\\":\\"abc', 'abc'],
+    ["{'secret':'unclosed single secret", 'unclosed single secret'],
+    ["{\\'secret\\':\\'unclosed esc single", 'unclosed esc single'],
+  ]
+  for (const [input, secret] of unclosedCases) {
+    const res = scrubSensitiveText(input)
+    assert.equal(res.redacted, true, `Expected redaction for ${input}`)
+    assert.equal(res.text.includes(secret), false, `Secret leaked in ${res.text}`)
+    assert.ok(
+      res.text.includes('password=[REDACTED]') || res.text.includes('secret=[REDACTED]'),
+      `Missing redacted marker in ${res.text}`,
+    )
+  }
+
+  // Closed safe field before unclosed secret; unclosed safe field after closed secret; empty quotes; benign prose
+  const safeThenSecret = scrubSensitiveText('{"user":"ok","password":"abc')
+  assert.equal(safeThenSecret.text, '{"user":"ok","password=[REDACTED]')
+
+  const secretThenSafe = scrubSensitiveText('{"password":"s1","note":"hello')
+  assert.equal(secretThenSafe.text.includes('"s1"'), false)
+  assert.ok(secretThenSafe.text.includes('password=[REDACTED]'))
+  assert.ok(secretThenSafe.text.endsWith(',"note":"hello'))
+
+  const emptyThenSafe = scrubSensitiveText('{"password":"","note":"hello')
+  assert.ok(emptyThenSafe.text.includes('password=[REDACTED]'))
+  assert.ok(emptyThenSafe.text.endsWith(',"note":"hello'))
+
+  assert.equal(scrubSensitiveText('{"password":"').text, '{"password":"')
+  assert.equal(scrubSensitiveText('password=ok secret: ').text, 'password=ok secret:')
+
+  // Linear-time ReDoS check on 100_000-char pathological unclosed secret
+  const hugeInputs = [
+    'password="' + 'a'.repeat(100_000),
+    'password=\\"' + 'a'.repeat(100_000),
+    "secret='" + 'b'.repeat(100_000),
+  ]
+  for (const huge of hugeInputs) {
+    const t0 = performance.now()
+    const out = scrubSensitiveText(huge, 120_000)
+    const elapsedMs = performance.now() - t0
+    assert.equal(out.text, huge.startsWith('secret') ? 'secret=[REDACTED]' : 'password=[REDACTED]')
+    assert.ok(elapsedMs < 50, `Expected linear-time <50ms, got ${elapsedMs.toFixed(2)}ms`)
+  }
+})

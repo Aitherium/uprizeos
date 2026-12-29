@@ -125,12 +125,17 @@ const SECRET_PATTERNS: ReadonlyArray<{ kind: string; re: RegExp; replacement: st
   },
   {
     kind: 'kv_secret_quoted',
-    re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*(?:\\"(?:[^"\\\r\n]|\\[^"\r\n])+\\"|\\'(?:[^'\\\r\n]|\\[^'\r\n])+\\'|"(?:[^"\\\r\n]|\\.)+"|'(?:[^'\\\r\n]|\\.)+')/gi,
+    re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*(?:\\"(?:[^"\\\r\n]|\\[^"\r\n])*\\"|\\'(?:[^'\\\r\n]|\\[^'\r\n])*\\'|"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')/gi,
     replacement: '$1=[REDACTED]',
   },
   {
     kind: 'kv_secret',
     re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*((?:\\?['"])?)[^\s'"\n,}\]]{4,}\2/gi,
+    replacement: '$1=[REDACTED]',
+  },
+  {
+    kind: 'kv_secret_unclosed',
+    re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*(?:\\?['"])[^\r\n]+/gi,
     replacement: '$1=[REDACTED]',
   },
   {

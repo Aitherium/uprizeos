@@ -6,6 +6,7 @@ import importlib.util
 import json
 import sys
 import threading
+import time
 import types
 import unittest
 from pathlib import Path
@@ -257,6 +258,44 @@ class AgentPackTests(unittest.TestCase):
         self.assertNotIn("my secret pass", scrubbed_spaced)
         self.assertIn("password=[REDACTED]", scrubbed_spaced)
         self.assertEqual(pack.scrub_sensitive_text("password=ok secret: "), "password=ok secret:")
+
+    def test_unclosed_quoted_secrets_redacted_and_linear_time(self) -> None:
+        unclosed_cases = [
+            ('{"password":"my_unclosed_secret', "my_unclosed_secret"),
+            ('{"password":"my unclosed secret', "my unclosed secret"),
+            ('{"password":"abc', "abc"),
+            (r'{\"password\":\"my_unclosed_secret', "my_unclosed_secret"),
+            (r'{\"password\":\"my unclosed secret', "my unclosed secret"),
+            (r'{\"password\":\"abc', "abc"),
+            ("{'secret':'unclosed single secret", "unclosed single secret"),
+            (r"{\'secret\':\'unclosed esc single", "unclosed esc single"),
+        ]
+        for raw, secret in unclosed_cases:
+            out = pack.scrub_sensitive_text(raw)
+            self.assertNotIn(secret, out, f"Secret leaked in {out!r}")
+            self.assertTrue("password=[REDACTED]" in out or "secret=[REDACTED]" in out, f"Missing redaction in {out!r}")
+
+        self.assertEqual(pack.scrub_sensitive_text('{"user":"ok","password":"abc'), '{"user":"ok","password=[REDACTED]')
+        secret_then_safe = pack.scrub_sensitive_text('{"password":"s1","note":"hello')
+        self.assertNotIn('"s1"', secret_then_safe)
+        self.assertIn("password=[REDACTED]", secret_then_safe)
+        self.assertTrue(secret_then_safe.endswith(',"note":"hello'))
+        empty_then_safe = pack.scrub_sensitive_text('{"password":"","note":"hello')
+        self.assertIn("password=[REDACTED]", empty_then_safe)
+        self.assertTrue(empty_then_safe.endswith(',"note":"hello'))
+        self.assertEqual(pack.scrub_sensitive_text('{"password":"'), '{"password":"')
+        self.assertEqual(pack.scrub_sensitive_text("password=ok secret: "), "password=ok secret:")
+
+        for huge, expected in [
+            ('password="' + ("a" * 100_000), "password=[REDACTED]"),
+            (r'password=\"' + ("a" * 100_000), "password=[REDACTED]"),
+            ("secret='" + ("b" * 100_000), "secret=[REDACTED]"),
+        ]:
+            t0 = time.perf_counter()
+            out = pack.scrub_sensitive_text(huge, max_chars=120_000)
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            self.assertEqual(out, expected)
+            self.assertLess(elapsed_ms, 250.0, f"Expected linear-time <250ms, got {elapsed_ms:.2f}ms")
 
         # [60ms primary, None secondary] keeps 60ms primary without claiming '90s cooldown'
         pack.reset_router_state()

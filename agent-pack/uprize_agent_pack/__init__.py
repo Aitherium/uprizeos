@@ -39,8 +39,9 @@ _SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?<![A-Za-z0-9])AIza[0-9A-Za-z\-_]{20,64}\b"), "[REDACTED:API_KEY]"),
     (re.compile(r"(?<![A-Za-z0-9])sk-(?:proj-|live-|test-)?[A-Za-z0-9_\-]{16,128}\b"), "[REDACTED:SECRET_KEY]"),
     (re.compile(r"\b(?:Bearer\s+)?eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b"), "[REDACTED:JWT]"),
-    (re.compile(r"""\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*(?:\\"(?:[^"\\\r\n]|\\[^"\r\n])+\\"|\\'(?:[^'\\\r\n]|\\[^'\r\n])+\\'|"(?:[^"\\\r\n]|\\.)+"|'(?:[^'\\\r\n]|\\.)+')""", re.I), r"\1=[REDACTED]"),
+    (re.compile(r"""\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*(?:\\"(?:[^"\\\r\n]|\\[^"\r\n])*\\"|\\'(?:[^'\\\r\n]|\\[^'\r\n])*\\'|"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')""", re.I), r"\1=[REDACTED]"),
     (re.compile(r"\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['\"])?\s*[:=]\s*((?:\\?['\"])?)[^\s'\"\n,}\]]{4,}\2", re.I), r"\1=[REDACTED]"),
+    (re.compile(r"""\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*(?:\\?['"])[^\r\n]+""", re.I), r"\1=[REDACTED]"),
 ]
 
 _SENSITIVE_WINDOW_RE = re.compile(

@@ -375,37 +375,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const orbitCx = isPureBusinessUprize ? 48 : 48
   const orbitRx = isPureBusinessUprize ? 27.5 : 26.5
   const orbitRy = isPureBusinessUprize ? 34 : 31
-  const [appearance, setAppearance] = useState<ThemePaletteId>(() => {
-    if (typeof window === 'undefined') return 'aither'
-    const sp = new URLSearchParams(window.location.search)
-    const qTier = (sp.get('tier') || sp.get('mode') || '').trim().toLowerCase()
-    const qpTheme = (sp.get('theme') || sp.get('appearance') || '').trim().toLowerCase()
-    const qpSurface = (sp.get('surface') || '').trim().toLowerCase()
-    const qpAccent = (sp.get('accent') || '').trim().toLowerCase()
-    if (qpTheme.startsWith('light') || qpTheme === 'daylight' || qpSurface === 'papyrus' || qpSurface === 'white') {
-      return 'daylight'
-    }
-    if (qTier === 'hearth' || qTier === 'homeos') {
-      if (qpTheme) return normalizeThemePalette(qpTheme)
-      return 'hearth'
-    }
-    const stripHearthOnWorkTiers = (p: ThemePaletteId): ThemePaletteId =>
-      p === 'hearth' && (qTier === 'aitheros' || qTier === 'uprizeos' || qTier === 'fairies') ? 'aither' : p
-    if (qpAccent && (!qpTheme || qpTheme === 'dark' || qpTheme === 'dark-obsidian' || qpTheme === 'dark-grey')) {
-      return stripHearthOnWorkTiers(normalizeThemePalette(qpAccent))
-    }
-    if (qpTheme) return stripHearthOnWorkTiers(normalizeThemePalette(qpTheme))
-    if (qpAccent) return stripHearthOnWorkTiers(normalizeThemePalette(qpAccent))
-    try {
-      const saved = window.localStorage.getItem('uprizeos:appearance:v2')
-      if (saved) {
-        const norm = normalizeThemePalette(saved)
-        if (norm === 'hearth' && qTier !== 'hearth' && qTier !== 'homeos') return 'aither'
-        return norm
-      }
-    } catch { /* ignore */ }
-    return 'aither'
-  })
+  // Initialize to 'aither' matching SSR so React hydration never mismatches (#418);
+  // actual URL/localStorage appearance hydrates immediately in useEffect below (inline layout script prevents paint flash).
+  const [appearance, setAppearance] = useState<ThemePaletteId>('aither')
   const effectiveAccentHex =
     appearance === 'platinum'
       ? '#E4E8F0'
@@ -1988,30 +1960,57 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       const qTier = (qs.get('tier') || '').trim().toLowerCase()
       const qMode = (qs.get('mode') || '').trim().toLowerCase()
       const qScene = (qs.get('scene') || '').trim().toLowerCase()
+      const qpTheme = (qs.get('theme') || qs.get('appearance') || '').trim().toLowerCase()
+      const qpSurface = (qs.get('surface') || '').trim().toLowerCase()
+      const qpAccent = (qs.get('accent') || '').trim().toLowerCase()
+      const resolveInitialAppearance = (resolvedTier: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'): ThemePaletteId => {
+        if (qpTheme.startsWith('light') || qpTheme === 'daylight' || qpSurface === 'papyrus' || qpSurface === 'white') {
+          return 'daylight'
+        }
+        if (resolvedTier === 'hearth') {
+          return qpTheme ? normalizeThemePalette(qpTheme) : 'hearth'
+        }
+        const stripHearth = (p: ThemePaletteId): ThemePaletteId => (p === 'hearth' ? 'aither' : p)
+        if (qpAccent && (!qpTheme || qpTheme === 'dark' || qpTheme === 'dark-obsidian' || qpTheme === 'dark-grey')) {
+          return stripHearth(normalizeThemePalette(qpAccent))
+        }
+        if (qpTheme) return stripHearth(normalizeThemePalette(qpTheme))
+        if (qpAccent) return stripHearth(normalizeThemePalette(qpAccent))
+        try {
+          const saved = window.localStorage.getItem('uprizeos:appearance:v2')
+          if (saved) return stripHearth(normalizeThemePalette(saved))
+        } catch { /* ignore */ }
+        return 'aither'
+      }
+      let nextTier: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies' = 'uprizeos'
       if (qTier === 'hearth' || qTier === 'homeos' || qMode === 'hearth' || qMode === 'homeos') {
+        nextTier = 'hearth'
         setActiveOsTier('hearth')
         setShellMode('workspace')
-        if (!qs.get('theme') && !qs.get('appearance') && !qs.get('accent') && !qs.get('surface')) {
-          document.documentElement.dataset.appearance = 'hearth'
-          setAppearance('hearth')
-        }
       } else if (qTier === 'aitheros' || qMode === 'aitheros') {
+        nextTier = 'aitheros'
         setActiveOsTier('aitheros')
         setShellMode('workspace')
       } else if (qTier === 'fairies' || qMode === 'fairies') {
+        nextTier = 'fairies'
         setActiveOsTier('fairies')
         setShellMode('workspace')
       } else if (qTier === 'uprizeos') {
+        nextTier = 'uprizeos'
         setActiveOsTier('uprizeos')
         setShellMode(qMode === 'zen' ? 'zen' : 'hydra')
       } else {
         const savedTier = (window.localStorage.getItem(ACTIVE_TIER_STORAGE_KEY) || '').trim().toLowerCase()
         if (savedTier === 'hearth' || savedTier === 'aitheros' || savedTier === 'uprizeos' || savedTier === 'fairies') {
+          nextTier = savedTier
           setActiveOsTier(savedTier)
           if (savedTier === 'uprizeos') setShellMode('hydra')
           else setShellMode('workspace')
         }
       }
+      const nextApp = resolveInitialAppearance(nextTier)
+      document.documentElement.dataset.appearance = nextApp
+      setAppearance(nextApp)
       if (qMode === 'hydra' || qMode === 'hydra-desk' || qMode === 'workos') {
         setActiveOsTier('uprizeos')
         setShellMode('hydra')
@@ -4810,7 +4809,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           </div>
         )}
 
-        {/* 1B3. Overlay Hydra Apps Drawer (default CLOSED — zero permanent 244px sidebar wall!) */}
+        {/* 1B3. Overlay Hydra Apps Trigger (drawer itself mounts top-level at z-[55] so it never clips behind Waybar or stage pill) */}
         {showHydraRail && !hydraRailOpen && (
           <button
             type="button"
@@ -4825,112 +4824,6 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               10
             </span>
           </button>
-        )}
-        {hydraRailOpen && (
-          <>
-            <button
-              type="button"
-              aria-label="Close App Catalog drawer"
-              onClick={() => setHydraRailOpen(false)}
-              className="pointer-events-auto fixed inset-0 z-[38] bg-black/40 backdrop-blur-[1px]"
-            />
-            <div className="pointer-events-auto fixed bottom-0 left-0 top-0 z-[40] flex shadow-[18px_0_48px_rgba(0,0,0,0.65)]">
-              <HydraDeskRail
-                org={hydraOrg}
-                themeLabel={(CURATED_THEME_PALETTES.find((p) => p.id === appearance) ?? CURATED_THEME_PALETTES[0]).label}
-                t1PendingCount={hydraBriefCounts.t1}
-                t2PendingCount={hydraBriefCounts.t2}
-                activeWindowId={activeWinRef?.id || null}
-                onOpenBasicWindow={(id) => {
-                  setHydraRailOpen(false)
-                  openBasicWindow(id)
-                }}
-                onOpenA2aStudio={(tab) => {
-                  setHydraRailOpen(false)
-                  setA2aLaunchCmd({ nonce: Date.now(), tab, org: hydraOrg })
-                  openBasicWindow('a2a_studio')
-                }}
-                onOpenOccupyHead={(tab) => {
-                  setHydraRailOpen(false)
-                  setOccupySaasLaunchCmd({ nonce: Date.now(), tab, org: hydraOrg })
-                  openBasicWindow('occupysaas')
-                }}
-                onOpenBrain={() => {
-                  setHydraRailOpen(false)
-                  setBrainTab('memory')
-                  toggleBrain(true)
-                }}
-                onSummonAgentUi={(agentId, prompt) => {
-                  setHydraRailOpen(false)
-                  void summonAgentUiDirectly(agentId, prompt)
-                }}
-                projects={[
-                  ...deployedProjects,
-                  ...aiWindows.map((w) => ({
-                    id: w.id,
-                    slug: w.surfaceId,
-                    title: w.title,
-                    summary: w.subtitle || w.prompt,
-                    htmlSource: w.htmlSource,
-                    a2uiSource: w.a2uiSource,
-                    status: 'project' as const,
-                  })),
-                ]}
-                onLaunchProject={(proj) => {
-                  setHydraRailOpen(false)
-                  const existing = aiWindows.find((w) => w.id === proj.id)
-                  if (existing) {
-                    focusWindowById(existing.id, 'ai')
-                  } else if (proj.url) {
-                    openBasicWindow('browser', proj.url)
-                  } else {
-                    void spawnOrUpdateDynamicUi(proj.title, { verb: 'create' })
-                  }
-                }}
-                onPromoteProject={(projId) => {
-                  setDeployedProjects((prev) =>
-                    prev.map((pr) => (pr.id === projId ? { ...pr, status: 'completed' } : pr)),
-                  )
-                  const aiMatch = aiWindows.find((w) => w.id === projId)
-                  if (aiMatch) {
-                    setDeployedProjects((prev) => [
-                      {
-                        id: aiMatch.id,
-                        slug: aiMatch.surfaceId,
-                        title: aiMatch.title,
-                        summary: aiMatch.subtitle || aiMatch.prompt,
-                        htmlSource: aiMatch.htmlSource,
-                        a2uiSource: aiMatch.a2uiSource,
-                        status: 'completed',
-                      },
-                      ...prev.filter((x) => x.id !== aiMatch.id),
-                    ])
-                  }
-                  pushDispatch('CATALOG', 'Deployed project to Completed Apps')
-                }}
-                onInstallSolution={(solId) => {
-                  setHydraRailOpen(false)
-                  if (solId === 'occupysaas_suite') {
-                    setActiveOsTier('uprizeos')
-                    setShellMode('hydra')
-                    setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'suite', org: hydraOrg })
-                    openBasicWindow('occupysaas')
-                  } else if (solId === 'sovereign_dev') {
-                    setActiveOsTier('aitheros')
-                    setShellMode('workspace')
-                    setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a', org: hydraOrg })
-                    openBasicWindow('a2a_studio')
-                  } else {
-                    void handleSwitchStage('hearth')
-                  }
-                }}
-                onSwitchToSpatial={() => {
-                  setHydraRailOpen(false)
-                  void handleSwitchStage('fairies')
-                }}
-              />
-            </div>
-          </>
         )}
 
         {/* 1C. Desktop Interactive Surface */}
@@ -5154,7 +5047,28 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 </form>
               </div>
 
-              {/* Mobile Quick Orientation / Download / OccupySaaS Action Strip */}
+              {isSpatialParticleMode && (
+                <div className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-amber-400/30 bg-[#06090F]/82 px-3 py-2 backdrop-blur-xl">
+                  <div className="min-w-0">
+                    <div className="truncate font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-amber-300">
+                      ✦ FAIRIES · The Spatial OS
+                    </div>
+                    <div className="truncate text-[10.5px] text-slate-400">
+                      1M WebGL2 Particles · Planet Earth · AI Supercomputer
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFairiesClusterView(true)}
+                    className="shrink-0 rounded-full border border-amber-400/40 bg-amber-500/18 px-2.5 py-1 font-mono text-[10px] font-semibold text-amber-200 hover:bg-amber-500/28"
+                  >
+                    ⚡ GPU Cluster
+                  </button>
+                </div>
+              )}
+
+              {/* Mobile Quick Orientation / Download / OccupySaaS Action Strip (standalone mobile only — hidden when embedded in openaw.org!) */}
+              {!isEmbedded && (
               <div className="grid shrink-0 grid-cols-3 gap-1.5 font-mono text-[10px]">
                 <button
                   type="button"
@@ -5181,6 +5095,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   <span>OccupySaaS</span>
                 </button>
               </div>
+              )}
 
               {/* Mobile 2-Column Interactive Activity & Dynamic App Cards (shows all 10 Hydra apps on UprizeOS) */}
               <div className="grid grid-cols-2 gap-2">
@@ -6523,6 +6438,114 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           onFlipVertical={flipBarVertical}
         />
       </div>
+      )}
+
+      {/* Top-Level Overlay Hydra Apps Drawer (mounted outside Layer 1 z-[4] stacking context so it cleanly floats above Waybar & stage pill) */}
+      {hydraRailOpen && (
+        <>
+          <button
+            type="button"
+            aria-label="Close App Catalog drawer"
+            onClick={() => setHydraRailOpen(false)}
+            className="pointer-events-auto fixed inset-0 z-[54] bg-black/45 backdrop-blur-[1px]"
+          />
+          <div className="pointer-events-auto fixed bottom-0 left-0 top-0 z-[55] flex shadow-[18px_0_48px_rgba(0,0,0,0.65)]">
+            <HydraDeskRail
+              org={hydraOrg}
+              themeLabel={(CURATED_THEME_PALETTES.find((p) => p.id === appearance) ?? CURATED_THEME_PALETTES[0]).label}
+              t1PendingCount={hydraBriefCounts.t1}
+              t2PendingCount={hydraBriefCounts.t2}
+              activeWindowId={activeWinRef?.id || null}
+              onOpenBasicWindow={(id) => {
+                setHydraRailOpen(false)
+                openBasicWindow(id)
+              }}
+              onOpenA2aStudio={(tab) => {
+                setHydraRailOpen(false)
+                setA2aLaunchCmd({ nonce: Date.now(), tab, org: hydraOrg })
+                openBasicWindow('a2a_studio')
+              }}
+              onOpenOccupyHead={(tab) => {
+                setHydraRailOpen(false)
+                setOccupySaasLaunchCmd({ nonce: Date.now(), tab, org: hydraOrg })
+                openBasicWindow('occupysaas')
+              }}
+              onOpenBrain={() => {
+                setHydraRailOpen(false)
+                setBrainTab('memory')
+                toggleBrain(true)
+              }}
+              onSummonAgentUi={(agentId, prompt) => {
+                setHydraRailOpen(false)
+                void summonAgentUiDirectly(agentId, prompt)
+              }}
+              projects={[
+                ...deployedProjects,
+                ...aiWindows.map((w) => ({
+                  id: w.id,
+                  slug: w.surfaceId,
+                  title: w.title,
+                  summary: w.subtitle || w.prompt,
+                  htmlSource: w.htmlSource,
+                  a2uiSource: w.a2uiSource,
+                  status: 'project' as const,
+                })),
+              ]}
+              onLaunchProject={(proj) => {
+                setHydraRailOpen(false)
+                const existing = aiWindows.find((w) => w.id === proj.id)
+                if (existing) {
+                  focusWindowById(existing.id, 'ai')
+                } else if (proj.url) {
+                  openBasicWindow('browser', proj.url)
+                } else {
+                  void spawnOrUpdateDynamicUi(proj.title, { verb: 'create' })
+                }
+              }}
+              onPromoteProject={(projId) => {
+                setDeployedProjects((prev) =>
+                  prev.map((pr) => (pr.id === projId ? { ...pr, status: 'completed' } : pr)),
+                )
+                const aiMatch = aiWindows.find((w) => w.id === projId)
+                if (aiMatch) {
+                  setDeployedProjects((prev) => [
+                    {
+                      id: aiMatch.id,
+                      slug: aiMatch.surfaceId,
+                      title: aiMatch.title,
+                      summary: aiMatch.subtitle || aiMatch.prompt,
+                      htmlSource: aiMatch.htmlSource,
+                      a2uiSource: aiMatch.a2uiSource,
+                      status: 'completed',
+                    },
+                    ...prev.filter((x) => x.id !== aiMatch.id),
+                  ])
+                }
+                pushDispatch('CATALOG', 'Deployed project to Completed Apps')
+              }}
+              onInstallSolution={(solId) => {
+                setHydraRailOpen(false)
+                if (solId === 'occupysaas_suite') {
+                  setActiveOsTier('uprizeos')
+                  setShellMode('hydra')
+                  setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'suite', org: hydraOrg })
+                  openBasicWindow('occupysaas')
+                } else if (solId === 'sovereign_dev') {
+                  setActiveOsTier('aitheros')
+                  setShellMode('workspace')
+                  setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a', org: hydraOrg })
+                  openBasicWindow('a2a_studio')
+                } else {
+                  void handleSwitchStage('hearth')
+                }
+              }}
+              onSwitchToSpatial={() => {
+                setHydraRailOpen(false)
+                void handleSwitchStage('fairies')
+              }}
+            />
+          </div>
+        </>
       )}
     </div>
   )

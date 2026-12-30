@@ -153,6 +153,10 @@
     if (emb === "1" || emb === "true") return true;
     try { return window.self !== window.top; } catch (_) { return true; }
   })();
+  const INITIAL_HIDE_PROMPT = (() => {
+    const hp = String(URL_PARAMS.get("hidePrompt") || URL_PARAMS.get("hide_prompt") || "").trim().toLowerCase();
+    return hp === "1" || hp === "true";
+  })();
   const IS_LOCALHOST = /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/i.test(window.location.hostname || "");
   const OPENAW_WEB_ORIGIN = "https://www.openaw.org";
   const _pendingParentAi = new Map();
@@ -6765,6 +6769,9 @@
 
   function applyWindowBounds(winEl, winId) {
     if (!winEl || !dom.inOsWmWindows) return;
+    if (inOsWmState.maximized[winId] === undefined) {
+      inOsWmState.maximized[winId] = true;
+    }
     const isMax = Boolean(inOsWmState.maximized[winId]);
     winEl.classList.toggle("is-maximized", isMax);
     const maxBtn = winEl.querySelector("[data-win-max]");
@@ -6774,8 +6781,8 @@
     }
     if (isMax) return;
     const stageRect = dom.inOsWmWindows.getBoundingClientRect();
-    const stageW = Math.max(320, Math.round(stageRect.width || window.innerWidth - 32));
-    const stageH = Math.max(240, Math.round(stageRect.height || window.innerHeight - 180));
+    const stageW = Math.max(320, Math.round(stageRect.width || window.innerWidth - 16));
+    const stageH = Math.max(240, Math.round(stageRect.height || window.innerHeight - 96));
     let b = inOsWmState.bounds[winId];
     if (!b) {
       if (stageW <= 820) {
@@ -6788,14 +6795,14 @@
         return;
       }
       const tierIdx = Math.max(0, inOsWmState.openOrder.filter((id) => isWinInCurrentShell(id)).indexOf(winId));
-      const w = Math.min(960, Math.max(540, Math.round(stageW * 0.82)));
-      const h = Math.min(640, Math.max(380, Math.round(stageH * 0.88)));
-      const baseLeft = Math.max(0, Math.round((stageW - w) * 0.5));
-      const baseTop = Math.max(0, Math.round((stageH - h) * 0.35));
-      const off = (tierIdx % 5) * 26;
+      const w = Math.min(stageW - 12, Math.max(540, Math.round(stageW * 0.9)));
+      const h = Math.min(stageH - 12, Math.max(380, Math.round(stageH * 0.9)));
+      const baseLeft = Math.max(6, Math.round((stageW - w) * 0.5));
+      const baseTop = 6;
+      const off = (tierIdx % 5) * 18;
       b = {
-        left: Math.min(Math.max(0, stageW - w), baseLeft + off),
-        top: Math.min(Math.max(0, stageH - h), baseTop + off),
+        left: Math.min(Math.max(6, stageW - w - 6), baseLeft + off),
+        top: Math.min(Math.max(6, stageH - h - 6), baseTop + off),
         width: w,
         height: h,
       };
@@ -6826,13 +6833,13 @@
     inOsWmState.maximized[winId] = !inOsWmState.maximized[winId];
     if (!inOsWmState.maximized[winId] && !inOsWmState.bounds[winId] && dom.inOsWmWindows) {
       const r = dom.inOsWmWindows.getBoundingClientRect();
-      const stageW = Math.max(360, Math.round(r.width || window.innerWidth - 32));
-      const stageH = Math.max(260, Math.round(r.height || window.innerHeight - 180));
-      const w = Math.min(860, Math.max(340, Math.round(stageW * 0.88)));
-      const h = Math.min(580, Math.max(280, Math.round(stageH * 0.84)));
+      const stageW = Math.max(360, Math.round(r.width || window.innerWidth - 16));
+      const stageH = Math.max(260, Math.round(r.height || window.innerHeight - 96));
+      const w = Math.min(stageW - 12, Math.max(360, Math.round(stageW * 0.9)));
+      const h = Math.min(stageH - 12, Math.max(280, Math.round(stageH * 0.88)));
       inOsWmState.bounds[winId] = {
-        left: Math.max(0, Math.round((stageW - w) * 0.5)),
-        top: Math.max(0, Math.round((stageH - h) * 0.5)),
+        left: Math.max(6, Math.round((stageW - w) * 0.5)),
+        top: 6,
         width: w,
         height: h,
       };
@@ -6935,7 +6942,8 @@
     if (!dom.inOsWm) return;
     try {
       const vh = window.innerHeight || 900;
-      let topPx = IS_EMBEDDED ? 8 : 42;
+      const hidePrompt = Boolean(dom.body && dom.body.classList.contains("hide-prompt"));
+      let topPx = IS_EMBEDDED ? 6 : 42;
       if (dom.macosMenubar && !IS_EMBEDDED) {
         const mr = dom.macosMenubar.getBoundingClientRect();
         if (mr.height > 0 && mr.bottom > 0 && mr.bottom < 120) {
@@ -6950,10 +6958,12 @@
       dom.inOsWm.style.setProperty("--wm-top", `${topPx}px`);
 
       let minBottomTop = vh;
-      const footer = document.querySelector(".hearth-footer");
-      if (footer) {
-        const fr = footer.getBoundingClientRect();
-        if (fr.height > 0 && fr.top > 120 && fr.top < minBottomTop) minBottomTop = fr.top;
+      if (!hidePrompt) {
+        const footer = document.querySelector(".hearth-footer");
+        if (footer) {
+          const fr = footer.getBoundingClientRect();
+          if (fr.height > 0 && fr.top > 120 && fr.top < minBottomTop) minBottomTop = fr.top;
+        }
       }
       if (dom.homeosGlassDock && activeWmShell() === "hearth") {
         const hr = dom.homeosGlassDock.getBoundingClientRect();
@@ -6968,8 +6978,10 @@
         if (dr.height > 0 && dr.top > 120 && dr.top < minBottomTop) minBottomTop = dr.top;
       }
       if (minBottomTop < vh) {
-        const bottomPx = Math.min(Math.round(vh * 0.45), Math.max(76, Math.ceil(vh - minBottomTop) + 10));
+        const bottomPx = Math.min(Math.round(vh * 0.4), Math.max(10, Math.ceil(vh - minBottomTop) + 8));
         dom.inOsWm.style.setProperty("--wm-bottom", `${bottomPx}px`);
+      } else if (hidePrompt) {
+        dom.inOsWm.style.setProperty("--wm-bottom", "10px");
       }
     } catch (_) {}
   }
@@ -10326,6 +10338,12 @@
       if (cb) cb(d);
     } else if (d.type === "openaw:tier" && d.tier) {
       show(d.tier, d.theme ? { color_scheme: d.theme } : {});
+    } else if (d.type === "openaw:embed_config") {
+      if (dom.body && typeof d.hidePrompt === "boolean") {
+        dom.body.classList.toggle("hide-prompt", d.hidePrompt);
+        syncInOsWmBounds();
+        if (dom.inOsWm && !dom.inOsWm.hidden) syncInOsWmVisibility();
+      }
     }
   });
 
@@ -11578,6 +11596,7 @@
   // Boot
   if (IS_EMBEDDED && dom.body) {
     dom.body.classList.add("is-embedded");
+    if (INITIAL_HIDE_PROMPT) dom.body.classList.add("hide-prompt");
   }
   if (INITIAL_SHELL) {
     show(INITIAL_SHELL);

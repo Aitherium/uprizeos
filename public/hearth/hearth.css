@@ -5450,9 +5450,19 @@ body.is-embedded[data-in-os-win="1"] .hearth-header {
   transition: opacity 0.16s ease;
 }
 body.is-embedded .in-os-wm {
-  inset: var(--wm-top, 8px) 10px var(--wm-bottom, 212px) 10px;
+  inset: var(--wm-top, 6px) 6px var(--wm-bottom, 76px) 6px;
   width: auto;
   max-height: none;
+}
+body.is-embedded.hide-prompt .in-os-wm {
+  inset: var(--wm-top, 6px) 6px var(--wm-bottom, 10px) 6px;
+}
+body.is-embedded.hide-prompt .hearth-footer,
+body.is-embedded.hide-prompt .composer-stack {
+  display: none !important;
+}
+body.is-embedded .in-os-topbar {
+  display: none !important;
 }
 body.is-embedded .in-os-win {
   max-height: 100%;

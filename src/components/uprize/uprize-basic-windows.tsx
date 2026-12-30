@@ -3445,7 +3445,7 @@ export function BasicWindowFrame({
   }
 
   const boxStyle: React.CSSProperties = win.maximized
-    ? { left: 8, top: 8, right: 8, bottom: 8, zIndex: win.z }
+    ? { left: 6, top: 6, right: 6, bottom: 6, zIndex: win.z }
     : {
         left: `min(${Math.max(8, win.x)}px, max(8px, calc(100% - min(${win.w}px, calc(100% - 16px)) - 8px)))`,
         top: `min(${Math.max(8, win.y)}px, max(8px, calc(100% - min(${win.h}px, calc(100% - 16px)) - 8px)))`,

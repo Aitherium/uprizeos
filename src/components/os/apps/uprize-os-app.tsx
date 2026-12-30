@@ -39,6 +39,12 @@ import type { OSAppProps } from '../app-registry'
 import { useRolodex, type RolodexDeck, type RolodexItem } from '../rolodex-store'
 import { HomeOsOpenAwSurface } from '../../uprize/homeos-openaw-surface'
 import { HearthWebEmbed } from '../../uprize/hearth-web-embed'
+import {
+  clampExistingWindowRect,
+  computeBoundedWindowRect,
+  computeWorkspaceChromeInsets,
+  shouldDefaultWindowMaximized,
+} from '../../../lib/window-geometry'
 import { fetchOpenawWfpApps, setOpenawContext, type DeployedProjectEntry } from '../../uprize/openaw-cloud-bridge'
 import {
   ACTIVITY_DECK_LABELS,
@@ -325,43 +331,6 @@ const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
   a2a_studio: { w: 940, h: 580 },
   platform_command: { w: 1020, h: 640 },
   connect_workspace: { w: 920, h: 600 },
-}
-
-function computeBoundedWindowRect(prefW: number, prefH: number, index: number, embedded: boolean) {
-  if (typeof window === 'undefined') {
-    return { x: 14, y: 14, w: Math.min(prefW, 900), h: Math.min(prefH, 540) }
-  }
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  const topReserve = embedded ? 44 : 78
-  const bottomReserve = embedded ? 12 : 76
-  const availW = Math.max(300, vw - 24)
-  const availH = Math.max(220, vh - topReserve - bottomReserve)
-  const w = Math.min(prefW, embedded ? Math.min(860, availW) : availW)
-  const h = Math.min(prefH, embedded ? Math.min(540, availH) : availH)
-  const step = (index % 4) * 20
-  const maxX = Math.max(8, vw - w - 12)
-  const maxY = Math.max(8, availH - h + 8)
-  const baseX = vw < 860 ? 10 : Math.min(48, Math.floor((vw - w) * 0.25))
-  const x = Math.round(Math.max(8, Math.min(baseX + step, maxX)))
-  const y = Math.round(Math.max(8, Math.min(12 + step, maxY)))
-  return { x, y, w: Math.round(w), h: Math.round(h) }
-}
-
-function clampExistingWindowRect<T extends { x: number; y: number; w: number; h: number }>(win: T, embedded: boolean): T {
-  if (typeof window === 'undefined') return win
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  const topReserve = embedded ? 44 : 78
-  const bottomReserve = embedded ? 12 : 76
-  const availW = Math.max(300, vw - 24)
-  const availH = Math.max(220, vh - topReserve - bottomReserve)
-  const w = Math.round(Math.min(win.w, availW))
-  const h = Math.round(Math.min(win.h, availH))
-  const x = Math.round(Math.max(8, Math.min(win.x, Math.max(8, vw - w - 12))))
-  const y = Math.round(Math.max(8, Math.min(win.y, Math.max(8, availH - h + 8))))
-  if (x === win.x && y === win.y && w === win.w && h === win.h) return win
-  return { ...win, x, y, w, h }
 }
 
 const NATIVE_BASIC_APPS: ReadonlySet<BasicWindowId> = new Set([
@@ -1023,11 +992,33 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const lastLocalTierSwitchRef = useRef<number>(0)
   const lastLocalAppearanceSwitchRef = useRef<number>(0)
   const [isEmbedded, setIsEmbedded] = useState(false)
+  const [embedHidePrompt, setEmbedHidePrompt] = useState(false)
   useEffect(() => {
     if (typeof window === 'undefined') return
     const sp = new URLSearchParams(window.location.search)
     setIsEmbedded(sp.get('embed') === '1' || sp.get('embed') === 'true' || window.self !== window.top)
+    if (sp.get('hidePrompt') === '1' || sp.get('hidePrompt') === 'true') {
+      setEmbedHidePrompt(true)
+    }
   }, [])
+  const workspaceChrome = useMemo(
+    () =>
+      computeWorkspaceChromeInsets({
+        isEmbedded,
+        activeOsTier,
+        shellMode,
+        adaptiveBarEnabled: adaptiveBarState.enabled,
+        openWindowCount: waybarWindows.length,
+      }),
+    [isEmbedded, activeOsTier, shellMode, adaptiveBarState.enabled, waybarWindows.length],
+  )
+  const windowRectOpts = useMemo(
+    () => ({
+      showWindowStrip: workspaceChrome.showWindowStrip,
+      showAdaptiveBar: workspaceChrome.showAdaptiveBar,
+    }),
+    [workspaceChrome.showWindowStrip, workspaceChrome.showAdaptiveBar],
+  )
   const [nativeHidden, setNativeHidden] = useState(false)
   const [themePickerOpen, setThemePickerOpen] = useState(false)
 
@@ -1228,6 +1219,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             if (apps.length > 0) setDeployedProjects(apps)
           })
         }
+      } else if (d.type === 'openaw:embed_config') {
+        const hp = (d as unknown as { hidePrompt?: unknown }).hidePrompt
+        if (typeof hp === 'boolean') setEmbedHidePrompt(hp)
       } else if (d.type === 'openaw:dynamic_ui') {
         const payload = d as unknown as {
           title?: string
@@ -1242,33 +1236,37 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (payload.htmlSource || payload.a2uiSource) {
           const winId = `aiw_msg_${Date.now().toString(36)}`
           const z = ++nextZRef.current
-          setAiWindows((prev) => [
-            ...prev,
-            {
-              id: winId,
-              ownerTier: activeOsTier,
-              surfaceId: `oaw_${Date.now().toString(36)}`,
-              title: String(payload.title || promptText.slice(0, 34)),
-              subtitle: String(payload.subtitle || 'Agent-Generated Dynamic UI'),
-              prompt: promptText,
-              verb: payload.verb || 'create',
-              accent: ACCENT_HEX,
-              engine: payload.htmlSource ? 'local-html' : 'a2ui-compiler',
-              htmlSource: payload.htmlSource,
-              a2uiSource: payload.a2uiSource,
-              actions: [],
-              history: [],
-              loading: false,
-              minimized: false,
-              maximized: false,
-              x: 40,
-              y: 36,
-              w: 640,
-              h: 480,
-              z,
-              agentId: payload.agentId,
-            },
-          ])
+          const embNow = typeof window !== 'undefined' && window.self !== window.top
+          setAiWindows((prev) => {
+            const rect = computeBoundedWindowRect(960, 640, prev.length, embNow)
+            return [
+              ...prev,
+              {
+                id: winId,
+                ownerTier: activeOsTier,
+                surfaceId: `oaw_${Date.now().toString(36)}`,
+                title: String(payload.title || promptText.slice(0, 34)),
+                subtitle: String(payload.subtitle || 'Agent-Generated Dynamic UI'),
+                prompt: promptText,
+                verb: payload.verb || 'create',
+                accent: ACCENT_HEX,
+                engine: payload.htmlSource ? 'local-html' : 'a2ui-compiler',
+                htmlSource: payload.htmlSource,
+                a2uiSource: payload.a2uiSource,
+                actions: [],
+                history: [],
+                loading: false,
+                minimized: false,
+                maximized: shouldDefaultWindowMaximized(embNow),
+                x: rect.x,
+                y: rect.y,
+                w: rect.w,
+                h: rect.h,
+                z,
+                agentId: payload.agentId,
+              },
+            ]
+          })
           setActiveWinRef({ kind: 'ai', id: winId })
         } else {
           void spawnOrUpdateDynamicUi(promptText, { verb: payload.verb || 'create' })
@@ -1299,32 +1297,36 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (entry.htmlSource || entry.a2uiSource) {
           const winId = `aiw_dep_${Date.now().toString(36)}`
           const z = ++nextZRef.current
-          setAiWindows((prev) => [
-            ...prev,
-            {
-              id: winId,
-              ownerTier: activeOsTier,
-              surfaceId: `dep_${entry.slug}`,
-              title: entry.title,
-              subtitle: entry.summary,
-              prompt: entry.title,
-              verb: 'create',
-              accent: ACCENT_HEX,
-              engine: entry.htmlSource ? 'local-html' : 'a2ui-compiler',
-              htmlSource: entry.htmlSource,
-              a2uiSource: entry.a2uiSource,
-              actions: [],
-              history: [],
-              loading: false,
-              minimized: false,
-              maximized: false,
-              x: 44,
-              y: 40,
-              w: 660,
-              h: 500,
-              z,
-            },
-          ])
+          const embNow = typeof window !== 'undefined' && window.self !== window.top
+          setAiWindows((prev) => {
+            const rect = computeBoundedWindowRect(960, 640, prev.length, embNow)
+            return [
+              ...prev,
+              {
+                id: winId,
+                ownerTier: activeOsTier,
+                surfaceId: `dep_${entry.slug}`,
+                title: entry.title,
+                subtitle: entry.summary,
+                prompt: entry.title,
+                verb: 'create',
+                accent: ACCENT_HEX,
+                engine: entry.htmlSource ? 'local-html' : 'a2ui-compiler',
+                htmlSource: entry.htmlSource,
+                a2uiSource: entry.a2uiSource,
+                actions: [],
+                history: [],
+                loading: false,
+                minimized: false,
+                maximized: shouldDefaultWindowMaximized(embNow),
+                x: rect.x,
+                y: rect.y,
+                w: rect.w,
+                h: rect.h,
+                z,
+              },
+            ]
+          })
           setActiveWinRef({ kind: 'ai', id: winId })
         } else if (entry.url) {
           openBasicWindow('browser', entry.url)
@@ -1492,7 +1494,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           return prev.map((w) =>
             w.id === targetId && (w.ownerTier ?? 'uprizeos') === resolvedOwnerTier
               ? {
-                  ...clampExistingWindowRect(w, isEmbedded),
+                  ...clampExistingWindowRect(w, isEmbedded, windowRectOpts),
                   ownerTier: resolvedOwnerTier,
                   minimized: false,
                   z,
@@ -1503,7 +1505,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }
         const sz = BASIC_SIZES[targetId]
         const tierCount = prev.filter((w) => (w.ownerTier ?? 'uprizeos') === resolvedOwnerTier).length
-        const rect = computeBoundedWindowRect(sz.w, sz.h, tierCount, isEmbedded)
+        const rect = computeBoundedWindowRect(sz.w, sz.h, tierCount, isEmbedded, windowRectOpts)
         return [
           ...prev,
           {
@@ -1512,7 +1514,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             title: BASIC_TITLES[targetId],
             ...(url ? { initialUrl: url } : {}),
             minimized: false,
-            maximized: false,
+            maximized: shouldDefaultWindowMaximized(isEmbedded),
             x: rect.x,
             y: rect.y,
             w: rect.w,
@@ -1529,7 +1531,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       })
       firePulse()
     },
-    [activeOsTier, dispatchContextEvent, firePulse, isEmbedded, pushDispatch, trackAdaptiveUsage],
+    [activeOsTier, dispatchContextEvent, firePulse, isEmbedded, pushDispatch, trackAdaptiveUsage, windowRectOpts],
   )
 
   const openFairiesPlatformCommand = useCallback(
@@ -1580,11 +1582,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (existing) {
           return prev.map((w) =>
             w.key === winKey && (w.ownerTier ?? 'uprizeos') === activeOsTier
-              ? { ...clampExistingWindowRect(w, isEmbedded), ownerTier: activeOsTier, minimized: false, z }
+              ? { ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), ownerTier: activeOsTier, minimized: false, z }
               : w,
           )
         }
-        const rect = computeBoundedWindowRect(760, 520, prev.length + basicWindows.length, isEmbedded)
+        const rect = computeBoundedWindowRect(940, 620, prev.length + basicWindows.length, isEmbedded, windowRectOpts)
         return [
           ...prev,
           {
@@ -1593,7 +1595,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             hydraTab: tabKey,
             title: defaultTitle,
             minimized: false,
-            maximized: false,
+            maximized: shouldDefaultWindowMaximized(isEmbedded),
             x: rect.x,
             y: rect.y,
             w: rect.w,
@@ -1606,7 +1608,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       setBarLane('window')
       firePulse()
     },
-    [activeOsTier, basicWindows.length, firePulse, isEmbedded, openBasicWindow, trackAdaptiveUsage],
+    [activeOsTier, basicWindows.length, firePulse, isEmbedded, openBasicWindow, trackAdaptiveUsage, windowRectOpts],
   )
 
   // Customize ANY Basic OS Window live via prompt -> renders evolved interactive HTML5 right inside the window with Undo + Native toggle
@@ -1741,7 +1743,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
       const z = ++nextZRef.current
       if (!isUpdate) {
-        const rect = computeBoundedWindowRect(680, 520, aiWindows.length, isEmbedded)
+        const rect = computeBoundedWindowRect(960, 640, aiWindows.length, isEmbedded, windowRectOpts)
         const placeholder: DynamicAiWindow = {
           id: winId,
           ownerTier: activeOsTier,
@@ -1756,7 +1758,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           history: [],
           loading: true,
           minimized: false,
-          maximized: false,
+          maximized: shouldDefaultWindowMaximized(isEmbedded),
           x: rect.x,
           y: rect.y,
           w: rect.w,
@@ -1769,7 +1771,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setAiWindows((prev) =>
           prev.map((w) =>
             w.id === winId
-              ? { ...clampExistingWindowRect(w, isEmbedded), loading: true, error: undefined, minimized: false, z }
+              ? { ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), loading: true, error: undefined, minimized: false, z }
               : w,
           ),
         )
@@ -1859,14 +1861,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setGeneratingUi(false)
       }
     },
-    [activeVerb.id, aiWindows.length, dispatchContextEvent, firePulse, pushDispatch, refreshQuotaState, ttsEnabled],
+    [activeOsTier, activeVerb.id, aiWindows.length, dispatchContextEvent, firePulse, isEmbedded, pushDispatch, refreshQuotaState, ttsEnabled, windowRectOpts],
   )
 
   const spawnMcpUiWindow = useCallback(
     (url: string, title: string) => {
       const id = `mcp_${Date.now().toString(36)}`
       const z = ++nextZRef.current
-      const mcpRect = computeBoundedWindowRect(860, 560, aiWindows.length, isEmbedded)
+      const mcpRect = computeBoundedWindowRect(960, 640, aiWindows.length, isEmbedded, windowRectOpts)
       setStaged(false)
       setAiWindows((prev) => [
         ...prev,
@@ -1883,7 +1885,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           mcpUiUrl: url,
           actions: [],
           minimized: false,
-          maximized: false,
+          maximized: shouldDefaultWindowMaximized(isEmbedded),
           x: mcpRect.x,
           y: mcpRect.y,
           w: mcpRect.w,
@@ -1895,7 +1897,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       setBarLane('window')
       pushDispatch('MCP-UI', `Mounted ${title}`)
     },
-    [activeOsTier, activeVerb.id, aiWindows.length, isEmbedded, pushDispatch],
+    [activeOsTier, activeVerb.id, aiWindows.length, isEmbedded, pushDispatch, windowRectOpts],
   )
 
   // Spawn a floating DynamicAiWindow owned by an A2A Agent or MCP tool surface
@@ -1914,7 +1916,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         actionName: h.actionName || h.label || 'mcp_invoke',
         hint: h.hint || `${h.key || `F${i + 1}`} · ${h.label || h.actionName || 'Run'}`,
       }))
-      const agentRect = computeBoundedWindowRect(700, 540, aiWindows.length, isEmbedded)
+      const agentRect = computeBoundedWindowRect(960, 640, aiWindows.length, isEmbedded, windowRectOpts)
       setStaged(false)
       setRolodexOpen(false)
       setRadialOpen(false)
@@ -1937,7 +1939,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           history: [],
           loading: false,
           minimized: false,
-          maximized: false,
+          maximized: shouldDefaultWindowMaximized(isEmbedded),
           x: agentRect.x,
           y: agentRect.y,
           w: agentRect.w,
@@ -1966,7 +1968,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       firePulse()
       pushDispatch('A2A UI', `Spawned ${spec.agentId ? `@${spec.agentId}` : spec.title}`)
     },
-    [activeVerb.id, aiWindows.length, dispatchContextEvent, firePulse, pushDispatch],
+    [activeOsTier, activeVerb.id, aiWindows.length, dispatchContextEvent, firePulse, isEmbedded, pushDispatch, windowRectOpts],
   )
 
   const summonAgentUiDirectly = useCallback(
@@ -4678,7 +4680,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           const z = ++nextZRef.current
           setAiWindows((p) =>
             p.map((item) =>
-              item.id === id ? { ...clampExistingWindowRect(item, isEmbedded), minimized: false, z } : item,
+              item.id === id ? { ...clampExistingWindowRect(item, isEmbedded, windowRectOpts), minimized: false, z } : item,
             ),
           )
           setActiveWinRef({ kind: 'ai', id })
@@ -4720,7 +4722,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           const z = ++nextZRef.current
           setChildHydraWindows((p) =>
             p.map((item) =>
-              item.key === key ? { ...clampExistingWindowRect(item, isEmbedded), minimized: false, z } : item,
+              item.key === key ? { ...clampExistingWindowRect(item, isEmbedded, windowRectOpts), minimized: false, z } : item,
             ),
           )
           setActiveWinRef({ kind: 'hydra', id: key })
@@ -4740,7 +4742,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         const z = ++nextZRef.current
         setBasicWindows((p) =>
           p.map((item) =>
-            item.id === id && (item.ownerTier ?? 'uprizeos') === activeOsTier ? { ...clampExistingWindowRect(item, isEmbedded), minimized: false, z } : item,
+            item.id === id && (item.ownerTier ?? 'uprizeos') === activeOsTier ? { ...clampExistingWindowRect(item, isEmbedded, windowRectOpts), minimized: false, z } : item,
           ),
         )
         setActiveWinRef({ kind: 'os', id })
@@ -4774,6 +4776,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       isEmbedded,
       staged,
       syncRemainingTopWindowContext,
+      windowRectOpts,
     ],
   )
 
@@ -5522,8 +5525,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         />
       )}
 
-      {/* ALWAYS-VISIBLE OPEN / MINIMIZED WINDOWS RESTORE STRIP (Standalone + ?embed=1 whenever any window exists) */}
-      {waybarWindows.length > 0 && (!(adaptiveBarState.enabled && (activeOsTier === 'uprizeos' || activeOsTier === 'fairies') && shellMode !== 'zen')) && (
+      {/* ALWAYS-VISIBLE OPEN / MINIMIZED WINDOWS RESTORE STRIP (Standalone + ?embed=1 whenever any window exists and bottom Adaptive Bar isn't already hosting the window tray) */}
+      {workspaceChrome.showWindowStrip && (
         <div
           data-uprize-window-strip="true"
           role="region"
@@ -5619,8 +5622,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   dispatchContextEvent({ type: 'window_clear' })
                 } else {
                   setStaged(false)
-                  setBasicWindows((prev) => prev.map((w) => ({ ...clampExistingWindowRect(w, isEmbedded), minimized: false })))
-                  setAiWindows((prev) => prev.map((w) => ({ ...clampExistingWindowRect(w, isEmbedded), minimized: false })))
+                  setBasicWindows((prev) => prev.map((w) => ({ ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), minimized: false })))
+                  setAiWindows((prev) => prev.map((w) => ({ ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), minimized: false })))
                 }
                 firePulse()
               }}
@@ -5632,17 +5635,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         </div>
       )}
 
-      {/* LAYER 1: DESKTOP WORKSPACE (Safe-area inset clears native Waybar, Window Strip, MMO Hotbar & 70° FOV XR edge margins) */}
+      {/* LAYER 1: DESKTOP WORKSPACE (Safe-area inset clears native Waybar, active Window Strip, Adaptive Bar & 70° FOV XR edge margins — zero ghost top offset) */}
       <div
-        className={`pointer-events-none absolute inset-x-0 z-[4] overflow-hidden ${
-          isEmbedded
-            ? waybarWindows.length > 0
-              ? 'bottom-0 top-[38px]'
-              : 'inset-y-0'
-            : waybarWindows.length > 0
-              ? 'bottom-[var(--awnix-bottom-inset,60px)] top-[calc(var(--awnix-top-inset,34px)+38px)]'
-              : 'bottom-[var(--awnix-bottom-inset,60px)] top-[var(--awnix-top-inset,34px)]'
-        }`}
+        data-uprize-layer1="true"
+        data-window-strip-visible={workspaceChrome.showWindowStrip ? 'true' : 'false'}
+        className={`pointer-events-none absolute inset-x-0 z-[4] overflow-hidden ${workspaceChrome.layer1Class}`}
         style={{
           paddingLeft: 'var(--xr-safe-x, 0px)',
           paddingRight: 'var(--xr-safe-x, 0px)',
@@ -5711,6 +5708,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               appearance={appearance}
               org={hydraOrg}
               isEmbedded={isEmbedded}
+              hidePrompt={embedHidePrompt}
               onOpenBasicWindow={(id, url) => openBasicWindow(id, url)}
               onOpenA2aStudio={(tab) => {
                 setA2aLaunchCmd({ nonce: Date.now(), tab, org: hydraOrg })
@@ -7043,7 +7041,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           if (prebuilt && (prebuilt.htmlSource || prebuilt.a2uiSource)) {
             const winId = `aiw_${Date.now().toString(36)}`
             const z = ++nextZRef.current
-            const popRect = computeBoundedWindowRect(680, 520, aiWindows.length, isEmbedded)
+            const popRect = computeBoundedWindowRect(960, 640, aiWindows.length, isEmbedded, windowRectOpts)
             setStaged(false)
             setRolodexOpen(false)
             setRadialOpen(false)
@@ -7067,7 +7065,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 history: [],
                 loading: false,
                 minimized: false,
-                maximized: false,
+                maximized: shouldDefaultWindowMaximized(isEmbedded),
                 x: popRect.x,
                 y: popRect.y,
                 w: popRect.w,
@@ -7612,11 +7610,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
       {/* Unified Adaptive Action Bar + Open/Minimized Windows Tray (Work & FAIRIES in BOTH standalone & ?embed=1) */}
       {(() => {
-        const isWorkOrFairies = (activeOsTier === 'uprizeos' || activeOsTier === 'fairies') && shellMode !== 'zen'
-        const shouldShowUnifiedAdaptive = isWorkOrFairies
-          ? adaptiveBarState.enabled
-          : !isEmbedded && adaptiveBarState.enabled
-        if (!shouldShowUnifiedAdaptive) return null
+        const isWorkOrFairies = workspaceChrome.isWorkOrFairies
+        if (!workspaceChrome.showAdaptiveBar) return null
         const tierKey = (activeOsTier as AdaptiveTierKey) || 'uprizeos'
         const rankedItems = rankAdaptiveCatalog(tierKey, hydraOrg, adaptiveBarState)
         const runAdaptiveItem = (itemId: string) => {

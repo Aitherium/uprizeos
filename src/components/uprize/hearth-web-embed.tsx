@@ -13,6 +13,7 @@ export interface HearthWebEmbedProps {
   appearance: ThemePaletteId
   org: string
   isEmbedded?: boolean
+  hidePrompt?: boolean
   onOpenBasicWindow: (id: BasicWindowId, url?: string) => void
   onOpenA2aStudio: (tab: A2aStudioTab) => void
   onOpenOccupyHead: (tab: OccupySaasTab) => void
@@ -27,6 +28,7 @@ export function HearthWebEmbed({
   appearance,
   org,
   isEmbedded = false,
+  hidePrompt = false,
   onOpenBasicWindow,
   onOpenA2aStudio,
   onOpenOccupyHead,
@@ -45,21 +47,23 @@ export function HearthWebEmbed({
     qs.set('embed', '1')
     qs.set('theme', effectiveTheme)
     if (org) qs.set('slug', org)
+    if (hidePrompt) qs.set('hidePrompt', '1')
     return `/hearth/?${qs.toString()}`
     // Keep iframe mounted across theme/org switches; live updates travel via postMessage.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tier])
 
-  // Sync live tier/theme updates down into /hearth/
+  // Sync live tier/theme/embed_config updates down into /hearth/
   useEffect(() => {
     const win = iframeRef.current?.contentWindow
     if (!win) return
     try {
       win.postMessage({ type: 'openaw:tier', tier, theme: effectiveTheme }, window.location.origin)
+      win.postMessage({ type: 'openaw:embed_config', hidePrompt: Boolean(hidePrompt) }, window.location.origin)
     } catch {
       /* ignore */
     }
-  }, [tier, effectiveTheme, org])
+  }, [tier, effectiveTheme, org, hidePrompt])
 
   // Handle native OS actions / AI requests bubbled up from /hearth/
   useEffect(() => {

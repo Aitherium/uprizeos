@@ -5,12 +5,9 @@ import {
   Activity,
   Bot,
   Check,
-  Code2,
+  ChevronDown,
   Cpu,
-  FileCode2,
-  FolderOpen,
   GitBranch,
-  Globe2,
   KeyRound,
   Layers,
   Lock,
@@ -32,7 +29,6 @@ import type { A2aStudioTab } from './a2a-mcp-studio-window'
 import {
   fetchOpenawHydraBundle,
   openawFetch,
-  type DeployedProjectEntry,
   type OpenawHydraBundle,
 } from './openaw-cloud-bridge'
 import {
@@ -44,17 +40,22 @@ import {
   type HydraOpsBriefResponse,
 } from './platform-bridge'
 
-const DOMAIN_TABS = [
+const PRIMARY_DOMAIN_TABS = [
   { id: 'all', label: 'Command Center' },
   { id: 'autopilot', label: 'Autopilot' },
   { id: 'revenue', label: 'Revenue' },
   { id: 'ops', label: 'Ops & IT' },
   { id: 'people', label: 'People' },
+] as const
+
+const SECONDARY_DOMAIN_TABS = [
   { id: 'security', label: 'Security' },
   { id: 'deploy', label: 'Deploy' },
   { id: 'finance', label: 'Finance' },
   { id: 'knowledge', label: 'Knowledge' },
 ] as const
+
+const DOMAIN_TABS = [...PRIMARY_DOMAIN_TABS, ...SECONDARY_DOMAIN_TABS] as const
 
 type DomainTabId = (typeof DOMAIN_TABS)[number]['id']
 
@@ -109,6 +110,7 @@ export function UprizeBentoCommandCenter({
   onRunAiPrompt,
 }: UprizeBentoCommandCenterProps) {
   const [domain, setDomain] = useState<DomainTabId>('all')
+  const [moreOpen, setMoreOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [bundle, setBundle] = useState<OpenawHydraBundle | null>(null)
   const [brief, setBrief] = useState<HydraOpsBriefResponse>({
@@ -268,17 +270,20 @@ export function UprizeBentoCommandCenter({
         isEmbedded ? '' : 'pt-1'
       }`}
     >
-      {/* Top Domain & Action Bar (no grey horizontal scrollbar) */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#1E2330] bg-[#0C0E14]/95 px-3 py-2 sm:px-4">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-          {DOMAIN_TABS.map((t) => {
+      {/* Top Domain & Action Bar (zero clipped labels, zero horizontal scrollbar track) */}
+      <div className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#1E2330] bg-[#0C0E14]/95 px-3 py-2 sm:px-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
+          {PRIMARY_DOMAIN_TABS.map((t) => {
             const active = domain === t.id
             return (
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setDomain(t.id)}
-                className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                onClick={() => {
+                  setDomain(t.id)
+                  setMoreOpen(false)
+                }}
+                className={`shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
                   active
                     ? 'border-[#38BDF8]/55 bg-[#38BDF8]/16 text-white'
                     : 'border-transparent bg-transparent text-slate-400 hover:border-[#1E2330] hover:bg-[#11141B] hover:text-slate-200'
@@ -288,6 +293,67 @@ export function UprizeBentoCommandCenter({
               </button>
             )
           })}
+
+          {/* Inline secondary tabs on wide desktop */}
+          <div className="hidden items-center gap-1 xl:flex">
+            {SECONDARY_DOMAIN_TABS.map((t) => {
+              const active = domain === t.id
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setDomain(t.id)}
+                  className={`shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                    active
+                      ? 'border-[#38BDF8]/55 bg-[#38BDF8]/16 text-white'
+                      : 'border-transparent bg-transparent text-slate-400 hover:border-[#1E2330] hover:bg-[#11141B] hover:text-slate-200'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Crisp More dropdown below xl so nothing clips ("Knowle") and no scrollbar ever appears */}
+          <div className="relative xl:hidden">
+            <button
+              type="button"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((v) => !v)}
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                SECONDARY_DOMAIN_TABS.some((s) => s.id === domain)
+                  ? 'border-[#38BDF8]/55 bg-[#38BDF8]/16 text-white'
+                  : 'border-[#1E2330] bg-[#11141B] text-slate-300 hover:border-[#38BDF8]/45 hover:text-white'
+              }`}
+            >
+              <span>
+                {SECONDARY_DOMAIN_TABS.find((s) => s.id === domain)?.label || 'More'}
+              </span>
+              <ChevronDown className="h-3 w-3" />
+            </button>
+            {moreOpen && (
+              <div className="absolute left-0 top-full z-30 mt-1.5 w-40 rounded-xl border border-[#1E2330] bg-[#0C0E14] p-1 shadow-2xl">
+                {SECONDARY_DOMAIN_TABS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setDomain(t.id)
+                      setMoreOpen(false)
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
+                      domain === t.id
+                        ? 'bg-[#38BDF8]/18 text-[#38BDF8]'
+                        : 'text-slate-300 hover:bg-[#11141B] hover:text-white'
+                    }`}
+                  >
+                    <span>{t.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -609,254 +675,3 @@ export function UprizeBentoCommandCenter({
   )
 }
 
-export interface AitherBentoDevCenterProps {
-  org: string
-  isEmbedded?: boolean
-  deployedProjects?: readonly DeployedProjectEntry[]
-  onOpenBasicWindow: (id: BasicWindowId, url?: string) => void
-  onOpenOccupyHead: (tab: OccupySaasTab) => void
-  onOpenA2aStudio: (tab: A2aStudioTab) => void
-  onOpenSwarms: () => void
-  onRunAiPrompt: (prompt: string, verb?: string) => void
-}
-
-export function AitherBentoDevCenter({
-  org,
-  isEmbedded = false,
-  deployedProjects = [],
-  onOpenBasicWindow,
-  onOpenOccupyHead,
-  onOpenA2aStudio,
-  onOpenSwarms,
-  onRunAiPrompt,
-}: AitherBentoDevCenterProps) {
-  const [devTab, setDevTab] = useState<'all' | 'build' | 'agents' | 'workspace'>('all')
-  const [devPrompt, setDevPrompt] = useState('')
-
-  const devCards = useMemo(
-    () => [
-      {
-        id: 'awsh',
-        cat: 'workspace' as const,
-        title: '>_ awsh Shell',
-        subtitle: 'Interactive terminal, git & sovereign CLI',
-        badge: 'Shell',
-        icon: Terminal,
-        onClick: () => onOpenBasicWindow('terminal'),
-      },
-      {
-        id: 'agents_mcp',
-        cat: 'agents' as const,
-        title: 'Agents & MCP',
-        subtitle: 'A2A/1.0 Agent Cards & 30+ MCP-to-UI tools',
-        badge: 'MCP',
-        icon: Bot,
-        onClick: () => onOpenA2aStudio('mcp'),
-      },
-      {
-        id: 'swarms',
-        cat: 'agents' as const,
-        title: 'Swarms & Compute',
-        subtitle: 'Live coding agent BeadSpace & work graph',
-        badge: 'Live',
-        icon: Cpu,
-        onClick: onOpenSwarms,
-      },
-      {
-        id: 'repos_prs',
-        cat: 'workspace' as const,
-        title: 'Repos & PRs',
-        subtitle: 'Gidora issues, sprint boards & PR triage',
-        badge: 'Git',
-        icon: GitBranch,
-        onClick: () => onOpenOccupyHead('gidora'),
-      },
-      {
-        id: 'files_strata',
-        cat: 'workspace' as const,
-        title: 'Files & Strata',
-        subtitle: 'Workspace documents, notes & prompts',
-        badge: 'Strata',
-        icon: FolderOpen,
-        onClick: () => onOpenBasicWindow('files'),
-      },
-      {
-        id: 'build_app',
-        cat: 'build' as const,
-        title: 'Build App',
-        subtitle: 'Generate interactive A2UI / HTML5 apps live',
-        badge: 'A2UI',
-        icon: Code2,
-        onClick: () => onRunAiPrompt('Build an interactive developer telemetry & API explorer app', 'create'),
-      },
-      {
-        id: 'openaw',
-        cat: 'workspace' as const,
-        title: 'OpenAW Commons',
-        subtitle: 'Live web search, Spaces, Feed & Notes',
-        badge: 'OpenAW',
-        icon: Globe2,
-        onClick: () => onOpenBasicWindow('openaw'),
-      },
-      {
-        id: 'aitherstudio',
-        cat: 'build' as const,
-        title: 'AitherStudio',
-        subtitle: 'Visual media & interactive component forge',
-        badge: 'Studio',
-        icon: FileCode2,
-        onClick: () => onRunAiPrompt('Create an AitherStudio interactive component & media preview canvas', 'create'),
-      },
-      {
-        id: 'live_dev_a2ui',
-        cat: 'build' as const,
-        title: 'Live Dev A2UI',
-        subtitle: 'Prompted specs, schema views & benchmarks',
-        badge: '$0 AI',
-        icon: Sparkles,
-        onClick: () => onRunAiPrompt('Synthesize a live repository architecture & benchmark scorecards view', 'research'),
-      },
-    ],
-    [onOpenA2aStudio, onOpenBasicWindow, onOpenOccupyHead, onOpenSwarms, onRunAiPrompt],
-  )
-
-  const visibleCards = useMemo(
-    () => (devTab === 'all' ? devCards : devCards.filter((c) => c.cat === devTab)),
-    [devCards, devTab],
-  )
-
-  return (
-    <div
-      data-aither-bento-dev="true"
-      className="pointer-events-auto flex h-full w-full flex-col overflow-hidden bg-[#07080B] text-[#E4E8F0]"
-    >
-      {/* Top Dev Command Bar */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#1E2330] bg-[#0C0E14]/95 px-3 py-2 sm:px-4">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-          {(
-            [
-              { id: 'all', label: 'Dev Command' },
-              { id: 'build', label: 'Build & Deploy' },
-              { id: 'agents', label: 'Agents & MCP' },
-              { id: 'workspace', label: 'Workspace' },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setDevTab(t.id)}
-              className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
-                devTab === t.id
-                  ? 'border-[#38BDF8]/55 bg-[#38BDF8]/16 text-white'
-                  : 'border-transparent text-slate-400 hover:border-[#1E2330] hover:bg-[#11141B] hover:text-slate-200'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className="hidden rounded-full border border-[#1E2330] bg-[#11141B] px-2 py-0.5 font-mono text-[10px] text-slate-400 sm:inline">
-            w/{org}
-          </span>
-          <button
-            type="button"
-            onClick={() => onOpenBasicWindow('terminal')}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2.5 py-1 font-mono text-[11px] font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/22"
-          >
-            <Terminal className="h-3 w-3" />
-            <span>&gt;_ awsh</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Bento Developer Grid */}
-      <div className={`flex-1 space-y-4 overflow-y-auto p-3 sm:p-4 ${isEmbedded ? 'pb-4' : 'pb-16'}`}>
-        {!isEmbedded && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (!devPrompt.trim()) return
-              onRunAiPrompt(devPrompt.trim(), 'create')
-              setDevPrompt('')
-            }}
-            className="flex items-center gap-2 rounded-2xl border border-[#1E2330] bg-[#0C0E14] p-2.5"
-          >
-            <Code2 className="ml-1 h-4 w-4 shrink-0 text-[#38BDF8]" />
-            <input
-              value={devPrompt}
-              onChange={(e) => setDevPrompt(e.target.value)}
-              placeholder="Generate a Dev A2UI tool, benchmark board, or schema explorer…"
-              className="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="shrink-0 rounded-xl bg-[#38BDF8] px-3 py-1.5 text-xs font-bold text-[#03101E] hover:brightness-110"
-            >
-              Build
-            </button>
-          </form>
-        )}
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {visibleCards.map((card) => {
-            const Icon = card.icon
-            return (
-              <button
-                key={card.id}
-                type="button"
-                onClick={card.onClick}
-                className="group flex flex-col justify-between rounded-2xl border border-[#1E2330] bg-[#0C0E14] p-4 text-left transition hover:border-[#38BDF8]/50 hover:bg-[#11141B]"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#1E2330] bg-[#11141B] text-[#38BDF8] group-hover:border-[#38BDF8]/45">
-                    <Icon className="h-4 w-4" />
-                  </span>
-                  <span className="rounded-full border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-[#38BDF8]">
-                    {card.badge}
-                  </span>
-                </div>
-                <div className="mt-3">
-                  <div className="text-xs font-bold text-white">{card.title}</div>
-                  <div className="mt-0.5 text-[11px] text-slate-400">{card.subtitle}</div>
-                </div>
-              </button>
-            )
-          })}
-        </div>
-
-        {/* Workspace Deployed Build Apps */}
-        {deployedProjects.length > 0 && (
-          <div className="rounded-2xl border border-[#1E2330] bg-[#0C0E14] p-4">
-            <div className="mb-2.5 flex items-center justify-between">
-              <span className="font-mono text-[10.5px] font-bold uppercase tracking-[0.14em] text-slate-400">
-                Deployed Build Apps · w/{org}
-              </span>
-              <span className="font-mono text-[10px] text-[#38BDF8]">{deployedProjects.length} active</span>
-            </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {deployedProjects.map((proj) => (
-                <button
-                  key={proj.id}
-                  type="button"
-                  onClick={() => {
-                    if (proj.url) onOpenBasicWindow('browser', proj.url)
-                    else onRunAiPrompt(proj.title, 'create')
-                  }}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-[#1E2330] bg-[#11141B] px-3 py-2 text-left transition hover:border-[#38BDF8]/45"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-semibold text-white">{proj.title}</div>
-                    <div className="truncate font-mono text-[10px] text-slate-400">{proj.summary}</div>
-                  </div>
-                  <span className="shrink-0 font-mono text-[10px] text-[#38BDF8]">Open →</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}

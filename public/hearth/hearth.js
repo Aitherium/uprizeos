@@ -1,0 +1,6941 @@
+/* Aither Hearth — Theme-Adaptive Living Seed Canvas (Home <-> Pro <-> Spatial) */
+(() => {
+  "use strict";
+
+  const PALETTE = {
+    amber: "#f4a261",
+    terracotta: "#e07a5f",
+    gold: "#ffcf5c",
+    clay: "#c9956b",
+    slate: "#7da7c7",
+    cream: "#fffaf5",
+  };
+
+  const STAGE_THEMES = {
+    hearth: {
+      stage: "hearth",
+      bgCenter: "#130b07",
+      bgMid: "#0a0605",
+      bgOuter: "#050403",
+      bgVoid: "#040303",
+      pri: [244, 162, 97],
+      sec: [224, 122, 95],
+      hi: [255, 207, 92],
+      coreWhite: [255, 253, 244],
+      dot: [244, 178, 114],
+      hexPri: "#f4a261",
+      hexSec: "#e07a5f",
+      hexHi: "#ffcf5c",
+      bottomPad: 0,
+    },
+    aitheros: {
+      stage: "aitheros",
+      bgCenter: "#1f2228",
+      bgMid: "#16181c",
+      bgOuter: "#131518",
+      bgVoid: "#111214",
+      pri: [110, 168, 254],
+      sec: [144, 150, 162],
+      hi: [156, 194, 254],
+      coreWhite: [230, 232, 236],
+      dot: [110, 168, 254],
+      hexPri: "#6ea8fe",
+      hexSec: "#9096a2",
+      hexHi: "#9cc2fe",
+      bottomPad: 64,
+    },
+    uprizeos: {
+      stage: "uprizeos",
+      bgCenter: "#061a16",
+      bgMid: "#040c0d",
+      bgOuter: "#030609",
+      bgVoid: "#030508",
+      pri: [52, 211, 153],
+      sec: [56, 189, 248],
+      hi: [110, 231, 183],
+      coreWhite: [238, 255, 248],
+      dot: [74, 222, 168],
+      hexPri: "#34d399",
+      hexSec: "#38bdf8",
+      hexHi: "#6ee7b7",
+      bottomPad: 64,
+    },
+    fairies: {
+      stage: "fairies",
+      bgCenter: "#0d1228",
+      bgMid: "#060917",
+      bgOuter: "#040610",
+      bgVoid: "#03040a",
+      pri: [232, 176, 74],
+      sec: [56, 189, 248],
+      hi: [255, 212, 121],
+      coreWhite: [248, 250, 255],
+      dot: [56, 189, 248],
+      hexPri: "#e8b04a",
+      hexSec: "#38bdf8",
+      hexHi: "#ffd479",
+      bottomPad: 0,
+    },
+  };
+
+  function hexToRgbTuple(hex, fallback) {
+    const s = String(hex || "").trim().replace(/^#/, "");
+    if (/^[0-9a-fA-F]{6}$/.test(s)) {
+      return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+    }
+    return fallback;
+  }
+
+  function rgbaStr(rgb, alpha) {
+    return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${Number(alpha).toFixed(3)})`;
+  }
+
+  const STUDY_COLORS = {
+    0: "rgba(255, 255, 255, 0.045)",
+    1: "rgba(244, 162, 97, 0.88)",
+    2: "rgba(224, 122, 95, 0.88)",
+    3: "rgba(255, 207, 92, 0.88)",
+    4: "rgba(125, 167, 199, 0.84)",
+  };
+
+  const state = {
+    scene: "seed",
+    cards: [],
+    spaces: {},
+    telemetry: null,
+    activeTheme: "hearth",
+    shellProfile: null,
+    composerMode: "grow", // "grow" | "drive" | "guide"
+    driveTarget: "awdive", // "awdive" | "skydive"
+    driveOptimistic: null, // { state, label, expiresAt }
+    focusedCardId: null,
+    expandedCardId: null,
+    busyGrowing: false,
+    headlineOverride: null,
+    headlineTimer: null,
+    swarmBoostUntil: 0,
+    extTab: "packs",
+    extQuery: "",
+    selectedSpecialist: (() => {
+      try {
+        return (window.localStorage && window.localStorage.getItem("hearth.selectedSpecialist")) || "aithercore/auto";
+      } catch (_err) {
+        return "aithercore/auto";
+      }
+    })(),
+    brainTab: "memory", // "memory" | "search" | "research" | "graph"
+    brainScope: "both",
+    researchDepth: "standard",
+    activeResearchJob: null,
+    researchPollTimer: 0,
+    pendingPromote: null,
+    toastTimer: 0,
+    quotaData: null,
+    edgeStatus: null,
+    lastEdgeTriage: null,
+    urlShellPin: "",
+    localServerOffline: false,
+  };
+
+  const URL_PARAMS = new URLSearchParams(window.location.search || "");
+  function normalizeShellParam(raw) {
+    const s = String(raw || "").trim().toLowerCase();
+    if (s === "home" || s === "homeos" || s === "hearth") return "hearth";
+    if (s === "dev" || s === "aither" || s === "aitheros") return "aitheros";
+    if (s === "uprize" || s === "uprizeos" || s === "business") return "uprizeos";
+    if (s === "fairies" || s === "hpc" || s === "spatial") return "fairies";
+    return "";
+  }
+  const INITIAL_SHELL = normalizeShellParam(URL_PARAMS.get("shell") || URL_PARAMS.get("tier"));
+  const INITIAL_THEME = String(URL_PARAMS.get("theme") || URL_PARAMS.get("appearance") || "").trim().toLowerCase();
+  const IS_EMBEDDED = (() => {
+    const emb = String(URL_PARAMS.get("embed") || "").trim().toLowerCase();
+    if (emb === "1" || emb === "true") return true;
+    try { return window.self !== window.top; } catch (_) { return true; }
+  })();
+  const IS_LOCALHOST = /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)$/i.test(window.location.hostname || "");
+  const OPENAW_WEB_ORIGIN = "https://www.openaw.org";
+  const _pendingParentAi = new Map();
+
+  const COMPOSER_MODES = {
+    grow: {
+      placeholder: "What do you want this to be? (or say 'search ...' / '! open ...')",
+      homePlaceholder: "What would you like to create today?",
+      sendTitle: "Grow from your seed, search locally, or ask for help (Enter)",
+    },
+    search: {
+      placeholder: "Search your spaces, notes, or the web...",
+      homePlaceholder: "Search your spaces or look something up locally...",
+      sendTitle: "Search locally on this PC (Enter)",
+    },
+    drive: {
+      placeholder: "Tell Drive what to do on your screen...",
+      homePlaceholder: "Tell Guide what you need help with...",
+      sendTitle: "Run hands-free with Drive (Enter)",
+    },
+    guide: {
+      placeholder: "Ask Guide to walk you through anything...",
+      homePlaceholder: "Ask Guide to walk you through anything step by step...",
+      sendTitle: "Start step-by-step Guide (Enter)",
+    },
+  };
+
+  const dom = {
+    body: document.body,
+    canvas: document.getElementById("hearth-canvas"),
+    headline: document.getElementById("hearth-headline"),
+    subhead: document.getElementById("hearth-subhead"),
+    hpcTierBar: document.getElementById("hpc-tier-bar"),
+    fairiesClusterHud: document.getElementById("fairies-cluster-hud"),
+    leftRail: document.getElementById("left-rail"),
+    rightRail: document.getElementById("right-rail"),
+    leafList: document.getElementById("leaf-list"),
+    devicesList: document.getElementById("devices-list"),
+    focusBackdrop: document.getElementById("focus-backdrop"),
+    cardsStage: document.getElementById("cards-stage"),
+    homeosPanel: document.getElementById("homeos-openaw-panel"),
+    btnHomeosClose: document.getElementById("btn-homeos-openaw-close"),
+    homeosForm: document.getElementById("homeos-openaw-form"),
+    homeosInput: document.getElementById("homeos-openaw-input"),
+    btnHomeosGo: document.getElementById("btn-homeos-openaw-go"),
+    homeosBody: document.getElementById("homeos-openaw-body"),
+    meshStage: document.getElementById("mesh-stage"),
+    meshSeedSummary: document.getElementById("mesh-seed-summary"),
+    meshStatusText: document.getElementById("mesh-status-text"),
+    meshQuotaPill: document.getElementById("mesh-quota-pill"),
+    modelFamilyGrid: document.getElementById("model-family-grid"),
+    meshNodeBadges: document.getElementById("mesh-node-badges"),
+    meshConstellationSpacer: document.getElementById("mesh-constellation-spacer"),
+    servicePills: document.getElementById("service-pills"),
+    btnBackSeed: document.getElementById("btn-back-seed"),
+    btnMeshControl: document.getElementById("btn-mesh-control"),
+    btnLocalMenu: document.getElementById("btn-local-menu"),
+    localPopover: document.getElementById("local-popover"),
+    localBadgeText: document.getElementById("local-badge-text"),
+    popBackendBadge: document.getElementById("pop-backend-badge"),
+    popQuotaSummary: document.getElementById("pop-quota-summary"),
+    popEdgeBadge: document.getElementById("pop-edge-badge"),
+    popDriveBadge: document.getElementById("pop-drive-badge"),
+    popDriveStop: document.getElementById("pop-drive-stop"),
+    stageToggle: document.getElementById("stage-toggle"),
+    composerModes: document.getElementById("composer-modes"),
+    driveTargetToggle: document.getElementById("drive-target-toggle"),
+    driveReadyDot: document.getElementById("drive-ready-dot"),
+    driveWhisper: document.getElementById("drive-whisper"),
+    driveWhisperText: document.getElementById("drive-whisper-text"),
+    skydivePlanCard: document.getElementById("skydive-plan-card"),
+    btnDriveStop: document.getElementById("btn-drive-stop"),
+    btnDriveVoice: document.getElementById("btn-drive-voice"),
+    promptForm: document.getElementById("prompt-form"),
+    promptInput: document.getElementById("prompt-input"),
+    promptSend: document.getElementById("prompt-send"),
+    privacyCaption: document.getElementById("privacy-caption"),
+    extDrawer: document.getElementById("ext-drawer"),
+    btnExtClose: document.getElementById("btn-ext-close"),
+    extTabs: document.getElementById("ext-tabs"),
+    extSearchRow: document.getElementById("ext-search-row"),
+    extSearch: document.getElementById("ext-search"),
+    btnExtRefresh: document.getElementById("btn-ext-refresh"),
+    extList: document.getElementById("ext-list"),
+    extPosturePane: document.getElementById("ext-posture-pane"),
+    extBackendsPane: document.getElementById("ext-backends-pane"),
+    extEdgePane: document.getElementById("ext-edge-pane"),
+    extProtonPane: document.getElementById("ext-proton-pane"),
+    extCatalogPane: document.getElementById("ext-catalog-pane"),
+    postureHwTitle: document.getElementById("posture-hw-title"),
+    postureActiveBadge: document.getElementById("posture-active-badge"),
+    postureHwMeta: document.getElementById("posture-hw-meta"),
+    postureLadderChips: document.getElementById("posture-ladder-chips"),
+    postureSpecialistChips: document.getElementById("posture-specialist-chips"),
+    btnPostureAutoTune: document.getElementById("btn-posture-autotune"),
+    btnPostureDryRun: document.getElementById("btn-posture-dryrun"),
+    postureModelsList: document.getElementById("posture-models-list"),
+    brainDrawer: document.getElementById("brain-drawer"),
+    btnBrainClose: document.getElementById("btn-brain-close"),
+    brainStatusPill: document.getElementById("brain-status-pill"),
+    brainTabs: document.getElementById("brain-tabs"),
+    brainScopeBar: document.getElementById("brain-scope-bar"),
+    researchDepthBar: document.getElementById("research-depth-bar"),
+    brainSearchForm: document.getElementById("brain-search-form"),
+    brainSearchInput: document.getElementById("brain-search-input"),
+    btnBrainGo: document.getElementById("btn-brain-go"),
+    a2aChipBar: document.getElementById("a2a-chip-bar"),
+    brainConfirmBar: document.getElementById("brain-confirm-bar"),
+    brainConfirmDesc: document.getElementById("brain-confirm-desc"),
+    btnBrainConfirmYes: document.getElementById("btn-brain-confirm-yes"),
+    btnBrainConfirmNo: document.getElementById("btn-brain-confirm-no"),
+    brainResults: document.getElementById("brain-results"),
+    hearthToast: document.getElementById("hearth-toast"),
+  };
+
+  // Animation & canvas state
+  const anim = {
+    w: window.innerWidth,
+    h: window.innerHeight,
+    dpr: Math.min(window.devicePixelRatio || 1, 1.25),
+    bottomPad: 0,
+    theme: { ...STAGE_THEMES.hearth },
+    themeSig: "hearth:0:#f4a261",
+    t: 0,
+    lastTs: performance.now(),
+    lastInteractionAt: performance.now(),
+    occluded: false,
+    rafId: 0,
+    idleTimer: 0,
+    supernova: null,
+    dotCache: null,
+    stemGrow: 0,
+    stemTarget: 0,
+    firefly: {
+      x: window.innerWidth * 0.62,
+      y: window.innerHeight * 0.42,
+      trail: [],
+      mode: "drift", // "drift" | "planting" | "departing"
+      startX: 0,
+      startY: 0,
+      prog: 0,
+    },
+    shockwaves: [],
+    constructions: [], // { cardId, startedAt, duration, motes: [...] }
+    swarmMotes: [],
+    cardRects: new Map(), // cardId -> {x, y, w, h} in viewport coords
+  };
+
+  const ctx = dom.canvas.getContext("2d", { alpha: false });
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function easeOutCubic(t) {
+    return 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+  }
+
+  function easeInOutQuad(t) {
+    t = clamp(t, 0, 1);
+    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  }
+
+  function escapeHtml(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function isRemoteWebRuntime() {
+    return !IS_LOCALHOST || Boolean(state.localServerOffline);
+  }
+
+  function loadWebCardsFromStorage(shellName) {
+    try {
+      const k = `hearth.webCards.${String(shellName || state.activeTheme || "hearth").toLowerCase()}`;
+      const raw = window.localStorage && window.localStorage.getItem(k);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === "object") ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveWebCardsToStorage() {
+    try {
+      const k = `hearth.webCards.${String(state.activeTheme || "hearth").toLowerCase()}`;
+      if (window.localStorage) {
+        window.localStorage.setItem(k, JSON.stringify({
+          cards: state.cards || [],
+          spaces: state.spaces || {},
+          scene: state.scene || "seed",
+        }));
+      }
+    } catch (_) {}
+  }
+
+  function emitTierChangedToParent(stageName) {
+    if (window.parent && window.parent !== window.self) {
+      try {
+        const s = String(stageName || "hearth").toLowerCase();
+        const emitted = s === "hearth" ? "homeos" : s;
+        window.parent.postMessage({ type: "uprize:tier_changed", tier: emitted }, "*");
+      } catch (_) {}
+    }
+  }
+
+  function requestParentAi(promptText, opts = {}) {
+    if (!window.parent || window.parent === window.self) {
+      return Promise.resolve({ ok: false, reason: "no-parent" });
+    }
+    const requestId = `hearth-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const timeoutMs = Number(opts.timeoutMs) || 14000;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        _pendingParentAi.delete(requestId);
+        resolve({ ok: false, reason: "timeout" });
+      }, timeoutMs);
+      _pendingParentAi.set(requestId, (msg) => {
+        clearTimeout(timer);
+        _pendingParentAi.delete(requestId);
+        resolve(msg || { ok: false });
+      });
+      try {
+        window.parent.postMessage({
+          type: "openaw:ai_generate",
+          requestId,
+          prompt: String(promptText || ""),
+          needWebSearch: opts.needWebSearch !== false,
+          mode: String(opts.mode || "grow"),
+          shell: String(state.activeTheme || "hearth"),
+        }, "*");
+      } catch (_) {
+        clearTimeout(timer);
+        _pendingParentAi.delete(requestId);
+        resolve({ ok: false, reason: "postMessage-error" });
+      }
+    });
+  }
+
+  async function queryOpenAwWebCors(promptText, opts = {}) {
+    const q = String(promptText || "").trim();
+    const searchUrl = `${OPENAW_WEB_ORIGIN}/` + "api/search";
+    const askUrl = `${OPENAW_WEB_ORIGIN}/` + "api/ask";
+    const [searchRes, askRes] = await Promise.all([
+      fetch(searchUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ query: q, q, limit: 6 }),
+      }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(askUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ query: q, prompt: q, message: q, needWebSearch: opts.needWebSearch !== false }),
+      }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+    const answer = String(
+      (askRes && (askRes.answer || askRes.reply || askRes.text || askRes.content || askRes.summary))
+      || (searchRes && (searchRes.answer || searchRes.summary))
+      || ""
+    ).trim();
+    const results = Array.isArray(searchRes && searchRes.results)
+      ? searchRes.results
+      : (Array.isArray(askRes && askRes.results) ? askRes.results : []);
+    if (answer || results.length) {
+      return { ok: true, source: "openaw.org", engine: "openaw.org", answer, results };
+    }
+    return { ok: false, source: "offline", error: "OpenAW web search unavailable right now." };
+  }
+
+  async function askRemoteOrParentAi(promptText, opts = {}) {
+    const parentRes = await requestParentAi(promptText, opts);
+    if (parentRes && parentRes.ok !== false) {
+      const pAns = String(parentRes.answer || parentRes.reply || parentRes.text || parentRes.content || "").trim();
+      const pRes = Array.isArray(parentRes.results) ? parentRes.results : [];
+      if (pAns || pRes.length) {
+        return {
+          ok: true,
+          source: "openaw-parent",
+          engine: parentRes.model || "OpenAW",
+          title: parentRes.title || "",
+          answer: pAns,
+          results: pRes,
+        };
+      }
+    }
+    return queryOpenAwWebCors(promptText, opts);
+  }
+
+  async function api(path, opts = {}) {
+    if (!IS_LOCALHOST && String(path || "").startsWith("/api/")) {
+      state.localServerOffline = true;
+      return { ok: false, offline: true, status: 0 };
+    }
+    try {
+      const res = await fetch(path, {
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      const data = await res.json().catch(() => ({ ok: false }));
+      if (!res.ok && data.ok !== false) {
+        return { ok: false, status: res.status, ...data };
+      }
+      return data;
+    } catch (_err) {
+      state.localServerOffline = true;
+      return { ok: false, offline: true, status: 0 };
+    }
+  }
+
+  async function invokeNativeAction(action, payload = {}) {
+    if (window.hearthNative && typeof window.hearthNative.invoke === "function") {
+      if (window.hearthNative.invoke(action, payload)) {
+        return Promise.resolve({ ok: true, launched: true });
+      }
+    }
+    if (isRemoteWebRuntime() || IS_EMBEDDED) {
+      if (action === "shell.switch" && payload && payload.target) {
+        emitTierChangedToParent(payload.target);
+        return Promise.resolve({ ok: true, launched: true, remote: true });
+      }
+      if (action === "theme.scheme") {
+        return Promise.resolve({ ok: true, remote: true });
+      }
+      if (action === "app.open" && payload && payload.app === "openaw-deployed" && payload.url) {
+        window.open(payload.url, "_blank", "noopener,noreferrer");
+        return Promise.resolve({ ok: true, launched: true });
+      }
+      if (window.parent && window.parent !== window.self) {
+        try {
+          window.parent.postMessage({ type: "openaw:action", action, payload }, "*");
+          return Promise.resolve({ ok: true, delegated: true });
+        } catch (_) {}
+      }
+    }
+    return api("/api/action", {
+      method: "POST",
+      body: JSON.stringify({ action, payload }),
+    }).then((res) => {
+      if ((!res || res.ok === false || res.launched === false) && !res?.offline) {
+        showHearthToast((res && res.error) || `Could not launch ${(payload && payload.app) || action}`);
+      }
+      return res;
+    }).catch(() => {
+      if (!isRemoteWebRuntime()) {
+        showHearthToast(`Action unavailable: ${(payload && payload.app) || action}`);
+      }
+      return { ok: false };
+    });
+  }
+
+  function setTemporaryHeadline(text, durationMs = 3600) {
+    state.headlineOverride = text;
+    if (state.headlineTimer) {
+      clearTimeout(state.headlineTimer);
+      state.headlineTimer = null;
+    }
+    updateHeadline();
+    if (durationMs > 0) {
+      state.headlineTimer = setTimeout(() => {
+        state.headlineOverride = null;
+        state.headlineTimer = null;
+        updateHeadline();
+      }, durationMs);
+    }
+  }
+
+  function effectiveScene() {
+    if (state.scene === "mesh") return "mesh";
+    // Tier 4 FAIRIES is the sovereign Server & HPC supercomputer cluster cockpit: always
+    // present the Dual-Plane Control + Compute Rack HUD rather than HomeOS seed cards.
+    if (String(state.activeTheme || "").toLowerCase() === "fairies") return "seed";
+    // Tier 2 AitherOS opens on its Calm-Obsidian Operator Launchpad unless personal spaces were toggled open.
+    if (String(state.activeTheme || "").toLowerCase() === "aitheros" && !state.aitherosShowSpaces) return "seed";
+    if (state.cards.length > 0) return "cards";
+    return "seed";
+  }
+
+  // Exact openaw.org Theme Engine palettes (verbatim from cloudflare/openaw-app/public/openaw-themes.css)
+  const OPENAW_CANVAS_PALETTES = {
+    aither:   { bg_void: "#07080B", bg_mid: "#0C0E14", bg_center: "#11141B", primary: "#38BDF8", secondary: "#60A5FA", highlight: "#E4E8F0" },
+    graphite: { bg_void: "#13151A", bg_mid: "#181B22", bg_center: "#1E222B", primary: "#38BDF8", secondary: "#60A5FA", highlight: "#E4E8F0" },
+    platinum: { bg_void: "#07080B", bg_mid: "#0C0E14", bg_center: "#13151A", primary: "#E4E8F0", secondary: "#9AA3B2", highlight: "#FFFFFF" },
+    nixmas:   { bg_void: "#060C0E", bg_mid: "#0B1518", bg_center: "#112025", primary: "#F0C65A", secondary: "#34D399", highlight: "#E84855" },
+    frost:    { bg_void: "#070B13", bg_mid: "#0D1522", bg_center: "#142033", primary: "#68C7FF", secondary: "#93C5FD", highlight: "#6EE7B7" },
+    hearth:   { bg_void: "#0D0907", bg_mid: "#16100C", bg_center: "#211812", primary: "#F5A642", secondary: "#E87A45", highlight: "#FFCF5C" },
+    obsidian: { bg_void: "#0D0C0A", bg_mid: "#16140F", bg_center: "#1F1C15", primary: "#E8B04A", secondary: "#8FD19E", highlight: "#F5D080" },
+    daylight: { bg_void: "#F5F2EB", bg_mid: "#F7F3EA", bg_center: "#FFFDF8", primary: "#9A6300", secondary: "#137A55", highlight: "#8A5700" },
+  };
+
+  function normalizeOpenAwTheme(raw, isLightFallback) {
+    const s = String(raw || "").trim().toLowerCase();
+    if (s === "daylight" || s === "light" || s === "stone" || s === "paper" || s === "warm-stone") return "daylight";
+    if (s === "graphite" || s === "grey") return "graphite";
+    if (s === "platinum") return "platinum";
+    if (s === "aither" || s === "contrast" || s === "high-contrast" || s === "electric-blue") return "aither";
+    if (s === "nixmas" || s === "holiday" || s === "forest" || s === "ember") return "nixmas";
+    if (s === "frost" || s === "arctic" || s === "glacier" || s === "nordic" || s === "slate") return "frost";
+    if (s === "hearth" || s === "fireside" || s === "warm") return "hearth";
+    if (s === "obsidian" || s === "dark") return "obsidian";
+    return isLightFallback ? "daylight" : "obsidian";
+  }
+
+  // --- Theme-Adaptive Shell Profile (Hearth Home <-> AitherOS Spatial <-> UprizeOS Hydra <-> FAIRIES HPC) ---
+  function applyShellProfile(profile) {
+    if (!profile || typeof profile !== "object") return;
+    const rawStage = String(profile.stage || "hearth").toLowerCase();
+    const base = STAGE_THEMES[rawStage] || STAGE_THEMES.hearth;
+    const themeMode = normalizeOpenAwTheme(profile.color_scheme, Boolean(profile.is_light));
+    const curatedPal = OPENAW_CANVAS_PALETTES[themeMode] || OPENAW_CANVAS_PALETTES.obsidian;
+    const pal = (profile.palette && !profile._useCuratedPalette) ? profile.palette : curatedPal;
+    const bottomPad = Number.isFinite(Number(profile.bottom_pad)) ? Number(profile.bottom_pad) : base.bottomPad;
+
+    const hexPri = pal.primary || curatedPal.primary || base.hexPri;
+    const hexSec = pal.secondary || curatedPal.secondary || base.hexSec;
+    const hexHi = pal.highlight || curatedPal.highlight || base.hexHi;
+    const pri = hexToRgbTuple(hexPri, base.pri);
+    const sec = hexToRgbTuple(hexSec, base.sec);
+    const hi = hexToRgbTuple(hexHi, base.hi);
+
+    const isLight = (themeMode === "daylight");
+    const nextSig = `${rawStage}:${bottomPad}:${themeMode}:${hexPri}:${hexSec}`;
+    state.shellProfile = profile;
+    state.activeTheme = rawStage;
+    state.isLight = isLight;
+    state.themeMode = themeMode;
+
+    const shellAttr = ["aitheros", "uprizeos", "fairies"].includes(rawStage) ? rawStage : "hearth";
+    dom.body.dataset.shell = shellAttr;
+    dom.body.dataset.appearance = themeMode;
+    document.documentElement.dataset.appearance = themeMode;
+    document.documentElement.setAttribute("data-theme", themeMode === "daylight" ? "light" : (themeMode === "obsidian" ? "dark" : themeMode));
+    document.documentElement.style.setProperty("--shell-bottom-pad", `${bottomPad}px`);
+    const THEME_META = {
+      aither:   { label: "Aither",   bg: "#07080B", ring: "#38BDF8" },
+      graphite: { label: "Graphite", bg: "#13151A", ring: "#38BDF8" },
+      platinum: { label: "Platinum", bg: "#07080B", ring: "#E4E8F0" },
+      nixmas:   { label: "Nixmas",   bg: "#060C0E", ring: "#F0C65A" },
+      frost:    { label: "Frost",    bg: "#070B13", ring: "#7DD3FC" },
+      hearth:   { label: "Hearth",   bg: "#0D0907", ring: "#F5A642" },
+      obsidian: { label: "Obsidian", bg: "#0D0C0A", ring: "#E8B04A" },
+      daylight: { label: "Daylight", bg: "#F5F2EB", ring: "#9A6300" },
+    };
+    const tMeta = THEME_META[themeMode] || THEME_META.obsidian;
+    const appLbl = document.getElementById("appearance-label");
+    const appDot = document.getElementById("appearance-dot");
+    if (appLbl) appLbl.textContent = tMeta.label;
+    if (appDot) {
+      appDot.style.background = tMeta.bg;
+      appDot.style.borderColor = tMeta.ring;
+    }
+    document.querySelectorAll(".theme-opt-btn[data-theme-mode]").forEach((opt) => {
+      const sel = opt.dataset.themeMode === themeMode;
+      opt.classList.toggle("active", sel);
+      opt.setAttribute("aria-checked", String(sel));
+    });
+
+    const isFairiesShell = rawStage === "fairies";
+    if (dom.hpcTierBar) {
+      dom.hpcTierBar.hidden = !isFairiesShell;
+      dom.hpcTierBar.setAttribute("aria-hidden", String(!isFairiesShell));
+    }
+    if (dom.fairiesClusterHud) {
+      const showHud = isFairiesShell && effectiveScene() === "seed";
+      dom.fairiesClusterHud.hidden = !showHud;
+      dom.fairiesClusterHud.setAttribute("aria-hidden", String(!showHud));
+    }
+
+    if (rawStage === "aitheros" && pal.primary) {
+      document.documentElement.style.setProperty("--amber", hexPri);
+      document.documentElement.style.setProperty("--accent-rgb", pri.join(", "));
+      document.documentElement.style.setProperty("--terracotta", hexSec);
+      document.documentElement.style.setProperty("--sec-rgb", sec.join(", "));
+    } else {
+      document.documentElement.style.removeProperty("--amber");
+      document.documentElement.style.removeProperty("--accent-rgb");
+      document.documentElement.style.removeProperty("--terracotta");
+      document.documentElement.style.removeProperty("--sec-rgb");
+    }
+
+    anim.bottomPad = bottomPad;
+    anim.theme = {
+      ...base,
+      bgCenter: pal.bg_center || (isLight ? "#ffffff" : base.bgCenter),
+      bgMid: pal.bg_mid || (isLight ? "#f5efe6" : base.bgMid),
+      bgOuter: pal.bg_void || (isLight ? "#fbf7f2" : base.bgOuter),
+      bgVoid: pal.bg_void || (isLight ? "#fbf7f2" : base.bgVoid),
+      pri,
+      sec,
+      hi,
+      hexPri,
+      hexSec,
+      hexHi,
+      isLight,
+      bottomPad,
+    };
+
+    updateStageControls();
+    updateHeadline();
+
+    if (nextSig !== anim.themeSig) {
+      anim.themeSig = nextSig;
+      rebuildDotCache();
+      if (dom.body && dom.cardsStage) {
+        renderScene([]);
+      }
+      if (rawStage === "fairies") {
+        scheduleFairiesClusterHydrate(true);
+      }
+      if (rawStage !== "aitheros") {
+        state.aitherosShowSpaces = false;
+        delete dom.body.dataset.aitherosSpaces;
+      }
+      if (rawStage === "hearth" && state.composerMode === "drive") {
+        setComposerMode("grow");
+      } else {
+        setComposerMode(state.composerMode);
+      }
+      requestAnimationFrame(() => layoutCardsInStage());
+    }
+  }
+
+  function updateStageControls() {
+    const active = state.activeTheme || "hearth";
+    document.querySelectorAll(".stage-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.stage === active);
+    });
+    document.querySelectorAll(".pop-mode-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.shell === active);
+    });
+  }
+
+  let _stageSwitchLockUntil = 0;
+
+  function switchWorkspaceMode(target) {
+    const t = String(target || "").toLowerCase();
+    if (!["hearth", "aitheros", "uprizeos", "fairies", "zen"].includes(t)) return;
+    if (t === state.activeTheme && t !== "zen") return;
+    const nowMs = Date.now();
+    if (nowMs < _stageSwitchLockUntil) return;
+    _stageSwitchLockUntil = nowMs + 1400;
+
+    const sc = effectiveScene();
+    const origin = sc === "seed"
+      ? { x: anim.w * 0.5, y: seedCenterY() }
+      : seedSoilPos();
+
+    if (t === "fairies") {
+      spawnShockwave(origin.x, origin.y, 340, STAGE_THEMES.fairies.pri);
+      spawnShockwave(origin.x, origin.y, 240, STAGE_THEMES.fairies.sec);
+      spawnShockwave(origin.x, origin.y, 160, STAGE_THEMES.fairies.hi);
+      applyShellProfile({
+        stage: "fairies",
+        bottom_pad: 0,
+        palette: {
+          bg_void: "#03040a",
+          bg_mid: "#060917",
+          bg_center: "#0d1228",
+          primary: "#e8b04a",
+          secondary: "#38bdf8",
+          highlight: "#ffd479",
+        },
+      });
+      setTemporaryHeadline("Igniting ✦ FAIRIES (Spatial OS · 1M Particles · Planet Earth · GPU Cluster)…", 2600);
+    } else if (t === "aitheros") {
+      // AitherOS is the clean fast Dev & Platform OS (Obsidian + Electric Blue, no particles / Earth).
+      spawnShockwave(origin.x, origin.y, 260, STAGE_THEMES.aitheros.pri);
+      spawnShockwave(origin.x, origin.y, 170, STAGE_THEMES.aitheros.sec);
+      if (IS_EMBEDDED || isRemoteWebRuntime()) {
+        show("aitheros");
+      }
+      setTemporaryHeadline("Switching to ◈ AitherOS (Dev & Platform OS · Electric Blue)…", 2200);
+    } else if (t === "uprizeos") {
+      // UprizeOS runs on awnix-uprize-desktop (Business & Enterprise · 10-Headed Hydra · Autonomous Ops, no particles/Earth).
+      // Do NOT morph Hearth's own DOM into a fake ghost surface.
+      spawnSupernova(origin.x, origin.y);
+      spawnShockwave(origin.x, origin.y, 340, STAGE_THEMES.uprizeos.pri);
+      spawnShockwave(origin.x, origin.y, 240, [110, 168, 254]);
+      setTemporaryHeadline("Switching to ▲ UprizeOS (Business & Enterprise · Hydra Desk)…", 2200);
+    } else if (t === "hearth") {
+      spawnShockwave(origin.x, origin.y, 220, STAGE_THEMES.hearth.hi);
+      spawnShockwave(origin.x, origin.y, 140, STAGE_THEMES.hearth.pri);
+      applyShellProfile({
+        stage: "hearth",
+        bottom_pad: 0,
+        palette: {
+          bg_void: "#040303",
+          bg_mid: "#0a0605",
+          bg_center: "#130b07",
+          primary: "#f4a261",
+          secondary: "#e07a5f",
+          highlight: "#ffcf5c",
+        },
+      });
+      setTemporaryHeadline("Returning to HomeOS · Hearth Seed…", 2200);
+    } else if (t === "zen") {
+      spawnShockwave(origin.x, origin.y, 210, anim.theme.hi);
+      setTemporaryHeadline("Entering Zen Mode (OpenAW)…", 2200);
+    }
+
+    emitTierChangedToParent(t);
+    invokeNativeAction("shell.switch", { target: t });
+  }
+
+  function show(stageName, opts = {}) {
+    const t = normalizeShellParam(stageName) || "hearth";
+    state.urlShellPin = t;
+    const defaultScheme = t === "hearth" ? "hearth" : (t === "aitheros" ? "aither" : "obsidian");
+    const explicitScheme = String(opts.color_scheme || "").trim().toLowerCase();
+    const carriedMode = (t !== "hearth" && state.themeMode === "hearth")
+      ? ""
+      : String(state.themeMode || "").trim().toLowerCase();
+    const scheme = t === "hearth"
+      ? (explicitScheme || INITIAL_THEME || "hearth")
+      : (explicitScheme || INITIAL_THEME || carriedMode || defaultScheme);
+    applyShellProfile({
+      stage: t,
+      color_scheme: scheme,
+      is_light: scheme === "daylight",
+      bottom_pad: (IS_EMBEDDED || !IS_LOCALHOST) ? 0 : ((STAGE_THEMES[t] && STAGE_THEMES[t].bottomPad) ?? 0),
+      _useCuratedPalette: Boolean(opts.color_scheme || INITIAL_THEME || IS_EMBEDDED || !IS_LOCALHOST),
+    });
+    if (isRemoteWebRuntime()) {
+      const saved = loadWebCardsFromStorage(t);
+      if (saved && Array.isArray(saved.cards)) {
+        state.cards = saved.cards;
+        state.spaces = saved.spaces || {};
+        state.scene = saved.scene || (saved.cards.length ? "cards" : "seed");
+        renderScene([]);
+      }
+    }
+  }
+
+  function restorePrivacyCaption() {
+    if (!dom.privacyCaption) return;
+    const mode = String(state.activeTheme || "hearth").toLowerCase();
+    if (mode === "fairies") {
+      dom.privacyCaption.textContent = "FAIRIES Tier 4 · Sovereign HPC Cluster · $0 Local Silicon";
+      return;
+    }
+    if (mode === "uprizeos") {
+      dom.privacyCaption.textContent = "UprizeOS Tier 3 · Spatial 3D Workspace · Sovereign Privacy";
+      return;
+    }
+    const q = state.quotaData || (state.telemetry && state.telemetry.quota) || null;
+    const rm = String((q && q.routing_mode) || "").toLowerCase();
+    if (rm === "cloud_primary") {
+      dom.privacyCaption.textContent = "Cloud / BYOK routing active · Local spaces yours";
+    } else if (rm === "hybrid_fusion") {
+      dom.privacyCaption.textContent = "Local-first · Hybrid mesh active · Yours";
+    } else {
+      dom.privacyCaption.textContent = "100% local · No account · Yours";
+    }
+  }
+
+  function updateHeadline() {
+    const sc = effectiveScene();
+    const mode = String(state.activeTheme || "hearth").toLowerCase();
+    const isPro = mode === "aitheros";
+    const isUprize = mode === "uprizeos";
+    const isFairies = mode === "fairies";
+    let title = isFairies
+      ? "FAIRIES · Spatial OS & Supercomputer Cluster."
+      : (isUprize
+        ? "UprizeOS · Business & Enterprise."
+        : (isPro
+          ? "AitherOS · Dev & Platform OS."
+        : "Your home canvas. Calm, private, and ready to help."));
+    let sub = isFairies
+      ? "THE Spatial OS · 1M WebGL2 Particles · Planet Earth · Spatial Rings · awzeal-3fs KV · a30.sh"
+      : (isUprize
+        ? "10-Headed OccupySaaS Hydra · Autonomous Ops · 4 Sovereign Roles · Proton Privacy"
+        : (isPro
+          ? "Obsidian + Electric Blue (#38BDF8) · Clean fast Dev & Platform OS · AitherShell & awcopilot"
+        : "100% on this PC · Plain English · Zero jargon"));
+
+    if (state.headlineOverride) {
+      title = state.headlineOverride;
+    } else if (sc === "mesh") {
+      title = isFairies
+        ? "FAIRIES Spatial Cluster · Bare Metal to Supernodes."
+        : (isUprize
+          ? "UprizeOS Business Fabric · Enterprise Mesh & Nodes."
+          : "The Aither family. From your PC to the mesh.");
+      sub = isFairies
+        ? "4× RTX PRO 6000 NVLink (384 GiB) · 2× H100 (68.9 tok/s) · DGX Spark (1.04M ctx) · awzeal-3fs KV"
+        : "Underneath it all: AitherMesh. Keep it 100% local for free — or reach into the mesh.";
+    } else if (sc === "cards") {
+      const n = state.cards.length;
+      if (isFairies) {
+        title = "FAIRIES · Tier 4 HPC Cluster Command.";
+      } else if (isUprize) {
+        title = "UprizeOS. Spatial 3D Workspace.";
+      } else if (isPro) {
+        title = "AitherOS. Your seed, expanded.";
+      } else if (n <= 2) {
+        title = "No apps inside. Agents build what you ask for.";
+      } else if (n <= 4) {
+        title = "The more you ask, the more it grows.";
+      } else {
+        title = "One spine. Everything grows from your seed.";
+      }
+    }
+
+    const hpcTelEl = document.getElementById("hpc-telemetry-text");
+    if (hpcTelEl && state.telemetry) {
+      const host = String(state.telemetry.hostname || "local").trim();
+      const meshObj = state.telemetry.mesh || {};
+      const peers = Number(meshObj.online_peers ?? state.telemetry.online_peers ?? 0);
+      const localAi = state.telemetry.services && state.telemetry.services.awzeal && state.telemetry.services.awzeal.up ? "awzeal-d LIVE" : "awzeal-core ready";
+      hpcTelEl.textContent = `FAIRIES CLUSTER · ${host} · ${peers} mesh peer${peers === 1 ? "" : "s"} · ${localAi} · awzeal-3fs KV · /hpc Estimator`;
+    }
+    if (dom.promptInput && (!state.composerMode || state.composerMode === "grow")) {
+      const ph = isFairies
+        ? "Dispatch to FAIRIES cluster (e.g. 'benchmark 284B', 'probe mesh', 'control plane status', 'open /hpc')…"
+        : (mode === "hearth" ? "What would you like to create today?" : "What do you want this to be?");
+      if (dom.promptInput.placeholder !== ph) {
+        dom.promptInput.placeholder = ph;
+        dom.promptInput.setAttribute("aria-label", ph);
+      }
+    }
+    if (dom.privacyCaption) {
+      restorePrivacyCaption();
+    }
+    if (isFairies) {
+      scheduleFairiesClusterHydrate();
+    }
+
+    if (dom.headline.textContent !== title) {
+      dom.headline.classList.add("fading");
+      setTimeout(() => {
+        dom.headline.textContent = title;
+        dom.headline.classList.remove("fading");
+      }, 110);
+    }
+    if (sub) {
+      dom.subhead.textContent = sub;
+      dom.subhead.hidden = false;
+    } else {
+      dom.subhead.hidden = true;
+    }
+  }
+
+  function seedCenterY() {
+    return (anim.h - anim.bottomPad) * 0.48;
+  }
+
+  function seedSoilPos() {
+    return { x: 52, y: anim.h - 116 - anim.bottomPad };
+  }
+
+  // --- Offscreen OLED Radial Background + Fading Dot Grid Cache ---
+  function rebuildDotCache() {
+    const off = document.createElement("canvas");
+    off.width = Math.max(1, Math.round(anim.w * anim.dpr));
+    off.height = Math.max(1, Math.round(anim.h * anim.dpr));
+    const octx = off.getContext("2d", { alpha: false });
+    octx.scale(anim.dpr, anim.dpr);
+
+    const w = anim.w;
+    const h = anim.h;
+    const cx = w * 0.5;
+    const cy = seedCenterY();
+    const rad = Math.max(w, h) * 0.66;
+    const th = anim.theme;
+
+    const bg = octx.createRadialGradient(cx, cy, 16, cx, cy, rad);
+    bg.addColorStop(0.0, th.bgCenter);
+    bg.addColorStop(0.30, th.bgMid);
+    bg.addColorStop(0.68, th.bgOuter);
+    bg.addColorStop(1.0, th.bgVoid);
+    octx.fillStyle = bg;
+    octx.fillRect(0, 0, w, h);
+
+    // Subtle radial-fading micro dot grid
+    const step = 34;
+    const maxD = Math.max(1, Math.hypot(cx, cy));
+    for (let gx = 17; gx < w; gx += step) {
+      const dx = gx - cx;
+      for (let gy = 17; gy < h; gy += step) {
+        const dist = Math.hypot(dx, gy - cy) / maxD;
+        const alpha = Math.max(0.012, 0.095 * Math.pow(1 - Math.min(1, dist), 1.65));
+        octx.fillStyle = `rgba(${th.dot[0]}, ${th.dot[1]}, ${th.dot[2]}, ${alpha.toFixed(4)})`;
+        octx.beginPath();
+        octx.arc(gx, gy, 0.95, 0, Math.PI * 2);
+        octx.fill();
+      }
+    }
+    anim.dotCache = off;
+  }
+
+  function resizeCanvas() {
+    anim.w = window.innerWidth;
+    anim.h = window.innerHeight;
+    anim.dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+    dom.canvas.width = Math.max(1, Math.round(anim.w * anim.dpr));
+    dom.canvas.height = Math.max(1, Math.round(anim.h * anim.dpr));
+    rebuildDotCache();
+    layoutCardsInStage();
+  }
+
+  // --- Ambient Swarm Motes Initialization ---
+  function initSwarmMotes(count = 48) {
+    anim.swarmMotes = [];
+    for (let i = 0; i < count; i++) {
+      anim.swarmMotes.push({
+        x: Math.random() * anim.w,
+        y: Math.random() * anim.h,
+        vx: (Math.random() - 0.5) * 0.55,
+        vy: (Math.random() - 0.5) * 0.45,
+        r: 1.5 + Math.random() * 1.9,
+        phase: Math.random() * Math.PI * 2,
+        targetIdx: i % 6,
+      });
+    }
+  }
+
+  // --- Firefly Planting Trigger ---
+  function triggerFireflyPlanting() {
+    const ff = anim.firefly;
+    ff.mode = "planting";
+    ff.startX = ff.x;
+    ff.startY = ff.y;
+    ff.prog = 0;
+    bumpActivity();
+  }
+
+  function spawnShockwave(x, y, maxR = 128, rgb = null) {
+    anim.shockwaves.push({
+      x,
+      y,
+      r: 6,
+      maxR,
+      rgb: Array.isArray(rgb) ? rgb : anim.theme.hi,
+      alpha: 0.92,
+    });
+    bumpActivity();
+  }
+
+  function triggerSwarmBuildForCard(cardId, delayMs = 0) {
+    const soil = seedSoilPos();
+    const startAt = performance.now() + delayMs;
+    const motes = [];
+    for (let i = 0; i < 12; i++) {
+      motes.push({
+        sx: soil.x + (Math.random() - 0.5) * 24,
+        sy: soil.y - Math.random() * 48,
+        angle: (i / 12) * Math.PI * 2,
+        size: 2.0 + (i % 3) * 0.8,
+      });
+    }
+    anim.constructions.push({
+      cardId,
+      startedAt: startAt,
+      duration: 860,
+      motes,
+      revealed: false,
+    });
+    bumpActivity();
+  }
+
+  function triggerSwarmPulse() {
+    anim.swarmBoostUntil = performance.now() + 4500;
+    setTemporaryHeadline("48 agents. One swarm.", 4500);
+    const soil = seedSoilPos();
+    spawnShockwave(soil.x, soil.y, 150, anim.theme.pri);
+  }
+
+  function replaySeedIntro() {
+    collapseExpandedCard();
+    const sc = effectiveScene();
+    const ff = anim.firefly;
+    ff.trail = [];
+    ff.x = anim.w * 0.72;
+    ff.y = Math.max(96, anim.h * 0.24);
+    triggerFireflyPlanting();
+
+    if (sc === "mesh") {
+      setScene(state.cards.length ? "cards" : "seed");
+    }
+
+    if (state.cards.length > 0) {
+      anim.stemGrow = 0.04;
+      anim.constructions = [];
+      setTemporaryHeadline("It starts with a seed.", 1600);
+      setTimeout(() => {
+        if (state.cards.length > 0 && effectiveScene() === "cards") {
+          setTemporaryHeadline("Agents build what you ask for.", 2600);
+        }
+      }, 1500);
+      dom.cardsStage.querySelectorAll(".hearth-card").forEach((el) => {
+        el.classList.remove("materialized");
+        el.classList.add("constructing");
+      });
+      state.cards.forEach((card, idx) => {
+        triggerSwarmBuildForCard(card.id, 620 + idx * 140);
+      });
+    } else {
+      setTemporaryHeadline("It starts with a seed.", 2800);
+    }
+  }
+
+  function applyExpandedCardState() {
+    const expId = state.expandedCardId;
+    const sc = effectiveScene();
+    const hasExpanded = Boolean(expId && sc === "cards" && state.cards.some((c) => c.id === expId));
+    if (!hasExpanded) {
+      state.expandedCardId = null;
+    }
+    if (dom.focusBackdrop) {
+      dom.focusBackdrop.hidden = !hasExpanded;
+    }
+    dom.cardsStage.querySelectorAll(".hearth-card").forEach((el) => {
+      const cid = el.dataset.cardId;
+      const isExp = hasExpanded && cid === state.expandedCardId;
+      el.classList.toggle("expanded", isExp);
+      el.classList.toggle("dimmed", hasExpanded && !isExp);
+      const expBtn = el.querySelector('[data-act="expand"]');
+      if (expBtn) {
+        expBtn.textContent = isExp ? "⤡" : "⤢";
+        expBtn.title = isExp ? "Collapse back to grid (Esc)" : "Focus & expand space (double-click header)";
+      }
+    });
+    layoutCardsInStage();
+  }
+
+  function expandCard(cardId) {
+    const cid = cardId || (state.cards[0] && state.cards[0].id);
+    if (!cid || !state.cards.some((c) => c.id === cid)) return;
+    if (effectiveScene() !== "cards") {
+      setScene("cards");
+    }
+    state.expandedCardId = state.expandedCardId === cid ? null : cid;
+    state.focusedCardId = state.expandedCardId;
+    applyExpandedCardState();
+    renderLeftRail();
+  }
+
+  function collapseExpandedCard() {
+    if (!state.expandedCardId) return;
+    state.expandedCardId = null;
+    applyExpandedCardState();
+    renderLeftRail();
+  }
+
+  // --- Auto-Layout & Drag Coordinates for Interactive Cards ---
+  function computeAutoRect(index, total, stageW, stageH) {
+    const count = Math.max(1, Math.min(9, total));
+    const cols = count === 1 ? 1 : count === 2 ? 2 : count === 4 ? 2 : 3;
+    const rows = Math.ceil(count / cols);
+    const gapX = 20;
+    const gapY = 18;
+
+    const maxCardW = count === 1 ? 430 : cols === 2 ? 390 : 356;
+    const maxCardH = rows === 1 ? 300 : rows === 2 ? 276 : 232;
+
+    const availW = Math.max(260, stageW - gapX * (cols - 1) - 16);
+    const availH = Math.max(190, stageH - gapY * (rows - 1) - 16);
+
+    const cw = Math.min(maxCardW, Math.floor(availW / cols));
+    const ch = Math.min(maxCardH, Math.floor(availH / rows));
+
+    const row = Math.floor(index / cols);
+    const col = index % cols;
+    const itemsInRow = row === rows - 1 ? count - row * cols : cols;
+
+    const rowW = itemsInRow * cw + (itemsInRow - 1) * gapX;
+    const totalH = rows * ch + (rows - 1) * gapY;
+
+    const startX = Math.max(8, Math.round((stageW - rowW) / 2));
+    const startY = Math.max(6, Math.round((stageH - totalH) / 2));
+
+    return {
+      x: startX + col * (cw + gapX),
+      y: startY + row * (ch + gapY),
+      w: cw,
+      h: ch,
+    };
+  }
+
+  function layoutCardsInStage() {
+    const stageRect = dom.cardsStage.getBoundingClientRect();
+    if (stageRect.width < 40 || stageRect.height < 40) return;
+
+    const cards = state.cards;
+    anim.cardRects.clear();
+
+    cards.forEach((card, idx) => {
+      const el = dom.cardsStage.querySelector(`.hearth-card[data-card-id="${CSS.escape(card.id)}"]`);
+      if (!el) return;
+      if (state.expandedCardId === card.id) {
+        const ew = Math.round(Math.min(680, Math.max(360, stageRect.width * 0.72)));
+        const eh = Math.round(Math.min(500, Math.max(320, stageRect.height * 0.78)));
+        const eleft = Math.round(Math.max(8, (stageRect.width - ew) / 2));
+        const etop = Math.round(Math.max(6, (stageRect.height - eh) / 2));
+        el.style.left = `${eleft}px`;
+        el.style.top = `${etop}px`;
+        el.style.width = `${ew}px`;
+        el.style.height = `${eh}px`;
+        anim.cardRects.set(card.id, {
+          x: stageRect.left + eleft,
+          y: stageRect.top + etop,
+          w: ew,
+          h: eh,
+        });
+        return;
+      }
+      const auto = computeAutoRect(idx, cards.length, stageRect.width, stageRect.height);
+      let left = auto.x;
+      let top = auto.y;
+      if (card.pos && typeof card.pos.nx === "number" && typeof card.pos.ny === "number") {
+        left = Math.round(clamp(card.pos.nx * stageRect.width, 4, Math.max(4, stageRect.width - auto.w - 4)));
+        top = Math.round(clamp(card.pos.ny * stageRect.height, 4, Math.max(4, stageRect.height - auto.h - 4)));
+      }
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
+      el.style.width = `${auto.w}px`;
+      el.style.height = `${auto.h}px`;
+
+      anim.cardRects.set(card.id, {
+        x: stageRect.left + left,
+        y: stageRect.top + top,
+        w: auto.w,
+        h: auto.h,
+      });
+    });
+  }
+
+  function updateSingleCardViewportRect(cardId, el) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      anim.cardRects.set(cardId, { x: r.left, y: r.top, w: r.width, h: r.height });
+    }
+  }
+
+  // --- Persistence Helpers for Space Widgets ---
+  const saveTimers = new Map();
+  function persistSpaceData(cardId, extraPatch = {}) {
+    const data = state.spaces[cardId] || {};
+    if (saveTimers.has(cardId)) {
+      clearTimeout(saveTimers.get(cardId));
+    }
+    const timer = setTimeout(() => {
+      saveTimers.delete(cardId);
+      api(`/api/spaces/${encodeURIComponent(cardId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ data, ...extraPatch }),
+      }).catch(() => {});
+    }, 120);
+    saveTimers.set(cardId, timer);
+  }
+
+  function persistCardPosition(cardId, nx, ny) {
+    const card = state.cards.find((c) => c.id === cardId);
+    if (card) {
+      card.pos = { nx: Number(nx.toFixed(4)), ny: Number(ny.toFixed(4)) };
+    }
+    api(`/api/spaces/${encodeURIComponent(cardId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ pos: { nx: Number(nx.toFixed(4)), ny: Number(ny.toFixed(4)) } }),
+    }).catch(() => {});
+  }
+
+  // --- Interactive Card Widget Renderers ---
+  function renderCardBody(card, bodyEl, badgeEl) {
+    const data = state.spaces[card.id] || {};
+    const kind = String(card.kind || "lines");
+    bodyEl.innerHTML = "";
+
+    if (kind === "tiles" || card.id === "recipes") {
+      renderRecipesWidget(card, data, bodyEl, badgeEl);
+    } else if (kind === "bars" || card.id === "invoices") {
+      renderInvoicesWidget(card, data, bodyEl, badgeEl);
+    } else if (kind === "calendar" || card.id === "study-planner") {
+      renderStudyPlannerWidget(card, data, bodyEl, badgeEl);
+    } else if (kind === "progress" || card.id === "budget") {
+      renderBudgetWidget(card, data, bodyEl, badgeEl);
+    } else if (kind === "heatmap" || card.id === "workouts") {
+      renderWorkoutsWidget(card, data, bodyEl, badgeEl);
+    } else if (card.id === "journal" || (Array.isArray(data.entries) && !Array.isArray(data.items))) {
+      renderJournalWidget(card, data, bodyEl, badgeEl);
+    } else {
+      renderCustomChecklistWidget(card, data, bodyEl, badgeEl);
+    }
+  }
+
+  function renderRecipesWidget(card, data, bodyEl, badgeEl) {
+    bodyEl.innerHTML = "";
+    if (!Array.isArray(data.items)) data.items = [];
+    const remaining = data.items.filter((i) => !i.done).length;
+    badgeEl.textContent = `${data.items.length} saved`;
+    badgeEl.hidden = false;
+
+    const list = document.createElement("div");
+    list.className = "card-scroll";
+    const swatches = [PALETTE.terracotta, PALETTE.amber, PALETTE.gold, PALETTE.clay];
+
+    data.items.forEach((item, idx) => {
+      const row = document.createElement("div");
+      row.className = `recipe-row${item.done ? " done" : ""}`;
+      const swColor = item.color || swatches[idx % swatches.length];
+      const ingrText = Array.isArray(item.ingredients) && item.ingredients.length
+        ? item.ingredients.slice(0, 3).join(" · ")
+        : (item.meta || "Family favorite");
+      row.innerHTML = `
+        <div class="recipe-swatch" style="background:${escapeHtml(swColor)}">${item.done ? "✓" : ""}</div>
+        <div class="recipe-info">
+          <div class="recipe-name">${escapeHtml(item.title || item.text || "Recipe")}</div>
+          <div class="recipe-sub">${escapeHtml(ingrText)}</div>
+        </div>
+        <button type="button" class="recipe-del" title="Remove">×</button>
+      `;
+      row.addEventListener("click", (e) => {
+        if (e.target.closest(".recipe-del")) return;
+        item.done = !item.done;
+        state.spaces[card.id] = data;
+        renderRecipesWidget(card, data, bodyEl, badgeEl);
+        persistSpaceData(card.id);
+      });
+      row.querySelector(".recipe-del").addEventListener("click", (e) => {
+        e.stopPropagation();
+        data.items.splice(idx, 1);
+        state.spaces[card.id] = data;
+        renderRecipesWidget(card, data, bodyEl, badgeEl);
+        persistSpaceData(card.id);
+      });
+      list.appendChild(row);
+    });
+    bodyEl.appendChild(list);
+
+    const form = document.createElement("form");
+    form.className = "inline-add-form";
+    form.innerHTML = `
+      <input class="inline-input" type="text" placeholder="Add recipe or ingredient…" maxlength="80" />
+      <button type="submit" class="inline-add-btn">+ Add</button>
+    `;
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const inp = form.querySelector("input");
+      const val = inp.value.trim();
+      if (!val) return;
+      data.items.unshift({
+        id: `r_${Date.now()}`,
+        title: val,
+        meta: "Added locally",
+        color: swatches[data.items.length % swatches.length],
+        done: false,
+        ingredients: ["Fresh local note"],
+      });
+      inp.value = "";
+      state.spaces[card.id] = data;
+      renderRecipesWidget(card, data, bodyEl, badgeEl);
+      persistSpaceData(card.id);
+    });
+    bodyEl.appendChild(form);
+    if (remaining === 0 && data.items.length > 0) {
+      badgeEl.textContent = "All prepped";
+    }
+  }
+
+  function renderInvoicesWidget(card, data, bodyEl, badgeEl) {
+    bodyEl.innerHTML = "";
+    if (!Array.isArray(data.bills)) data.bills = [];
+    const total = data.bills.reduce((acc, b) => acc + Number(b.amount || 0), 0);
+    const unpaid = data.bills.filter((b) => !b.paid).reduce((acc, b) => acc + Number(b.amount || 0), 0);
+    badgeEl.textContent = unpaid > 0 ? `$${unpaid.toFixed(0)} due` : "All paid";
+    badgeEl.hidden = false;
+
+    const list = document.createElement("div");
+    list.className = "card-scroll";
+    data.bills.forEach((bill) => {
+      const row = document.createElement("div");
+      row.className = `invoice-row${bill.paid ? " paid" : ""}`;
+      row.innerHTML = `
+        <span class="invoice-dot ${bill.paid ? "paid" : "unpaid"}"></span>
+        <span class="invoice-label">${escapeHtml(bill.label)}</span>
+        <span class="invoice-amt">$${Number(bill.amount || 0).toFixed(0)}</span>
+      `;
+      row.title = bill.paid ? "Click to mark unpaid" : "Click to mark paid";
+      row.addEventListener("click", () => {
+        bill.paid = !bill.paid;
+        state.spaces[card.id] = data;
+        renderInvoicesWidget(card, data, bodyEl, badgeEl);
+        persistSpaceData(card.id);
+      });
+      list.appendChild(row);
+    });
+    bodyEl.appendChild(list);
+
+    const series = [...(Array.isArray(data.history) ? data.history.slice(-5) : [240, 310, 280, 360, 330]), Math.max(40, total)];
+    const maxV = Math.max(100, ...series);
+    const barW = 14;
+    const gap = 8;
+    const svgW = series.length * (barW + gap);
+    const th = anim.theme;
+    const barsSvg = series
+      .map((val, i) => {
+        const bh = Math.max(6, Math.round((val / maxV) * 38));
+        const x = i * (barW + gap);
+        const y = 42 - bh;
+        const fill = i === series.length - 1 ? th.hexHi : th.hexPri;
+        const op = i === series.length - 1 ? "0.98" : "0.68";
+        return `<rect x="${x}" y="${y}" width="${barW}" height="${bh}" rx="3" fill="${fill}" fill-opacity="${op}" />`;
+      })
+      .join("");
+
+    const chartWrap = document.createElement("div");
+    chartWrap.className = "invoice-chart-wrap";
+    chartWrap.innerHTML = `
+      <svg class="invoice-svg" viewBox="0 0 ${svgW} 44" preserveAspectRatio="xMinYMax meet">${barsSvg}</svg>
+      <div class="invoice-totals">
+        <div class="invoice-total-val">$${total.toFixed(0)}</div>
+        <div class="invoice-total-sub">${data.bills.filter((b) => b.paid).length}/${data.bills.length} paid</div>
+      </div>
+    `;
+    bodyEl.appendChild(chartWrap);
+
+    const form = document.createElement("form");
+    form.className = "inline-add-form";
+    form.innerHTML = `
+      <input class="inline-input" data-f="label" type="text" placeholder="Add bill…" maxlength="42" />
+      <input class="inline-input inline-input-num" data-f="amt" type="text" inputmode="decimal" placeholder="$" maxlength="8" />
+      <button type="submit" class="inline-add-btn">+</button>
+    `;
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const lbl = form.querySelector('[data-f="label"]').value.trim();
+      const amt = parseFloat(String(form.querySelector('[data-f="amt"]').value || "").replace(/[^0-9.]/g, "") || "0");
+      if (!lbl) return;
+      data.bills.unshift({
+        id: `b_${Date.now()}`,
+        label: lbl,
+        amount: Number.isFinite(amt) && amt > 0 ? amt : 45,
+        due: "This month",
+        paid: false,
+      });
+      state.spaces[card.id] = data;
+      renderInvoicesWidget(card, data, bodyEl, badgeEl);
+      persistSpaceData(card.id);
+    });
+    bodyEl.appendChild(form);
+  }
+
+  function openStudyRenameModal(currentLabel) {
+    if (typeof window.showInputModal === "function") {
+      return window.showInputModal({
+        title: "Rename Study Block",
+        message: "Enter a short subject label:",
+        defaultValue: String(currentLabel || ""),
+        placeholder: "Subject label",
+        confirmLabel: "Rename",
+      });
+    }
+    return new Promise((resolve) => {
+      const backdrop = document.createElement("div");
+      backdrop.className = "hearth-fallback-modal-backdrop";
+      backdrop.setAttribute("role", "dialog");
+      backdrop.setAttribute("aria-modal", "true");
+
+      const card = document.createElement("div");
+      card.className = "hearth-fallback-modal-card";
+
+      const titleEl = document.createElement("div");
+      titleEl.className = "hearth-fallback-modal-title";
+      titleEl.textContent = "Rename Study Block";
+
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.className = "hearth-fallback-modal-input";
+      inp.value = String(currentLabel || "");
+      inp.placeholder = "Subject label";
+
+      const actions = document.createElement("div");
+      actions.className = "hearth-fallback-modal-actions";
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "hearth-fallback-modal-btn";
+      cancelBtn.textContent = "Cancel";
+
+      const okBtn = document.createElement("button");
+      okBtn.type = "button";
+      okBtn.className = "hearth-fallback-modal-btn primary";
+      okBtn.textContent = "Rename";
+
+      let settled = false;
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        backdrop.remove();
+        resolve(val);
+      };
+
+      cancelBtn.addEventListener("click", () => finish(null));
+      okBtn.addEventListener("click", () => finish(inp.value.trim()));
+      backdrop.addEventListener("click", (ev) => {
+        if (ev.target === backdrop) finish(null);
+      });
+      inp.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          finish(inp.value.trim());
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          finish(null);
+        }
+      });
+
+      actions.appendChild(cancelBtn);
+      actions.appendChild(okBtn);
+      card.appendChild(titleEl);
+      card.appendChild(inp);
+      card.appendChild(actions);
+      backdrop.appendChild(card);
+      document.body.appendChild(backdrop);
+      setTimeout(() => { inp.focus(); inp.select(); }, 0);
+    });
+  }
+
+  function renderStudyPlannerWidget(card, data, bodyEl, badgeEl) {
+    bodyEl.innerHTML = "";
+    const days = Array.isArray(data.days) && data.days.length === 7 ? data.days : ["M", "T", "W", "T", "F", "S", "S"];
+    const slots = Array.isArray(data.slots) && data.slots.length === 3 ? data.slots : ["AM", "PM", "Eve"];
+    if (!Array.isArray(data.grid) || data.grid.length !== 3) {
+      data.grid = [
+        [1, 0, 2, 1, 0, 3, 0],
+        [0, 3, 1, 0, 2, 0, 4],
+        [2, 1, 0, 4, 3, 2, 1],
+      ];
+    }
+    if (!Array.isArray(data.legend) || !data.legend.length) {
+      data.legend = [
+        { code: 1, label: "Math", color: PALETTE.amber },
+        { code: 2, label: "Reading", color: PALETTE.terracotta },
+        { code: 3, label: "Science", color: PALETTE.gold },
+        { code: 4, label: "Music", color: PALETTE.slate },
+      ];
+    }
+
+    const activeCount = data.grid.flat().filter((v) => v > 0).length;
+    badgeEl.textContent = `${activeCount} blocks`;
+    badgeEl.hidden = false;
+
+    const dayRow = document.createElement("div");
+    dayRow.className = "study-days";
+    dayRow.innerHTML = `<span></span>` + days.map((d) => `<span class="study-day-lbl">${escapeHtml(d.slice(0, 3))}</span>`).join("");
+    bodyEl.appendChild(dayRow);
+
+    const gridEl = document.createElement("div");
+    gridEl.className = "study-grid";
+
+    data.grid.forEach((rowArr, rIdx) => {
+      const rEl = document.createElement("div");
+      rEl.className = "study-row";
+      const sLbl = document.createElement("span");
+      sLbl.className = "study-slot-lbl";
+      sLbl.textContent = slots[rIdx] || `S${rIdx + 1}`;
+      rEl.appendChild(sLbl);
+
+      rowArr.forEach((val, cIdx) => {
+        const cell = document.createElement("button");
+        cell.type = "button";
+        cell.className = "study-cell";
+        const leg = data.legend.find((l) => l.code === val);
+        cell.style.background = leg ? leg.color : STUDY_COLORS[val] || STUDY_COLORS[0];
+        cell.title = `${days[cIdx]} ${slots[rIdx]}: ${leg ? leg.label : "Open"} (click to cycle)`;
+        cell.addEventListener("click", () => {
+          const nextVal = (Number(val || 0) + 1) % (data.legend.length + 1);
+          data.grid[rIdx][cIdx] = nextVal;
+          state.spaces[card.id] = data;
+          renderStudyPlannerWidget(card, data, bodyEl, badgeEl);
+          persistSpaceData(card.id);
+        });
+        rEl.appendChild(cell);
+      });
+      gridEl.appendChild(rEl);
+    });
+    bodyEl.appendChild(gridEl);
+
+    const legendEl = document.createElement("div");
+    legendEl.className = "study-legend";
+    data.legend.forEach((item) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "study-leg-chip";
+      chip.title = "Click to rename subject";
+      chip.innerHTML = `<span class="study-leg-dot" style="background:${escapeHtml(item.color)}"></span><span>${escapeHtml(item.label)}</span>`;
+      chip.addEventListener("click", async () => {
+        const renamed = await openStudyRenameModal(item.label);
+        if (renamed && renamed.trim()) {
+          item.label = renamed.trim().slice(0, 18);
+          state.spaces[card.id] = data;
+          renderStudyPlannerWidget(card, data, bodyEl, badgeEl);
+          persistSpaceData(card.id);
+        }
+      });
+      legendEl.appendChild(chip);
+    });
+    bodyEl.appendChild(legendEl);
+  }
+
+  function renderBudgetWidget(card, data, bodyEl, badgeEl) {
+    bodyEl.innerHTML = "";
+    if (!Array.isArray(data.categories)) data.categories = [];
+    const totalSpent = data.categories.reduce((a, c) => a + Number(c.spent || 0), 0);
+    const totalLimit = data.categories.reduce((a, c) => a + Math.max(1, Number(c.limit || 100)), 0);
+    const pct = totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 100) : 0;
+    badgeEl.textContent = `$${totalSpent} / $${totalLimit} (${pct}%)`;
+    badgeEl.hidden = false;
+
+    const list = document.createElement("div");
+    list.className = "card-scroll";
+    const colors = [PALETTE.amber, PALETTE.gold, PALETTE.terracotta, PALETTE.clay];
+
+    data.categories.forEach((cat, idx) => {
+      const lim = Math.max(1, Number(cat.limit || 100));
+      const sp = Math.max(0, Number(cat.spent || 0));
+      const wPct = Math.min(100, Math.round((sp / lim) * 100));
+      const col = cat.color || colors[idx % colors.length];
+
+      const row = document.createElement("div");
+      row.className = "budget-row";
+      row.innerHTML = `
+        <div class="budget-top">
+          <span class="budget-name">${escapeHtml(cat.name)}</span>
+          <div class="budget-nums">
+            <button type="button" class="budget-step" data-d="-25" title="-$25">−</button>
+            <span>$${sp}/$${lim}</span>
+            <button type="button" class="budget-step" data-d="25" title="+$25">+</button>
+          </div>
+        </div>
+        <div class="budget-track">
+          <div class="budget-fill" style="width:${wPct}%;background:${escapeHtml(sp > lim ? PALETTE.terracotta : col)}"></div>
+        </div>
+      `;
+      row.querySelectorAll(".budget-step").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const delta = Number(btn.dataset.d || 0);
+          cat.spent = Math.max(0, sp + delta);
+          state.spaces[card.id] = data;
+          renderBudgetWidget(card, data, bodyEl, badgeEl);
+          persistSpaceData(card.id);
+        });
+      });
+      list.appendChild(row);
+    });
+    bodyEl.appendChild(list);
+
+    const form = document.createElement("form");
+    form.className = "inline-add-form";
+    form.innerHTML = `
+      <input class="inline-input" data-f="name" type="text" placeholder="Category…" maxlength="32" />
+      <input class="inline-input inline-input-num" data-f="limit" type="text" inputmode="numeric" placeholder="Limit" maxlength="7" />
+      <button type="submit" class="inline-add-btn">+</button>
+    `;
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const nm = form.querySelector('[data-f="name"]').value.trim();
+      const lim = parseInt(String(form.querySelector('[data-f="limit"]').value || "").replace(/[^0-9]/g, "") || "200", 10);
+      if (!nm) return;
+      data.categories.push({
+        id: `c_${Date.now()}`,
+        name: nm,
+        spent: 0,
+        limit: Number.isFinite(lim) && lim > 0 ? lim : 200,
+        color: colors[data.categories.length % colors.length],
+      });
+      state.spaces[card.id] = data;
+      renderBudgetWidget(card, data, bodyEl, badgeEl);
+      persistSpaceData(card.id);
+    });
+    bodyEl.appendChild(form);
+  }
+
+  function renderJournalWidget(card, data, bodyEl, badgeEl) {
+    bodyEl.innerHTML = "";
+    if (!Array.isArray(data.entries)) data.entries = [];
+    badgeEl.textContent = `${data.entries.length} notes`;
+    badgeEl.hidden = false;
+
+    const list = document.createElement("div");
+    list.className = "card-scroll";
+    const dots = [anim.theme.hexHi, anim.theme.hexPri, anim.theme.hexSec];
+
+    data.entries.forEach((entry, idx) => {
+      const row = document.createElement("div");
+      row.className = "journal-row";
+      row.innerHTML = `
+        <span class="journal-dot" style="background:${escapeHtml(entry.accent || dots[idx % dots.length])}"></span>
+        <div class="journal-body">
+          <div class="journal-text">${escapeHtml(entry.text)}</div>
+          <div class="journal-ts">${escapeHtml(entry.ts || "Saved locally")}</div>
+        </div>
+        <button type="button" class="recipe-del" title="Delete note">×</button>
+      `;
+      row.querySelector(".recipe-del").addEventListener("click", () => {
+        data.entries.splice(idx, 1);
+        state.spaces[card.id] = data;
+        renderJournalWidget(card, data, bodyEl, badgeEl);
+        persistSpaceData(card.id);
+      });
+      list.appendChild(row);
+    });
+    bodyEl.appendChild(list);
+
+    const form = document.createElement("form");
+    form.className = "inline-add-form";
+    form.innerHTML = `
+      <input class="inline-input" type="text" placeholder="Write a moment…" maxlength="140" />
+      <button type="submit" class="inline-add-btn">Save</button>
+    `;
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const inp = form.querySelector("input");
+      const txt = inp.value.trim();
+      if (!txt) return;
+      const now = new Date();
+      const ts = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      data.entries.unshift({
+        id: `j_${Date.now()}`,
+        ts: `Today · ${ts}`,
+        text: txt,
+        accent: dots[data.entries.length % dots.length],
+      });
+      inp.value = "";
+      state.spaces[card.id] = data;
+      renderJournalWidget(card, data, bodyEl, badgeEl);
+      persistSpaceData(card.id);
+    });
+    bodyEl.appendChild(form);
+  }
+
+  function computeWorkoutStreak(cells) {
+    const flat = cells.flat();
+    let streak = 0;
+    for (let i = flat.length - 1; i >= 0; i--) {
+      if (flat[i] > 0) streak += 1;
+      else if (streak > 0) break;
+    }
+    return streak;
+  }
+
+  function renderWorkoutsWidget(card, data, bodyEl, badgeEl) {
+    bodyEl.innerHTML = "";
+    const days = Array.isArray(data.days) && data.days.length === 7 ? data.days : ["M", "T", "W", "T", "F", "S", "S"];
+    if (!Array.isArray(data.cells) || data.cells.length !== 3) {
+      data.cells = [
+        [2, 3, 1, 2, 0, 3, 2],
+        [1, 2, 3, 2, 2, 1, 0],
+        [3, 2, 2, 3, 3, 0, 0],
+      ];
+    }
+    const streak = computeWorkoutStreak(data.cells);
+    const activeDays = data.cells.flat().filter((v) => v > 0).length;
+    badgeEl.textContent = `${streak}d streak`;
+    badgeEl.hidden = false;
+
+    const topBar = document.createElement("div");
+    topBar.className = "workout-head-bar";
+    topBar.innerHTML = `<span>${escapeHtml(data.goal || "Movement streak")}</span><span class="workout-streak">${activeDays}/21 days</span>`;
+    bodyEl.appendChild(topBar);
+
+    const grid = document.createElement("div");
+    grid.className = "workout-grid";
+    days.forEach((d) => {
+      const h = document.createElement("div");
+      h.className = "workout-day-hdr";
+      h.textContent = d;
+      grid.appendChild(h);
+    });
+
+    data.cells.forEach((rowArr, rIdx) => {
+      rowArr.forEach((lvl, cIdx) => {
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = `workout-tile lvl-${clamp(Number(lvl || 0), 0, 3)}`;
+        tile.title = "Click to cycle workout intensity";
+        tile.addEventListener("click", () => {
+          data.cells[rIdx][cIdx] = (Number(lvl || 0) + 1) % 4;
+          state.spaces[card.id] = data;
+          renderWorkoutsWidget(card, data, bodyEl, badgeEl);
+          persistSpaceData(card.id);
+        });
+        grid.appendChild(tile);
+      });
+    });
+    bodyEl.appendChild(grid);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "workout-checkin-btn";
+    btn.textContent = "✦ Check in today";
+    btn.addEventListener("click", () => {
+      const lastRow = data.cells[data.cells.length - 1];
+      let targetIdx = lastRow.findIndex((v) => v === 0);
+      if (targetIdx < 0) targetIdx = lastRow.length - 1;
+      lastRow[targetIdx] = Math.min(3, (lastRow[targetIdx] || 0) + 1 || 3);
+      state.spaces[card.id] = data;
+      renderWorkoutsWidget(card, data, bodyEl, badgeEl);
+      persistSpaceData(card.id);
+    });
+    bodyEl.appendChild(btn);
+  }
+
+  function renderCustomChecklistWidget(card, data, bodyEl, badgeEl) {
+    bodyEl.innerHTML = "";
+    if (!Array.isArray(data.items)) {
+      data.items = [
+        { id: "i1", text: card.summary || `Start ${card.title}`, tag: "LOCAL", done: false },
+        { id: "i2", text: "Add items or pop out full AI app with ↗", tag: "TIP", done: false },
+      ];
+    }
+    const openCnt = data.items.filter((x) => !x.done).length;
+    badgeEl.textContent = Array.isArray(data.metrics) && data.metrics[0]
+      ? `${data.metrics[0].label}: ${data.metrics[0].value}`
+      : `${openCnt} open`;
+    badgeEl.hidden = false;
+
+    const list = document.createElement("div");
+    list.className = "card-scroll";
+
+    data.items.forEach((it, idx) => {
+      const row = document.createElement("div");
+      row.className = `custom-check-row${it.done ? " done" : ""}`;
+      row.innerHTML = `
+        <span class="custom-box">${it.done ? "✓" : ""}</span>
+        <span class="custom-text">${escapeHtml(it.text || it.title || "Item")}</span>
+        ${it.tag ? `<span class="custom-tag">${escapeHtml(it.tag)}</span>` : ""}
+        <button type="button" class="recipe-del" title="Remove">×</button>
+      `;
+      row.addEventListener("click", (e) => {
+        if (e.target.closest(".recipe-del")) return;
+        it.done = !it.done;
+        state.spaces[card.id] = data;
+        renderCustomChecklistWidget(card, data, bodyEl, badgeEl);
+        persistSpaceData(card.id);
+      });
+      row.querySelector(".recipe-del").addEventListener("click", (e) => {
+        e.stopPropagation();
+        data.items.splice(idx, 1);
+        state.spaces[card.id] = data;
+        renderCustomChecklistWidget(card, data, bodyEl, badgeEl);
+        persistSpaceData(card.id);
+      });
+      list.appendChild(row);
+    });
+    bodyEl.appendChild(list);
+
+    const form = document.createElement("form");
+    form.className = "inline-add-form";
+    form.innerHTML = `
+      <input class="inline-input" type="text" placeholder="Add to ${escapeHtml(card.title)}…" maxlength="100" />
+      <button type="submit" class="inline-add-btn">+ Add</button>
+    `;
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const inp = form.querySelector("input");
+      const val = inp.value.trim();
+      if (!val) return;
+      data.items.unshift({ id: `it_${Date.now()}`, text: val, tag: "NEW", done: false });
+      inp.value = "";
+      state.spaces[card.id] = data;
+      renderCustomChecklistWidget(card, data, bodyEl, badgeEl);
+      persistSpaceData(card.id);
+    });
+    bodyEl.appendChild(form);
+  }
+
+  // --- Card Dragging ---
+  function attachCardDrag(card, cardEl, handleEl) {
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+
+    handleEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest("button") || state.expandedCardId === card.id) return;
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      origLeft = parseFloat(cardEl.style.left || "0");
+      origTop = parseFloat(cardEl.style.top || "0");
+      cardEl.classList.add("dragging");
+      handleEl.setPointerCapture(e.pointerId);
+    });
+
+    handleEl.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const stageRect = dom.cardsStage.getBoundingClientRect();
+      const cw = cardEl.offsetWidth;
+      const ch = cardEl.offsetHeight;
+      const nl = clamp(origLeft + (e.clientX - startX), 4, Math.max(4, stageRect.width - cw - 4));
+      const nt = clamp(origTop + (e.clientY - startY), 4, Math.max(4, stageRect.height - ch - 4));
+      cardEl.style.left = `${Math.round(nl)}px`;
+      cardEl.style.top = `${Math.round(nt)}px`;
+      updateSingleCardViewportRect(card.id, cardEl);
+    });
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      cardEl.classList.remove("dragging");
+      try {
+        handleEl.releasePointerCapture(e.pointerId);
+      } catch (_) {}
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) < 4) {
+        return;
+      }
+      const stageRect = dom.cardsStage.getBoundingClientRect();
+      const left = parseFloat(cardEl.style.left || "0");
+      const top = parseFloat(cardEl.style.top || "0");
+      if (stageRect.width > 0 && stageRect.height > 0) {
+        persistCardPosition(card.id, left / stageRect.width, top / stageRect.height);
+      }
+      updateSingleCardViewportRect(card.id, cardEl);
+    };
+
+    handleEl.addEventListener("pointerup", endDrag);
+    handleEl.addEventListener("pointercancel", endDrag);
+  }
+
+  // --- Full Scene DOM Render ---
+  function renderScene(newlyAddedIds = []) {
+    const sc = effectiveScene();
+    dom.body.dataset.scene = sc;
+    updateHeadline();
+
+    const showCards = sc === "cards";
+    const showMesh = sc === "mesh";
+
+    dom.leftRail.hidden = !showCards;
+    dom.cardsStage.hidden = !showCards;
+    dom.meshStage.hidden = !showMesh;
+    dom.rightRail.hidden = !(showCards || showMesh);
+    if (dom.fairiesClusterHud) {
+      const showHud = String(state.activeTheme || "").toLowerCase() === "fairies" && sc === "seed";
+      dom.fairiesClusterHud.hidden = !showHud;
+      dom.fairiesClusterHud.setAttribute("aria-hidden", String(!showHud));
+    }
+
+    anim.stemTarget = state.cards.length > 0 ? clamp(state.cards.length / 6, 0.28, 1.0) : 0;
+
+    renderLeftRail();
+    renderCardsStage(newlyAddedIds);
+    renderDevicesRail();
+    if (showMesh) {
+      renderMeshStage();
+    }
+  }
+
+  function renderLeftRail() {
+    dom.leafList.innerHTML = "";
+    const ordered = [...state.cards].reverse();
+    ordered.forEach((card) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `leaf-item${state.focusedCardId === card.id ? " active" : ""}`;
+      btn.dataset.cardId = card.id;
+      const dotColor = state.activeTheme === "aitheros" ? anim.theme.hexHi : (card.accent || anim.theme.hexHi);
+      btn.innerHTML = `
+        <span class="leaf-dot" style="background:${escapeHtml(dotColor)}"></span>
+        <span class="leaf-name">${escapeHtml(card.title)}</span>
+      `;
+      btn.title = `Focus ${card.title} (double-click to open full app window)`;
+      btn.addEventListener("click", () => {
+        state.focusedCardId = card.id;
+        renderLeftRail();
+        const el = dom.cardsStage.querySelector(`.hearth-card[data-card-id="${CSS.escape(card.id)}"]`);
+        if (el) {
+          dom.cardsStage.querySelectorAll(".hearth-card.focused").forEach((x) => x.classList.remove("focused"));
+          el.classList.add("focused");
+          const r = el.getBoundingClientRect();
+          spawnShockwave(r.left + r.width / 2, r.top + r.height / 2, 95, anim.theme.hi);
+        }
+      });
+      btn.addEventListener("dblclick", () => {
+        invokeNativeAction("a2ui.spawn", { prompt: card.prompt || card.title });
+      });
+      dom.leafList.appendChild(btn);
+    });
+  }
+
+  function renderCardsStage(newlyAddedIds = []) {
+    const newSet = new Set(newlyAddedIds);
+    dom.cardsStage.innerHTML = "";
+
+    state.cards.forEach((card) => {
+      const cardEl = document.createElement("article");
+      cardEl.className = "hearth-card";
+      cardEl.dataset.cardId = card.id;
+      if (newSet.has(card.id)) {
+        cardEl.classList.add("constructing");
+      }
+
+      const pipColor = state.activeTheme === "aitheros" ? anim.theme.hexPri : (card.accent || anim.theme.hexPri);
+      const isExp = state.expandedCardId === card.id;
+      const head = document.createElement("div");
+      head.className = "card-head";
+      head.innerHTML = `
+        <div class="card-head-top">
+          <span class="card-accent-pip" style="background:${escapeHtml(pipColor)}"></span>
+          <span class="card-title" title="${escapeHtml(card.title)}">${escapeHtml(card.title)}</span>
+          <div class="card-actions">
+            <button type="button" class="card-act-btn" data-act="expand" title="${isExp ? "Collapse back to grid (Esc)" : "Focus & expand space (double-click header)"}">${isExp ? "⤡" : "⤢"}</button>
+            <button type="button" class="card-act-btn" data-act="share-brain" title="Share to Company Brain (requires confirmation)">🏢</button>
+            <button type="button" class="card-act-btn card-drive-btn" data-act="drive" title="Ask Drive / Guide to help with ${escapeHtml(card.title)}">◎</button>
+            <button type="button" class="card-act-btn" data-act="popout" title="Open full dynamic app window">↗</button>
+            <button type="button" class="card-act-btn" data-act="prune" title="Remove ${escapeHtml(card.title)}">×</button>
+          </div>
+        </div>
+        <div class="card-head-meta">
+          <span class="card-metric-badge" hidden></span>
+        </div>
+      `;
+
+      const badgeEl = head.querySelector(".card-metric-badge");
+      head.addEventListener("dblclick", (e) => {
+        if (e.target.closest("button")) return;
+        expandCard(card.id);
+      });
+      head.querySelector('[data-act="expand"]').addEventListener("click", (e) => {
+        e.stopPropagation();
+        expandCard(card.id);
+      });
+      head.querySelector('[data-act="share-brain"]').addEventListener("click", (e) => {
+        e.stopPropagation();
+        const sp = state.spaces[card.id] || {};
+        const snippet = card.summary || JSON.stringify(sp).slice(0, 260);
+        requestPromoteToCompany({
+          spaceId: card.id,
+          title: card.title || card.id,
+          content: snippet,
+        });
+      });
+      head.querySelector('[data-act="drive"]').addEventListener("click", (e) => {
+        e.stopPropagation();
+        const mode = e.shiftKey ? "drive" : "guide";
+        setComposerMode(mode);
+        const r = cardEl.getBoundingClientRect();
+        spawnShockwave(r.left + r.width / 2, r.top + r.height / 2, 110, anim.theme.hi);
+        dom.promptInput.value = `Help me with ${card.title}`;
+        dom.promptInput.focus();
+        dom.promptInput.select();
+        dom.privacyCaption.textContent = `◎ Press Enter for ${mode === "drive" ? "Drive" : "Guide"} on ${card.title}`;
+        setTimeout(restorePrivacyCaption, 3600);
+      });
+      head.querySelector('[data-act="popout"]').addEventListener("click", (e) => {
+        e.stopPropagation();
+        invokeNativeAction("a2ui.spawn", { prompt: card.prompt || card.title });
+      });
+      head.querySelector('[data-act="prune"]').addEventListener("click", (e) => {
+        e.stopPropagation();
+        pruneCard(card.id, cardEl);
+      });
+
+      const bodyEl = document.createElement("div");
+      bodyEl.className = "card-body";
+
+      cardEl.appendChild(head);
+      cardEl.appendChild(bodyEl);
+      dom.cardsStage.appendChild(cardEl);
+
+      renderCardBody(card, bodyEl, badgeEl);
+      attachCardDrag(card, cardEl, head);
+    });
+
+    applyExpandedCardState();
+
+    newlyAddedIds.forEach((cid, i) => {
+      triggerSwarmBuildForCard(cid, i * 160);
+    });
+  }
+
+  function deviceIconSvg(kind) {
+    switch (String(kind || "pc").toLowerCase()) {
+      case "phone":
+        return '<svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><line x1="11" y1="18" x2="13" y2="18"/></svg>';
+      case "tablet":
+        return '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2.5"/><line x1="11" y1="17.5" x2="13" y2="17.5"/></svg>';
+      case "laptop":
+        return '<svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="11" rx="2"/><path d="M2 18.5h20"/></svg>';
+      case "dgx":
+        return '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><circle cx="7" cy="7" r="0.8"/><circle cx="7" cy="17" r="0.8"/></svg>';
+      default:
+        return '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
+    }
+  }
+
+  function renderDevicesRail() {
+    dom.devicesList.innerHTML = "";
+    const tel = state.telemetry || {};
+    const devices = Array.isArray(tel.devices) && tel.devices.length
+      ? tel.devices
+      : [{ id: "self", name: "This PC", kind: "pc", online: true, self: true, ip: "127.0.0.1" }];
+
+    devices.slice(0, 6).forEach((dev) => {
+      const online = Boolean(dev.online);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "device-card";
+      const subTxt = online
+        ? (dev.latency_ms ? `connected · ${Math.round(dev.latency_ms)}ms` : "connected")
+        : "offline";
+      btn.title = `${dev.name}${dev.ip ? " (" + dev.ip + ")" : ""}${dev.os ? " · " + dev.os : ""}`;
+      btn.innerHTML = `
+        <div class="device-ico">${deviceIconSvg(dev.kind)}</div>
+        <div class="device-meta">
+          <div class="device-name">${escapeHtml(dev.name || "Device")}</div>
+          <div class="device-state ${online ? "online" : "offline"}">
+            <span class="device-dot"></span>
+            <span>${escapeHtml(subTxt)}</span>
+          </div>
+        </div>
+      `;
+      btn.addEventListener("click", () => {
+        if (effectiveScene() !== "mesh") {
+          setScene("mesh");
+        } else {
+          invokeNativeAction("control-center", {});
+        }
+      });
+      dom.devicesList.appendChild(btn);
+    });
+
+    if (devices.length <= 1) {
+      const hint = document.createElement("button");
+      hint.type = "button";
+      hint.className = "device-card device-hint";
+      hint.style.cssText = "opacity:0.74;border-style:dashed;padding:8px 10px;font-size:11px;line-height:1.35;color:var(--text-muted);";
+      hint.title = "Connect another PC, laptop, or phone over AitherMesh";
+      hint.textContent = "On this PC · Connect another device via AitherMesh";
+      hint.addEventListener("click", () => {
+        if (effectiveScene() !== "mesh") {
+          setScene("mesh");
+        } else {
+          invokeNativeAction("control-center", {});
+        }
+      });
+      dom.devicesList.appendChild(hint);
+    }
+  }
+
+  function renderMeshStage() {
+    const tel = state.telemetry || {};
+    const mesh = tel.mesh || {};
+    const connected = Boolean(mesh.connected);
+    const onlinePeers = Number(mesh.online_peers ?? tel.online_peers ?? 0);
+    const totalPeers = Number(mesh.total_peers ?? 0);
+    const nSpaces = state.cards.length;
+
+    dom.meshSeedSummary.textContent = nSpaces > 0
+      ? `Your seed · ${nSpaces} space${nSpaces === 1 ? "" : "s"} · On this PC`
+      : "Your seed · On this PC — no account";
+
+    if (connected) {
+      dom.meshStatusText.textContent = `AitherMesh connected · ${onlinePeers}/${Math.max(onlinePeers, totalPeers)} peers`;
+    } else {
+      const bState = mesh.backend_state ? ` (${mesh.backend_state})` : "";
+      dom.meshStatusText.textContent = `100% local · Mesh not connected${bState}`;
+    }
+    updateQuotaSummaryViews((state.telemetry && state.telemetry.quota) || state.quotaData);
+    if (mesh.health_note) {
+      dom.meshStatusText.title = String(mesh.health_note);
+    }
+    const activeAgents = Number(tel.active_agents || 0);
+    const decisionsOpen = Number(tel.decisions_open || 0);
+    if (activeAgents > 0 || decisionsOpen > 0) {
+      const bits = [];
+      if (activeAgents > 0) bits.push(`${activeAgents} active agent${activeAgents === 1 ? "" : "s"}`);
+      if (decisionsOpen > 0) bits.push(`${decisionsOpen} decision${decisionsOpen === 1 ? "" : "s"}`);
+      dom.meshSeedSummary.textContent += ` · ${bits.join(" · ")}`;
+    }
+
+    const models = Array.isArray(tel.models) && tel.models.length
+      ? tel.models
+      : [
+          { id: "aitherbits", name: "AitherBits", params: "4B", tier: "phone · laptop", ready: false, status: "Local / Mesh" },
+          { id: "aitherzeal", name: "AitherZeal", params: "35B", tier: "your own GPU", ready: false, status: "Local / Mesh" },
+          { id: "aithergale", name: "AitherGale", params: "95B", tier: "on the mesh", ready: false, status: "On AitherMesh" },
+          { id: "aitherapex", name: "AitherApex", params: "552B", tier: "on the mesh", ready: false, status: "On AitherMesh" },
+        ];
+
+    dom.modelFamilyGrid.innerHTML = "";
+    models.forEach((m, idx) => {
+      const ready = Boolean(m.ready || m.available);
+      const card = document.createElement("div");
+      card.className = `model-tier-card${ready ? " ready" : ""}`;
+      card.dataset.modelId = m.id || `m_${idx}`;
+      const litBars = ready ? Math.min(4, idx + 2) : 1;
+      const barHeights = [6, 9, 12, 15];
+      const barsHtml = barHeights
+        .map((bh, bi) => `<span class="model-bar${bi < litBars ? " lit" : ""}" style="height:${bh}px"></span>`)
+        .join("");
+
+      const statusLabel = m.active_model
+        ? `Live: ${m.active_model}`
+        : (m.status || (ready ? "Ready" : "Not ready"));
+
+      card.innerHTML = `
+        <div class="model-tier-head">
+          <span class="model-tier-name">${escapeHtml(m.name || "Aither")}</span>
+          <span class="model-bars">${barsHtml}</span>
+        </div>
+        <div class="model-tier-size">${escapeHtml(m.params || "")}</div>
+        <div class="model-tier-place">${escapeHtml(m.tier || "")}</div>
+        <div class="model-tier-status">${escapeHtml(statusLabel)}</div>
+      `;
+      dom.modelFamilyGrid.appendChild(card);
+    });
+
+    const nodes = Array.isArray(mesh.nodes) && mesh.nodes.length
+      ? mesh.nodes
+      : [
+          { id: "compute", label: "compute", role: "compute", online: true },
+          { id: "storage", label: "storage", role: "storage", online: true },
+          { id: "models", label: "models", role: "models", online: true },
+        ];
+    dom.meshNodeBadges.innerHTML = "";
+    nodes.slice(0, 6).forEach((nd) => {
+      const pill = document.createElement("div");
+      pill.className = `mesh-role-pill${nd.online ? " online" : ""}`;
+      pill.innerHTML = `<span class="mesh-role-dot"></span><span>${escapeHtml(nd.label || nd.role || "node")}</span>`;
+      if (nd.ip) pill.title = `${nd.label} (${nd.ip})`;
+      dom.meshNodeBadges.appendChild(pill);
+    });
+
+    const svcs = tel.services || {};
+    const serviceSpecs = [
+      ["router", "fusion", "Router :8150"],
+      ["awzeal", "awzeal", "awzeal :10000"],
+      ["a2ui", "a2ui", "A2UI :9454"],
+      ["awsh", "awsh", "awsh :10001"],
+      ["awdesk", "awdesk", "awdesk :47931"],
+      ["gateway", "gateway", "Gateway :8182"],
+      ["awdive", "awdive", "awdive :9452"],
+    ];
+    dom.servicePills.innerHTML = "";
+    serviceSpecs.forEach(([k1, k2, label]) => {
+      const raw = svcs[k1] !== undefined ? svcs[k1] : svcs[k2];
+      const isObj = typeof raw === "object" && raw !== null;
+      const up = isObj ? Boolean(raw.online ?? raw.up) : Boolean(raw);
+      const pill = document.createElement("span");
+      pill.className = `svc-pill${up ? " up" : ""}`;
+      pill.textContent = `${up ? "●" : "○"} ${label}`;
+      if (isObj) {
+        const det = [raw.detail, raw.latency_ms ? `${Math.round(raw.latency_ms)}ms` : ""].filter(Boolean).join(" · ");
+        if (det) pill.title = det;
+      }
+      dom.servicePills.appendChild(pill);
+    });
+  }
+
+  // --- Actions & State Transitions ---
+  async function growFromPrompt(promptText) {
+    const clean = String(promptText || "").trim();
+    if (!clean || state.busyGrowing) return;
+    state.busyGrowing = true;
+    dom.promptSend.classList.add("busy");
+
+    const wasEmpty = state.cards.length === 0;
+    if (wasEmpty) {
+      triggerFireflyPlanting();
+    }
+    setTemporaryHeadline("Agents build what you ask for.", 2800);
+
+    try {
+      let res = null;
+      if (!isRemoteWebRuntime()) {
+        res = await api("/api/grow", {
+          method: "POST",
+          body: JSON.stringify({ prompt: clean, specialist: state.selectedSpecialist || "aithercore/auto" }),
+        });
+      }
+      if (res && res.ok && res.state) {
+        state.cards = res.state.cards || [];
+        state.scene = res.state.scene || "cards";
+        if (res.card && res.space) {
+          state.spaces[res.card.id] = res.space;
+        }
+        renderScene(res.card ? [res.card.id] : []);
+        dom.privacyCaption.textContent = `✿ Grew ${res.card?.title || "space"} · $0 local`;
+        setTimeout(restorePrivacyCaption, 3800);
+        setTimeout(refreshTelemetry, 500);
+      } else if (isRemoteWebRuntime() || (res && res.offline)) {
+        const aiRes = await askRemoteOrParentAi(clean, { mode: "grow", needWebSearch: true });
+        if (aiRes && aiRes.ok) {
+          const cid = `web-${Date.now()}`;
+          const cardTitle = aiRes.title || clean.slice(0, 48);
+          const snippet = String(aiRes.answer || "").trim()
+            || (aiRes.results && aiRes.results[0] ? String(aiRes.results[0].snippet || aiRes.results[0].title || "") : "")
+            || `Built for "${clean}"`;
+          const items = [];
+          if (aiRes.answer) {
+            items.push({
+              id: `${cid}-ans`,
+              text: String(aiRes.answer).trim().slice(0, 320),
+              tag: String(aiRes.engine || aiRes.source || "OPENAW").toUpperCase(),
+              done: false,
+            });
+          }
+          (Array.isArray(aiRes.results) ? aiRes.results : []).slice(0, 6).forEach((r, idx) => {
+            const line = [r.title || "", r.snippet || "", r.url || ""].filter(Boolean).join(" — ");
+            if (line) {
+              items.push({
+                id: `${cid}-r${idx}`,
+                text: line.slice(0, 320),
+                tag: String(r.provider || r.source || "WEB").toUpperCase(),
+                done: false,
+              });
+            }
+          });
+          if (!items.length) {
+            items.push({ id: `${cid}-i1`, text: snippet, tag: "OPENAW", done: false });
+          }
+          const newCard = {
+            id: cid,
+            title: cardTitle,
+            prompt: clean,
+            summary: snippet,
+            kind: "note",
+            created_at: Date.now() / 1000,
+          };
+          state.cards = [newCard, ...(state.cards || [])];
+          state.spaces[cid] = {
+            id: cid,
+            title: cardTitle,
+            body: snippet,
+            items,
+            results: aiRes.results || [],
+            source: aiRes.source || "openaw.org",
+          };
+          state.scene = "cards";
+          saveWebCardsToStorage();
+          renderScene([cid]);
+          dom.privacyCaption.textContent = `✦ Built ${cardTitle} · ${aiRes.source || "OpenAW"}`;
+          setTimeout(restorePrivacyCaption, 3800);
+        } else {
+          showHearthToast((aiRes && aiRes.error) || "OpenAW AI/Search unavailable");
+          restorePrivacyCaption();
+        }
+      } else {
+        showHearthToast((res && res.error) || "Could not create space");
+        restorePrivacyCaption();
+      }
+    } catch (_err) {
+      showHearthToast("Could not reach Hearth AI");
+      restorePrivacyCaption();
+    } finally {
+      state.busyGrowing = false;
+      dom.promptSend.classList.remove("busy");
+    }
+  }
+
+  async function pruneCard(cardId, cardEl) {
+    if (cardEl) {
+      const r = cardEl.getBoundingClientRect();
+      spawnShockwave(r.left + r.width / 2, r.top + r.height / 2, 72, anim.theme.sec);
+      cardEl.style.opacity = "0";
+      cardEl.style.transform = "scale(0.92)";
+    }
+    const res = await api(`/api/spaces/${encodeURIComponent(cardId)}`, { method: "DELETE" });
+    if (res && res.ok && res.state) {
+      delete state.spaces[cardId];
+      if (state.expandedCardId === cardId) {
+        state.expandedCardId = null;
+      }
+      state.cards = res.state.cards || [];
+      state.scene = res.state.scene || (state.cards.length ? "cards" : "seed");
+      renderScene([]);
+    }
+  }
+
+  async function setScene(nextScene) {
+    const sc = nextScene === "cards" && state.cards.length === 0 ? "seed" : nextScene;
+    state.scene = sc;
+    renderScene([]);
+    await api("/api/scene", {
+      method: "POST",
+      body: JSON.stringify({ scene: sc }),
+    }).catch(() => {});
+  }
+
+  async function plantStarters() {
+    const wasEmpty = state.cards.length === 0;
+    if (wasEmpty) triggerFireflyPlanting();
+    setTemporaryHeadline("Agents build what you ask for.", 3200);
+    try {
+      const res = await api("/api/plant-starters", { method: "POST", body: "{}" });
+      if (res && res.ok && res.state) {
+        const prevIds = new Set(state.cards.map((c) => c.id));
+        state.cards = res.state.cards || [];
+        state.scene = "cards";
+        state.spaces = res.spaces || state.spaces;
+        const added = state.cards.map((c) => c.id).filter((id) => !prevIds.has(id));
+        renderScene(added.length ? added : state.cards.map((c) => c.id));
+      } else {
+        showHearthToast((res && res.error) || "Could not plant starter spaces");
+      }
+    } catch (_err) {
+      showHearthToast("Could not reach local Hearth server");
+    }
+  }
+
+  async function resetToEmptySeed() {
+    const soil = seedSoilPos();
+    spawnShockwave(soil.x, soil.y, 130, anim.theme.pri);
+    const res = await api("/api/reset", { method: "POST", body: "{}" });
+    if (res && res.ok && res.state) {
+      state.cards = [];
+      state.scene = "seed";
+      state.focusedCardId = null;
+      anim.firefly.mode = "drift";
+      anim.constructions = [];
+      renderScene([]);
+    }
+  }
+
+  async function tidyLayout() {
+    for (const card of state.cards) {
+      if (card.pos) {
+        delete card.pos;
+        api(`/api/spaces/${encodeURIComponent(card.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ pos: null }),
+        }).catch(() => {});
+      }
+    }
+    layoutCardsInStage();
+  }
+
+  async function hydrateFromServer(animateNew = false) {
+    if (!IS_LOCALHOST) {
+      const saved = loadWebCardsFromStorage(state.urlShellPin || state.activeTheme);
+      if (saved && Array.isArray(saved.cards)) {
+        state.cards = saved.cards;
+        state.spaces = saved.spaces || {};
+        state.scene = saved.scene || (saved.cards.length ? "cards" : "seed");
+      }
+      renderScene([]);
+      updateLocalBadge();
+      return;
+    }
+    const res = await api("/api/state");
+    if (!res || !res.ok) {
+      updateLocalBadge();
+      return;
+    }
+    const prevIds = new Set(state.cards.map((c) => c.id));
+    state.cards = Array.isArray(res.cards) ? res.cards : [];
+    state.scene = res.scene || (state.cards.length ? "cards" : "seed");
+    state.spaces = res.spaces || {};
+    if (res.telemetry) {
+      state.telemetry = res.telemetry;
+      if (res.telemetry.quota) state.quotaData = res.telemetry.quota;
+    }
+    if (state.urlShellPin) {
+      show(state.urlShellPin);
+    } else if (res.shell_profile) {
+      applyShellProfile(res.shell_profile);
+    } else if (res.active_theme) {
+      applyShellProfile({ stage: res.active_theme });
+    }
+    const newlyAdded = animateNew
+      ? state.cards.map((c) => c.id).filter((id) => !prevIds.has(id))
+      : [];
+    renderScene(newlyAdded);
+    updateLocalBadge();
+    renderDriveState();
+    updateQuotaSummaryViews(state.quotaData);
+  }
+
+  async function refreshTelemetry() {
+    if (isRemoteWebRuntime()) return;
+    const res = await api("/api/telemetry");
+    if (!res || !res.ok) return;
+    state.telemetry = res.telemetry || res;
+    if (state.telemetry && state.telemetry.quota) {
+      state.quotaData = state.telemetry.quota;
+    }
+    if (res.shell_profile && !state.urlShellPin) {
+      applyShellProfile(res.shell_profile);
+    }
+    renderDevicesRail();
+    if (effectiveScene() === "mesh") {
+      renderMeshStage();
+    }
+    updateLocalBadge();
+    renderDriveState();
+    updateQuotaSummaryViews(state.quotaData);
+  }
+
+  // --- Drive (awdive) Native Hearth Integration ---
+  function setComposerMode(mode) {
+    const isHome = String(state.activeTheme || "hearth").toLowerCase() === "hearth";
+    const m = COMPOSER_MODES[mode] ? (isHome && mode === "drive" ? "guide" : mode) : "grow";
+    state.composerMode = m;
+    if (dom.promptForm) {
+      dom.promptForm.dataset.mode = m;
+    }
+    const spec = COMPOSER_MODES[m];
+    const ph = isHome && spec.homePlaceholder ? spec.homePlaceholder : spec.placeholder;
+    if (dom.promptInput) {
+      dom.promptInput.placeholder = ph;
+      dom.promptInput.setAttribute("aria-label", ph);
+    }
+    if (dom.promptSend) {
+      dom.promptSend.title = spec.sendTitle;
+    }
+    document.querySelectorAll(".cmode-btn").forEach((btn) => {
+      const isAct = btn.dataset.cmode === m;
+      btn.classList.toggle("active", isAct);
+      btn.setAttribute("aria-selected", String(isAct));
+    });
+    const isDriveLike = !isHome && (m === "drive" || m === "guide");
+    if (dom.driveTargetToggle) {
+      dom.driveTargetToggle.hidden = !isDriveLike;
+    }
+    if (isDriveLike && state.driveTarget === "skydive" && dom.promptInput) {
+      dom.promptInput.placeholder = m === "guide"
+        ? "Ask AitherSkyDive (4B-Omni/Obscura) to guide a web or app flow..."
+        : "Tell AitherSkyDive (4B-Omni/Obscura) what to automate...";
+    }
+  }
+
+  function setDriveTarget(target) {
+    const t = target === "skydive" ? "skydive" : "awdive";
+    state.driveTarget = t;
+    document.querySelectorAll("[data-drive-target]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.driveTarget === t);
+    });
+    if (state.composerMode !== "grow") {
+      setComposerMode(state.composerMode);
+    }
+    showHearthToast(t === "skydive" ? "Computer-Use target: AitherSkyDive (4B-Omni · Obscura)" : "Computer-Use target: awdive (Local OS)");
+  }
+
+  function resolveDriveSnapshot() {
+    const tel = state.telemetry || {};
+    const rawDrive = tel.drive && typeof tel.drive === "object" ? tel.drive : null;
+    const svcDive = tel.services && tel.services.awdive;
+    const svcUp = typeof svcDive === "object" && svcDive !== null ? Boolean(svcDive.up) : Boolean(svcDive);
+
+    let dState = String((rawDrive && rawDrive.state) || (svcUp ? "ready" : "offline")).toLowerCase();
+    let up = rawDrive ? Boolean(rawDrive.up) : svcUp;
+    const stepNum = rawDrive && Number.isFinite(Number(rawDrive.step)) ? Number(rawDrive.step) : 0;
+    const statusText = String((rawDrive && rawDrive.status_text) || "").trim();
+    const goal = String((rawDrive && rawDrive.goal) || "").trim();
+    const mode = String((rawDrive && rawDrive.mode) || "").toLowerCase();
+    let detail = statusText || (stepNum > 0 ? `Step ${stepNum}${goal ? " · " + goal : ""}` : goal);
+
+    if (state.driveOptimistic && Date.now() < state.driveOptimistic.expiresAt) {
+      if (dState === "ready" || dState === "idle" || dState === "offline") {
+        dState = state.driveOptimistic.state;
+        detail = state.driveOptimistic.label || detail;
+      } else {
+        state.driveOptimistic = null;
+      }
+    }
+
+    return { up, state: dState, mode, step: detail, goal };
+  }
+
+  function renderDriveState() {
+    const d = resolveDriveSnapshot();
+    const activeStates = new Set(["driving", "guiding", "listening", "paused", "running", "acting", "thinking"]);
+    const isActive = activeStates.has(d.state);
+
+    if (dom.driveReadyDot) {
+      dom.driveReadyDot.classList.toggle("up", d.up || isActive);
+    }
+    if (dom.btnDriveVoice) {
+      dom.btnDriveVoice.classList.toggle("listening", d.state === "listening");
+    }
+    if (dom.popDriveStop) {
+      dom.popDriveStop.hidden = !isActive;
+    }
+    if (dom.popDriveBadge) {
+      const labelMap = {
+        driving: "Driving",
+        acting: "Driving",
+        running: "Driving",
+        thinking: "Thinking",
+        guiding: "Guiding",
+        listening: "Listening",
+        paused: "Paused",
+        ready: "Ready",
+        idle: "Ready",
+        offline: "Offline",
+      };
+      dom.popDriveBadge.textContent = labelMap[d.state] || (d.up ? "Ready" : "Offline");
+      dom.popDriveBadge.classList.toggle("ready", d.up && !isActive);
+      dom.popDriveBadge.classList.toggle("active", isActive);
+    }
+
+    if (dom.driveWhisper && dom.driveWhisperText) {
+      if (!isActive) {
+        dom.driveWhisper.hidden = true;
+      } else {
+        const prefix =
+          d.state === "guiding" || d.mode === "guide"
+            ? "◎ Guiding"
+            : d.state === "listening"
+              ? "◎ Listening"
+              : d.state === "paused"
+                ? "◎ Drive paused"
+                : "◎ Driving";
+        const detail = d.step || d.goal || (d.state === "listening" ? "Speak your command…" : "Working on your screen…");
+        dom.driveWhisperText.textContent = `${prefix} · ${detail}`;
+        dom.driveWhisper.hidden = false;
+      }
+    }
+  }
+
+  function renderSkydivePlanCard(resSd) {
+    if (!dom.skydivePlanCard) return;
+    if (!resSd || !resSd.ok) {
+      dom.skydivePlanCard.hidden = true;
+      dom.skydivePlanCard.innerHTML = "";
+      return;
+    }
+    const inner = (resSd.result && typeof resSd.result === "object") ? resSd.result : resSd;
+    const plan = inner.grounding_plan !== undefined ? inner.grounding_plan : resSd.grounding_plan;
+    const preview = String(inner.text_preview || resSd.text_preview || inner.status_text || "").trim();
+    const lines = [];
+    if (preview) lines.push(preview);
+    if (Array.isArray(plan) && plan.length) {
+      plan.slice(0, 6).forEach((step, idx) => {
+        const s = typeof step === "string" ? step : (step && (step.action || step.goal || step.text || JSON.stringify(step)));
+        if (s) lines.push(`${idx + 1}. ${s}`);
+      });
+    } else if (plan && typeof plan === "object") {
+      lines.push(JSON.stringify(plan, null, 2).slice(0, 420));
+    } else if (typeof plan === "string" && plan.trim()) {
+      lines.push(plan.trim());
+    }
+    if (!lines.length && resSd.fallback_used) {
+      lines.push(`Local screen helper active (${resSd.engine || "awdive"}) — ${resSd.fallback_reason || "Obscura offline"}`);
+    }
+    if (!lines.length) {
+      dom.skydivePlanCard.hidden = true;
+      dom.skydivePlanCard.innerHTML = "";
+      return;
+    }
+    const title = resSd.fallback_used
+      ? "◎ Local Screen Helper Fallback"
+      : `◎ SkyDive Plan (${resSd.engine || "4B-Omni"})`;
+    dom.skydivePlanCard.innerHTML = `
+      <div class="skydive-plan-head">
+        <span>${escapeHtml(title)}</span>
+        <button type="button" class="skydive-plan-close" aria-label="Dismiss SkyDive plan">×</button>
+      </div>
+      <div class="skydive-plan-body">${escapeHtml(lines.join("\n").slice(0, 640))}</div>
+    `;
+    const closeBtn = dom.skydivePlanCard.querySelector(".skydive-plan-close");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", () => {
+        if (dom.skydivePlanCard) {
+          dom.skydivePlanCard.hidden = true;
+          dom.skydivePlanCard.innerHTML = "";
+        }
+      });
+    }
+    dom.skydivePlanCard.hidden = false;
+  }
+
+  async function dispatchDriveAction(action, promptText = "") {
+    const act = String(action || "toggle").toLowerCase();
+    const cleanPrompt = String(promptText || "").trim();
+    const origin = effectiveScene() === "seed"
+      ? { x: anim.w * 0.5, y: seedCenterY() }
+      : seedSoilPos();
+    spawnShockwave(origin.x, origin.y, 165, act === "guide" ? anim.theme.sec : anim.theme.hi);
+
+    if (act === "stop") {
+      state.driveOptimistic = null;
+      if (dom.skydivePlanCard) dom.skydivePlanCard.hidden = true;
+    } else if (act === "drive" || act === "guide" || act === "voice" || (act === "toggle" && state.driveTarget === "skydive")) {
+      const isGuide = act === "guide" || (act === "toggle" && state.composerMode === "guide");
+      const optState = isGuide ? "guiding" : act === "voice" ? "listening" : "driving";
+      state.driveOptimistic = {
+        state: optState,
+        label: cleanPrompt || (act === "voice" ? "Speak your command…" : "Starting…"),
+        expiresAt: Date.now() + 7000,
+      };
+    }
+    renderDriveState();
+
+    try {
+      if (state.driveTarget === "skydive" && (act === "drive" || act === "guide" || act === "toggle")) {
+        const sdMode = (act === "guide" || (act === "toggle" && state.composerMode === "guide")) ? "guide" : "drive";
+        const resSd = await api("/api/skydive/run", {
+          method: "POST",
+          body: JSON.stringify({ target: "skydive", task: cleanPrompt, mode: sdMode }),
+        });
+        const isReadyProbe = !cleanPrompt && resSd && resSd.ok && !resSd.dispatched
+          && (resSd.status === "ready" || resSd.status === "awdive_fallback_ready");
+        if (isReadyProbe) {
+          state.driveOptimistic = null;
+          renderDriveState();
+          if (dom.skydivePlanCard) dom.skydivePlanCard.hidden = true;
+          const readyMsg = resSd.status === "awdive_fallback_ready"
+            ? "Local screen helper ready (awdive)"
+            : "SkyDive ready";
+          showHearthToast(readyMsg);
+          if (dom.privacyCaption) {
+            dom.privacyCaption.textContent = resSd.status === "awdive_fallback_ready"
+              ? "◎ Local screen helper ready (awdive) · 100% local"
+              : "◎ SkyDive ready · 100% local";
+            setTimeout(restorePrivacyCaption, 3600);
+          }
+        } else if (!resSd || !resSd.ok || !resSd.dispatched) {
+          state.driveOptimistic = null;
+          renderDriveState();
+          if (dom.skydivePlanCard) dom.skydivePlanCard.hidden = true;
+          const errMsg = (resSd && (resSd.detail || resSd.error)) || "Screen helper unavailable — start awdive or Obscura";
+          showHearthToast(errMsg);
+          if (dom.privacyCaption) {
+            dom.privacyCaption.textContent = "◎ Screen helper unavailable";
+            setTimeout(restorePrivacyCaption, 3600);
+          }
+        } else {
+          const eng = resSd.engine || "skydive-4b-omni";
+          if (resSd.fallback_used) {
+            showHearthToast("SkyDive web helper offline — switched to local screen helper");
+            if (dom.privacyCaption) {
+              dom.privacyCaption.textContent = "◎ Local screen helper fallback active · 100% local";
+            }
+          } else if (dom.privacyCaption) {
+            dom.privacyCaption.textContent = `◎ SkyDive (${eng}) active · 100% local`;
+          }
+          renderSkydivePlanCard(resSd);
+          setTimeout(restorePrivacyCaption, 4200);
+        }
+        setTimeout(refreshTelemetry, 700);
+        return;
+      }
+      const res = await api("/api/drive", {
+        method: "POST",
+        body: JSON.stringify({ action: act, prompt: cleanPrompt }),
+      });
+      if (res && res.ok) {
+        if (act === "stop") {
+          dom.privacyCaption.textContent = "◎ Drive stopped · 100% local";
+        } else if (act === "drive" || act === "guide") {
+          dom.privacyCaption.textContent = `◎ ${act === "guide" ? "Guide" : "Drive"} active · 100% local`;
+        } else if (act === "voice") {
+          dom.privacyCaption.textContent = "◎ Drive listening for voice…";
+        }
+        setTimeout(restorePrivacyCaption, 3800);
+      } else {
+        state.driveOptimistic = null;
+        renderDriveState();
+        dom.privacyCaption.textContent = (res && res.error) ? `◎ ${res.error}` : "◎ Drive offline";
+        setTimeout(restorePrivacyCaption, 3600);
+      }
+    } catch (_) {
+      state.driveOptimistic = null;
+      renderDriveState();
+    }
+    setTimeout(refreshTelemetry, 700);
+  }
+
+  function updateLocalBadge() {
+    if (!dom.localBadgeText) return;
+    if (isRemoteWebRuntime()) {
+      dom.localBadgeText.textContent = "OpenAW Cloud";
+      return;
+    }
+    const tel = state.telemetry || {};
+    const mesh = tel.mesh || {};
+    const peers = Number(mesh.online_peers ?? 0);
+    if (mesh.connected && peers > 0) {
+      dom.localBadgeText.textContent = `On this PC · ${peers} mesh`;
+    } else {
+      dom.localBadgeText.textContent = "On this PC";
+    }
+  }
+
+  // --- Theme-Adaptive Canvas Drawing Routines ---
+  function drawAnimatedFlame(cx, cy, t, mode) {
+    // Organic multi-layered flame: warm amber/gold for HomeOS (hearth),
+    // electric blue + luminous plasma for AitherOS.
+    const isAither = mode === "aitheros";
+    const sway1 = Math.sin(t * 3.1) * 4.2 + Math.sin(t * 5.7) * 1.8;
+    const sway2 = Math.cos(t * 3.9 + 0.8) * 3.0 + Math.sin(t * 6.9) * 1.2;
+    const stretch = 1.0 + Math.sin(t * 4.4) * 0.08 + Math.cos(t * 7.2) * 0.04;
+    const baseY = cy + 20;
+
+    // Helper for a sculpted organic flame teardrop tongue
+    const flamePath = (w, h, tipDx, bulge) => {
+      ctx.beginPath();
+      ctx.moveTo(cx, baseY);
+      ctx.bezierCurveTo(
+        cx - w * bulge, baseY - h * 0.14,
+        cx - w * 0.92, baseY - h * 0.62,
+        cx + tipDx, baseY - h
+      );
+      ctx.bezierCurveTo(
+        cx + w * 0.92, baseY - h * 0.62,
+        cx + w * bulge, baseY - h * 0.14,
+        cx, baseY
+      );
+      ctx.closePath();
+    };
+
+    ctx.save();
+    // 1. Soft hearth/plasma corona behind the flame
+    const haloR = isAither ? 92 : 84;
+    const halo = ctx.createRadialGradient(cx, cy - 4, 2, cx, cy - 4, haloR);
+    if (isAither) {
+      halo.addColorStop(0.0, "rgba(156, 194, 254, 0.30)");
+      halo.addColorStop(0.42, "rgba(110, 168, 254, 0.22)");
+      halo.addColorStop(0.75, "rgba(144, 150, 162, 0.08)");
+      halo.addColorStop(1.0, "rgba(17, 18, 20, 0)");
+    } else {
+      halo.addColorStop(0.0, "rgba(255, 214, 122, 0.42)");
+      halo.addColorStop(0.42, "rgba(244, 162, 97, 0.22)");
+      halo.addColorStop(0.75, "rgba(224, 122, 95, 0.08)");
+      halo.addColorStop(1.0, "rgba(4, 3, 3, 0)");
+    }
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 4, haloR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Outer flame mantle
+    const outerH = 62 * stretch;
+    const gOuter = ctx.createLinearGradient(cx, baseY, cx + sway1, baseY - outerH);
+    if (isAither) {
+      gOuter.addColorStop(0.0, "rgba(84, 134, 214, 0.90)");
+      gOuter.addColorStop(0.45, "rgba(110, 168, 254, 0.84)");
+      gOuter.addColorStop(0.82, "rgba(144, 150, 162, 0.54)");
+      gOuter.addColorStop(1.0, "rgba(156, 194, 254, 0.0)");
+    } else {
+      gOuter.addColorStop(0.0, "rgba(224, 98, 62, 0.92)");
+      gOuter.addColorStop(0.48, "rgba(244, 162, 97, 0.88)");
+      gOuter.addColorStop(0.84, "rgba(255, 209, 102, 0.52)");
+      gOuter.addColorStop(1.0, "rgba(255, 232, 163, 0.0)");
+    }
+    ctx.fillStyle = gOuter;
+    flamePath(26, outerH, sway1, 1.18);
+    ctx.fill();
+
+    // 3. Secondary side flicker lick (gives lively organic motion)
+    const lickH = 44 * (0.94 + 0.1 * Math.sin(t * 5.2 + 1.4));
+    const lickDx = -sway2 * 1.15 + Math.sin(t * 4.8) * 5.5;
+    const gLick = ctx.createLinearGradient(cx, baseY - 2, cx + lickDx, baseY - lickH);
+    if (isAither) {
+      gLick.addColorStop(0.0, "rgba(144, 150, 162, 0.78)");
+      gLick.addColorStop(0.6, "rgba(156, 194, 254, 0.58)");
+      gLick.addColorStop(1.0, "rgba(110, 168, 254, 0.0)");
+    } else {
+      gLick.addColorStop(0.0, "rgba(244, 140, 72, 0.78)");
+      gLick.addColorStop(0.6, "rgba(255, 196, 92, 0.56)");
+      gLick.addColorStop(1.0, "rgba(255, 235, 170, 0.0)");
+    }
+    ctx.fillStyle = gLick;
+    flamePath(18, lickH, lickDx, 1.08);
+    ctx.fill();
+
+    // 4. Mid vibrant flame body (calm slate-blue in AitherOS, warm gold in HomeOS)
+    const midH = 46 * (0.96 + 0.08 * Math.cos(t * 5.1));
+    const gMid = ctx.createLinearGradient(cx, baseY - 2, cx + sway2 * 0.7, baseY - midH);
+    if (isAither) {
+      gMid.addColorStop(0.0, "rgba(110, 168, 254, 0.94)");
+      gMid.addColorStop(0.45, "rgba(156, 194, 254, 0.92)");
+      gMid.addColorStop(0.85, "rgba(200, 212, 232, 0.65)");
+      gMid.addColorStop(1.0, "rgba(230, 232, 236, 0.0)");
+    } else {
+      gMid.addColorStop(0.0, "rgba(255, 179, 87, 0.96)");
+      gMid.addColorStop(0.55, "rgba(255, 218, 128, 0.94)");
+      gMid.addColorStop(1.0, "rgba(255, 248, 224, 0.0)");
+    }
+    ctx.fillStyle = gMid;
+    flamePath(16.5, midH, sway2 * 0.7, 1.05);
+    ctx.fill();
+
+    // 5. White-hot inner heart
+    const coreH = 26 * (0.95 + 0.07 * Math.sin(t * 6.4));
+    const gCore = ctx.createLinearGradient(cx, baseY - 4, cx + sway2 * 0.3, baseY - coreH);
+    gCore.addColorStop(0.0, isAither ? "rgba(230, 232, 236, 0.98)" : "rgba(255, 253, 245, 0.98)");
+    gCore.addColorStop(0.65, isAither ? "rgba(196, 216, 248, 0.86)" : "rgba(255, 238, 188, 0.86)");
+    gCore.addColorStop(1.0, "rgba(255, 255, 255, 0.0)");
+    ctx.fillStyle = gCore;
+    flamePath(8.5, coreH, sway2 * 0.3, 0.96);
+    ctx.fill();
+
+    // 6. Rising ember / plasma sparks
+    const sparkCount = isAither ? 14 : 11;
+    for (let i = 0; i < sparkCount; i++) {
+      const phase = ((t * (0.42 + (i % 4) * 0.09) + i * 0.173) % 1);
+      const lift = phase * (isAither ? 108 : 92);
+      const driftX = Math.sin(t * 2.2 + i * 1.9 + phase * 4.5) * (8 + phase * 18);
+      const sx = cx + driftX + ((i % 3) - 1) * 5;
+      const sy = baseY - 22 - lift;
+      const alpha = Math.sin(phase * Math.PI) * 0.85;
+      const r = (1 - phase * 0.6) * (isAither ? 2.1 : 1.9);
+      const col = isAither
+        ? (i % 2 === 0 ? [110, 168, 254] : [144, 150, 162])
+        : (i % 2 === 0 ? [255, 214, 122] : [244, 162, 97]);
+      ctx.fillStyle = rgbaStr(col, alpha);
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(0.5, r), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function spawnSupernova(cx, cy) {
+    const particles = [];
+    const palette = [
+      [52, 211, 153],  // Uprize emerald
+      [110, 168, 254], // Aither calm blue
+      [156, 194, 254], // Aither highlight
+      [230, 232, 236], // soft starlight
+      [144, 150, 162], // muted slate
+    ];
+    for (let i = 0; i < 120; i++) {
+      const arm = i % 3;
+      const baseAng = (arm * Math.PI * 2) / 3 + (i / 120) * Math.PI * 2.6 + (Math.random() - 0.5) * 0.55;
+      const speed = 130 + Math.random() * 480;
+      particles.push({
+        ang: baseAng,
+        swirl: (Math.random() > 0.2 ? 1 : -1) * (0.45 + Math.random() * 0.9),
+        dist: 4 + Math.random() * 14,
+        speed,
+        size: 1.0 + Math.random() * 2.6,
+        col: palette[i % palette.length],
+      });
+    }
+    anim.supernova = { cx, cy, age: 0, dur: 2.2, particles };
+  }
+
+  function drawSupernova(dt) {
+    const sn = anim.supernova;
+    if (!sn) return;
+    sn.age += dt;
+    const p = sn.age / sn.dur;
+    if (p >= 1) {
+      anim.supernova = null;
+      return;
+    }
+    const flashAlpha = Math.max(0, 1 - p * 2.6);
+    if (flashAlpha > 0.01) {
+      const fg = ctx.createRadialGradient(sn.cx, sn.cy, 2, sn.cx, sn.cy, 60 + p * 460);
+      fg.addColorStop(0.0, `rgba(255, 255, 255, ${flashAlpha * 0.9})`);
+      fg.addColorStop(0.3, `rgba(52, 211, 153, ${flashAlpha * 0.55})`);
+      fg.addColorStop(0.65, `rgba(110, 168, 254, ${flashAlpha * 0.28})`);
+      fg.addColorStop(1.0, "rgba(17, 18, 20, 0)");
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(sn.cx, sn.cy, 60 + p * 460, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const fade = Math.max(0, 1 - Math.pow(p, 1.4));
+    for (const pt of sn.particles) {
+      pt.dist += pt.speed * dt * (1.15 - p * 0.65);
+      pt.ang += pt.swirl * dt * (1.2 - p * 0.5);
+      const px = sn.cx + Math.cos(pt.ang) * pt.dist;
+      const py = sn.cy + Math.sin(pt.ang) * pt.dist * 0.78;
+      ctx.fillStyle = rgbaStr(pt.col, fade * 0.92);
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(0.6, pt.size * (1 - p * 0.35)), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  let _fairiesClusterData = null;
+  let _fairiesClusterFetchedAt = 0;
+
+  function scheduleFairiesClusterHydrate(force = false) {
+    const now = Date.now();
+    if (!force && _fairiesClusterData && (now - _fairiesClusterFetchedAt) < 7500) return;
+    _fairiesClusterFetchedAt = now;
+    Promise.all([
+      fetch("/api/cluster", { headers: { Accept: "application/json" } }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch("/api/certifications", { headers: { Accept: "application/json" } }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([cluster, certs]) => {
+      if (cluster && cluster.ok) {
+        _fairiesClusterData = cluster;
+        renderFairiesClusterHud(cluster, certs);
+      }
+    }).catch(() => {});
+  }
+
+  function renderFairiesClusterHud(cluster, certs) {
+    const ln = (cluster && cluster.local_node) || {};
+    const gen = (cluster && cluster.genesis) || {};
+    const veil = (cluster && cluster.veil) || {};
+    const gf = (gen.gpu_fleet && gen.gpu_fleet.fleet) || null;
+    const fab = gen.fabric || null;
+    const hw = ln.hardware || {};
+    const gpus = Array.isArray(hw.gpus) ? hw.gpus : [];
+    const peers = Array.isArray(ln.peers) ? ln.peers : [];
+    const host = String(ln.hostname || "local").trim();
+    const onlinePeers = Number(ln.online_peers || peers.filter((p) => p.online).length || 0);
+    const svcs = ln.services || {};
+    const gpu0 = gpus[0] || null;
+
+    const hpcTelText = document.getElementById("hpc-telemetry-text");
+    if (hpcTelText) {
+      const genTag = gen.reachable
+        ? `Genesis LIVE${gf ? ` · ${gf.total_vram_gb || 0} GiB` : ""}`
+        : "Genesis offline";
+      const regTag = fab && fab.registry && fab.registry.total_services
+        ? ` · Registry ${fab.registry.total_services} svcs`
+        : "";
+      const cometTag = fab && fab.comet && fab.comet.healthy
+        ? ` · Comet ${(fab.comet.targets || []).length}t`
+        : "";
+      const flowTag = fab && fab.flow && fab.flow.healthy ? " · Flow LIVE" : "";
+      const azTag = fab && fab.aitherzero && fab.aitherzero.playbook_count
+        ? ` · AitherZero ${fab.aitherzero.playbook_count}pb`
+        : "";
+      hpcTelText.textContent = `FAIRIES · ${genTag}${regTag}${cometTag}${flowTag}${azTag} · ${onlinePeers} mesh`;
+    }
+
+    const cp = (cluster && cluster.control_plane) || null;
+    const plCtrl = document.getElementById("fairies-plane-control");
+    const plCtrlMeta = document.getElementById("fairies-plane-control-meta");
+    if (plCtrl && cp) {
+      plCtrl.textContent = cp.fairies_reachable ? "IDENTITY LIVE" : "SOVEREIGN";
+      if (plCtrlMeta && cp.workos_summary) {
+        plCtrlMeta.textContent = String(cp.workos_summary);
+      }
+    }
+
+    const plComet = document.getElementById("fairies-plane-comet");
+    const plCometMeta = document.getElementById("fairies-plane-comet-meta");
+    if (plComet && fab && fab.comet) {
+      plComet.textContent = fab.comet.healthy ? "COMET LIVE" : "ARMED";
+      if (plCometMeta) {
+        const tCnt = Array.isArray(fab.comet.targets) ? fab.comet.targets.length : 0;
+        const pbCnt = fab.aitherzero && fab.aitherzero.playbook_count ? fab.aitherzero.playbook_count : 0;
+        plCometMeta.textContent = `${tCnt} Comet targets · ${pbCnt} AitherZero playbooks · PXE/Quadlet`;
+      }
+    }
+    const plRegMeta = document.getElementById("fairies-plane-reg-meta");
+    if (plRegMeta && fab && fab.registry && fab.registry.total_services) {
+      plRegMeta.textContent = `${fab.registry.total_services} services · ${fab.registry.total_groups || 0} groups · NeuralNet LIVE`;
+    }
+    const plFlowMeta = document.getElementById("fairies-plane-flow-meta");
+    if (plFlowMeta && fab && fab.flow && fab.flow.healthy) {
+      plFlowMeta.textContent = "WorkflowHub + PlaybookEngine LIVE · FAIRIES-T4 MoLoRA";
+    }
+
+    const kpiFab = document.getElementById("fairies-kpi-fabric");
+    const kpiFabS = document.getElementById("fairies-kpi-fabric-s");
+    if (kpiFab) {
+      if (gen.reachable && gf) {
+        kpiFab.textContent = `${gf.total_vram_gb || 0} GiB · ${Math.max(1, onlinePeers)} mesh`;
+      } else {
+        kpiFab.textContent = `${Math.max(1, onlinePeers)} node${onlinePeers === 1 ? "" : "s"} · ${host}`;
+      }
+    }
+    if (kpiFabS) {
+      kpiFabS.textContent = gen.reachable && gf
+        ? `Genesis LIVE · ${gf.healthy_pools || 0}/${gf.total_pools || 0} pools · ${gf.active_backends || 0} active`
+        : (ln.mesh_connected
+          ? "AitherMesh WireGuard ONLINE · 10.77/16"
+          : "Local Sovereign Node · Ready for Mesh");
+    }
+
+    const kpiGpu = document.getElementById("fairies-kpi-gpu");
+    const kpiGpuS = document.getElementById("fairies-kpi-gpu-s");
+    if (kpiGpu && kpiGpuS) {
+      if (gpu0) {
+        const shortName = String(gpu0.name || "GPU").replace(/^NVIDIA\s+GeForce\s+/i, "").replace(/^NVIDIA\s+/i, "");
+        const usedG = (Number(gpu0.vram_used_mib || 0) / 1024).toFixed(1);
+        const totG = (Number(gpu0.vram_total_mib || 0) / 1024).toFixed(1);
+        kpiGpu.textContent = `${shortName} (${usedG}/${totG} GiB)`;
+        kpiGpuS.textContent = `Util ${gpu0.util_pct}% · ${gpu0.temp_c}°C · ${hw.cpu_cores || "?"}c / ${hw.ram_total_gib || "?"} GiB RAM`;
+      } else {
+        kpiGpu.textContent = `${hw.cpu_cores || "?"} CPU · ${hw.ram_total_gib || "?"} GiB RAM`;
+        kpiGpuS.textContent = `Avail ${hw.ram_avail_gib || "?"} GiB · awzeal-core CPU/Vulkan`;
+      }
+    }
+
+    const plAw = document.getElementById("fairies-plane-awzeal");
+    if (plAw) {
+      plAw.textContent = (gf && Number(gf.active_backends || 0) > 0) || (svcs.awzeal && svcs.awzeal.up) || (svcs.router && svcs.router.up) ? "LIVE" : "ZERO-LIBC";
+    }
+    const plMesh = document.getElementById("fairies-plane-mesh");
+    if (plMesh) {
+      plMesh.textContent = gen.reachable ? "GENESIS LIVE" : (ln.mesh_connected ? `${onlinePeers} PEERS` : "LOCAL");
+    }
+    const plMol = document.getElementById("fairies-plane-molora");
+    const kpiCertS = document.getElementById("fairies-kpi-certs-s");
+    if (certs && certs.ok) {
+      const present = Boolean(certs.local_fairies_cartridge_present);
+      if (plMol) plMol.textContent = present ? "SEALED LIVE" : "CERTIFIED";
+      if (kpiCertS) {
+        const cnt = Array.isArray(certs.cartridges) ? certs.cartridges.length : 5;
+        kpiCertS.textContent = `${cnt} MoLoRA cartridges · ${present ? "FAIRIES-T4 on disk" : "awseal verified"}`;
+      }
+    }
+
+    const rackEl = document.getElementById("fairies-rack-list");
+    if (rackEl) {
+      const cards = [];
+      const vramPct = gpu0 && gpu0.vram_total_mib > 0
+        ? Math.min(100, Math.round((gpu0.vram_used_mib / gpu0.vram_total_mib) * 100))
+        : (hw.ram_total_gib > 0 ? Math.min(100, Math.round((hw.ram_used_gib / hw.ram_total_gib) * 100)) : 18);
+      const localSub = gpu0
+        ? `${gpu0.name.replace(/^NVIDIA\s+/i, "")} · ${(gpu0.vram_used_mib / 1024).toFixed(1)}/${(gpu0.vram_total_mib / 1024).toFixed(1)} GiB · ${gpu0.temp_c}°C`
+        : `${hw.cpu_cores || "?"} cores · ${hw.ram_used_gib || 0}/${hw.ram_total_gib || "?"} GiB RAM`;
+      cards.push(
+        `<button type="button" class="fairies-node-card is-self" data-fairies-op="cluster_scan" title="Click to rescan local silicon &amp; VRAM">` +
+        `<div class="fairies-node-top"><span class="fairies-node-name">⬡ ${escapeHtml(host)}</span><span class="fairies-node-badge live">HEAD NODE</span></div>` +
+        `<div class="fairies-node-sub">${escapeHtml(localSub)}</div>` +
+        `<div class="fairies-meter"><div class="fairies-meter-fill" style="width:${vramPct}%"></div></div>` +
+        `</button>`
+      );
+      const genNodes = gen.reachable && Array.isArray(gen.cluster_nodes)
+        ? gen.cluster_nodes.filter((n) => n && n.online).slice(0, 2)
+        : [];
+      for (const gn of genNodes) {
+        const gLabel = gn.name || gn.id || "Genesis Pool";
+        const gSub = [
+          gn.gpu || gn.role || "Genesis pool",
+          gn.vram_gb ? `${gn.vram_gb} GiB` : null,
+          typeof gn.active_backends === "number" ? `${gn.active_backends} active` : null,
+        ].filter(Boolean).join(" · ");
+        cards.push(
+          `<button type="button" class="fairies-node-card" data-plane-action="fairies-veil" title="Inspect ${escapeHtml(gLabel)} in Production Veil + Genesis">` +
+          `<div class="fairies-node-top"><span class="fairies-node-name">◈ ${escapeHtml(gLabel)}</span><span class="fairies-node-badge live">GENESIS</span></div>` +
+          `<div class="fairies-node-sub">${escapeHtml(gSub)}</div>` +
+          `</button>`
+        );
+      }
+      const nonSelf = peers.filter((p) => !p.self && String(p.name || "").toLowerCase() !== host.toLowerCase()).slice(0, genNodes.length ? 2 : 3);
+      for (const p of nonSelf) {
+        const badgeCls = p.online ? "fairies-node-badge live" : "fairies-node-badge";
+        const rtt = typeof p.latency_ms === "number" ? ` · ${p.latency_ms.toFixed(1)} ms` : "";
+        cards.push(
+          `<button type="button" class="fairies-node-card" data-fairies-op="mesh_discover" title="Probe AitherMesh peer ${escapeHtml(p.name)}">` +
+          `<div class="fairies-node-top"><span class="fairies-node-name">⬡ ${escapeHtml(p.name)}</span><span class="${badgeCls}">${p.online ? "ONLINE" : "IDLE"}</span></div>` +
+          `<div class="fairies-node-sub">${escapeHtml(p.ip || "10.77.x.x")} · ${escapeHtml(p.role || "AitherMesh peer")}${escapeHtml(rtt)}</div>` +
+          `</button>`
+        );
+      }
+      const receipts = Array.isArray(cluster.silicon_receipts) ? cluster.silicon_receipts.slice(0, Math.max(1, 4 - genNodes.length - nonSelf.length)) : [];
+      for (const r of receipts) {
+        cards.push(
+          `<button type="button" class="fairies-node-card" data-fairies-cmd="open-hpc" title="Inspect ${escapeHtml(r.label)} in /hpc Cluster Estimator">` +
+          `<div class="fairies-node-top"><span class="fairies-node-name">${escapeHtml(r.label)}</span><span class="fairies-node-badge gold">${escapeHtml(String(r.memory_gib))} GiB</span></div>` +
+          `<div class="fairies-node-sub">${escapeHtml(r.batch1_range)} · ${escapeHtml(r.interconnect)}</div>` +
+          `</button>`
+        );
+      }
+      rackEl.innerHTML = cards.join("");
+    }
+  }
+
+  function drawHexagon(x, y, r, rot = Math.PI / 6) {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = rot + (i * Math.PI) / 3;
+      const px = x + Math.cos(a) * r;
+      const py = y + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  }
+
+  function drawFairiesClusterCore(cx, cy, t) {
+    const outerR = Math.min(238, Math.max(150, Math.min(anim.w * 0.22, anim.h * 0.26)));
+    const ringR = outerR * 0.72;
+
+    // 1. Calibrated azimuthal telemetry ring + 72 precision ticks + dual radar sweeps
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(232, 176, 74, 0.22)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    for (let i = 0; i < 72; i++) {
+      const a = (i * Math.PI * 2) / 72;
+      const major = i % 6 === 0;
+      const len = major ? 9 : 4;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (outerR - len), cy + Math.sin(a) * (outerR - len));
+      ctx.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
+      ctx.strokeStyle = major ? "rgba(232, 176, 74, 0.50)" : "rgba(56, 189, 248, 0.22)";
+      ctx.lineWidth = major ? 1.4 : 0.8;
+      ctx.stroke();
+    }
+
+    // Counter-rotating fabric sweep arcs
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR + 7, t * 0.36, t * 0.36 + 1.05);
+    ctx.strokeStyle = "rgba(232, 176, 74, 0.62)";
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR + 7, -t * 0.28 + Math.PI, -t * 0.28 + Math.PI + 0.9);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.58)";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Inner dashed all-reduce interconnect ring
+    ctx.setLineDash([5, 7]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.30)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // 2. Live Compute Node Topology Ring (6 hexagonal GPU/rack nodes + animated all-reduce & MoE packets)
+    const livePeers = (_fairiesClusterData && _fairiesClusterData.local_node && Array.isArray(_fairiesClusterData.local_node.peers))
+      ? _fairiesClusterData.local_node.peers
+      : [];
+    const localHost = (_fairiesClusterData && _fairiesClusterData.local_node && _fairiesClusterData.local_node.hostname)
+      ? String(_fairiesClusterData.local_node.hostname).toUpperCase()
+      : "LOCAL-NODE";
+    const defaultNodes = [
+      { tag: localHost, sub: "HEAD", col: [232, 176, 74], online: true },
+      { tag: "UNIFIED-128G", sub: "128G", col: [56, 189, 248], online: true },
+      { tag: "GPU-NODE", sub: "174t/s", col: [52, 211, 153], online: true },
+      { tag: "PRO6000×4", sub: "384G", col: [232, 176, 74], online: true },
+      { tag: "H100×2", sub: "552B", col: [167, 139, 250], online: true },
+      { tag: "3FS-KV", sub: "7.76×", col: [56, 189, 248], online: true },
+    ];
+    const nodes = defaultNodes.map((dn, idx) => {
+      if (idx > 0 && idx <= 2 && livePeers[idx - 1] && livePeers[idx - 1].name) {
+        return {
+          ...dn,
+          tag: String(livePeers[idx - 1].name).toUpperCase().slice(0, 12),
+          online: Boolean(livePeers[idx - 1].online),
+        };
+      }
+      return dn;
+    });
+
+    const nodePts = nodes.map((nd, i) => {
+      const a = -Math.PI / 2 + (i * Math.PI * 2) / nodes.length + Math.sin(t * 0.22 + i) * 0.03;
+      return { ...nd, x: cx + Math.cos(a) * ringR, y: cy + Math.sin(a) * ringR, ang: a };
+    });
+
+    // Draw all-reduce ring edges & radial MoE expert-routing spokes with animated tensor packets
+    for (let i = 0; i < nodePts.length; i++) {
+      const n1 = nodePts[i];
+      const n2 = nodePts[(i + 1) % nodePts.length];
+
+      // All-reduce ring segment
+      ctx.beginPath();
+      ctx.moveTo(n1.x, n1.y);
+      ctx.lineTo(n2.x, n2.y);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      // Animated all-reduce packet pulsing along ring edge
+      const pRing = (t * 0.55 + i * 0.17) % 1;
+      const rxp = n1.x + (n2.x - n1.x) * pRing;
+      const ryp = n1.y + (n2.y - n1.y) * pRing;
+      ctx.fillStyle = "rgba(255, 212, 121, 0.90)";
+      ctx.beginPath();
+      ctx.arc(rxp, ryp, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Radial MoE spoke from central tensor core to node
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(n1.x, n1.y);
+      ctx.strokeStyle = rgbaStr(n1.col, 0.20);
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+
+      // Animated KV / expert routing packet moving outward/inward
+      const dirOut = i % 2 === 0;
+      const pSpoke = (t * 0.72 + i * 0.29) % 1;
+      const frac = dirOut ? pSpoke : (1 - pSpoke);
+      const sxp = cx + (n1.x - cx) * frac;
+      const syp = cy + (n1.y - cy) * frac;
+      ctx.fillStyle = rgbaStr(n1.col, 0.92);
+      ctx.beginPath();
+      ctx.arc(sxp, syp, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Draw hexagonal compute nodes & crisp labels
+    ctx.save();
+    ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const nd of nodePts) {
+      const glow = ctx.createRadialGradient(nd.x, nd.y, 2, nd.x, nd.y, 28);
+      glow.addColorStop(0, rgbaStr(nd.col, state.isLight ? 0.22 : 0.34));
+      glow.addColorStop(1, state.isLight ? "rgba(228, 224, 216, 0)" : "rgba(4, 6, 16, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(nd.x, nd.y, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      drawHexagon(nd.x, nd.y, 17);
+      ctx.fillStyle = state.isLight ? "rgba(244, 239, 231, 0.96)" : "rgba(9, 14, 30, 0.92)";
+      ctx.fill();
+      ctx.strokeStyle = state.isLight ? "rgba(23, 26, 38, 0.58)" : rgbaStr(nd.col, nd.online ? 0.85 : 0.38);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      drawHexagon(nd.x, nd.y, 9);
+      ctx.fillStyle = rgbaStr(nd.col, state.isLight ? 0.20 : 0.25);
+      ctx.fill();
+
+      ctx.fillStyle = state.isLight ? "#171a26" : "#eef2ff";
+      ctx.fillText(nd.tag, nd.x, nd.y + 27);
+      ctx.fillStyle = state.isLight ? "#78350f" : rgbaStr(nd.col, 0.85);
+      ctx.fillText(nd.sub, nd.x, nd.y);
+    }
+    ctx.restore();
+
+    // 3. Central 3D Rotating Tensor Hypercube + Inner Octahedron Core
+    const rotY = t * 0.55;
+    const rotX = 0.42 + Math.sin(t * 0.35) * 0.18;
+    const cosY = Math.cos(rotY);
+    const sinY = Math.sin(rotY);
+    const cosX = Math.cos(rotX);
+    const sinX = Math.sin(rotX);
+    const proj = (x, y, z, scale) => {
+      const x1 = x * cosY - z * sinY;
+      const z1 = x * sinY + z * cosY;
+      const y2 = y * cosX - z1 * sinX;
+      const z2 = y * sinX + z1 * cosX;
+      const k = 260 / (260 + z2 * scale);
+      return { x: cx + x1 * scale * k, y: cy + y2 * scale * k, z: z2 };
+    };
+
+    const cubeVerts = [
+      [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+      [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1],
+    ].map(([vx, vy, vz]) => proj(vx, vy, vz, 34));
+    const cubeEdges = [
+      [0, 1], [1, 2], [2, 3], [3, 0],
+      [4, 5], [5, 6], [6, 7], [7, 4],
+      [0, 4], [1, 5], [2, 6], [3, 7],
+    ];
+    for (const [a, b] of cubeEdges) {
+      ctx.beginPath();
+      ctx.moveTo(cubeVerts[a].x, cubeVerts[a].y);
+      ctx.lineTo(cubeVerts[b].x, cubeVerts[b].y);
+      ctx.strokeStyle = "rgba(232, 176, 74, 0.62)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    for (const v of cubeVerts) {
+      ctx.fillStyle = "rgba(255, 212, 121, 0.92)";
+      ctx.beginPath();
+      ctx.arc(v.x, v.y, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const octVerts = [
+      [0, -1.25, 0], [0, 1.25, 0], [-1.15, 0, 0], [1.15, 0, 0], [0, 0, -1.15], [0, 0, 1.15],
+    ].map(([vx, vy, vz]) => proj(vx, vy, vz, 22));
+    const octEdges = [
+      [0, 2], [0, 3], [0, 4], [0, 5],
+      [1, 2], [1, 3], [1, 4], [1, 5],
+      [2, 4], [4, 3], [3, 5], [5, 2],
+    ];
+    for (const [a, b] of octEdges) {
+      ctx.beginPath();
+      ctx.moveTo(octVerts[a].x, octVerts[a].y);
+      ctx.lineTo(octVerts[b].x, octVerts[b].y);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.78)";
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+
+    // Core nuclear compute pulse
+    const corePulse = 14 + Math.sin(t * 2.8) * 2.5;
+    const cg = ctx.createRadialGradient(cx, cy, 1, cx, cy, corePulse * 2.6);
+    cg.addColorStop(0.0, "rgba(255, 250, 232, 0.96)");
+    cg.addColorStop(0.32, "rgba(232, 176, 74, 0.72)");
+    cg.addColorStop(0.68, "rgba(56, 189, 248, 0.30)");
+    cg.addColorStop(1.0, "rgba(4, 6, 16, 0)");
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(cx, cy, corePulse * 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawSeedCore(cx, cy, t) {
+    const th = anim.theme;
+    const stage = String(state.activeTheme || "hearth").toLowerCase();
+    const isAither = stage === "aitheros";
+    const isUprize = stage === "uprizeos";
+    const isFairies = stage === "fairies";
+
+    // Subtle deep-space starfield nod for AitherOS, UprizeOS & FAIRIES
+    if (isAither || isUprize || isFairies) {
+      const starCount = isFairies ? 58 : 42;
+      for (let i = 0; i < starCount; i++) {
+        const ang = i * 2.399963229728653;
+        const rad = 95 + ((i * 73) % 340);
+        const sx = cx + Math.cos(ang + t * 0.015) * rad;
+        const sy = cy + Math.sin(ang + t * 0.015) * rad * 0.68;
+        const tw = 0.22 + 0.55 * (0.5 + 0.5 * Math.sin(t * (1.4 + (i % 5) * 0.4) + i));
+        const col = isFairies
+          ? (i % 3 === 0 ? [232, 176, 74] : (i % 3 === 1 ? [56, 189, 248] : [167, 139, 250]))
+          : (isAither
+            ? (i % 3 === 0 ? [144, 150, 162] : [156, 194, 254])
+            : (i % 2 === 0 ? [110, 231, 183] : [156, 194, 254]));
+        ctx.fillStyle = rgbaStr(col, tw);
+        ctx.beginPath();
+        ctx.arc(sx, sy, (i % 4 === 0) ? 1.5 : 0.95, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const rings = [
+      [368, 0.048],
+      [236, 0.078],
+      [126, 0.130],
+    ];
+    for (const [rr, alpha] of rings) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, rr + Math.sin(t * 0.6 + rr * 0.01) * 1.6, 0, Math.PI * 2);
+      ctx.strokeStyle = isAither
+        ? rgbaStr(rr === 236 ? [144, 150, 162] : [110, 168, 254], alpha * 1.15)
+        : rgbaStr(th.pri, alpha);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    const pulse = 0.06 * Math.sin(t * 1.4);
+    const outer = ctx.createRadialGradient(cx, cy, 4, cx, cy, 195);
+    if (isAither) {
+      outer.addColorStop(0.0, `rgba(156, 194, 254, ${0.22 + pulse})`);
+      outer.addColorStop(0.32, "rgba(110, 168, 254, 0.16)");
+      outer.addColorStop(0.66, "rgba(144, 150, 162, 0.08)");
+      outer.addColorStop(1.0, "rgba(17, 18, 20, 0)");
+    } else {
+      outer.addColorStop(0.0, rgbaStr(th.hi, 0.38 + pulse));
+      outer.addColorStop(0.28, rgbaStr(th.pri, 0.19));
+      outer.addColorStop(0.64, rgbaStr(th.sec, 0.07));
+      outer.addColorStop(1.0, "rgba(4, 3, 5, 0)");
+    }
+    ctx.fillStyle = outer;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 195, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tier 4 FAIRIES: Supercomputer Cluster Compute Fabric (3D tensor core + hexagonal GPU nodes + all-reduce KV packets)
+    if (isFairies) {
+      drawFairiesClusterCore(cx, cy, t);
+      return;
+    }
+
+    // Tier 3 UprizeOS: Spatial 3D 3-arm spiral galaxy + orbital BeadSpace constellation
+    if (isUprize) {
+      const gCore = ctx.createRadialGradient(cx, cy, 2, cx, cy, 175);
+      gCore.addColorStop(0.0, "rgba(238, 255, 248, 0.72)");
+      gCore.addColorStop(0.28, "rgba(52, 211, 153, 0.34)");
+      gCore.addColorStop(0.64, "rgba(56, 189, 248, 0.14)");
+      gCore.addColorStop(1.0, "rgba(3, 5, 8, 0)");
+      ctx.fillStyle = gCore;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 175, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let arm = 0; arm < 3; arm++) {
+        const baseA = arm * ((Math.PI * 2) / 3) + t * 0.24;
+        const armCol = arm === 0 ? [52, 211, 153] : (arm === 1 ? [56, 189, 248] : [110, 231, 183]);
+        for (let pt = 0; pt < 26; pt++) {
+          const frac = pt / 26;
+          const rArm = 12 + frac * 155;
+          const aArm = baseA + frac * 3.05;
+          const px = cx + Math.cos(aArm) * rArm;
+          const py = cy + Math.sin(aArm) * rArm * 0.62;
+          ctx.fillStyle = rgbaStr(armCol, (1 - frac) * 0.84);
+          ctx.beginPath();
+          ctx.arc(px, py, 1.3 + (1 - frac) * 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      for (let oIdx = 0; oIdx < 2; oIdx++) {
+        const rxU = 84 + oIdx * 34;
+        const ryU = 30 + oIdx * 12;
+        const tiltU = oIdx === 0 ? -0.34 : 0.28;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(tiltU);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rxU, ryU, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = oIdx === 0 ? "rgba(52, 211, 153, 0.42)" : "rgba(56, 189, 248, 0.34)";
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        const orbA = t * (oIdx === 0 ? 0.65 : -0.48) + oIdx * 1.9;
+        const ox = Math.cos(orbA) * rxU;
+        const oy = Math.sin(orbA) * ryU;
+        ctx.fillStyle = oIdx === 0 ? "rgba(110, 231, 183, 0.96)" : "rgba(56, 189, 248, 0.96)";
+        ctx.beginPath();
+        ctx.arc(ox, oy, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      return;
+    }
+
+    // AitherOS nod to Planet / Space: subtle obsidian crescent planet + calm slate-blue rings behind the plasma flame
+    if (isAither) {
+      const orbAng = t * 0.72;
+      const rx = 86;
+      const ry = 30;
+      const tilt = -0.32;
+      const moonX = Math.cos(orbAng) * rx;
+      const moonY = Math.sin(orbAng) * ry;
+      const moonFront = Math.sin(orbAng) >= 0;
+
+      const drawMoon = () => {
+        ctx.save();
+        ctx.translate(cx, cy + 6);
+        ctx.rotate(tilt);
+        const mg = ctx.createRadialGradient(moonX, moonY, 0.5, moonX, moonY, 14);
+        mg.addColorStop(0, "rgba(230, 232, 236, 0.98)");
+        mg.addColorStop(0.4, "rgba(156, 194, 254, 0.68)");
+        mg.addColorStop(1, "rgba(110, 168, 254, 0)");
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.arc(moonX, moonY, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(230, 232, 236, 0.98)";
+        ctx.beginPath();
+        ctx.arc(moonX, moonY, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
+
+      if (!moonFront) drawMoon();
+
+      // Back half of planetary rings
+      ctx.save();
+      ctx.translate(cx, cy + 6);
+      ctx.rotate(tilt);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, Math.PI, Math.PI * 2);
+      ctx.strokeStyle = "rgba(110, 168, 254, 0.52)";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx - 11, ry - 4.5, 0, Math.PI, Math.PI * 2);
+      ctx.strokeStyle = "rgba(144, 150, 162, 0.42)";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.restore();
+
+      // Planet silhouette with calm slate-blue rim-light
+      const pR = 38;
+      const pGrad = ctx.createRadialGradient(cx - 14, cy - 8, 4, cx, cy + 6, pR);
+      pGrad.addColorStop(0.0, "rgba(31, 34, 40, 0.85)");
+      pGrad.addColorStop(0.65, "rgba(22, 24, 28, 0.94)");
+      pGrad.addColorStop(1.0, "rgba(110, 168, 254, 0.28)");
+      ctx.fillStyle = pGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy + 6, pR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle slate-blue crescent highlight on planet rim
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy + 6, pR, Math.PI * 0.92, Math.PI * 1.68);
+      ctx.strokeStyle = "rgba(156, 194, 254, 0.72)";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy + 6, pR, -Math.PI * 0.18, Math.PI * 0.42);
+      ctx.strokeStyle = "rgba(144, 150, 162, 0.48)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+
+      // Calm slate-blue flame burning at the planet's heart
+      drawAnimatedFlame(cx, cy - 4, t, "aitheros");
+
+      // Front half of planetary rings
+      ctx.save();
+      ctx.translate(cx, cy + 6);
+      ctx.rotate(tilt);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
+      ctx.strokeStyle = "rgba(110, 168, 254, 0.64)";
+      ctx.lineWidth = 1.7;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx - 11, ry - 4.5, 0, 0, Math.PI);
+      ctx.strokeStyle = "rgba(144, 150, 162, 0.50)";
+      ctx.lineWidth = 1.15;
+      ctx.stroke();
+      ctx.restore();
+
+      if (moonFront) drawMoon();
+      return;
+    }
+
+    // HomeOS (Hearth): warm subtle orbit ring + animated hearth flame + ember sparks
+    const orbAng = t * 0.82;
+    const rx = 68;
+    const ry = 24;
+    const tilt = -0.26;
+    const pearlLocalX = Math.cos(orbAng) * rx;
+    const pearlLocalY = Math.sin(orbAng) * ry;
+    const pearlFront = Math.sin(orbAng) >= 0;
+
+    const drawPearl = () => {
+      ctx.save();
+      ctx.translate(cx, cy + 12);
+      ctx.rotate(tilt);
+      const pg = ctx.createRadialGradient(pearlLocalX, pearlLocalY, 0.5, pearlLocalX, pearlLocalY, 13);
+      pg.addColorStop(0, rgbaStr(th.coreWhite, 0.98));
+      pg.addColorStop(0.4, rgbaStr(th.hi, 0.68));
+      pg.addColorStop(1, rgbaStr(th.pri, 0));
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(pearlLocalX, pearlLocalY, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgbaStr(th.coreWhite, 1);
+      ctx.beginPath();
+      ctx.arc(pearlLocalX, pearlLocalY, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    if (!pearlFront) drawPearl();
+
+    ctx.save();
+    ctx.translate(cx, cy + 12);
+    ctx.rotate(tilt);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = rgbaStr(th.hi, 0.44);
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+    ctx.restore();
+
+    drawAnimatedFlame(cx, cy, t, "hearth");
+
+    if (pearlFront) drawPearl();
+  }
+
+  function updateAndDrawFirefly(t, dt, showInSeed) {
+    const ff = anim.firefly;
+    const th = anim.theme;
+    const cx = anim.w * 0.5;
+    const cy = seedCenterY();
+    const soil = seedSoilPos();
+
+    if (ff.mode === "planting") {
+      ff.prog = Math.min(1, ff.prog + dt * 1.25);
+      const p = easeInOutQuad(ff.prog);
+      const ctrlX = lerp(ff.startX, soil.x, 0.45);
+      const ctrlY = Math.min(ff.startY, soil.y) - 90;
+      const inv = 1 - p;
+      ff.x = inv * inv * ff.startX + 2 * inv * p * ctrlX + p * p * soil.x;
+      ff.y = inv * inv * ff.startY + 2 * inv * p * ctrlY + p * p * (soil.y - 26);
+      if (ff.prog >= 1) {
+        spawnShockwave(soil.x, soil.y, 138, th.hi);
+        spawnShockwave(soil.x, soil.y, 82, th.pri);
+        ff.mode = "departing";
+        ff.startX = ff.x;
+        ff.startY = ff.y;
+        ff.prog = 0;
+      }
+    } else if (ff.mode === "departing") {
+      ff.prog = Math.min(1, ff.prog + dt * 0.9);
+      const p = easeOutCubic(ff.prog);
+      ff.x = lerp(ff.startX, anim.w * 0.28, p);
+      ff.y = lerp(ff.startY, -40, p);
+      if (ff.prog >= 1) {
+        ff.mode = "idle";
+        ff.trail = [];
+      }
+    } else if (showInSeed) {
+      ff.mode = "drift";
+      ff.x = cx + Math.cos(t * 0.52) * 195 + Math.sin(t * 1.08) * 26;
+      ff.y = cy + Math.sin(t * 0.68) * 90 - 24;
+    } else {
+      return;
+    }
+
+    ff.trail.push({ x: ff.x, y: ff.y });
+    if (ff.trail.length > 22) ff.trail.shift();
+
+    for (let i = 0; i < ff.trail.length; i += 2) {
+      const pt = ff.trail[i];
+      const frac = i / ff.trail.length;
+      ctx.fillStyle = rgbaStr(th.hi, frac * 0.46);
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const glow = ctx.createRadialGradient(ff.x, ff.y, 1, ff.x, ff.y, 26);
+    glow.addColorStop(0, rgbaStr(th.coreWhite, 0.96));
+    glow.addColorStop(0.4, rgbaStr(th.hi, 0.44));
+    glow.addColorStop(1, rgbaStr(th.pri, 0));
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(ff.x, ff.y, 26, 0, Math.PI * 2);
+    ctx.fill();
+
+    const flutter = Math.sin(t * 28) * 0.25;
+    ctx.save();
+    ctx.translate(ff.x, ff.y);
+    ctx.fillStyle = rgbaStr(th.coreWhite, 0.85);
+    ctx.save();
+    ctx.rotate(-0.45 + flutter);
+    ctx.beginPath();
+    ctx.ellipse(-6, -2, 7.5, 3.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.rotate(0.45 - flutter);
+    ctx.beginPath();
+    ctx.ellipse(6, -2, 7.5, 3.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = rgbaStr(th.coreWhite, 1.0);
+    ctx.beginPath();
+    ctx.arc(0, 1.5, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawOrganicStem(t, nCards, isMesh) {
+    const th = anim.theme;
+    const soil = seedSoilPos();
+    const seedX = soil.x;
+    const seedY = soil.y;
+    const count = Math.max(1, Math.min(9, nCards || 1));
+    const maxH = Math.min((anim.h - anim.bottomPad) * 0.56, 108 + count * 56);
+    const curH = maxH * clamp(anim.stemGrow, 0.08, 1);
+    const topY = Math.max(106, seedY - curH);
+    const sway = Math.sin(t * 0.65) * 4.5;
+
+    const aura = ctx.createRadialGradient(seedX, seedY, 2, seedX, seedY, 96);
+    aura.addColorStop(0, rgbaStr(th.hi, 0.44 + 0.07 * Math.sin(t * 1.6)));
+    aura.addColorStop(0.42, rgbaStr(th.pri, 0.16));
+    aura.addColorStop(1, "rgba(4, 3, 5, 0)");
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(seedX, seedY, 96, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (!isMesh) {
+      ctx.save();
+      ctx.strokeStyle = rgbaStr(th.pri, 0.24);
+      ctx.lineWidth = 1.3;
+      const rootEnds = [
+        [seedX - 24, seedY + 24],
+        [seedX + 46, seedY + 30],
+        [seedX + 110, seedY + 36],
+      ];
+      for (const [rx, ry] of rootEnds) {
+        ctx.beginPath();
+        ctx.moveTo(seedX, seedY + 4);
+        ctx.quadraticCurveTo(seedX + (rx - seedX) * 0.4, seedY + 22, rx, ry);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    const passes = [
+      [7.0, rgbaStr(th.pri, 0.16)],
+      [2.6, rgbaStr(th.pri, 0.92)],
+      [1.1, rgbaStr(th.coreWhite, 0.92)],
+    ];
+    for (const [lw, col] of passes) {
+      ctx.beginPath();
+      ctx.moveTo(seedX, seedY);
+      ctx.bezierCurveTo(
+        seedX - 9 + sway,
+        seedY - curH * 0.34,
+        seedX + 10 - sway,
+        seedY - curH * 0.70,
+        seedX + sway * 0.3,
+        topY
+      );
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lw;
+      ctx.lineCap = "round";
+      ctx.stroke();
+    }
+
+    const leafCount = nCards > 0 ? Math.min(9, nCards) : 2;
+    const leafColors = [th.hexPri, th.hexHi, th.hexSec, th.hexPri];
+    for (let i = 0; i < leafCount; i++) {
+      const frac = (i + 1) / (leafCount + 1);
+      if (frac > anim.stemGrow + 0.05) continue;
+      const ly = seedY - curH * frac;
+      const lx = seedX + Math.sin(frac * Math.PI * 1.4) * 5 + sway * frac * 0.35;
+      const side = i % 2 === 0 ? 1 : -1;
+      const leafScale = easeOutCubic((anim.stemGrow - frac * 0.5) * 2.2);
+
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(side * (0.52 + Math.sin(t * 0.9 + i) * 0.06));
+      ctx.scale(leafScale, leafScale * 0.48);
+      ctx.fillStyle = leafColors[i % leafColors.length];
+      ctx.globalAlpha = 0.88;
+      ctx.beginPath();
+      ctx.arc(side * 14, 0, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (nCards >= 5 && anim.stemGrow > 0.78) {
+      const bloomX = seedX + sway * 0.3;
+      const bloomY = topY;
+      for (let p = 0; p < 5; p++) {
+        const ang = (p * Math.PI * 2) / 5 + t * 0.14;
+        const px = bloomX + Math.cos(ang) * 10;
+        const py = bloomY + Math.sin(ang) * 10;
+        ctx.fillStyle = rgbaStr(th.hi, 0.94);
+        ctx.beginPath();
+        ctx.arc(px, py, 5.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = rgbaStr(th.coreWhite, 1.0);
+      ctx.beginPath();
+      ctx.arc(bloomX, bloomY, 4.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = th.hexHi;
+    ctx.beginPath();
+    ctx.arc(seedX, seedY, 8.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = rgbaStr(th.coreWhite, 1.0);
+    ctx.beginPath();
+    ctx.arc(seedX - 1.6, seedY - 1.6, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawCardTethers(t) {
+    const th = anim.theme;
+    const soil = seedSoilPos();
+    let idx = 0;
+    for (const [cardId, rect] of anim.cardRects.entries()) {
+      const anchorX = rect.x + 8;
+      const anchorY = rect.y + rect.h * 0.5;
+      const startY = soil.y - Math.min(260, 42 + idx * 38);
+      const ctrl1X = soil.x + 110;
+      const ctrl1Y = startY;
+      const ctrl2X = anchorX - 95;
+      const ctrl2Y = anchorY;
+
+      ctx.save();
+      ctx.setLineDash([3, 6]);
+      ctx.strokeStyle = cardId === state.focusedCardId
+        ? rgbaStr(th.hi, 0.44)
+        : rgbaStr(th.pri, 0.17);
+      ctx.lineWidth = cardId === state.focusedCardId ? 1.4 : 1.0;
+      ctx.beginPath();
+      ctx.moveTo(soil.x + 4, startY);
+      ctx.bezierCurveTo(ctrl1X, ctrl1Y, ctrl2X, ctrl2Y, anchorX, anchorY);
+      ctx.stroke();
+      ctx.restore();
+
+      const u = (t * 0.24 + idx * 0.27) % 1;
+      const inv = 1 - u;
+      const px =
+        inv * inv * inv * (soil.x + 4) +
+        3 * inv * inv * u * ctrl1X +
+        3 * inv * u * u * ctrl2X +
+        u * u * u * anchorX;
+      const py =
+        inv * inv * inv * startY +
+        3 * inv * inv * u * ctrl1Y +
+        3 * inv * u * u * ctrl2Y +
+        u * u * u * anchorY;
+
+      ctx.fillStyle = rgbaStr(th.hi, 0.72);
+      ctx.beginPath();
+      ctx.arc(px, py, 2.0, 0, Math.PI * 2);
+      ctx.fill();
+
+      idx++;
+    }
+  }
+
+  function drawConstructions(now) {
+    const th = anim.theme;
+    for (let i = anim.constructions.length - 1; i >= 0; i--) {
+      const c = anim.constructions[i];
+      if (now < c.startedAt) continue;
+      const elapsed = now - c.startedAt;
+      const p = clamp(elapsed / c.duration, 0, 1);
+      const rect = anim.cardRects.get(c.cardId);
+      if (!rect) {
+        if (p >= 1) anim.constructions.splice(i, 1);
+        continue;
+      }
+
+      const { x, y, w, h } = rect;
+      const anchors = [
+        [x, y],
+        [x + w * 0.5, y],
+        [x + w, y],
+        [x + w, y + h * 0.5],
+        [x + w, y + h],
+        [x + w * 0.5, y + h],
+        [x, y + h],
+        [x, y + h * 0.5],
+      ];
+
+      if (p > 0.18) {
+        const boxAlpha = p < 0.82 ? easeOutCubic((p - 0.18) / 0.45) : (1 - (p - 0.82) / 0.18);
+        ctx.save();
+        ctx.strokeStyle = rgbaStr(th.hi, boxAlpha * 0.78);
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(x, y, w, h);
+        ctx.restore();
+
+        for (const [ax, ay] of anchors) {
+          const ng = ctx.createRadialGradient(ax, ay, 0.5, ax, ay, 11);
+          ng.addColorStop(0, rgbaStr(th.coreWhite, boxAlpha * 0.96));
+          ng.addColorStop(0.45, rgbaStr(th.pri, boxAlpha * 0.55));
+          ng.addColorStop(1, rgbaStr(th.pri, 0));
+          ctx.fillStyle = ng;
+          ctx.beginPath();
+          ctx.arc(ax, ay, 11, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      const flightP = easeOutCubic(Math.min(1, p / 0.78));
+      for (let mIdx = 0; mIdx < c.motes.length; mIdx++) {
+        const m = c.motes[mIdx];
+        const anchor = anchors[mIdx % anchors.length];
+        const mx = lerp(m.sx, anchor[0], flightP) + Math.cos(m.angle + p * 8) * (1 - flightP) * 28;
+        const my = lerp(m.sy, anchor[1], flightP) + Math.sin(m.angle + p * 8) * (1 - flightP) * 22;
+        const mAlpha = p < 0.85 ? 0.95 : (1 - (p - 0.85) / 0.15);
+
+        const mg = ctx.createRadialGradient(mx, my, 0.5, mx, my, m.size * 4.5);
+        mg.addColorStop(0, rgbaStr(th.coreWhite, mAlpha));
+        mg.addColorStop(0.5, rgbaStr(th.pri, mAlpha * 0.45));
+        mg.addColorStop(1, rgbaStr(th.pri, 0));
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.arc(mx, my, m.size * 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (p >= 0.76 && !c.revealed) {
+        c.revealed = true;
+        const cardEl = dom.cardsStage.querySelector(`.hearth-card[data-card-id="${CSS.escape(c.cardId)}"]`);
+        if (cardEl) {
+          cardEl.classList.remove("constructing");
+          cardEl.classList.add("materialized");
+        }
+      }
+
+      if (p >= 1) {
+        anim.constructions.splice(i, 1);
+      }
+    }
+  }
+
+  function drawAmbientSwarm(t, now) {
+    const th = anim.theme;
+    const boosted = now < anim.swarmBoostUntil;
+    const count = boosted ? anim.swarmMotes.length : 16;
+    const rects = Array.from(anim.cardRects.values());
+    const minX = 240;
+    const maxX = Math.max(400, anim.w - 200);
+    const minY = 96;
+    const maxY = Math.max(260, anim.h - 108 - anim.bottomPad);
+
+    for (let i = 0; i < count; i++) {
+      const m = anim.swarmMotes[i];
+      const speed = boosted ? 2.6 : 0.7;
+      if (rects.length > 0 && boosted) {
+        const target = rects[m.targetIdx % rects.length];
+        const tx = target.x + target.w * 0.5 + Math.cos(t * 1.4 + m.phase) * (target.w * 0.46);
+        const ty = target.y + target.h * 0.5 + Math.sin(t * 1.2 + m.phase) * (target.h * 0.44);
+        m.x = lerp(m.x, tx, 0.035);
+        m.y = lerp(m.y, ty, 0.035);
+      } else {
+        m.x += m.vx * speed + Math.cos(t * 0.5 + m.phase) * 0.25;
+        m.y += m.vy * speed + Math.sin(t * 0.6 + m.phase) * 0.22;
+        if (m.x < minX) m.x = maxX;
+        if (m.x > maxX) m.x = minX;
+        if (m.y < minY) m.y = maxY;
+        if (m.y > maxY) m.y = minY;
+      }
+
+      const bright = (boosted ? 0.58 : 0.30) + 0.26 * Math.sin(t * 1.9 + m.phase);
+      const glowR = m.r * (boosted ? 5.2 : 3.8);
+      const g = ctx.createRadialGradient(m.x, m.y, 0.4, m.x, m.y, glowR);
+      g.addColorStop(0, rgbaStr(th.coreWhite, Math.min(1, bright + 0.35)));
+      g.addColorStop(0.42, rgbaStr(th.pri, bright * 0.52));
+      g.addColorStop(1, rgbaStr(th.sec, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, glowR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawMeshRootsAndConstellation(t) {
+    const th = anim.theme;
+    const soil = seedSoilPos();
+    const seedX = soil.x;
+    const seedY = soil.y;
+
+    const spacerRect = dom.meshConstellationSpacer.getBoundingClientRect();
+    const bandTop = spacerRect.height > 40 ? spacerRect.top + 20 : anim.h * 0.58;
+    const bandBot = spacerRect.height > 40 ? spacerRect.bottom - 26 : anim.h * 0.78;
+    const bandLeft = Math.max(180, anim.w * 0.16);
+    const bandRight = Math.min(anim.w - 230, anim.w * 0.80);
+
+    const pts = [];
+    const cols = 7;
+    for (let i = 0; i < cols; i++) {
+      const frac = i / (cols - 1);
+      const x = lerp(bandLeft, bandRight, frac);
+      const y = lerp(bandTop, bandBot, i % 2 === 0 ? 0.35 : 0.72) + Math.sin(t * 0.7 + i * 1.1) * 4;
+      pts.push({ x, y, major: i === 1 || i === 3 || i === 5 });
+    }
+
+    ctx.save();
+    ctx.strokeStyle = rgbaStr(th.pri, 0.18);
+    ctx.lineWidth = 1;
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        if (j - i <= 2) {
+          ctx.beginPath();
+          ctx.moveTo(pts[i].x, pts[i].y);
+          ctx.lineTo(pts[j].x, pts[j].y);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+
+    const modelEls = dom.modelFamilyGrid.querySelectorAll(".model-tier-card");
+    const rootTargets = [];
+    modelEls.forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0) rootTargets.push({ x: r.left + r.width * 0.5, y: r.bottom - 2, kind: "model" });
+    });
+    pts.filter((p) => p.major).forEach((p) => rootTargets.push({ x: p.x, y: p.y, kind: "mesh" }));
+
+    rootTargets.forEach((tgt, idx) => {
+      const c1x = seedX + 60;
+      const c1y = seedY + (tgt.kind === "mesh" ? 54 : -18);
+      const c2x = tgt.x - 70;
+      const c2y = tgt.y + (tgt.kind === "mesh" ? -28 : 34);
+
+      ctx.beginPath();
+      ctx.moveTo(seedX, seedY + 2);
+      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, tgt.x, tgt.y);
+      ctx.strokeStyle = tgt.kind === "mesh"
+        ? rgbaStr(th.hi, 0.44)
+        : rgbaStr(th.pri, 0.28);
+      ctx.lineWidth = tgt.kind === "mesh" ? 1.8 : 1.3;
+      ctx.stroke();
+
+      const u = (t * 0.34 + idx * 0.19) % 1;
+      const inv = 1 - u;
+      const px = inv * inv * inv * seedX + 3 * inv * inv * u * c1x + 3 * inv * u * u * c2x + u * u * u * tgt.x;
+      const py = inv * inv * inv * (seedY + 2) + 3 * inv * inv * u * c1y + 3 * inv * u * u * c2y + u * u * u * tgt.y;
+
+      const pg = ctx.createRadialGradient(px, py, 0.4, px, py, 8);
+      pg.addColorStop(0, rgbaStr(th.coreWhite, 0.96));
+      pg.addColorStop(0.5, rgbaStr(th.hi, 0.55));
+      pg.addColorStop(1, rgbaStr(th.pri, 0));
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(px, py, 8, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    pts.forEach((p, idx) => {
+      const pulse = 0.5 + 0.28 * Math.sin(t * 1.4 + idx);
+      if (p.major) {
+        const g = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, 26);
+        g.addColorStop(0, rgbaStr(th.hi, 0.58 * pulse));
+        g.addColorStop(1, rgbaStr(th.pri, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 26, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = rgbaStr(th.hi, 0.90);
+        ctx.fillStyle = th.bgMid;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(p.x - 8, p.y - 8, 16, 16, 4);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = rgbaStr(th.pri, 0.45 + 0.25 * pulse);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  }
+
+  function drawShockwaves(dt) {
+    for (let i = anim.shockwaves.length - 1; i >= 0; i--) {
+      const sw = anim.shockwaves[i];
+      sw.r += (sw.maxR - sw.r) * Math.min(1, dt * 4.5) + dt * 28;
+      sw.alpha = Math.max(0, 1 - sw.r / sw.maxR);
+      if (sw.alpha <= 0.02) {
+        anim.shockwaves.splice(i, 1);
+        continue;
+      }
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+      ctx.strokeStyle = rgbaStr(sw.rgb || anim.theme.hi, sw.alpha * 0.72);
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+  }
+
+  // --- Power-Aware Main Animation Loop (pauses when hidden/occluded; <=12fps calm idle, 60fps active) ---
+  function isAnimationPaused() {
+    return Boolean(document.hidden || anim.occluded);
+  }
+
+  function isHighActivity(now) {
+    return (
+      now - anim.lastInteractionAt < 4000 ||
+      anim.constructions.length > 0 ||
+      anim.shockwaves.length > 0 ||
+      now < anim.swarmBoostUntil ||
+      anim.firefly.mode === "planting" ||
+      anim.firefly.mode === "departing"
+    );
+  }
+
+  function stopAnimLoop() {
+    if (anim.rafId) {
+      cancelAnimationFrame(anim.rafId);
+      anim.rafId = 0;
+    }
+    if (anim.idleTimer) {
+      clearTimeout(anim.idleTimer);
+      anim.idleTimer = 0;
+    }
+  }
+
+  function scheduleNextFrame(now) {
+    stopAnimLoop();
+    if (isAnimationPaused()) return;
+    if (isHighActivity(now)) {
+      anim.rafId = requestAnimationFrame(tick);
+    } else {
+      anim.idleTimer = setTimeout(() => {
+        anim.idleTimer = 0;
+        if (!isAnimationPaused()) {
+          anim.rafId = requestAnimationFrame(tick);
+        }
+      }, 85);
+    }
+  }
+
+  function bumpActivity() {
+    const now = performance.now();
+    anim.lastInteractionAt = now;
+    if (!isAnimationPaused() && !anim.rafId) {
+      if (anim.idleTimer) {
+        clearTimeout(anim.idleTimer);
+        anim.idleTimer = 0;
+      }
+      anim.lastTs = now;
+      anim.rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  function tick(now) {
+    anim.rafId = 0;
+    const dt = Math.min(0.12, Math.max(0.001, (now - anim.lastTs) / 1000));
+    anim.lastTs = now;
+    anim.t += dt;
+
+    anim.stemGrow = lerp(anim.stemGrow, anim.stemTarget, Math.min(1, dt * 3.8));
+
+    ctx.save();
+    ctx.setTransform(anim.dpr, 0, 0, anim.dpr, 0, 0);
+
+    if (anim.dotCache) {
+      ctx.drawImage(anim.dotCache, 0, 0, anim.w, anim.h);
+    } else {
+      ctx.fillStyle = anim.theme.bgVoid;
+      ctx.fillRect(0, 0, anim.w, anim.h);
+    }
+
+    const sc = effectiveScene();
+    if (sc === "seed") {
+      drawSeedCore(anim.w * 0.5, seedCenterY(), anim.t);
+      updateAndDrawFirefly(anim.t, dt, true);
+    } else if (sc === "cards") {
+      drawOrganicStem(anim.t, state.cards.length, false);
+      drawCardTethers(anim.t);
+      drawAmbientSwarm(anim.t, now);
+      drawConstructions(now);
+      if (anim.firefly.mode === "planting" || anim.firefly.mode === "departing") {
+        updateAndDrawFirefly(anim.t, dt, false);
+      }
+    } else if (sc === "mesh") {
+      anim.stemGrow = Math.max(anim.stemGrow, 0.55);
+      drawOrganicStem(anim.t, Math.max(3, state.cards.length), true);
+      drawMeshRootsAndConstellation(anim.t);
+    }
+
+    drawShockwaves(dt);
+    drawSupernova(dt);
+    ctx.restore();
+    scheduleNextFrame(now);
+  }
+
+  // --- Extensions & AitherShop Drawer + Hardware Posture + Two-Tier Brain Drawer ---
+  function showHearthToast(msg, durationMs = 3200) {
+    if (!dom.hearthToast) return;
+    dom.hearthToast.textContent = String(msg || "");
+    dom.hearthToast.hidden = false;
+    if (state.toastTimer) clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => {
+      if (dom.hearthToast) dom.hearthToast.hidden = true;
+    }, durationMs);
+  }
+
+  function closeAllDrawers() {
+    if (dom.extDrawer) dom.extDrawer.hidden = true;
+    if (dom.brainDrawer) dom.brainDrawer.hidden = true;
+    if (dom.brainConfirmBar) dom.brainConfirmBar.hidden = true;
+    state.pendingPromote = null;
+  }
+
+  function setExtTab(tab) {
+    const t = ["packs", "skills", "agents", "shop", "catalog", "models", "backends", "edge", "proton"].includes(tab) ? tab : "packs";
+    state.extTab = t;
+    if (dom.extTabs) {
+      dom.extTabs.querySelectorAll(".drawer-tab").forEach((btn) => {
+        const isAct = btn.dataset.extTab === t;
+        btn.classList.toggle("active", isAct);
+        btn.setAttribute("aria-selected", String(isAct));
+      });
+    }
+    const isModels = t === "models";
+    const isBackends = t === "backends";
+    const isEdge = t === "edge";
+    const isProton = t === "proton";
+    const isCatalog = t === "catalog";
+    if (dom.extSearchRow) dom.extSearchRow.hidden = isModels || isBackends || isEdge || isProton || isCatalog;
+    if (dom.extList) dom.extList.hidden = isModels || isBackends || isEdge || isProton || isCatalog;
+    if (dom.extPosturePane) dom.extPosturePane.hidden = !isModels;
+    if (dom.extBackendsPane) dom.extBackendsPane.hidden = !isBackends;
+    if (dom.extEdgePane) dom.extEdgePane.hidden = !isEdge;
+    if (dom.extProtonPane) dom.extProtonPane.hidden = !isProton;
+    if (dom.extCatalogPane) dom.extCatalogPane.hidden = !isCatalog;
+    if (isModels) {
+      loadPosturePlan();
+    } else if (isBackends) {
+      loadBackendsPane(false);
+    } else if (isEdge) {
+      loadEdgePane(false);
+    } else if (isProton) {
+      loadProtonSuitePane();
+    } else if (isCatalog) {
+      loadCatalogPane();
+    } else {
+      loadExtensions(t, state.extQuery);
+    }
+  }
+
+
+  async function loadCatalogPane() {
+    if (!dom.extCatalogPane) return;
+    dom.extCatalogPane.innerHTML = `<div class="ext-item-card"><div class="ext-item-desc">Syncing Projects, Completed Apps &amp; Completed Solutions…</div></div>`;
+    const res = await api("/api/apps/catalog");
+    const tax = (res && res.taxonomy) || {};
+    const projects = Array.isArray(tax.projects) ? tax.projects : [];
+    const apps = Array.isArray(tax.completed_apps) ? tax.completed_apps : [];
+    const solutions = Array.isArray(tax.completed_solutions) ? tax.completed_solutions : [];
+
+    dom.extCatalogPane.innerHTML = "";
+    const addBox = document.createElement("form");
+    addBox.className = "ext-item-card";
+    addBox.innerHTML = `
+      <div class="ext-item-top">
+        <span class="ext-item-name">✦ Deploy OpenAW App to Desktop Anywhere</span>
+        <button type="button" id="btn-catalog-sync" class="drawer-ghost-btn">↻ Sync</button>
+      </div>
+      <div class="ext-item-desc">Register or sync OpenAW Build App deployments into your local OS launcher.</div>
+      <div class="inline-add-form">
+        <input class="inline-input cat-app-name" type="text" placeholder="App name" maxlength="64" />
+        <input class="inline-input cat-app-url" type="url" placeholder="https://app.openaw.org/..." required />
+        <button type="submit" class="inline-add-btn">+ Pin</button>
+      </div>
+    `;
+    addBox.querySelector("#btn-catalog-sync").addEventListener("click", () => loadCatalogPane());
+    addBox.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const nm = addBox.querySelector(".cat-app-name").value.trim() || "OpenAW App";
+      const ur = addBox.querySelector(".cat-app-url").value.trim();
+      if (!ur) return;
+      const r = await api("/api/openaw/deployed-apps", { method: "POST", body: JSON.stringify({ name: nm, url: ur }) });
+      if (r && r.ok) {
+        showHearthToast(`Pinned ${nm} to desktop`);
+        loadCatalogPane();
+      } else {
+        showHearthToast((r && r.error) || "Could not pin deployed app");
+      }
+    });
+    dom.extCatalogPane.appendChild(addBox);
+
+    const renderGroup = (title, items, kindTag) => {
+      const hdr = document.createElement("div");
+      hdr.className = "pop-section-label";
+      hdr.textContent = `${title} (${items.length})`;
+      dom.extCatalogPane.appendChild(hdr);
+      if (items.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "ext-item-card";
+        empty.innerHTML = `<div class="ext-item-desc">No ${escapeHtml(title.toLowerCase())} synced yet — deploy via OpenAW Build App or pin above.</div>`;
+        dom.extCatalogPane.appendChild(empty);
+        return;
+      }
+      items.forEach((it) => {
+        const card = document.createElement("div");
+        card.className = "ext-item-card";
+        card.innerHTML = `
+          <div class="ext-item-top">
+            <span class="ext-item-name">${escapeHtml(it.name || it.id)}</span>
+            <span class="ext-badge">${escapeHtml(kindTag)}</span>
+          </div>
+          <div class="ext-item-desc">${escapeHtml(it.description || "")}</div>
+          <div class="ext-item-foot">
+            <span class="ext-item-meta">${escapeHtml(it.source || it.category || kindTag)}</span>
+            <button type="button" class="drawer-primary-btn cat-launch-btn">Launch</button>
+          </div>
+        `;
+        card.querySelector(".cat-launch-btn").addEventListener("click", () => {
+          if (it.url) {
+            invokeNativeAction("app.open", { app: "openaw-deployed", url: it.url, slug: it.slug || it.id, name: it.name });
+            showHearthToast(`Launching ${it.name || "OpenAW app"} on desktop…`);
+          } else if (it.app_id) {
+            invokeNativeAction("app.open", { app: it.app_id });
+            showHearthToast(`Launching ${it.name || it.app_id}…`);
+          }
+        });
+        dom.extCatalogPane.appendChild(card);
+      });
+    };
+
+    renderGroup("Projects", projects, "Project");
+    renderGroup("Completed Apps", apps, "App");
+    renderGroup("Completed Solutions", solutions, "Solution");
+  }
+
+  function openExtensionsDrawer(tab = "") {
+    if (dom.brainDrawer) dom.brainDrawer.hidden = true;
+    if (dom.extDrawer) dom.extDrawer.hidden = false;
+    bumpActivity();
+    // Pinned Hardware-Adaptive Inference card is always above the fold -> refresh live posture immediately
+    loadPosturePlan();
+    setExtTab(tab || state.extTab || "packs");
+  }
+
+  function closeExtensionsDrawer() {
+    if (dom.extDrawer) dom.extDrawer.hidden = true;
+  }
+
+  function extractExtensionItems(res, tab) {
+    if (!res || typeof res !== "object") return [];
+    if (Array.isArray(res.items)) return res.items;
+    if (Array.isArray(res[tab])) return res[tab];
+    const groups = res.categories || res.catalog || {};
+    if (Array.isArray(groups[tab])) return groups[tab];
+    return [];
+  }
+
+  async function loadExtensions(tab = state.extTab, query = state.extQuery) {
+    if (!dom.extList) return;
+    dom.extList.innerHTML = '<div class="ext-item-card"><div class="ext-item-desc">Loading extensions…</div></div>';
+    const qs = new URLSearchParams({ kind: tab, q: query || "" });
+    const res = await api(`/api/extensions?${qs.toString()}`);
+    const items = extractExtensionItems(res, tab);
+    dom.extList.innerHTML = "";
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "ext-item-card";
+      empty.innerHTML = `<div class="ext-item-name">No ${escapeHtml(tab)} matched</div><div class="ext-item-desc">Everything stays 100% local until you install packs, skills, or apps.</div>`;
+      dom.extList.appendChild(empty);
+      return;
+    }
+    const EXT_PAST_VERBS = {
+      enable: "Enabled",
+      disable: "Disabled",
+      install: "Installed",
+      update: "Updated",
+      remove: "Removed",
+      info: "Info",
+    };
+    items.forEach((item) => {
+      const card = document.createElement("div");
+      card.className = "ext-item-card";
+      const id = String(item.id || item.slug || item.name || "");
+      const name = String(item.name || item.title || id);
+      const desc = String(item.description || item.summary || "AitherOS extension");
+      const installed = Boolean(item.installed);
+      const enabled = item.enabled !== undefined
+        ? Boolean(item.enabled)
+        : (installed && String(item.status || "").toLowerCase() !== "disabled");
+      const itemKind = String(item.kind || tab);
+      const badgeTxt = installed ? (enabled ? "Installed" : "Disabled") : (item.badge || item.category || "Catalog");
+      const metaBits = [item.version ? `v${item.version}` : "", item.source || item.tier || ""].filter(Boolean).join(" · ");
+      const hasActionsField = Array.isArray(item.actions);
+      const actList = hasActionsField
+        ? item.actions.map((a) => String(a || "").trim().toLowerCase()).filter(Boolean)
+        : [];
+      let actName = "";
+      if (hasActionsField) {
+        if (actList.length > 0) {
+          if (installed) {
+            if (enabled && actList.includes("disable")) actName = "disable";
+            else if (!enabled && actList.includes("enable")) actName = "enable";
+            else if (actList.includes("update")) actName = "update";
+            else if (actList.includes("remove")) actName = "remove";
+            else if (actList.includes("info")) actName = "info";
+            else actName = actList[0];
+          } else {
+            if (actList.includes("install")) actName = "install";
+            else if (actList.includes("info")) actName = "info";
+            else actName = actList[0];
+          }
+        }
+      } else {
+        actName = installed
+          ? (enabled ? "disable" : "enable")
+          : (itemKind === "agent" || itemKind === "agents" ? "info" : "install");
+      }
+      const actLabel = actName ? (actName.charAt(0).toUpperCase() + actName.slice(1)) : "";
+      const isLocalSkill = !actName && (itemKind === "skills" || itemKind === "skill" || String(item.source || "").includes("skills"));
+      const actionHtml = actName
+        ? `<button type="button" class="${installed ? "drawer-ghost-btn" : "drawer-primary-btn"} ext-act-btn">${escapeHtml(actLabel)}</button>`
+        : `<span class="ext-item-meta">${isLocalSkill ? "Local skill" : "Local item"}</span>`;
+
+      card.innerHTML = `
+        <div class="ext-item-top">
+          <span class="ext-item-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+          <span class="ext-badge">${escapeHtml(badgeTxt)}</span>
+        </div>
+        <div class="ext-item-desc">${escapeHtml(desc)}</div>
+        <div class="ext-item-foot">
+          <span class="ext-item-meta">${escapeHtml(metaBits || itemKind)}</span>
+          <div class="brain-hit-actions">
+            ${(itemKind === "packs" || itemKind === "pack") && installed ? '<button type="button" class="drawer-ghost-btn ext-project-btn" title="Project Dynamic MCP-to-UI surface &amp; F1-F10 hotbar">✦ UI</button>' : ""}
+            ${actionHtml}
+          </div>
+        </div>
+      `;
+      const projBtn = card.querySelector(".ext-project-btn");
+      if (projBtn) {
+        projBtn.addEventListener("click", async () => {
+          projBtn.disabled = true;
+          const pr = await api("/api/mcp-ui/project", {
+            method: "POST",
+            body: JSON.stringify({ pack: id, title: `${name} — MCP Surface`, project_hotbar: true }),
+          });
+          projBtn.disabled = false;
+          if (pr && pr.ok && pr.spec) {
+            const cnt = Array.isArray(pr.spec.tools) ? pr.spec.tools.length : 1;
+            showHearthToast(`Projected ${name} (${cnt} MCP tools -> F1-F${Math.min(10, cnt)} hotbar)`);
+          } else {
+            showHearthToast((pr && pr.error) || `Could not project MCP UI for ${name}`);
+          }
+        });
+      }
+      const btn = card.querySelector(".ext-act-btn");
+      if (btn && actName) {
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          btn.textContent = "Working…";
+          const r = await api("/api/extensions/action", {
+            method: "POST",
+            body: JSON.stringify({ kind: itemKind, item_id: id, action: actName }),
+          });
+          if (r && r.ok) {
+            if (actName === "info") {
+              const tail = String(r.stdout_tail || r.detail || "").trim();
+              showHearthToast(tail ? `${name}: ${tail.slice(0, 180)}` : `${name}: info ready`);
+              btn.disabled = false;
+              btn.textContent = actLabel;
+            } else {
+              const verb = EXT_PAST_VERBS[actName] || `${actLabel}d`;
+              showHearthToast(`${verb} ${name}`);
+              loadExtensions(state.extTab, state.extQuery);
+            }
+          } else {
+            showHearthToast((r && r.error) || `Could not ${actName} ${name}`);
+            btn.disabled = false;
+            btn.textContent = actLabel;
+          }
+        });
+      }
+      dom.extList.appendChild(card);
+    });
+  }
+
+  function selectMoLoRASpecialist(sid, notify = true) {
+    const chosen = String(sid || "aithercore/auto").trim() || "aithercore/auto";
+    state.selectedSpecialist = chosen;
+    try {
+      if (window.localStorage) window.localStorage.setItem("hearth.selectedSpecialist", chosen);
+    } catch (_err) {}
+    if (dom.postureSpecialistChips) {
+      dom.postureSpecialistChips.querySelectorAll(".spec-chip").forEach((c) => {
+        c.classList.toggle("active", c.dataset.specialist === chosen);
+      });
+    }
+    if (notify) {
+      showHearthToast(`MoLoRA specialist active: ${chosen}`);
+    }
+  }
+
+  async function loadPosturePlan() {
+    selectMoLoRASpecialist(state.selectedSpecialist, false);
+    const res = await api("/api/posture");
+    if (!res || !res.ok) return;
+    const hw = res.hardware || {};
+    const gpuName = hw.gpu_name || hw.gpu || res.gpu_name || "Local Hardware";
+    const vramGb = hw.vram_total_mb ? (Number(hw.vram_total_mb) / 1024) : Number(hw.vram_gb ?? res.vram_gb ?? 0);
+    const ramGb = Number(hw.ram_total_gb ?? hw.ram_gb ?? res.ram_gb ?? 0);
+    const rec = res.recommended || res.recommended_posture || "auto";
+    const active = res.current || res.active_posture || res.active || rec;
+
+    if (dom.postureHwTitle) {
+      dom.postureHwTitle.textContent = `${gpuName}${vramGb > 0 ? ` · ${vramGb.toFixed(1)} GB VRAM` : ""}`;
+    }
+    if (dom.postureActiveBadge) {
+      dom.postureActiveBadge.textContent = String(active);
+    }
+    if (dom.postureHwMeta) {
+      const reason = res.reason || res.summary || `Recommended posture: ${rec}`;
+      dom.postureHwMeta.textContent = `${ramGb > 0 ? `${ramGb.toFixed(0)} GB RAM · ` : ""}${reason}`;
+    }
+
+    // Populate pinned Aither Model Family Ladder chips above the fold
+    const familyList = Array.isArray(res.aither_family) && res.aither_family.length ? res.aither_family : null;
+    if (dom.postureLadderChips) {
+      if (familyList) {
+        const keyTiers = [
+          { label: "AitherCore-3B/8B/14B MoLoRA", match: (x) => String(x.family || "").toLowerCase() === "aithercore" },
+          { label: "AitherBits-4B-v3 SkyDive", match: (x) => String(x.family || "").toLowerCase() === "aitherbits" || String(x.posture || "").includes("skydive") },
+          { label: "AitherZeal-35B", match: (x) => String(x.family || "").toLowerCase() === "aitherzeal" },
+          { label: "AitherApex-552B", match: (x) => String(x.family || "").toLowerCase() === "aitherapex" },
+        ];
+        dom.postureLadderChips.innerHTML = "";
+        keyTiers.forEach((tier) => {
+          const hits = familyList.filter(tier.match);
+          const isSel = hits.some((h) => h.selected || h.posture === active);
+          const isPres = hits.some((h) => h.gguf_present);
+          const sp = document.createElement("span");
+          sp.className = `ladder-chip${isSel ? " selected" : (isPres ? " present" : "")}`;
+          sp.textContent = isSel ? `● ${tier.label}` : tier.label;
+          sp.title = hits.map((h) => `${h.tier_label || h.posture}: ${h.gguf_present ? "On disk" : (h.fits ? "Fits HW" : "Mesh")}`).join("\n") || tier.label;
+          dom.postureLadderChips.appendChild(sp);
+        });
+      }
+    }
+
+    // Populate live MoLoRA specialist chips (scout / ignis / aither / auto)
+    if (dom.postureSpecialistChips) {
+      const specs = Array.isArray(res.specialists) && res.specialists.length
+        ? res.specialists
+        : [
+            { id: "aithercore/scout", label: "scout", role: "Fast triage & search", available: true },
+            { id: "aithercore/ignis", label: "ignis", role: "Code & engineering", available: true },
+            { id: "aithercore/aither", label: "aither", role: "Deep synthesis", available: true },
+            { id: "aithercore/auto", label: "auto", role: "Adaptive MoLoRA router", available: true },
+          ];
+      dom.postureSpecialistChips.innerHTML = "";
+      specs.forEach((sp) => {
+        const sid = String(sp.id || sp.label || "aithercore/auto");
+        const shortName = String(sp.label || sid.split("/").pop() || sid);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `spec-chip${state.selectedSpecialist === sid ? " active" : ""}`;
+        btn.dataset.specialist = sid;
+        btn.textContent = sp.verifier_lora_present ? `${shortName} ✓` : shortName;
+        btn.title = `${sid} — ${sp.role || "MoLoRA specialist"}${sp.available === false ? " (offline)" : ""}`;
+        dom.postureSpecialistChips.appendChild(btn);
+      });
+    }
+
+    if (dom.postureModelsList) {
+      dom.postureModelsList.innerHTML = "";
+      const cands = familyList || (Array.isArray(res.candidates) ? res.candidates : (Array.isArray(res.models) ? res.models : []));
+      if (!cands.length) {
+        dom.postureModelsList.innerHTML = '<div class="ext-item-card"><div class="ext-item-name">Hardware Auto-Selector Ready</div><div class="ext-item-desc">Click Auto-Tune to configure Aither model weights and VRAM posture for this PC.</div></div>';
+      } else {
+        cands.slice(0, 12).forEach((m) => {
+          const isObj = typeof m === "object" && m !== null;
+          const mPosture = isObj ? String(m.posture || m.id || "") : String(m);
+          const mName = isObj ? (m.tier_label || m.label || m.name || mPosture || "Model") : String(m);
+          const needBits = isObj ? [
+            m.family ? String(m.family) : "",
+            m.needs_vram_mb ? `${(m.needs_vram_mb / 1024).toFixed(1)} GB VRAM` : "",
+            m.needs_ram_gb ? `${m.needs_ram_gb} GB RAM` : "",
+            m.gguf ? m.gguf : "",
+          ].filter(Boolean).join(" · ") : "";
+          const mNote = isObj && m.headroom_note ? ` — ${m.headroom_note}` : "";
+          const mDesc = isObj ? ((needBits || m.detail || m.tier || "Local GGUF posture") + mNote) : "Local GGUF posture";
+          const mBadge = isObj ? (m.selected ? "Recommended" : (m.gguf_present ? "On disk" : (m.fits ? "Fits HW" : "Mesh / Burst"))) : "On disk";
+          const row = document.createElement("div");
+          row.className = "ext-item-card";
+          row.innerHTML = `
+            <div class="ext-item-top">
+              <span class="ext-item-name">${escapeHtml(mName)}</span>
+              <span class="ext-badge">${escapeHtml(mBadge)}</span>
+            </div>
+            <div class="ext-item-desc">${escapeHtml(mDesc)}</div>
+            ${mPosture ? `<div class="ext-item-foot"><span class="ext-item-meta">${escapeHtml(mPosture)}${m.license ? " · " + escapeHtml(m.license) : ""}</span><button type="button" class="drawer-ghost-btn posture-apply-btn">Activate</button></div>` : ""}
+          `;
+          const actBtn = row.querySelector(".posture-apply-btn");
+          if (actBtn && mPosture) {
+            actBtn.addEventListener("click", async () => {
+              actBtn.disabled = true;
+              const r = await api("/api/posture", { method: "POST", body: JSON.stringify({ posture: mPosture, dry_run: false }) });
+              actBtn.disabled = false;
+              showHearthToast(r && r.ok ? `Activated posture -> ${mPosture}` : ((r && r.error) || `Could not activate ${mPosture}`));
+              if (r && r.ok) loadPosturePlan();
+            });
+          }
+          dom.postureModelsList.appendChild(row);
+        });
+      }
+    }
+  }
+
+  async function autoTunePosture(dryRun = false) {
+    if (dom.btnPostureAutoTune) dom.btnPostureAutoTune.disabled = true;
+    try {
+      const res = await api("/api/posture", {
+        method: "POST",
+        body: JSON.stringify({ posture: "auto", dry_run: dryRun }),
+      });
+      if (res && res.ok) {
+        const chosen = res.posture || res.recommended_posture || "auto";
+        showHearthToast(dryRun ? `Recommended posture: ${chosen}` : `Auto-tuned inference posture -> ${chosen}`);
+        loadPosturePlan();
+      } else {
+        showHearthToast((res && res.error) || "Hardware posture check failed");
+      }
+    } finally {
+      if (dom.btnPostureAutoTune) dom.btnPostureAutoTune.disabled = false;
+    }
+  }
+
+  async function toggleProtonSetting(key, nextValue) {
+    const res = await api("/api/proton/settings", {
+      method: "POST",
+      body: JSON.stringify({ key, value: nextValue }),
+    });
+    if (res && res.ok) {
+      showHearthToast(`Proton ${key} -> ${String(nextValue)}`);
+      loadProtonSuitePane();
+    } else {
+      showHearthToast((res && res.error) || `Could not update ${key}`);
+    }
+  }
+
+  async function loadProtonSuitePane() {
+    if (!dom.extProtonPane) return;
+    dom.extProtonPane.innerHTML = '<div class="ext-item-card"><div class="ext-item-desc">Checking sovereign Proton Suite posture…</div></div>';
+    const [st, vaultsRes, driveRes, mailRes] = await Promise.all([
+      api("/api/proton/status"),
+      api("/api/proton/pass/vaults"),
+      api("/api/proton/drive/list"),
+      api("/api/proton/mail/inbox?limit=5"),
+    ]);
+    if (!st) {
+      dom.extProtonPane.innerHTML = '<div class="ext-item-card"><div class="ext-item-name">Proton Suite Offline</div><div class="ext-item-desc">Unable to reach local Proton status endpoint.</div></div>';
+      return;
+    }
+
+    const settings = st.settings || {};
+    const sod = st.vault_separation || {};
+    const passCli = st.pass_cli || {};
+    const drive = st.proton_drive || {};
+    const mail = st.mail || {};
+    const vpn = st.vpn || {};
+    const cal = st.calendar || {};
+    const lumo = st.lumo || {};
+    const doc = st.doctor || {};
+
+    const lumoOn = Boolean(lumo.enabled ?? settings.lumo_enabled);
+    const lumoModel = String(lumo.default_model || settings.lumo_default_model || "lumo-max");
+    const rkeOn = Boolean(settings.rke004_enabled);
+    const skOn = Boolean(settings.sk004_enabled);
+    const sodOk = Boolean(sod.ok !== false);
+    const vaults = Array.isArray(vaultsRes && vaultsRes.vaults) ? vaultsRes.vaults : [];
+    const entries = Array.isArray(driveRes && driveRes.entries) ? driveRes.entries : [];
+    const msgs = Array.isArray(mailRes && mailRes.messages) ? mailRes.messages : [];
+
+    dom.extProtonPane.innerHTML = "";
+
+    // 1. Sovereign Overview, Doctor & Launchers
+    const cnt = (v) => (Array.isArray(v) ? v.length : (Number(v) || 0));
+    const ov = document.createElement("div");
+    ov.className = "ext-item-card";
+    ov.innerHTML = `
+      <div class="ext-item-top">
+        <span class="ext-item-name">🛡 Proton Suite · Sovereign Privacy</span>
+        <span class="ext-badge">${sodOk ? "SoD Verified" : "SoD Check"}</span>
+      </div>
+      <div class="ext-item-desc">${escapeHtml(sod.detail || "AitherSecrets-Mirror != Aither-Breakglass")} · Doctor: ${escapeHtml(doc.status || "ready")} (${cnt(doc.warnings)}w / ${cnt(doc.errors)}e)</div>
+      <div class="ext-item-foot">
+        <div class="brain-hit-actions">
+          <button type="button" class="drawer-primary-btn proton-open-mail">✉ Proton Mail</button>
+          <button type="button" class="drawer-ghost-btn proton-open-aithermail">◈ AitherMail</button>
+          <button type="button" class="drawer-ghost-btn proton-run-doctor">↻ Doctor</button>
+        </div>
+      </div>
+    `;
+    ov.querySelector(".proton-open-mail").addEventListener("click", () => invokeNativeAction("app.open", { app: "proton-mail" }));
+    ov.querySelector(".proton-open-aithermail").addEventListener("click", () => invokeNativeAction("app.open", { app: "mail" }));
+    ov.querySelector(".proton-run-doctor").addEventListener("click", async (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true;
+      b.textContent = "Checking…";
+      const dr = await api("/api/proton/doctor", { method: "POST", body: JSON.stringify({}) });
+      b.disabled = false;
+      b.textContent = "↻ Doctor";
+      showHearthToast(dr && dr.ok ? `Proton Doctor: ${dr.status || "ok"} (${cnt(dr.warnings)}w, ${cnt(dr.errors)}e)` : "Proton Doctor failed");
+      loadProtonSuitePane();
+    });
+    dom.extProtonPane.appendChild(ov);
+
+    // 2. Mail & Bridge
+    const mc = document.createElement("div");
+    mc.className = "ext-item-card";
+    const mailBadge = mailRes && mailRes.online ? `${msgs.length} msgs` : (mail.bridge_imap_up ? "Bridge Up" : "Offline");
+    mc.innerHTML = `
+      <div class="ext-item-top">
+        <span class="ext-item-name">✉ Mail &amp; Proton Bridge</span>
+        <span class="ext-badge">${escapeHtml(mailBadge)}</span>
+      </div>
+      <div class="ext-item-desc">AitherMail :8205 ${mail.aithermail_up ? "Online" : "Offline"} · IMAP :1143 ${mail.bridge_imap_up ? "Up" : "Offline"} · SMTP :1025 ${mail.bridge_smtp_up ? "Up" : "Offline"}</div>
+    `;
+    dom.extProtonPane.appendChild(mc);
+
+    // 3. Pass & Separation-of-Duties (metadata-only, Aither-Breakglass excluded)
+    const pc = document.createElement("div");
+    pc.className = "ext-item-card";
+    const vaultPills = vaults.length
+      ? vaults.slice(0, 6).map((v) => `<span class="ladder-chip present">${escapeHtml(v.name || v.id || "Vault")}</span>`).join("")
+      : `<span class="ext-item-meta">${passCli.authenticated ? "No mirror vaults" : "Sign in via pass-cli to list mirror vaults"} · Aither-Breakglass hard-excluded</span>`;
+    pc.innerHTML = `
+      <div class="ext-item-top">
+        <span class="ext-item-name">🔑 Proton Pass · SoD</span>
+        <span class="ext-badge">${escapeHtml(passCli.version ? `v${passCli.version}` : (passCli.installed ? "Installed" : "Missing"))}</span>
+      </div>
+      <div class="ext-item-desc">Mirror: ${escapeHtml(settings.mirror_vault || "AitherSecrets-Mirror")} · Breakglass excluded · Zero secrets exposed</div>
+      <div class="proton-vault-pills">${vaultPills}</div>
+    `;
+    dom.extProtonPane.appendChild(pc);
+
+    // 4. Drive & RKE004 / SK004 Encrypted Escrow
+    const dc = document.createElement("div");
+    dc.className = "ext-item-card";
+    dc.innerHTML = `
+      <div class="ext-item-top">
+        <span class="ext-item-name">☁ Proton Drive · Escrow</span>
+        <span class="ext-badge">${escapeHtml(drive.version ? `v${drive.version}` : (drive.installed ? "Installed" : "Missing"))}</span>
+      </div>
+      <div class="ext-item-desc">Escrow dir: ${escapeHtml(settings.escrow_dir || "/my-files/AitherEscrow")} · ${entries.length ? `${entries.length} entries` : (driveRes && driveRes.auth_required ? "Auth required" : "Ready")}</div>
+      <div class="proton-toggle-row">
+        <span class="proton-toggle-label">RKE004 Recovery Escrow</span>
+        <button type="button" class="proton-toggle-btn${rkeOn ? " on" : ""}" data-pkey="rke004_enabled">${rkeOn ? "ON" : "OFF"}</button>
+      </div>
+      <div class="proton-toggle-row">
+        <span class="proton-toggle-label">SK004 Secret-Key Escrow</span>
+        <button type="button" class="proton-toggle-btn${skOn ? " on" : ""}" data-pkey="sk004_enabled">${skOn ? "ON" : "OFF"}</button>
+      </div>
+    `;
+    dc.querySelector('[data-pkey="rke004_enabled"]').addEventListener("click", () => toggleProtonSetting("rke004_enabled", !rkeOn));
+    dc.querySelector('[data-pkey="sk004_enabled"]').addEventListener("click", () => toggleProtonSetting("sk004_enabled", !skOn));
+    dom.extProtonPane.appendChild(dc);
+
+    // 5. Calendar, VPN & Lumo AI
+    const lc = document.createElement("div");
+    lc.className = "ext-item-card";
+    lc.innerHTML = `
+      <div class="ext-item-top">
+        <span class="ext-item-name">✦ Calendar · VPN · Lumo AI</span>
+        <span class="ext-badge">${vpn.connected ? `VPN ${escapeHtml(vpn.interface || "Up")}` : "VPN Off"}</span>
+      </div>
+      <div class="ext-item-desc">Calendar: ${cal.bridge_available ? "Bridge Ready" : "Web Ready"} · VPN CLI: ${vpn.cli_installed ? "Installed" : "Not installed"} · Model: ${escapeHtml(lumoModel)}</div>
+      <div class="proton-toggle-row">
+        <span class="proton-toggle-label">Proton Lumo AI</span>
+        <div class="brain-hit-actions">
+          <button type="button" class="proton-toggle-btn proton-lumo-model" title="Cycle Lumo default model">${escapeHtml(lumoModel)}</button>
+          <button type="button" class="proton-toggle-btn${lumoOn ? " on" : ""}" data-pkey="lumo_enabled">${lumoOn ? "ON" : "OFF"}</button>
+        </div>
+      </div>
+    `;
+    lc.querySelector('[data-pkey="lumo_enabled"]').addEventListener("click", () => toggleProtonSetting("lumo_enabled", !lumoOn));
+    lc.querySelector(".proton-lumo-model").addEventListener("click", () => {
+      const nextModel = lumoModel === "lumo-max" ? "lumo-fast" : "lumo-max";
+      toggleProtonSetting("lumo_default_model", nextModel);
+    });
+    dom.extProtonPane.appendChild(lc);
+  }
+
+  function formatTokensCompact(n) {
+    const v = Number(n || 0);
+    if (!Number.isFinite(v) || v <= 0) return "0";
+    if (v >= 1000000) return `${(v / 1000000).toFixed(2)}M`;
+    if (v >= 1000) return `${(v / 1000).toFixed(1)}k`;
+    return String(Math.round(v));
+  }
+
+  function updateQuotaSummaryViews(quotaDoc) {
+    if (!quotaDoc || typeof quotaDoc !== "object") return;
+    state.quotaData = quotaDoc;
+    const loc = quotaDoc.local && typeof quotaDoc.local === "object" ? quotaDoc.local : {};
+    const cld = quotaDoc.cloud && typeof quotaDoc.cloud === "object" ? quotaDoc.cloud : {};
+    const locTok = formatTokensCompact(loc.tokens_total || 0);
+    const locReqs = Number(loc.requests_24h || 0);
+    const cloudLive = Boolean(cld.available && cld.spend_usd !== null && cld.spend_usd !== undefined && Number.isFinite(Number(cld.spend_usd)));
+    const cloudLabel = cloudLive
+      ? `$${Number(cld.spend_usd).toFixed(2)}`
+      : (cld.status === "disabled_local_only" ? "Off (Local Only)" : "Offline");
+
+    if (dom.popQuotaSummary) {
+      dom.popQuotaSummary.textContent = `Local: $0.00 (${locTok} tok · ${locReqs} req) · Cloud: ${cloudLabel}`;
+    }
+    if (dom.meshQuotaPill) {
+      dom.meshQuotaPill.textContent = cloudLive
+        ? `$0 on this PC (${locTok} tok) · Cloud $${Number(cld.spend_usd).toFixed(2)}`
+        : `$0 on this PC (${locTok} tok) · Cloud ${cloudLabel}`;
+    }
+    restorePrivacyCaption();
+  }
+
+  function buildQuotaTelemetryCard(quotaDoc) {
+    const q = quotaDoc && typeof quotaDoc === "object" ? quotaDoc : {};
+    const loc = q.local && typeof q.local === "object" ? q.local : {};
+    const cld = q.cloud && typeof q.cloud === "object" ? q.cloud : {};
+    const tq = q.tenant_quota && typeof q.tenant_quota === "object" ? q.tenant_quota : {};
+
+    const locTokens = formatTokensCompact(loc.tokens_total || 0);
+    const locReqs = Number(loc.requests_24h || 0);
+    const tpsStr = Number.isFinite(Number(loc.tokens_per_sec)) && Number(loc.tokens_per_sec) > 0
+      ? `${Number(loc.tokens_per_sec).toFixed(1)} tok/s`
+      : "—";
+    const locModel = String(loc.active_model || "").trim() || "Local model";
+    const locShare = Number.isFinite(Number(loc.local_share_pct)) ? ` · ${Number(loc.local_share_pct).toFixed(0)}% local` : "";
+
+    const cloudLive = Boolean(cld.available && cld.spend_usd !== null && cld.spend_usd !== undefined && Number.isFinite(Number(cld.spend_usd)));
+    const cloudBadgeText = cloudLive
+      ? `$${Number(cld.spend_usd).toFixed(2)} / ${Number(cld.window_hours || 24)}h`
+      : (cld.status === "disabled_local_only" ? "Not active" : "Reporting offline");
+    const cloudValText = cloudLive ? `$${Number(cld.spend_usd).toFixed(2)}` : (cld.status === "disabled_local_only" ? "Local Only" : "Offline");
+
+    const limitUsd = Number.isFinite(Number(cld.limit_usd)) && Number(cld.limit_usd) > 0 ? Number(cld.limit_usd) : 0;
+    const pct = limitUsd > 0 && cloudLive ? Math.min(100, Math.max(0, (Number(cld.spend_usd) / limitUsd) * 100)) : 0;
+    const providers = Array.isArray(cld.providers) ? cld.providers : [];
+    const provSummary = providers.length
+      ? providers.slice(0, 3).map((p) => `${p.provider}: $${Number(p.usd || 0).toFixed(2)}`).join(" · ")
+      : (cloudLive
+        ? `${Number(cld.requests_24h || 0)} reqs · ${formatTokensCompact(cld.tokens_total || 0)} tok`
+        : (cld.status === "disabled_local_only"
+          ? "Cloud egress disabled (local_only posture)"
+          : "Spend reporter unreachable (cloud USD not reported)"));
+
+    const resEntries = tq.available && tq.resources && typeof tq.resources === "object"
+      ? Object.entries(tq.resources).slice(0, 2).map(([k, rv]) => `${k}: ${rv.used ?? 0}/${rv.limit ?? "∞"}`).join(" · ")
+      : "";
+
+    const card = document.createElement("div");
+    card.id = "quota-telemetry-card";
+    card.className = "ext-item-card quota-card";
+    card.innerHTML = `
+      <div class="ext-item-top">
+        <span class="ext-item-name">◎ Usage &amp; Quotas</span>
+        <span class="ext-badge">${escapeHtml(q.routing_mode || "local_first")}</span>
+      </div>
+      <div class="quota-split-grid">
+        <div id="quota-local-col" class="quota-col local">
+          <div class="quota-col-head">
+            <span>Sovereign Local</span>
+            <span class="ext-badge quota-free">$0.00</span>
+          </div>
+          <div class="quota-val">$0.00</div>
+          <div id="quota-local-tokens" class="quota-sub">${escapeHtml(locTokens)} tok · ${locReqs} req/24h${escapeHtml(locShare)}</div>
+          <div id="quota-local-rate" class="quota-sub">${escapeHtml(tpsStr)} · ${escapeHtml(locModel)}</div>
+        </div>
+        <div id="quota-cloud-col" class="quota-col cloud">
+          <div class="quota-col-head">
+            <span>Cloud / BYOK</span>
+            <span id="quota-cloud-badge" class="ext-badge${cloudLive ? "" : " quota-off"}">${escapeHtml(cloudBadgeText)}</span>
+          </div>
+          <div class="quota-val">${escapeHtml(cloudValText)}</div>
+          ${limitUsd > 0 && cloudLive ? `<div class="quota-meter"><div class="quota-meter-fill" style="width:${pct.toFixed(1)}%"></div></div>` : ""}
+          <div id="quota-cloud-detail" class="quota-sub">${escapeHtml(provSummary)}${resEntries ? ` · ${escapeHtml(resEntries)}` : ""}</div>
+        </div>
+      </div>
+    `;
+    return card;
+  }
+
+  function updatePopoverBackendBadge(data) {
+    if (!dom.popBackendBadge || !data) return;
+    const dock = String(data.dock_badge || "").trim();
+    const rm = String(data.routing_mode || "local_first");
+    const fallbackLbl = rm === "local_only" ? "⚡ Local $0" : (rm === "cloud_primary" ? "☁ Cloud" : (rm === "hybrid_fusion" ? "⇄ Hybrid" : "⚡ Local"));
+    dom.popBackendBadge.textContent = dock || fallbackLbl;
+    dom.popBackendBadge.title = `${data.active_backend_label || data.active_backend_id || "local"} · ${data.billing_badge || ""}`;
+  }
+
+  async function refreshBackendBadgeQuiet() {
+    try {
+      const [data, qRes] = await Promise.all([
+        api("/api/backends"),
+        api("/api/quota").catch(() => null),
+      ]);
+      if (data && data.ok) updatePopoverBackendBadge(data);
+      if (qRes && qRes.ok) updateQuotaSummaryViews(qRes);
+    } catch (_) {
+      /* fail-soft */
+    }
+  }
+
+  function updateEdgeBadge(edgeData) {
+    if (!edgeData) return;
+    state.edgeStatus = edgeData;
+    if (!dom.popEdgeBadge) return;
+    const st = String(edgeData.status || "unreachable").toLowerCase();
+    const live = Number(edgeData.live_count || 0);
+    const tot = Number(edgeData.total_count || 0);
+    if (st === "live") {
+      dom.popEdgeBadge.textContent = `Live (${live}/${tot})`;
+      dom.popEdgeBadge.classList.add("ready");
+    } else if (st === "degraded") {
+      dom.popEdgeBadge.textContent = `Degraded (${live}/${tot})`;
+      dom.popEdgeBadge.classList.remove("ready");
+    } else if (st === "blocked_local_only") {
+      dom.popEdgeBadge.textContent = "Local Only";
+      dom.popEdgeBadge.classList.remove("ready");
+    } else {
+      dom.popEdgeBadge.textContent = "Offline";
+      dom.popEdgeBadge.classList.remove("ready");
+    }
+  }
+
+  async function refreshEdgeBadgeQuiet() {
+    try {
+      const data = await api("/api/edge/status?probe=0");
+      if (data && data.ok) updateEdgeBadge(data);
+    } catch (_) {
+      /* fail-soft */
+    }
+  }
+
+  function renderEdgePane(edgeData, triageRes = null) {
+    if (!dom.extEdgePane) return;
+    if (!edgeData || !edgeData.ok) {
+      dom.extEdgePane.innerHTML = '<div class="ext-item-card"><div class="ext-item-name">Edge Workers Unavailable</div><div class="ext-item-desc">Could not query local edge worker status.</div></div>';
+      return;
+    }
+    updateEdgeBadge(edgeData);
+    const st = String(edgeData.status || "unreachable").toLowerCase();
+    const dotCls = st === "live" ? "live" : (st === "degraded" ? "degraded" : "unreachable");
+    const workers = Array.isArray(edgeData.workers) ? edgeData.workers : [];
+
+    dom.extEdgePane.innerHTML = "";
+
+    const sumCard = document.createElement("div");
+    sumCard.id = "edge-summary-card";
+    sumCard.className = "ext-item-card";
+    sumCard.innerHTML = `
+      <div class="ext-item-top">
+        <span class="ext-item-name"><span class="edge-dot ${escapeHtml(dotCls)}"></span>Cloudflare Edge &amp; Swarm Workers</span>
+        <span class="ext-badge">${escapeHtml(st)}</span>
+      </div>
+      <div class="ext-item-desc">${escapeHtml(edgeData.summary || "Probing edge workers...")}${edgeData.local_only_enforced ? " · Local-only posture active" : ""}</div>
+      <div class="ext-item-foot">
+        <div class="brain-hit-actions">
+          <button type="button" id="btn-edge-probe" class="drawer-primary-btn">↻ Probe</button>
+          <button type="button" id="btn-edge-triage" class="drawer-ghost-btn">✦ Run Triage</button>
+          <button type="button" id="btn-edge-open-hpc" class="drawer-ghost-btn">⚡ Open Cluster View (/hpc)</button>
+        </div>
+      </div>
+    `;
+    sumCard.querySelector("#btn-edge-probe").addEventListener("click", () => loadEdgePane(true));
+    sumCard.querySelector("#btn-edge-triage").addEventListener("click", () => runEdgeTriage("awzeal-swarm10k"));
+    sumCard.querySelector("#btn-edge-open-hpc").addEventListener("click", () => {
+      window.location.href = "./hpc";
+    });
+    dom.extEdgePane.appendChild(sumCard);
+
+    const triageBox = document.createElement("div");
+    triageBox.id = "edge-triage-result";
+    triageBox.className = "ext-item-card";
+    triageBox.setAttribute("aria-live", "polite");
+    const activeTriage = triageRes || state.lastEdgeTriage;
+    if (activeTriage) {
+      const trOk = Boolean(activeTriage.ok);
+      const trText = trOk
+        ? JSON.stringify(activeTriage.result || activeTriage, null, 2).slice(0, 720)
+        : `${activeTriage.status || "error"}: ${activeTriage.error || "Edge triage failed"}`;
+      triageBox.innerHTML = `
+        <div class="ext-item-top">
+          <span class="ext-item-name">✦ Edge Triage (${escapeHtml(activeTriage.worker || "swarm10k")})</span>
+          <span class="ext-badge">${escapeHtml(trOk ? `HTTP ${activeTriage.http_status || 200} · ${Math.round(Number(activeTriage.latency_ms || 0))}ms` : (activeTriage.status || "failed"))}</span>
+        </div>
+        <div class="edge-triage-box">${escapeHtml(trText)}</div>
+      `;
+    } else {
+      triageBox.innerHTML = `
+        <div class="ext-item-top">
+          <span class="ext-item-name">✦ Edge Triage</span>
+          <span class="ext-badge">Ready</span>
+        </div>
+        <div class="ext-item-desc">Run live WASM Swarm10K/100K triage or probe cluster workers without leaving Hearth.</div>
+      `;
+    }
+    dom.extEdgePane.appendChild(triageBox);
+
+    const listEl = document.createElement("div");
+    listEl.id = "edge-workers-list";
+    listEl.className = "posture-models-list";
+    workers.forEach((w) => {
+      const wst = String(w.status || "unreachable").toLowerCase();
+      const wDot = wst === "live" ? "live" : (wst === "degraded" ? "degraded" : "unreachable");
+      const latTxt = Number.isFinite(Number(w.latency_ms)) && Number(w.latency_ms) > 0
+        ? `${Math.round(Number(w.latency_ms))}ms`
+        : "";
+      const badgeTxt = wst === "live"
+        ? `Live${latTxt ? ` · ${latTxt}` : ""}`
+        : (wst === "blocked_local_only" ? "Local Only" : (wst === "offline_mode" ? "Offline Mode" : (wst === "degraded" ? "Degraded" : "Unreachable")));
+      const metaBits = [w.detail || "", w.colo ? `colo:${w.colo}` : "", w.error ? `err:${w.error}` : ""].filter(Boolean).join(" · ");
+
+      const wCard = document.createElement("div");
+      wCard.className = "ext-item-card edge-worker-card";
+      wCard.innerHTML = `
+        <div class="ext-item-top">
+          <span class="ext-item-name"><span class="edge-dot ${escapeHtml(wDot)}"></span>${escapeHtml(w.label || w.id)}</span>
+          <span class="ext-badge">${escapeHtml(badgeTxt)}</span>
+        </div>
+        <div class="ext-item-desc">${escapeHtml(w.url || "")}${metaBits ? ` · ${escapeHtml(metaBits)}` : ""}</div>
+        <div class="ext-item-foot">
+          <span class="ext-item-meta">${escapeHtml(w.id)}</span>
+          <button type="button" class="drawer-ghost-btn edge-worker-triage-btn">${w.id === "fairies-space" ? "Health Check" : "Run Triage"}</button>
+        </div>
+      `;
+      wCard.querySelector(".edge-worker-triage-btn").addEventListener("click", () => runEdgeTriage(w.id));
+      listEl.appendChild(wCard);
+    });
+    dom.extEdgePane.appendChild(listEl);
+  }
+
+  async function loadEdgePane(probe = true) {
+    if (!dom.extEdgePane) return;
+    dom.extEdgePane.innerHTML = `<div class="ext-item-card"><div class="ext-item-desc">${probe ? "Probing Cloudflare edge workers…" : "Loading edge worker posture…"}</div></div>`;
+    const data = await api(probe ? "/api/edge/status?probe=1" : "/api/edge/status?probe=0");
+    renderEdgePane(data);
+  }
+
+  async function runEdgeTriage(workerId = "awzeal-swarm10k") {
+    const mode = workerId === "fairies-space" ? "health" : "triage";
+    showHearthToast(`Running edge triage (${workerId})…`);
+    const res = await api("/api/edge/triage", {
+      method: "POST",
+      body: JSON.stringify({ worker: workerId, mode, query: "hearth showcase triage" }),
+    });
+    state.lastEdgeTriage = res;
+    if (res && res.ok) {
+      showHearthToast(`Edge triage live: ${workerId}`);
+    } else {
+      showHearthToast((res && (res.error || res.status)) || `Edge triage unavailable (${workerId})`);
+    }
+    const statusData = state.edgeStatus || await api("/api/edge/status?probe=1");
+    renderEdgePane(statusData, res);
+  }
+
+  async function loadBackendsPane(probeAll = false) {
+    if (!dom.extBackendsPane) return;
+    dom.extBackendsPane.innerHTML = `<div class="ext-item-card"><div class="ext-item-desc">${probeAll ? "Probing local & cloud model runtimes…" : "Loading model backends & quota…"}</div></div>`;
+    const [data, quotaRes] = await Promise.all([
+      api(probeAll ? "/api/backends?probe=1" : "/api/backends"),
+      api(`/api/quota${probeAll ? "?force=1" : ""}`).catch(() => null),
+    ]);
+    if (quotaRes && quotaRes.ok) {
+      updateQuotaSummaryViews(quotaRes);
+    }
+    if (!data || !data.ok) {
+      dom.extBackendsPane.innerHTML = '<div class="ext-item-card"><div class="ext-item-name">Backends Unavailable</div><div class="ext-item-desc">Could not load local/cloud backend roster.</div></div>';
+      if (quotaRes && quotaRes.ok) dom.extBackendsPane.prepend(buildQuotaTelemetryCard(quotaRes));
+      return;
+    }
+    updatePopoverBackendBadge(data);
+    const backends = Array.isArray(data.backends) ? data.backends : [];
+    const activeId = String(data.active_backend_id || "");
+    const fallbackId = String(data.fallback_backend_id || "");
+    const routingMode = String(data.routing_mode || "local_first");
+    const billingBadge = String(data.billing_badge || "$0 Sovereign Local");
+    const modes = Array.isArray(data.routing_modes) && data.routing_modes.length
+      ? data.routing_modes
+      : [
+          { id: "local_only", label: "Local Only ($0)" },
+          { id: "local_first", label: "Local First" },
+          { id: "hybrid_fusion", label: "Hybrid Fusion" },
+          { id: "cloud_primary", label: "Cloud Primary" },
+        ];
+
+    dom.extBackendsPane.innerHTML = "";
+    dom.extBackendsPane.appendChild(buildQuotaTelemetryCard(quotaRes || state.quotaData || (state.telemetry && state.telemetry.quota)));
+
+    // 1. Routing Mode + Fallback Control Card
+    const ctrl = document.createElement("div");
+    ctrl.className = "ext-item-card";
+    const modeBtns = modes.map((m) => (
+      `<button type="button" class="bk-mode-btn${m.id === routingMode ? " active" : ""}" data-bk-mode="${escapeHtml(m.id)}">${escapeHtml(m.label || m.id)}</button>`
+    )).join("");
+    const fbOpts = ['<option value="">None (No Fallback)</option>']
+      .concat(backends.map((b) => `<option value="${escapeHtml(b.id)}"${b.id === fallbackId ? " selected" : ""}>${escapeHtml(b.label || b.id)} (${escapeHtml(b.cost_label || b.kind || "")})</option>`))
+      .join("");
+    ctrl.innerHTML = `
+      <div class="ext-item-top">
+        <span class="ext-item-name">⚡ ${escapeHtml(data.active_backend_label || activeId || "Local Runtime")}</span>
+        <span class="ext-badge">${escapeHtml(billingBadge)}</span>
+      </div>
+      <div class="ext-item-desc">Active model: ${escapeHtml(data.active_model || "auto")}${data.local_only_enforced ? " · AITHER_OFFLINE=1 enforced" : ""}</div>
+      <div class="backends-mode-grid" role="group" aria-label="Routing mode">${modeBtns}</div>
+      <div class="bk-inline-row">
+        <span class="a2a-kicker">Fallback:</span>
+        <select class="bk-select bk-fallback-sel" aria-label="Fallback backend">${fbOpts}</select>
+        <button type="button" class="drawer-ghost-btn bk-probe-all-btn" title="Probe all backends">↻ Probe</button>
+      </div>
+    `;
+    ctrl.querySelectorAll("[data-bk-mode]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const nm = btn.dataset.bkMode;
+        const r = await api("/api/backends/switch", { method: "POST", body: JSON.stringify({ routing_mode: nm }) });
+        if (r && r.ok) {
+          showHearthToast(`Routing mode -> ${nm}`);
+          loadBackendsPane(false);
+        } else {
+          showHearthToast((r && r.error) || "Could not switch routing mode");
+        }
+      });
+    });
+    ctrl.querySelector(".bk-fallback-sel").addEventListener("change", async (ev) => {
+      const fb = ev.currentTarget.value;
+      const r = await api("/api/backends/switch", { method: "POST", body: JSON.stringify({ fallback_backend_id: fb }) });
+      if (r && r.ok) {
+        showHearthToast(`Fallback backend -> ${fb || "none"}`);
+        loadBackendsPane(false);
+      } else {
+        showHearthToast((r && r.error) || "Could not update fallback");
+      }
+    });
+    ctrl.querySelector(".bk-probe-all-btn").addEventListener("click", () => loadBackendsPane(true));
+    dom.extBackendsPane.appendChild(ctrl);
+
+    const renderGroup = (titleText, list) => {
+      if (!list.length) return;
+      const hdr = document.createElement("div");
+      hdr.className = "bk-group-title";
+      hdr.textContent = titleText;
+      dom.extBackendsPane.appendChild(hdr);
+
+      list.forEach((b) => {
+        const isAct = Boolean(b.active || b.id === activeId);
+        const isOnline = Boolean(b.reachable || b.status === "online");
+        const models = Array.from(new Set([b.model, ...(b.models || []), ...(b.discovered_models || [])].filter(Boolean)));
+        const latStr = Number.isFinite(Number(b.latency_ms)) && Number(b.latency_ms) > 0 ? `${Math.round(Number(b.latency_ms))}ms` : "";
+        const keyBadge = b.requires_key ? (b.key_configured ? "🔑 Keyring OK" : "🔑 Key Needed") : (b.cost_label || "$0 Local");
+
+        const card = document.createElement("div");
+        card.className = `ext-item-card${isAct ? " bk-card-active" : ""}`;
+        const modelOpts = models.map((m) => `<option value="${escapeHtml(m)}"${m === b.model ? " selected" : ""}>${escapeHtml(m)}</option>`).join("");
+        card.innerHTML = `
+          <div class="ext-item-top">
+            <span class="ext-item-name"><span class="bk-status-dot${isOnline ? " online" : ""}"></span>${escapeHtml(b.label || b.id)}</span>
+            <span class="ext-badge">${escapeHtml(isAct ? "Active" : (latStr || keyBadge))}</span>
+          </div>
+          <div class="ext-item-desc">${escapeHtml(b.base_url || "")}${latStr ? ` · ${latStr}` : ""}${b.requires_key ? ` · ${keyBadge}` : ""}</div>
+          ${models.length ? `<select class="bk-select bk-model-sel" aria-label="Model for ${escapeHtml(b.label || b.id)}">${modelOpts}</select>` : ""}
+          <div class="ext-item-foot">
+            <div class="brain-hit-actions">
+              <button type="button" class="${isAct ? "drawer-ghost-btn" : "drawer-primary-btn"} bk-activate-btn">${isAct ? "Active" : "Activate"}</button>
+              <button type="button" class="drawer-ghost-btn bk-probe-btn">Probe</button>
+              ${b.requires_key || !b.builtin ? '<button type="button" class="drawer-ghost-btn bk-key-toggle">🔑 Key</button>' : ""}
+              ${!b.builtin ? '<button type="button" class="drawer-ghost-btn bk-del-btn" title="Delete custom endpoint">×</button>' : ""}
+            </div>
+          </div>
+          <div class="bk-key-form" hidden>
+            <div class="ext-item-meta">Write-only API key -> stored strictly in adk keyring (${escapeHtml(b.secret_key_name || "API_KEY")}), never saved to JSON or localStorage.</div>
+            <div class="bk-inline-row">
+              <input type="password" class="bk-input bk-key-input" placeholder="Paste API key (write-only)…" autocomplete="off" />
+              <button type="button" class="drawer-primary-btn bk-key-save">Save</button>
+            </div>
+          </div>
+        `;
+        const modelSel = card.querySelector(".bk-model-sel");
+        card.querySelector(".bk-activate-btn").addEventListener("click", async () => {
+          const chosenModel = modelSel ? modelSel.value : (b.model || "");
+          const r = await api("/api/backends/switch", {
+            method: "POST",
+            body: JSON.stringify({ backend_id: b.id, model: chosenModel || undefined }),
+          });
+          if (r && r.ok) {
+            showHearthToast(`Switched backend -> ${b.label || b.id}`);
+            loadBackendsPane(false);
+          } else {
+            showHearthToast((r && r.error) || `Could not activate ${b.id}`);
+          }
+        });
+        card.querySelector(".bk-probe-btn").addEventListener("click", async (ev) => {
+          const pb = ev.currentTarget;
+          pb.disabled = true;
+          pb.textContent = "…";
+          const r = await api("/api/backends/probe", { method: "POST", body: JSON.stringify({ backend_id: b.id }) });
+          pb.disabled = false;
+          pb.textContent = "Probe";
+          if (r && r.reachable) {
+            const cnt = Array.isArray(r.discovered_models) ? r.discovered_models.length : 0;
+            showHearthToast(`${b.label || b.id}: online (${Math.round(Number(r.latency_ms || 0))}ms, ${cnt} models)`);
+            loadBackendsPane(false);
+          } else {
+            showHearthToast(`${b.label || b.id}: ${(r && r.error) || "unreachable"}`);
+          }
+        });
+        const keyBtn = card.querySelector(".bk-key-toggle");
+        const keyForm = card.querySelector(".bk-key-form");
+        if (keyBtn && keyForm) {
+          keyBtn.addEventListener("click", () => {
+            keyForm.hidden = !keyForm.hidden;
+          });
+          card.querySelector(".bk-key-save").addEventListener("click", async () => {
+            const inp = card.querySelector(".bk-key-input");
+            const secretVal = inp ? inp.value.trim() : "";
+            if (!secretVal) {
+              showHearthToast("Enter an API key first");
+              return;
+            }
+            const r = await api("/api/backends/configure", {
+              method: "POST",
+              body: JSON.stringify({ backend_id: b.id, api_key: secretVal }),
+            });
+            if (inp) inp.value = "";
+            keyForm.hidden = true;
+            if (r && r.ok) {
+              showHearthToast(`Saved keyring secret for ${b.label || b.id}`);
+              loadBackendsPane(false);
+            } else {
+              showHearthToast((r && r.error) || "Could not save API key");
+            }
+          });
+        }
+        const delBtn = card.querySelector(".bk-del-btn");
+        if (delBtn) {
+          delBtn.addEventListener("click", async () => {
+            const r = await api("/api/backends/delete", { method: "POST", body: JSON.stringify({ backend_id: b.id }) });
+            if (r && r.ok) {
+              showHearthToast(`Removed custom backend ${b.id}`);
+              loadBackendsPane(false);
+            } else {
+              showHearthToast((r && r.error) || "Could not delete backend");
+            }
+          });
+        }
+        dom.extBackendsPane.appendChild(card);
+      });
+    };
+
+    const localMesh = backends.filter((b) => b.group === "local_mesh" || b.kind === "local" || b.kind === "mesh");
+    const cloudByok = backends.filter((b) => !(b.group === "local_mesh" || b.kind === "local" || b.kind === "mesh"));
+    renderGroup("Local & Mesh ($0)", localMesh);
+    renderGroup("Cloud / BYOK & Custom", cloudByok);
+
+    // 3. + Add Custom OpenAI-Compatible Endpoint Form
+    const addCard = document.createElement("div");
+    addCard.className = "ext-item-card";
+    addCard.innerHTML = `
+      <div class="ext-item-top">
+        <span class="ext-item-name">+ Add Custom OpenAI-Compatible Endpoint</span>
+        <span class="ext-badge">BYOK / LAN</span>
+      </div>
+      <form class="bk-key-form" style="margin-top:2px;">
+        <div class="bk-inline-row">
+          <input type="text" class="bk-input bk-c-id" placeholder="id (e.g. my-vllm)" required />
+          <input type="text" class="bk-input bk-c-label" placeholder="Label" />
+        </div>
+        <input type="url" class="bk-input bk-c-url" placeholder="https://host/v1 or http://100.64.x.x:8000/v1" required />
+        <div class="bk-inline-row">
+          <input type="text" class="bk-input bk-c-model" placeholder="Default model id" />
+          <input type="password" class="bk-input bk-c-key" placeholder="API key (keyring, optional)" autocomplete="off" />
+        </div>
+        <button type="submit" class="drawer-primary-btn">Save Endpoint</button>
+      </form>
+    `;
+    addCard.querySelector("form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const idEl = addCard.querySelector(".bk-c-id");
+      const lblEl = addCard.querySelector(".bk-c-label");
+      const urlEl = addCard.querySelector(".bk-c-url");
+      const modEl = addCard.querySelector(".bk-c-model");
+      const keyEl = addCard.querySelector(".bk-c-key");
+      const payload = {
+        backend_id: idEl.value.trim(),
+        label: lblEl.value.trim() || idEl.value.trim(),
+        base_url: urlEl.value.trim(),
+        model: modEl.value.trim() || "default",
+        kind: "custom",
+      };
+      if (keyEl.value.trim()) payload.api_key = keyEl.value.trim();
+      const r = await api("/api/backends/configure", { method: "POST", body: JSON.stringify(payload) });
+      keyEl.value = "";
+      if (r && r.ok) {
+        showHearthToast(`Added custom endpoint ${payload.backend_id}`);
+        loadBackendsPane(false);
+      } else {
+        showHearthToast((r && r.error) || "Could not add custom endpoint");
+      }
+    });
+    dom.extBackendsPane.appendChild(addCard);
+  }
+
+  function setBrainScope(scope) {
+    const s = ["personal", "company", "both"].includes(scope) ? scope : "both";
+    state.brainScope = s;
+    document.querySelectorAll("[data-brain-scope]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.brainScope === s);
+    });
+    if (dom.brainDrawer && !dom.brainDrawer.hidden && state.brainTab === "memory") {
+      runBrainSearch(dom.brainSearchInput ? dom.brainSearchInput.value : "");
+    }
+  }
+
+  function setBrainTab(tab) {
+    const raw = String(tab || "").toLowerCase();
+    const norm = raw === "web" ? "search" : raw;
+    const t = ["memory", "search", "research", "graph"].includes(norm) ? norm : "memory";
+    state.brainTab = t;
+    if (dom.brainTabs) {
+      dom.brainTabs.querySelectorAll("[data-brain-tab]").forEach((btn) => {
+        const isAct = btn.dataset.brainTab === t;
+        btn.classList.toggle("active", isAct);
+        btn.setAttribute("aria-selected", String(isAct));
+      });
+    }
+    if (dom.brainScopeBar) dom.brainScopeBar.hidden = (t !== "memory");
+    if (dom.researchDepthBar) dom.researchDepthBar.hidden = (t !== "research");
+    const placeholders = {
+      memory: "Search Personal spaces, awm & Company Brain…",
+      search: "Search the live web locally via AitherSearch…",
+      research: "Ask a deep research question (citations + report)…",
+      graph: "Query local code graph symbols & files (awgraph)…",
+    };
+    const btnLabels = { memory: "Search", search: "Web", research: "Research", graph: "Graph" };
+    if (dom.brainSearchInput) dom.brainSearchInput.placeholder = placeholders[t];
+    if (dom.btnBrainGo) dom.btnBrainGo.textContent = btnLabels[t];
+
+    const q = dom.brainSearchInput ? dom.brainSearchInput.value.trim() : "";
+    if (t === "memory") {
+      runBrainSearch(q);
+    } else if (t === "graph") {
+      if (q) runCodeGraphQuery(q);
+      else loadCodeGraphStats();
+    } else if (t === "research" && state.activeResearchJob) {
+      renderResearchJob(state.activeResearchJob);
+    } else if (t === "search" && q) {
+      runWebSearch(q, false);
+    } else if (dom.brainResults) {
+      const hint = t === "search"
+        ? "Enter a query to search the web locally with 1-click browse & Save to Brain."
+        : "Enter a research question to run autonomous multi-source synthesis and save findings directly to Personal or Company Brain.";
+      dom.brainResults.innerHTML = `<div class="brain-hit-card"><div class="ext-item-name">${t === "search" ? "Local Web Search Ready" : "Deep Research Engine Ready"}</div><div class="ext-item-desc">${escapeHtml(hint)}</div></div>`;
+    }
+  }
+
+  async function openBrainDrawer(tab = "") {
+    if (dom.extDrawer) dom.extDrawer.hidden = true;
+    if (dom.brainDrawer) dom.brainDrawer.hidden = false;
+    bumpActivity();
+    const st = await api("/api/brain/status");
+    if (dom.brainStatusPill) {
+      dom.brainStatusPill.textContent = st && st.nexus_up ? "Nexus :8225 live" : "Local Personal";
+    }
+    setBrainTab(tab || state.brainTab || "memory");
+  }
+
+  function closeBrainDrawer() {
+    if (dom.brainDrawer) dom.brainDrawer.hidden = true;
+    if (dom.brainConfirmBar) dom.brainConfirmBar.hidden = true;
+    if (state.researchPollTimer) {
+      clearTimeout(state.researchPollTimer);
+      state.researchPollTimer = 0;
+    }
+    state.pendingPromote = null;
+  }
+
+  async function requestPromoteToCompany(item) {
+    const isResearch = Boolean(item.isResearch);
+    state.pendingPromote = { ...item, isResearch, promoteToken: "", resolvedMemoryId: item.memoryId || "" };
+    if (dom.brainConfirmDesc) {
+      dom.brainConfirmDesc.textContent = `${item.title || "Space"} — ${String(item.content || "").slice(0, 140)}`;
+    }
+    if (dom.brainConfirmBar) dom.brainConfirmBar.hidden = false;
+    await openBrainDrawer("memory");
+    // Step 1 of two-step fail-closed promotion: acquire bound single-use promote_token (HTTP 428)
+    const endpoint = isResearch ? "/api/research/save-to-brain" : "/api/brain/promote";
+    const step1Body = isResearch
+      ? {
+          job_id: item.jobId || "",
+          title: item.title || "",
+          report_md: item.content || "",
+          citations: item.citations || [],
+          scope: "company",
+        }
+      : {
+          memory_id: item.memoryId || "",
+          space_id: item.spaceId || "",
+          title: item.title || "",
+          content: item.content || "",
+          visibility: "team",
+        };
+    const step1 = await api(endpoint, { method: "POST", body: JSON.stringify(step1Body) });
+    if (step1 && step1.promote_token && state.pendingPromote) {
+      state.pendingPromote.promoteToken = String(step1.promote_token);
+      if (step1.preview && step1.preview.id) {
+        state.pendingPromote.resolvedMemoryId = String(step1.preview.id);
+      }
+    }
+  }
+
+  async function confirmPromoteToCompany() {
+    const item = state.pendingPromote;
+    if (!item) return;
+    if (dom.btnBrainConfirmYes) dom.btnBrainConfirmYes.disabled = true;
+    try {
+      const endpoint = item.isResearch ? "/api/research/save-to-brain" : "/api/brain/promote";
+      let tok = item.promoteToken || "";
+      let mid = item.resolvedMemoryId || item.memoryId || "";
+      if (!tok) {
+        const s1Body = item.isResearch
+          ? { job_id: item.jobId || "", title: item.title || "", report_md: item.content || "", citations: item.citations || [], scope: "company" }
+          : { memory_id: mid, space_id: item.spaceId || "", title: item.title || "", content: item.content || "", visibility: "team" };
+        const s1 = await api(endpoint, { method: "POST", body: JSON.stringify(s1Body) });
+        tok = (s1 && s1.promote_token) || "";
+        if (s1 && s1.preview && s1.preview.id) mid = String(s1.preview.id);
+      }
+      const step2Body = item.isResearch
+        ? {
+            job_id: item.jobId || "",
+            title: item.title || "",
+            report_md: item.content || "",
+            citations: item.citations || [],
+            scope: "company",
+            promote_token: tok,
+            confirm: true,
+          }
+        : {
+            memory_id: mid,
+            space_id: item.spaceId || "",
+            title: item.title || "",
+            content: item.content || "",
+            visibility: "team",
+            promote_token: tok,
+            confirm: true,
+          };
+      const res = await api(endpoint, { method: "POST", body: JSON.stringify(step2Body) });
+      if (res && res.ok) {
+        showHearthToast(`Shared "${item.title || "memory"}" to Company Brain`);
+        if (dom.brainConfirmBar) dom.brainConfirmBar.hidden = true;
+        state.pendingPromote = null;
+        if (state.brainTab === "memory") {
+          runBrainSearch(dom.brainSearchInput ? dom.brainSearchInput.value : "");
+        }
+      } else {
+        showHearthToast((res && res.error) || "Could not promote to Company Brain");
+      }
+    } finally {
+      if (dom.btnBrainConfirmYes) dom.btnBrainConfirmYes.disabled = false;
+    }
+  }
+
+  async function runBrainSearch(query = "") {
+    if (!dom.brainResults) return;
+    const scopes = state.brainScope === "both" ? ["personal", "company"] : [state.brainScope];
+    const qStr = String(query || "").trim();
+    // Use unified Nexus + awm search when query present, else fall back cleanly to /api/brain/search
+    let res = qStr
+      ? await api("/api/search/unified", {
+          method: "POST",
+          body: JSON.stringify({ query: qStr, scopes, include: ["nexus", "awm"], limit: 20 }),
+        })
+      : null;
+    if (!res || !Array.isArray(res.results)) {
+      res = await api("/api/brain/search", {
+        method: "POST",
+        body: JSON.stringify({ query: qStr, scopes, limit: 20 }),
+      });
+    }
+    const hits = res && Array.isArray(res.results) ? res.results : [];
+    dom.brainResults.innerHTML = "";
+    if (!hits.length) {
+      dom.brainResults.innerHTML = `<div class="brain-hit-card"><div class="ext-item-name">No memories in ${escapeHtml(state.brainScope)} scope</div><div class="ext-item-desc">Grow spaces on your Hearth seed or search Company knowledge once connected to AitherNexus (:8225).</div></div>`;
+      return;
+    }
+    hits.forEach((hit) => {
+      const sc = String(hit.scope || "personal").toLowerCase();
+      const isCompany = sc === "company";
+      const title = String(hit.title || hit.key || hit.id || "Memory");
+      const snippet = String(hit.snippet || hit.content || hit.value || hit.text || "").slice(0, 220);
+      const src = String(hit.provenance || hit.source_kind || hit.source_app || hit.source || "hearth");
+      const card = document.createElement("div");
+      card.className = "brain-hit-card";
+      card.innerHTML = `
+        <div class="ext-item-top">
+          <span class="ext-item-name">${escapeHtml(title)}</span>
+          <span class="ext-badge${isCompany ? " company" : ""}">${isCompany ? "🏢 Company" : "🔒 Personal"}</span>
+        </div>
+        <div class="ext-item-desc">${escapeHtml(snippet)}</div>
+        <div class="ext-item-foot">
+          <span class="ext-item-meta">${escapeHtml(src)}${hit.visibility ? " · " + escapeHtml(hit.visibility) : ""}</span>
+          ${isCompany ? "" : '<button type="button" class="drawer-ghost-btn brain-promote-btn">🏢 Share to Company</button>'}
+        </div>
+      `;
+      const pBtn = card.querySelector(".brain-promote-btn");
+      if (pBtn) {
+        pBtn.addEventListener("click", () => {
+          requestPromoteToCompany({
+            memoryId: hit.id || "",
+            title,
+            content: snippet,
+          });
+        });
+      }
+      dom.brainResults.appendChild(card);
+    });
+  }
+
+  async function runWebSearch(query, deep = false) {
+    if (!dom.brainResults) return;
+    const q = String(query || "").trim();
+    if (!q) {
+      showHearthToast("Enter a query to search the web");
+      return;
+    }
+    dom.brainResults.innerHTML = `<div class="brain-hit-card"><div class="ext-item-desc">${deep ? "Running deep web synthesis…" : "Searching locally via AitherSearch…"}</div></div>`;
+    let res = isRemoteWebRuntime()
+      ? { ok: false, offline: true }
+      : await api(deep ? "/api/search/deep" : "/api/search/web", {
+          method: "POST",
+          body: JSON.stringify({ query: q, limit: 8 }),
+        });
+    if (!res || res.offline || res.source === "offline") {
+      res = await askRemoteOrParentAi(q, { mode: "search", needWebSearch: true });
+    }
+    dom.brainResults.innerHTML = "";
+    const results = (res && Array.isArray(res.results)) ? res.results : [];
+    if (res && res.answer) {
+      const ansCard = document.createElement("div");
+      ansCard.className = "brain-hit-card";
+      ansCard.innerHTML = `
+        <div class="ext-item-top">
+          <span class="ext-item-name">✦ Deep Synthesis</span>
+          <span class="ext-badge">${escapeHtml(res.source || "aithersearch")}</span>
+        </div>
+        <div class="ext-item-desc">${escapeHtml(String(res.answer).slice(0, 480))}</div>
+        <div class="ext-item-foot">
+          <span class="ext-item-meta">${results.length} source(s)</span>
+          <button type="button" class="drawer-primary-btn save-ans-btn">🧠 Save → Brain</button>
+        </div>
+      `;
+      ansCard.querySelector(".save-ans-btn").addEventListener("click", () => {
+        saveResearchPayloadToBrain({ title: q, report_md: String(res.answer), citations: results, scope: "personal" });
+      });
+      dom.brainResults.appendChild(ansCard);
+    }
+    if (!results.length) {
+      const empty = document.createElement("div");
+      empty.className = "brain-hit-card";
+      empty.innerHTML = `<div class="ext-item-name">${res && res.source === "offline" ? "Local Search Offline" : "No web results"}</div><div class="ext-item-desc">${escapeHtml((res && res.error) || "Start local search or Nexus service for live web search.")}</div>`;
+      dom.brainResults.appendChild(empty);
+      return;
+    }
+    results.forEach((hit) => {
+      const url = String(hit.url || "");
+      const title = String(hit.title || url || "Web Result");
+      const snippet = String(hit.snippet || "").slice(0, 220);
+      const card = document.createElement("div");
+      card.className = "brain-hit-card";
+      card.innerHTML = `
+        <div class="ext-item-top">
+          <span class="ext-item-name" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
+          <span class="ext-badge">${escapeHtml(hit.provider || hit.source || "web")}</span>
+        </div>
+        <div class="ext-item-desc">${escapeHtml(snippet)}</div>
+        <div class="ext-item-foot">
+          <span class="ext-item-meta" title="${escapeHtml(url)}">${escapeHtml(url.replace(/^https?:\/\//, "").slice(0, 34))}</span>
+          <div class="brain-hit-actions">
+            ${url ? '<button type="button" class="drawer-ghost-btn web-browse-btn">🌐 Browse</button>' : ""}
+            <button type="button" class="drawer-ghost-btn web-save-btn">🧠 Save</button>
+          </div>
+        </div>
+      `;
+      const bBtn = card.querySelector(".web-browse-btn");
+      if (bBtn && url) {
+        bBtn.addEventListener("click", async () => {
+          bBtn.disabled = true;
+          bBtn.textContent = "Reading…";
+          const br = await api("/api/browse", { method: "POST", body: JSON.stringify({ url }) });
+          bBtn.disabled = false;
+          bBtn.textContent = "🌐 Browse";
+          if (br && br.ok) {
+            showHearthToast(`Fetched via ${br.engine || "obscura"} (${String(br.text || "").length} chars)`);
+            const pre = document.createElement("div");
+            pre.className = "research-report-pre";
+            pre.textContent = String(br.text || br.title || "").slice(0, 1200);
+            card.appendChild(pre);
+          } else {
+            showHearthToast((br && br.error) || "Browse unavailable");
+          }
+        });
+      }
+      card.querySelector(".web-save-btn").addEventListener("click", () => {
+        saveResearchPayloadToBrain({
+          title,
+          report_md: `${title}\n${url}\n\n${snippet}`,
+          citations: url ? [{ title, url, snippet }] : [],
+          scope: "personal",
+        });
+      });
+      dom.brainResults.appendChild(card);
+    });
+  }
+
+  async function saveResearchPayloadToBrain({ jobId = "", title = "", report_md = "", citations = [], scope = "personal" }) {
+    if (scope === "company") {
+      requestPromoteToCompany({
+        isResearch: true,
+        jobId,
+        title: title || "Deep Research Report",
+        content: report_md,
+        citations,
+      });
+      return;
+    }
+    const res = await api("/api/research/save-to-brain", {
+      method: "POST",
+      body: JSON.stringify({ job_id: jobId, title, report_md, citations, scope: "personal" }),
+    });
+    if (res && res.ok) {
+      showHearthToast(`Saved "${title || "Research"}" -> Personal Brain`);
+    } else {
+      showHearthToast((res && res.error) || "Could not save research to Brain");
+    }
+  }
+
+  function renderResearchJob(job) {
+    if (!dom.brainResults || !job) return;
+    dom.brainResults.innerHTML = "";
+    const card = document.createElement("div");
+    card.className = "brain-hit-card";
+    const status = String(job.status || "running");
+    const cites = Array.isArray(job.citations) ? job.citations : [];
+    const reportText = String(job.report_md || job.summary || (status === "running" ? "Synthesizing sources locally…" : "No report body"));
+    card.innerHTML = `
+      <div class="ext-item-top">
+        <span class="ext-item-name">${escapeHtml(job.question || "Deep Research")}</span>
+        <span class="ext-badge">${escapeHtml(status)}</span>
+      </div>
+      <div class="research-report-pre">${escapeHtml(reportText.slice(0, 3000))}</div>
+      <div class="ext-item-foot">
+        <span class="ext-item-meta">${escapeHtml(job.depth || state.researchDepth)} · ${cites.length} citation(s)</span>
+        <div class="brain-hit-actions">
+          <button type="button" class="drawer-primary-btn res-save-personal"${status === "running" ? " disabled" : ""}>🧠 Save → Brain</button>
+          <button type="button" class="drawer-ghost-btn res-save-company"${status === "running" ? " disabled" : ""}>🏢 Share</button>
+        </div>
+      </div>
+    `;
+    card.querySelector(".res-save-personal").addEventListener("click", () => {
+      saveResearchPayloadToBrain({
+        jobId: job.job_id || "",
+        title: job.question || "Deep Research",
+        report_md: reportText,
+        citations: cites,
+        scope: "personal",
+      });
+    });
+    card.querySelector(".res-save-company").addEventListener("click", () => {
+      saveResearchPayloadToBrain({
+        jobId: job.job_id || "",
+        title: job.question || "Deep Research",
+        report_md: reportText,
+        citations: cites,
+        scope: "company",
+      });
+    });
+    dom.brainResults.appendChild(card);
+
+    cites.slice(0, 6).forEach((c) => {
+      const cCard = document.createElement("div");
+      cCard.className = "brain-hit-card";
+      cCard.innerHTML = `
+        <div class="ext-item-top">
+          <span class="ext-item-name">${escapeHtml(c.title || c.url || "Citation")}</span>
+          <span class="ext-badge">cite</span>
+        </div>
+        <div class="ext-item-desc">${escapeHtml(String(c.snippet || c.url || "").slice(0, 180))}</div>
+      `;
+      dom.brainResults.appendChild(cCard);
+    });
+  }
+
+  async function startDeepResearch(question) {
+    const q = String(question || "").trim();
+    if (!q) {
+      showHearthToast("Enter a research question first");
+      return;
+    }
+    if (state.researchPollTimer) {
+      clearTimeout(state.researchPollTimer);
+      state.researchPollTimer = 0;
+    }
+    const res = await api("/api/research/start", {
+      method: "POST",
+      body: JSON.stringify({ question: q, depth: state.researchDepth }),
+    });
+    if (!res || !res.ok || !res.job_id) {
+      if (dom.brainResults) {
+        dom.brainResults.innerHTML = `<div class="brain-hit-card"><div class="ext-item-name">Deep Research Unavailable</div><div class="ext-item-desc">${escapeHtml((res && res.error) || "Start aither-nexus.service (:8225) to run Deep Research.")}</div></div>`;
+      }
+      return;
+    }
+    state.activeResearchJob = res;
+    renderResearchJob(res);
+    const stInit = String(res.status || "").toLowerCase();
+    if (stInit === "running" || stInit === "queued" || stInit === "pending" || !stInit) {
+      const poll = async () => {
+        if (!state.activeResearchJob || state.activeResearchJob.job_id !== res.job_id) return;
+        const st = await api(`/api/research/status/${encodeURIComponent(res.job_id)}`);
+        if (st && st.ok) {
+          state.activeResearchJob = {
+            ...state.activeResearchJob,
+            ...st,
+            question: st.question || state.activeResearchJob.question,
+            report_md: st.report_md || state.activeResearchJob.report_md,
+            citations: (Array.isArray(st.citations) && st.citations.length) ? st.citations : state.activeResearchJob.citations,
+          };
+          if (state.brainTab === "research") renderResearchJob(state.activeResearchJob);
+          const nextSt = String(st.status || "").toLowerCase();
+          if (nextSt === "running" || nextSt === "queued" || nextSt === "pending") {
+            state.researchPollTimer = setTimeout(poll, 1600);
+          }
+        }
+      };
+      state.researchPollTimer = setTimeout(poll, 1200);
+    }
+  }
+
+  async function loadCodeGraphStats() {
+    if (!dom.brainResults) return;
+    dom.brainResults.innerHTML = '<div class="brain-hit-card"><div class="ext-item-desc">Checking local awgraph code index…</div></div>';
+    const res = await api("/api/graph/stats");
+    const stats = (res && res.stats && typeof res.stats === "object") ? res.stats : {};
+    const keys = Object.keys(stats);
+    const summary = keys.length
+      ? keys.slice(0, 6).map((k) => `${k}: ${stats[k]}`).join(" · ")
+      : ((res && res.error) ? `Offline (${res.error})` : "Enter a symbol, function, or file query above to search your local code graph.");
+    dom.brainResults.innerHTML = `
+      <div class="brain-hit-card">
+        <div class="ext-item-top">
+          <span class="ext-item-name">◈ Local Code Graph (awgraph)</span>
+          <span class="ext-badge">${res && res.ok ? "Indexed" : "Offline"}</span>
+        </div>
+        <div class="ext-item-desc">${escapeHtml(summary)}</div>
+      </div>
+    `;
+  }
+
+  async function runCodeGraphQuery(query) {
+    if (!dom.brainResults) return;
+    const q = String(query || "").trim();
+    if (!q) {
+      loadCodeGraphStats();
+      return;
+    }
+    dom.brainResults.innerHTML = '<div class="brain-hit-card"><div class="ext-item-desc">Querying local awgraph…</div></div>';
+    const res = await api("/api/graph/query", {
+      method: "POST",
+      body: JSON.stringify({ query: q, k: 12 }),
+    });
+    const hits = (res && Array.isArray(res.results)) ? res.results : [];
+    dom.brainResults.innerHTML = "";
+    if (!hits.length) {
+      dom.brainResults.innerHTML = `<div class="brain-hit-card"><div class="ext-item-name">No code graph matches</div><div class="ext-item-desc">${escapeHtml((res && res.error) || "Run awgraph index in your workspace or try a different symbol name.")}</div></div>`;
+      return;
+    }
+    hits.forEach((h) => {
+      const title = String(h.name || h.symbol || h.title || h.path || "Symbol");
+      const pathMeta = String(h.path || h.file || h.location || "");
+      const snippet = String(h.snippet || h.summary || h.signature || h.kind || pathMeta).slice(0, 220);
+      const card = document.createElement("div");
+      card.className = "brain-hit-card";
+      card.innerHTML = `
+        <div class="ext-item-top">
+          <span class="ext-item-name">${escapeHtml(title)}</span>
+          <span class="ext-badge">${escapeHtml(h.kind || "code")}</span>
+        </div>
+        <div class="ext-item-desc">${escapeHtml(snippet)}</div>
+        ${pathMeta ? `<div class="ext-item-foot"><span class="ext-item-meta">${escapeHtml(pathMeta)}</span></div>` : ""}
+      `;
+      dom.brainResults.appendChild(card);
+    });
+  }
+
+  async function delegateToA2A(agent) {
+    const q = (dom.brainSearchInput && dom.brainSearchInput.value.trim())
+      || (dom.promptInput && dom.promptInput.value.trim())
+      || `Status brief from ${agent} for current Hearth workspace`;
+    triggerSwarmPulse();
+    showHearthToast(`Delegating to ${agent}…`);
+    const res = await api("/api/a2a/delegate", {
+      method: "POST",
+      body: JSON.stringify({ agent, prompt: q, workspace: "hearth" }),
+    });
+    if (res && res.ok) {
+      showHearthToast(`${res.agent || agent}: ${res.status || "dispatched"} (${res.task_id || "ok"})`);
+      if (dom.brainResults) {
+        const card = document.createElement("div");
+        card.className = "brain-hit-card";
+        card.innerHTML = `
+          <div class="ext-item-top">
+            <span class="ext-item-name">✦ A2A · ${escapeHtml(res.agent || agent)}</span>
+            <span class="ext-badge">${escapeHtml(res.status || "dispatched")}</span>
+          </div>
+          <div class="ext-item-desc">${escapeHtml(res.reply || q)}</div>
+          <div class="ext-item-foot"><span class="ext-item-meta">task ${escapeHtml(res.task_id || "")}</span></div>
+        `;
+        dom.brainResults.prepend(card);
+      }
+    } else {
+      showHearthToast((res && res.error) || `Could not delegate to ${agent}`);
+    }
+  }
+
+  function runActiveBrainTabQuery() {
+    const q = dom.brainSearchInput ? dom.brainSearchInput.value : "";
+    if (state.brainTab === "search") runWebSearch(q, false);
+    else if (state.brainTab === "research") startDeepResearch(q);
+    else if (state.brainTab === "graph") runCodeGraphQuery(q);
+    else runBrainSearch(q);
+  }
+
+  if (dom.btnExtClose) dom.btnExtClose.addEventListener("click", closeExtensionsDrawer);
+  if (dom.btnBrainClose) dom.btnBrainClose.addEventListener("click", closeBrainDrawer);
+  if (dom.extTabs) {
+    dom.extTabs.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-ext-tab]");
+      if (btn) setExtTab(btn.dataset.extTab);
+    });
+  }
+  if (dom.extSearch) {
+    let extDebounce = 0;
+    dom.extSearch.addEventListener("input", () => {
+      state.extQuery = dom.extSearch.value;
+      clearTimeout(extDebounce);
+      extDebounce = setTimeout(() => loadExtensions(state.extTab, state.extQuery), 180);
+    });
+  }
+  if (dom.btnExtRefresh) dom.btnExtRefresh.addEventListener("click", () => loadExtensions(state.extTab, state.extQuery));
+  if (dom.btnPostureAutoTune) dom.btnPostureAutoTune.addEventListener("click", () => autoTunePosture(false));
+  if (dom.btnPostureDryRun) dom.btnPostureDryRun.addEventListener("click", () => autoTunePosture(true));
+  if (dom.postureSpecialistChips) {
+    selectMoLoRASpecialist(state.selectedSpecialist, false);
+    dom.postureSpecialistChips.addEventListener("click", (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest(".spec-chip[data-specialist]") : null;
+      if (btn) selectMoLoRASpecialist(btn.dataset.specialist, true);
+    });
+  }
+  if (window.hearthNative) {
+    if (document.documentElement && document.documentElement.dataset) {
+      document.documentElement.dataset.hearthNative = "1";
+    }
+    const wcEl = document.querySelector(".hearth-win-controls");
+    if (wcEl) {
+      wcEl.hidden = true;
+      if (wcEl.style) wcEl.style.display = "none";
+    }
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key || "").toLowerCase() === "w") {
+        e.preventDefault();
+        if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+      }
+    }, true);
+  }
+  if (dom.brainTabs) {
+    dom.brainTabs.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-brain-tab]");
+      if (btn) setBrainTab(btn.dataset.brainTab);
+    });
+  }
+  if (dom.researchDepthBar) {
+    dom.researchDepthBar.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-research-depth]");
+      if (!btn) return;
+      state.researchDepth = btn.dataset.researchDepth || "standard";
+      dom.researchDepthBar.querySelectorAll("[data-research-depth]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.researchDepth === state.researchDepth);
+      });
+    });
+  }
+  if (dom.a2aChipBar) {
+    dom.a2aChipBar.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-a2a-agent]");
+      if (btn) delegateToA2A(btn.dataset.a2aAgent);
+    });
+  }
+  if (dom.driveTargetToggle) {
+    dom.driveTargetToggle.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-drive-target]");
+      if (btn) setDriveTarget(btn.dataset.driveTarget);
+    });
+  }
+  if (dom.brainScopeBar) {
+    dom.brainScopeBar.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-brain-scope]");
+      if (btn) setBrainScope(btn.dataset.brainScope);
+    });
+  }
+  if (dom.brainSearchForm) {
+    dom.brainSearchForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runActiveBrainTabQuery();
+    });
+  }
+  if (dom.btnBrainConfirmYes) dom.btnBrainConfirmYes.addEventListener("click", confirmPromoteToCompany);
+  if (dom.btnBrainConfirmNo) {
+    dom.btnBrainConfirmNo.addEventListener("click", () => {
+      if (dom.brainConfirmBar) dom.brainConfirmBar.hidden = true;
+      state.pendingPromote = null;
+    });
+  }
+
+  // --- Popover, Progression Toggle & Event Wiring ---
+  function togglePopover(forceOpen) {
+    const open = forceOpen !== undefined ? forceOpen : dom.localPopover.hidden;
+    dom.localPopover.hidden = !open;
+    dom.btnLocalMenu.setAttribute("aria-expanded", String(open));
+  }
+
+  dom.btnLocalMenu.addEventListener("click", (e) => {
+    e.stopPropagation();
+    togglePopover();
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!dom.localPopover.hidden && !e.target.closest(".local-menu-anchor")) {
+      togglePopover(false);
+    }
+  });
+
+  if (dom.stageToggle) {
+    dom.stageToggle.addEventListener("click", (e) => {
+      const themeOpt = e.target.closest(".theme-opt-btn[data-theme-mode]");
+      if (themeOpt) {
+        const nextScheme = themeOpt.dataset.themeMode || "obsidian";
+        const pop = document.getElementById("theme-picker-pop");
+        if (pop) pop.hidden = true;
+        const btnA = document.getElementById("btn-appearance");
+        if (btnA) btnA.setAttribute("aria-expanded", "false");
+        applyShellProfile({ ...(state.shellProfile || {}), color_scheme: nextScheme, is_light: nextScheme === "daylight", _useCuratedPalette: true });
+        invokeNativeAction("theme.scheme", { scheme: nextScheme });
+        return;
+      }
+      const appToggle = e.target.closest("#btn-appearance");
+      if (appToggle) {
+        e.stopPropagation();
+        const pop = document.getElementById("theme-picker-pop");
+        if (pop) {
+          pop.hidden = !pop.hidden;
+          appToggle.setAttribute("aria-expanded", String(!pop.hidden));
+        }
+        return;
+      }
+      const btn = e.target.closest("[data-stage]");
+      if (!btn) return;
+      switchWorkspaceMode(btn.dataset.stage);
+    });
+  }
+  document.addEventListener("click", (e) => {
+    const pop = document.getElementById("theme-picker-pop");
+    if (pop && !pop.hidden && !e.target.closest(".theme-picker-anchor")) {
+      pop.hidden = true;
+      const btnA = document.getElementById("btn-appearance");
+      if (btnA) btnA.setAttribute("aria-expanded", "false");
+    }
+  });
+
+  dom.localPopover.addEventListener("click", (e) => {
+    const item = e.target.closest("[data-cmd]");
+    if (item) {
+      togglePopover(false);
+      const cmd = item.dataset.cmd;
+      if (cmd === "plant-starters") plantStarters();
+      else if (cmd === "auto-arrange") tidyLayout();
+      else if (cmd === "swarm-pulse") triggerSwarmPulse();
+      else if (cmd === "replay-intro") replaySeedIntro();
+      else if (cmd === "reset-seed") resetToEmptySeed();
+      else if (cmd === "open-extensions") openExtensionsDrawer();
+      else if (cmd === "open-backends") openExtensionsDrawer("backends");
+      else if (cmd === "open-edge") openExtensionsDrawer("edge");
+      else if (cmd === "open-proton") openExtensionsDrawer("proton");
+      else if (cmd === "open-brain") openBrainDrawer();
+      else if (cmd === "toggle-mesh") setScene(effectiveScene() === "mesh" ? (state.cards.length ? "cards" : "seed") : "mesh");
+      return;
+    }
+
+    const scopeBtn = e.target.closest("[data-brain-scope]");
+    if (scopeBtn) {
+      setBrainScope(scopeBtn.dataset.brainScope);
+      togglePopover(false);
+      openBrainDrawer();
+      return;
+    }
+
+    const targetBtn = e.target.closest("[data-drive-target]");
+    if (targetBtn) {
+      setDriveTarget(targetBtn.dataset.driveTarget);
+      return;
+    }
+
+    const driveBtn = e.target.closest("[data-drive]");
+    if (driveBtn) {
+      togglePopover(false);
+      const dAct = driveBtn.dataset.drive;
+      if (dAct === "drive") {
+        setComposerMode("drive");
+        dispatchDriveAction("toggle");
+        dom.promptInput.focus();
+      } else if (dAct === "guide") {
+        setComposerMode("guide");
+        dispatchDriveAction("guide");
+        dom.promptInput.focus();
+      } else if (dAct === "voice") {
+        dispatchDriveAction("voice");
+      } else if (dAct === "stop") {
+        dispatchDriveAction("stop");
+      }
+      return;
+    }
+
+    const modeBtn = e.target.closest("[data-shell]");
+    if (modeBtn) {
+      togglePopover(false);
+      switchWorkspaceMode(modeBtn.dataset.shell);
+    }
+  });
+
+  if (dom.composerModes) {
+    dom.composerModes.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-cmode]");
+      if (!btn) return;
+      setComposerMode(btn.dataset.cmode);
+      dom.promptInput.focus();
+    });
+  }
+
+  if (dom.btnDriveVoice) {
+    dom.btnDriveVoice.addEventListener("click", () => {
+      dispatchDriveAction("voice");
+    });
+  }
+
+  if (dom.btnDriveStop) {
+    dom.btnDriveStop.addEventListener("click", () => {
+      dispatchDriveAction("stop");
+    });
+  }
+
+  dom.btnBackSeed.addEventListener("click", () => {
+    setScene(state.cards.length ? "cards" : "seed");
+  });
+
+  dom.btnMeshControl.addEventListener("click", () => {
+    invokeNativeAction("control-center", {});
+  });
+
+  const APP_TOAST_LABELS = {
+    gobbonet: "Opening GobboNet Family Chat…",
+    browser: "Opening Web Browser…",
+    photos: "Opening Photos & Media…",
+    media: "Opening Photos & Media…",
+    calendar: "Opening Calendar…",
+    artcraft: "Opening ArtCraft Studio…",
+    aitherone: "Opening AitherOne Workspace…",
+    calm: "Toggling Calm Mode…",
+    terminal: "Opening AitherShell Terminal…",
+    awcopilot: "Opening awcopilot & Companion Fairies…",
+    persona: "Opening Persona · Avatars & Fairies…",
+    "mission-control": "Opening Mission Control…",
+    expeditions: "Opening Expeditions…",
+    files: "Opening Strata Files…",
+    decisions: "Opening Decisions…",
+    vault: "Opening AitherSecrets Vault…",
+    "workos-fleet": "Opening UprizeOS Control Plane…",
+    "fairies-veil": "Opening Production Veil + Genesis…",
+    "fairies-fabric": "Opening AitherComet · Flow · AitherZero…",
+    "veil-neuralnet": "Opening AitherNeuralNet Canvas…",
+    "veil-registry": "Opening AitherRegistry…",
+    "veil-flow": "Opening AitherFlow…",
+    "veil-os": "Opening Full AitherVeil OS…",
+    "veil-model-forge": "Opening Model Forge…",
+    "fairies-hpc": "Opening FAIRIES HPC Cluster Console…",
+    "veil-fleet": "Opening Fleet Operations…",
+    "swarm-board": "Opening Swarm Board…",
+  };
+
+  let _fairiesOpToastTimer = 0;
+  function showFairiesOpStatus(text, tone = "info") {
+    const el = document.getElementById("fairies-op-toast");
+    if (el) {
+      el.hidden = false;
+      el.className = `fairies-op-toast ${tone}`;
+      el.textContent = String(text || "");
+      if (_fairiesOpToastTimer) clearTimeout(_fairiesOpToastTimer);
+      _fairiesOpToastTimer = setTimeout(() => { el.hidden = true; }, 7500);
+    }
+    showHearthToast(text);
+  }
+
+  async function dispatchFairiesLocalAction(action, extraPayload = {}) {
+    showFairiesOpStatus(`Running ${action}…`, "info");
+    try {
+      const res = await api("/api/fairies/action", {
+        method: "POST",
+        body: JSON.stringify({ action, ...extraPayload }),
+      });
+      if (res && res.ok) {
+        showFairiesOpStatus(`✓ ${res.summary || action}`, "ok");
+        if (res.cluster && res.cluster.ok) {
+          _fairiesClusterData = res.cluster;
+          renderFairiesClusterHud(res.cluster, null);
+        } else {
+          scheduleFairiesClusterHydrate(true);
+        }
+        return res;
+      }
+      showFairiesOpStatus((res && res.error) || `FAIRIES action ${action} failed`, "err");
+      return res;
+    } catch (_) {
+      showFairiesOpStatus(`Network error running ${action}`, "err");
+      return { ok: false };
+    }
+  }
+
+  const btnHpcWorkos = document.getElementById("btn-hpc-workos");
+  if (btnHpcWorkos) {
+    btnHpcWorkos.addEventListener("click", () => {
+      invokeNativeAction("app.open", { app: "workos-fleet" });
+      showHearthToast(APP_TOAST_LABELS["workos-fleet"]);
+    });
+  }
+  const btnAitherSpaces = document.getElementById("btn-aitheros-spaces");
+  if (btnAitherSpaces) {
+    btnAitherSpaces.addEventListener("click", () => {
+      state.aitherosShowSpaces = !state.aitherosShowSpaces;
+      if (state.aitherosShowSpaces) {
+        dom.body.dataset.aitherosSpaces = "1";
+      } else {
+        delete dom.body.dataset.aitherosSpaces;
+      }
+      btnAitherSpaces.textContent = state.aitherosShowSpaces ? "◈ Operator Launchpad" : "✿ Personal Spaces";
+      renderScene([]);
+      updateHeadline();
+      if (state.aitherosShowSpaces && state.cards.length === 0) {
+        showHearthToast("Personal Spaces ready — type a prompt below to grow a space");
+        if (dom.promptInput) dom.promptInput.focus();
+      }
+    });
+  }
+  document.addEventListener("click", (e) => {
+    const homeosViewBtn = e.target.closest("[data-homeos-view]");
+    if (homeosViewBtn) {
+      openHomeOsView(homeosViewBtn.dataset.homeosView || "ask");
+      return;
+    }
+    const launchDepBtn = e.target.closest(".homeos-launch-deployed");
+    if (launchDepBtn) {
+      const u = launchDepBtn.dataset.depUrl || "";
+      const sl = launchDepBtn.dataset.depSlug || "openaw-app";
+      const nm = launchDepBtn.dataset.depName || sl;
+      if (u) {
+        invokeNativeAction("app.open", { app: "openaw-deployed", url: u, slug: sl, name: nm });
+        showHearthToast(`Launching ${nm} on desktop…`);
+      }
+      return;
+    }
+    const homeosTabBtn = e.target.closest("[data-homeos-tab]");
+    if (homeosTabBtn) {
+      openHomeOsView(homeosTabBtn.dataset.homeosTab || "ask");
+      return;
+    }
+    const famApp = e.target.closest("[data-family-app]");
+    if (famApp) {
+      const appName = famApp.dataset.familyApp;
+      togglePopover(false);
+      invokeNativeAction("app.open", { app: appName });
+      showHearthToast(APP_TOAST_LABELS[appName] || `Opening ${appName}…`);
+      return;
+    }
+    const famGuide = e.target.closest("[data-family-guide]");
+    if (famGuide) {
+      setComposerMode("guide");
+      dispatchDriveAction("guide");
+      showHearthToast("Guide Mode ready — ask a question below");
+      if (dom.promptInput) dom.promptInput.focus();
+      return;
+    }
+    const opApp = e.target.closest("[data-op-app]");
+    if (opApp) {
+      const appName = opApp.dataset.opApp;
+      togglePopover(false);
+      invokeNativeAction("app.open", { app: appName });
+      showHearthToast(APP_TOAST_LABELS[appName] || `Opening ${appName}…`);
+      return;
+    }
+    const fCmd = e.target.closest("[data-fairies-cmd]");
+    if (fCmd) {
+      togglePopover(false);
+      if (fCmd.dataset.fairiesCmd === "open-hpc") {
+        window.location.href = "./hpc";
+      } else if (fCmd.dataset.fairiesCmd === "workos-fleet") {
+        invokeNativeAction("app.open", { app: "workos-fleet" });
+        showHearthToast(APP_TOAST_LABELS["workos-fleet"]);
+      }
+      return;
+    }
+    const planeAct = e.target.closest("[data-plane-action]");
+    if (planeAct) {
+      const pa = planeAct.dataset.planeAction;
+      if (pa === "open-models") {
+        openExtensionsDrawer("models");
+      } else if (pa) {
+        invokeNativeAction("app.open", { app: pa });
+        showHearthToast(APP_TOAST_LABELS[pa] || `Opening ${pa}…`);
+      }
+      return;
+    }
+    const fOp = e.target.closest("[data-fairies-op]");
+    if (fOp) {
+      const op = fOp.dataset.fairiesOp;
+      if (op) dispatchFairiesLocalAction(op);
+    }
+  });
+
+  const btnHpcVeil = document.getElementById("btn-hpc-veil");
+  if (btnHpcVeil) {
+    btnHpcVeil.addEventListener("click", () => {
+      invokeNativeAction("app.open", { app: "fairies-veil" });
+      showHearthToast(APP_TOAST_LABELS["fairies-veil"]);
+    });
+  }
+  const btnHpcFabric = document.getElementById("btn-hpc-fabric");
+  if (btnHpcFabric) {
+    btnHpcFabric.addEventListener("click", () => {
+      invokeNativeAction("app.open", { app: "fairies-fabric" });
+      showHearthToast(APP_TOAST_LABELS["fairies-fabric"]);
+    });
+  }
+  const btnHpcNeuralNet = document.getElementById("btn-hpc-neuralnet");
+  if (btnHpcNeuralNet) {
+    btnHpcNeuralNet.addEventListener("click", () => {
+      invokeNativeAction("app.open", { app: "veil-neuralnet" });
+      showHearthToast(APP_TOAST_LABELS["veil-neuralnet"]);
+    });
+  }
+  const btnHpcRegistry = document.getElementById("btn-hpc-registry");
+  if (btnHpcRegistry) {
+    btnHpcRegistry.addEventListener("click", () => {
+      invokeNativeAction("app.open", { app: "veil-registry" });
+      showHearthToast(APP_TOAST_LABELS["veil-registry"]);
+    });
+  }
+  const btnHpcFlow = document.getElementById("btn-hpc-flow");
+  if (btnHpcFlow) {
+    btnHpcFlow.addEventListener("click", () => {
+      invokeNativeAction("app.open", { app: "veil-flow" });
+      showHearthToast(APP_TOAST_LABELS["veil-flow"]);
+    });
+  }
+  const btnHpcVeilOs = document.getElementById("btn-hpc-veil-os");
+  if (btnHpcVeilOs) {
+    btnHpcVeilOs.addEventListener("click", () => {
+      invokeNativeAction("app.open", { app: "veil-os" });
+      showHearthToast(APP_TOAST_LABELS["veil-os"]);
+    });
+  }
+  const btnHpcForge = document.getElementById("btn-hpc-forge");
+  if (btnHpcForge) {
+    btnHpcForge.addEventListener("click", () => {
+      invokeNativeAction("app.open", { app: "veil-model-forge" });
+      showHearthToast(APP_TOAST_LABELS["veil-model-forge"]);
+    });
+  }
+  const btnHpcEdge = document.getElementById("btn-hpc-edge");
+  if (btnHpcEdge) {
+    btnHpcEdge.addEventListener("click", () => {
+      openExtensionsDrawer("edge");
+    });
+  }
+  setInterval(() => {
+    if (!document.hidden && String(state.activeTheme || "").toLowerCase() === "fairies") {
+      scheduleFairiesClusterHydrate(true);
+    }
+  }, 8500);
+
+  async function dispatchComposerSearch(rawQuery) {
+    const raw = String(rawQuery || "").trim();
+    const isDeep = /^(deep\s+research|research:|r:)\s*/i.test(raw);
+    const cleaned = raw
+      .replace(/^(deep\s+research|research:|r:|search\s+the\s+web\s+for|search\s+for|search|web:|w:|s:|look\s+up|find\s+online)\s*/i, "")
+      .trim() || raw;
+    await openBrainDrawer(isDeep ? "research" : "search");
+    if (dom.brainSearchInput) {
+      dom.brainSearchInput.value = cleaned;
+    }
+    if (isDeep) {
+      startDeepResearch(cleaned);
+    } else {
+      runWebSearch(cleaned, false);
+    }
+  }
+
+
+  // --- HomeOS (Tier 1) Real OpenAW Personal Capabilities ---
+  const homeosState = {
+    view: "ask",
+    chatHistory: [],
+  };
+
+  function closeHomeOsPanel() {
+    if (dom.homeosPanel) dom.homeosPanel.hidden = true;
+  }
+
+  async function openHomeOsView(viewName, initialQuery = "") {
+    const v = ["ask", "chat", "feed", "spaces", "messages", "notes"].includes(String(viewName))
+      ? String(viewName)
+      : "ask";
+    homeosState.view = v;
+    if (!dom.homeosPanel) return;
+    dom.homeosPanel.hidden = false;
+    document.querySelectorAll(".homeos-tab-btn").forEach((b) => {
+      const active = b.dataset.homeosTab === v;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    const placeholders = {
+      ask: "Ask anything or search OpenAW & the web…",
+      chat: "Chat with HomeOS (local $0 or OpenAW)…",
+      feed: "Filter or refresh OpenAW feed…",
+      spaces: "Describe a new personal space to grow…",
+      messages: "Send a personal message…",
+      notes: "Write a note to save on this PC…",
+    };
+    const btnLabels = {
+      ask: "Search",
+      chat: "Send",
+      feed: "Refresh",
+      spaces: "+ Grow",
+      messages: "Send",
+      notes: "Save Note",
+    };
+    if (dom.homeosInput) {
+      dom.homeosInput.placeholder = placeholders[v] || "Ask anything…";
+      if (initialQuery) dom.homeosInput.value = initialQuery;
+    }
+    if (dom.btnHomeosGo) {
+      dom.btnHomeosGo.textContent = btnLabels[v] || "Go";
+    }
+    await loadHomeOsViewData(v, initialQuery);
+  }
+
+  async function loadHomeOsViewData(v, queryText = "") {
+    if (!dom.homeosBody) return;
+    if (v === "ask") {
+      if (!queryText) {
+        dom.homeosBody.innerHTML = `<div class="homeos-item-card"><div class="homeos-item-title">HomeOS Ask &amp; Search</div><div class="homeos-item-body">Search your local spaces, AitherSearch, and live OpenAW from one calm view.</div></div>`;
+        return;
+      }
+      dom.homeosBody.innerHTML = `<div class="homeos-item-card"><div class="homeos-item-meta">Searching OpenAW &amp; local spaces…</div></div>`;
+      let res = isRemoteWebRuntime()
+        ? { ok: false, offline: true }
+        : await api("/api/openaw/ask", { method: "POST", body: JSON.stringify({ query: queryText }) });
+      if (!res || res.offline || res.ok === false) {
+        res = await askRemoteOrParentAi(queryText, { mode: "ask", needWebSearch: true });
+      }
+      const cards = [];
+      if (res && res.answer) {
+        cards.push(`<div class="homeos-item-card"><div class="homeos-item-title">✦ Answer (${escapeHtml(res.engine || "local")})</div><div class="homeos-item-body">${escapeHtml(res.answer)}</div></div>`);
+      }
+      (res && Array.isArray(res.results) ? res.results : []).forEach((r) => {
+        cards.push(`<div class="homeos-item-card"><div class="homeos-item-title">${escapeHtml(r.title || "Result")}</div><div class="homeos-item-meta">${escapeHtml(r.source || "openAW")}${r.url ? " · " + escapeHtml(r.url) : ""}</div><div class="homeos-item-body">${escapeHtml(r.snippet || "")}</div></div>`);
+      });
+      dom.homeosBody.innerHTML = cards.join("") || `<div class="homeos-item-card"><div class="homeos-item-body">No matches found.</div></div>`;
+      return;
+    }
+
+    if (v === "chat") {
+      if (homeosState.chatHistory.length === 0) {
+        dom.homeosBody.innerHTML = `<div class="homeos-item-card"><div class="homeos-item-title">HomeOS Personal Chat</div><div class="homeos-item-body">Ask a question or start a conversation — powered by local Aither or OpenAW.</div></div>`;
+      } else {
+        dom.homeosBody.innerHTML = homeosState.chatHistory.map((m) =>
+          `<div class="homeos-item-card"><div class="homeos-item-meta">${escapeHtml(m.role === "user" ? "You" : (m.model || "HomeOS"))}</div><div class="homeos-item-body">${escapeHtml(m.content)}</div></div>`
+        ).join("");
+      }
+      return;
+    }
+
+    if (v === "feed") {
+      dom.homeosBody.innerHTML = `<div class="homeos-item-card"><div class="homeos-item-meta">Loading OpenAW feed…</div></div>`;
+      const res = await api("/api/openaw/feed");
+      const items = (res && Array.isArray(res.items)) ? res.items : [];
+      dom.homeosBody.innerHTML = items.map((it) =>
+        `<div class="homeos-item-card"><div class="homeos-item-title">${escapeHtml(it.title || "Feed item")}</div><div class="homeos-item-meta">${escapeHtml(it.author || "openaw")} · ${escapeHtml(it.kind || "post")}</div><div class="homeos-item-body">${escapeHtml(it.body || "")}</div></div>`
+      ).join("") || `<div class="homeos-item-card"><div class="homeos-item-body">Feed is empty right now.</div></div>`;
+      return;
+    }
+
+    if (v === "spaces") {
+      dom.homeosBody.innerHTML = `<div class="homeos-item-card"><div class="homeos-item-meta">Loading Personal &amp; OpenAW spaces…</div></div>`;
+      const [res, depRes] = await Promise.all([
+        api("/api/openaw/spaces"),
+        api("/api/openaw/deployed-apps").catch(() => ({ apps: [] })),
+      ]);
+      const depApps = (depRes && Array.isArray(depRes.apps)) ? depRes.apps : [];
+      const pSpaces = (res && Array.isArray(res.personal_spaces)) ? res.personal_spaces : [];
+      const oSpaces = (res && Array.isArray(res.openaw_spaces)) ? res.openaw_spaces : [];
+      const blocks = [];
+      pSpaces.forEach((sp) => {
+        blocks.push(`<div class="homeos-item-card"><div class="homeos-item-title">✿ ${escapeHtml(sp.title || "Space")}</div><div class="homeos-item-meta">On This PC</div><div class="homeos-item-body">${escapeHtml(sp.summary || sp.prompt || "")}</div></div>`);
+      });
+      depApps.forEach((da) => {
+        blocks.push(`<div class="homeos-item-card"><div class="homeos-item-title">◈ Project · ${escapeHtml(da.name || da.slug || "OpenAW App")}</div><div class="homeos-item-meta">${escapeHtml(da.source || "openaw")} · Deployed to Desktop</div><div class="homeos-item-body">${escapeHtml(da.description || da.url || "")}</div><div class="brain-hit-actions"><button type="button" class="drawer-primary-btn homeos-launch-deployed" data-dep-url="${escapeHtml(da.url || "")}" data-dep-slug="${escapeHtml(da.slug || da.id || "")}" data-dep-name="${escapeHtml(da.name || "")}">Open on Desktop</button></div></div>`);
+      });
+      oSpaces.forEach((sp) => {
+        blocks.push(`<div class="homeos-item-card"><div class="homeos-item-title">⊞ ${escapeHtml(sp.display_name || sp.handle || "Space")}</div><div class="homeos-item-meta">@${escapeHtml(sp.handle || "")} · ${escapeHtml(sp.entity_type || "space")}</div><div class="homeos-item-body">${escapeHtml(sp.mood || "")}</div></div>`);
+      });
+      dom.homeosBody.innerHTML = blocks.join("") || `<div class="homeos-item-card"><div class="homeos-item-body">No spaces yet — describe one above to grow it locally.</div></div>`;
+      return;
+    }
+
+    if (v === "messages") {
+      const res = await api("/api/openaw/messages");
+      const msgs = (res && Array.isArray(res.messages)) ? res.messages : [];
+      dom.homeosBody.innerHTML = msgs.map((m) =>
+        `<div class="homeos-item-card"><div class="homeos-item-meta">${escapeHtml(m.sender || "You")} · #${escapeHtml(m.channel || "personal")}</div><div class="homeos-item-body">${escapeHtml(m.text || "")}</div></div>`
+      ).join("") || `<div class="homeos-item-card"><div class="homeos-item-title">Personal Messaging</div><div class="homeos-item-body">Send a message above to save to your local personal thread.</div></div>`;
+      return;
+    }
+
+    if (v === "notes") {
+      const res = await api("/api/openaw/notes");
+      const notes = (res && Array.isArray(res.notes)) ? res.notes : [];
+      const files = (res && Array.isArray(res.files)) ? res.files : [];
+      const parts = [];
+      notes.forEach((n) => {
+        parts.push(`<div class="homeos-item-card"><div class="homeos-item-title">▤ ${escapeHtml(n.title || "Note")}</div><div class="homeos-item-meta">Saved locally</div><div class="homeos-item-body">${escapeHtml(n.content || "")}</div></div>`);
+      });
+      files.forEach((f) => {
+        parts.push(`<div class="homeos-item-card"><div class="homeos-item-title">📄 ${escapeHtml(f.name || "File")}</div><div class="homeos-item-meta">${Number(f.size_bytes || 0).toLocaleString()} bytes · ~/Documents</div></div>`);
+      });
+      dom.homeosBody.innerHTML = parts.join("") || `<div class="homeos-item-card"><div class="homeos-item-title">Files &amp; Notes</div><div class="homeos-item-body">Write a quick note above — stored privately on this PC.</div></div>`;
+    }
+  }
+
+  if (dom.btnHomeosClose) {
+    dom.btnHomeosClose.addEventListener("click", () => closeHomeOsPanel());
+  }
+  if (dom.homeosForm) {
+    dom.homeosForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const val = dom.homeosInput ? dom.homeosInput.value.trim() : "";
+      const v = homeosState.view;
+      if (v === "ask") {
+        if (!val) return;
+        await loadHomeOsViewData("ask", val);
+      } else if (v === "chat") {
+        if (!val) return;
+        if (dom.homeosInput) dom.homeosInput.value = "";
+        homeosState.chatHistory.push({ role: "user", content: val });
+        await loadHomeOsViewData("chat");
+        let res = isRemoteWebRuntime()
+          ? { ok: false, offline: true }
+          : await api("/api/openaw/chat", {
+              method: "POST",
+              body: JSON.stringify({ message: val, history: homeosState.chatHistory.slice(-6) }),
+            });
+        if (!res || res.offline || res.ok === false) {
+          const aiRes = await askRemoteOrParentAi(val, { mode: "chat", needWebSearch: true });
+          if (aiRes && aiRes.ok) {
+            res = { ok: true, reply: aiRes.answer || (aiRes.results && aiRes.results[0]?.snippet) || "", model: aiRes.engine || "OpenAW" };
+          }
+        }
+        homeosState.chatHistory.push({
+          role: "assistant",
+          content: (res && (res.reply || res.answer)) || "Unable to reach OpenAW chat.",
+          model: (res && res.model) || "HomeOS",
+        });
+        await loadHomeOsViewData("chat");
+      } else if (v === "feed") {
+        await loadHomeOsViewData("feed", val);
+      } else if (v === "spaces") {
+        if (val) {
+          if (dom.homeosInput) dom.homeosInput.value = "";
+          await growFromPrompt(val);
+        }
+        await loadHomeOsViewData("spaces");
+      } else if (v === "messages") {
+        if (!val) return;
+        if (dom.homeosInput) dom.homeosInput.value = "";
+        await api("/api/openaw/messages", { method: "POST", body: JSON.stringify({ text: val, channel: "personal" }) });
+        await loadHomeOsViewData("messages");
+      } else if (v === "notes") {
+        if (!val) return;
+        if (dom.homeosInput) dom.homeosInput.value = "";
+        await api("/api/openaw/notes", { method: "POST", body: JSON.stringify({ content: val }) });
+        await loadHomeOsViewData("notes");
+      }
+    });
+  }
+
+  dom.promptForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const val = dom.promptInput.value.trim();
+    if (!val) {
+      if (state.composerMode === "drive") {
+        dispatchDriveAction("toggle");
+      } else if (state.composerMode === "guide") {
+        dispatchDriveAction("guide");
+      } else if (state.composerMode === "search") {
+        openBrainDrawer("search");
+      }
+      return;
+    }
+    dom.promptInput.value = "";
+    if (state.composerMode === "drive") {
+      dispatchDriveAction("drive", val);
+    } else if (state.composerMode === "guide") {
+      dispatchDriveAction("guide", val);
+    } else if (state.composerMode === "search") {
+      dispatchComposerSearch(val);
+    } else if (/^(\/hpc|open\s+\/hpc|hpc\s+spec|cluster\s+estimator)$/i.test(val)) {
+      window.location.href = "./hpc";
+    } else if (/^(deep\s+research|research:|r:|search\s+the\s+web|search\s+for|search\s+|web:|w:|s:|look\s+up\s+|find\s+online\s+)/i.test(val)) {
+      dispatchComposerSearch(val);
+    } else if (/^(!\s*|drive:\s*|computer:\s*|click\s+|scroll\s+|go\s+to\s+https?:)/i.test(val)) {
+      const nlGoal = val.replace(/^(!|drive:|computer:)\s*/i, "").trim() || val;
+      dispatchDriveAction("drive", nlGoal);
+    } else if (String(state.activeTheme || "").toLowerCase() === "fairies") {
+      dispatchFairiesLocalAction("conductor_dispatch", { goal: val });
+    } else {
+      growFromPrompt(val);
+    }
+  });
+
+  if (dom.focusBackdrop) {
+    dom.focusBackdrop.addEventListener("click", () => {
+      collapseExpandedCard();
+    });
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (dom.homeosPanel && !dom.homeosPanel.hidden) {
+        closeHomeOsPanel();
+      } else if (dom.extDrawer && !dom.extDrawer.hidden) {
+        closeExtensionsDrawer();
+      } else if (dom.brainDrawer && !dom.brainDrawer.hidden) {
+        closeBrainDrawer();
+      } else if (state.expandedCardId) {
+        collapseExpandedCard();
+      } else if (!dom.localPopover.hidden) {
+        togglePopover(false);
+      }
+    }
+  });
+
+  // Control socket & live theme-watch bridge events from awnix-hearth-desktop
+  window.addEventListener("hearth:cmd", (ev) => {
+    const detail = (ev && ev.detail) || {};
+    const cmd = String(detail.cmd || "").toLowerCase();
+    if (detail.shell_profile) {
+      applyShellProfile(detail.shell_profile);
+    }
+    if (cmd === "scene" && detail.arg) {
+      collapseExpandedCard();
+      setScene(String(detail.arg).toLowerCase());
+    } else if (cmd === "grow" && detail.arg) {
+      collapseExpandedCard();
+      hydrateFromServer(true);
+      if (state.cards.length <= 1) triggerFireflyPlanting();
+      setTemporaryHeadline("Agents build what you ask for.", 2600);
+    } else if (cmd === "plant-starters") {
+      collapseExpandedCard();
+      hydrateFromServer(true);
+      triggerFireflyPlanting();
+    } else if (cmd === "reset") {
+      collapseExpandedCard();
+      state.cards = [];
+      state.scene = "seed";
+      renderScene([]);
+    } else if (cmd === "expand" || cmd === "focus") {
+      expandCard(String(detail.arg || "").trim());
+    } else if (cmd === "collapse") {
+      collapseExpandedCard();
+    } else if (cmd === "replay-intro") {
+      replaySeedIntro();
+    } else if (cmd === "open-extensions") {
+      openExtensionsDrawer(String(detail.arg || "").trim());
+    } else if (cmd === "close-extensions") {
+      closeExtensionsDrawer();
+    } else if (cmd === "open-brain") {
+      openBrainDrawer(String(detail.arg || "").trim().toLowerCase());
+    } else if (cmd === "close-brain") {
+      closeBrainDrawer();
+    } else if (cmd === "brain-scope" && detail.arg) {
+      setBrainScope(String(detail.arg).trim().toLowerCase());
+    } else if (cmd === "focus-prompt") {
+      dom.promptInput.focus();
+    } else if (cmd === "reload") {
+      hydrateFromServer(false);
+    } else if (cmd === "shell") {
+      const origin = effectiveScene() === "seed" ? { x: anim.w * 0.5, y: seedCenterY() } : seedSoilPos();
+      spawnShockwave(origin.x, origin.y, 240, anim.theme.hi);
+      renderScene([]);
+    } else if (cmd === "visibility") {
+      const nextOcc = Boolean(detail.occluded);
+      if (nextOcc !== anim.occluded) {
+        anim.occluded = nextOcc;
+        if (nextOcc) {
+          stopAnimLoop();
+        } else {
+          bumpActivity();
+          refreshTelemetry();
+        }
+      }
+    } else if (cmd === "telemetry" && detail.telemetry) {
+      state.telemetry = detail.telemetry;
+      renderDevicesRail();
+      if (effectiveScene() === "mesh") renderMeshStage();
+      updateLocalBadge();
+      renderDriveState();
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      stopAnimLoop();
+    } else {
+      bumpActivity();
+      refreshTelemetry();
+    }
+  });
+  window.addEventListener("pointerdown", bumpActivity, { passive: true });
+  window.addEventListener("pointermove", bumpActivity, { passive: true });
+  window.addEventListener("keydown", bumpActivity, { passive: true });
+  window.addEventListener("resize", () => {
+    resizeCanvas();
+    bumpActivity();
+  });
+
+  // ── Full Desktop Right-Click Context Menu (Hearth + AitherOS) ──
+  const ctxMenuEl = document.getElementById("hearth-ctx-menu");
+  let ctxTargetInput = null;
+  let ctxTargetCardId = "";
+
+  function closeDesktopContextMenu() {
+    if (ctxMenuEl) ctxMenuEl.hidden = true;
+    ctxTargetInput = null;
+    ctxTargetCardId = "";
+  }
+
+  function renderDesktopContextMenu(e) {
+    if (!ctxMenuEl) return;
+    if (e && typeof e.preventDefault === "function") e.preventDefault();
+    if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+
+    const target = (e && e.target) || document.elementFromPoint((e && e.clientX) || 0, (e && e.clientY) || 0) || document.body;
+    const editable = target && target.closest ? target.closest("input, textarea, [contenteditable='true']") : null;
+    const cardEl = target && target.closest ? target.closest("[data-card-id], .space-card") : null;
+    const selText = (window.getSelection ? String(window.getSelection() || "") : "").trim();
+    const inputSel = editable && typeof editable.selectionStart === "number" && editable.selectionEnd > editable.selectionStart
+      ? editable.value.slice(editable.selectionStart, editable.selectionEnd)
+      : "";
+    const hasSel = Boolean(selText || inputSel);
+    ctxTargetInput = editable || null;
+    ctxTargetCardId = cardEl ? String(cardEl.dataset.cardId || cardEl.getAttribute("data-id") || "") : "";
+
+    const shellStage = String((state.shellProfile && state.shellProfile.stage) || "").toLowerCase();
+    const curStage = shellStage === "zen" ? "zen" : String(state.activeTheme || shellStage || "hearth").toLowerCase();
+    const isHome = curStage === "hearth";
+    const parts = [];
+
+    if (editable || hasSel) {
+      parts.push(`<div class="hearth-ctx-sec">Edit &amp; Clipboard</div>`);
+      if (editable && hasSel) {
+        parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="cut"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">✂</span>Cut</span><span class="hearth-ctx-kbd">Ctrl+X</span></button>`);
+      }
+      if (hasSel) {
+        parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="copy"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">⎘</span>Copy</span><span class="hearth-ctx-kbd">Ctrl+C</span></button>`);
+      }
+      if (editable) {
+        parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="paste"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">📋</span>Paste</span><span class="hearth-ctx-kbd">Ctrl+V</span></button>`);
+        parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="select-all"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">▣</span>Select All</span><span class="hearth-ctx-kbd">Ctrl+A</span></button>`);
+      }
+      parts.push(`<div class="hearth-ctx-sep"></div>`);
+    }
+
+    if (ctxTargetCardId) {
+      parts.push(`<div class="hearth-ctx-sec">Space</div>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="card-open"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">↗</span>Open Space</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="card-popout"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">⧉</span>Pop Out App</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item danger" data-ctx="card-remove"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">✕</span>Remove Space</span></button>`);
+      parts.push(`<div class="hearth-ctx-sep"></div>`);
+    }
+
+    if (isHome) {
+      parts.push(`<div class="hearth-ctx-sec">Home Apps</div>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="gobbonet"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">💬</span>GobboNet Family Chat</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="browser"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">🌐</span>Web Browser</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="photos"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">🖼</span>Photos &amp; Media</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="calendar"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">📅</span>Calendar</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="files"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">▤</span>Open Files</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="new-seed"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">✿</span>Create New Space</span></button>`);
+      parts.push(`<div class="hearth-ctx-sep"></div>`);
+
+      parts.push(`<div class="hearth-ctx-sec">Capture &amp; Help</div>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="screenshot"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">▣</span>Screenshot</span><span class="hearth-ctx-kbd">Print</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="record"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">●</span>Screen Record</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="guide"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">◎</span>Guide Me Safely</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="calm"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">🌙</span>Toggle Calm Mode</span></button>`);
+      parts.push(`<div class="hearth-ctx-sep"></div>`);
+    } else {
+      parts.push(`<div class="hearth-ctx-sec">Launch &amp; Create</div>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="terminal"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">&gt;_</span>New Terminal</span><span class="hearth-ctx-kbd">Super+↵</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="browser"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">◎</span>New Browser</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="files"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">▤</span>Open Files (Strata)</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="palette"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">✦</span>Ask Aither / Palette</span><span class="hearth-ctx-kbd">Super+␣</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="new-seed"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">✿</span>Grow New Space</span></button>`);
+      parts.push(`<div class="hearth-ctx-sep"></div>`);
+
+      parts.push(`<div class="hearth-ctx-sec">Capture &amp; Screen Agent</div>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="screenshot"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">▣</span>Screenshot</span><span class="hearth-ctx-kbd">Print</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="record"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">●</span>Screen Record</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="drive"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">◈</span>AitherDrive (Screen Agent)</span></button>`);
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="brain"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">✧</span>Aither Brain &amp; Search</span></button>`);
+      parts.push(`<div class="hearth-ctx-sep"></div>`);
+    }
+
+    parts.push(`<div class="hearth-ctx-sec">Desktop Mode</div>`);
+    parts.push(`<div class="hearth-ctx-modes">
+      <button type="button" class="hearth-ctx-mode${curStage === "hearth" ? " active" : ""}" data-ctx-mode="hearth">HomeOS</button>
+      <button type="button" class="hearth-ctx-mode${curStage === "aitheros" ? " active" : ""}" data-ctx-mode="aitheros">AitherOS</button>
+      <button type="button" class="hearth-ctx-mode${curStage === "uprizeos" ? " active" : ""}" data-ctx-mode="uprizeos">UprizeOS</button>
+      <button type="button" class="hearth-ctx-mode${curStage === "fairies" ? " active" : ""}" data-ctx-mode="fairies">FAIRIES</button>
+      <button type="button" class="hearth-ctx-mode${curStage === "zen" ? " active" : ""}" data-ctx-mode="zen">Zen</button>
+    </div>`);
+    if (curStage === "fairies") {
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="fairies-hpc"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">⚡</span>FAIRIES HPC Spec &amp; Estimator (/hpc)</span></button>`);
+    }
+    parts.push(`<div class="hearth-ctx-sep"></div>`);
+
+    parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="theme"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">◐</span>Theme Studio &amp; Wallpaper</span></button>`);
+    if (!isHome) {
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="stage-toggle"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">◧</span>Toggle Stage Manager</span></button>`);
+    }
+    parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="control-center"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">⚙</span>${isHome ? "Settings &amp; Display" : "Display &amp; Control Center"}</span></button>`);
+    if (!isHome) {
+      parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="system-care"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">♥</span>System Care &amp; Ops</span></button>`);
+    }
+    parts.push(`<button type="button" class="hearth-ctx-item" data-ctx="refresh"><span class="hearth-ctx-left"><span class="hearth-ctx-ico">↻</span>Refresh Desktop</span></button>`);
+
+    ctxMenuEl.innerHTML = parts.join("");
+    ctxMenuEl.hidden = false;
+
+    const vw = window.innerWidth || 1920;
+    const vh = window.innerHeight || 1200;
+    const rect = ctxMenuEl.getBoundingClientRect();
+    const mw = rect.width || 260;
+    const mh = rect.height || 420;
+    const left = Math.max(8, Math.min(e.clientX, vw - mw - 8));
+    const top = Math.max(40, Math.min(e.clientY, vh - mh - 12));
+    ctxMenuEl.style.left = `${Math.round(left)}px`;
+    ctxMenuEl.style.top = `${Math.round(top)}px`;
+  }
+
+  window.__hearthOpenCtxMenu = function (x, y) {
+    renderDesktopContextMenu({
+      clientX: Number(x) || 200,
+      clientY: Number(y) || 200,
+      target: document.elementFromPoint(Number(x) || 200, Number(y) || 200) || document.body,
+    });
+  };
+  document.addEventListener("contextmenu", renderDesktopContextMenu);
+  document.addEventListener("pointerdown", (e) => {
+    if (ctxMenuEl && !ctxMenuEl.hidden && !ctxMenuEl.contains(e.target)) {
+      closeDesktopContextMenu();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && ctxMenuEl && !ctxMenuEl.hidden) {
+      closeDesktopContextMenu();
+    }
+  });
+  if (ctxMenuEl) {
+    ctxMenuEl.addEventListener("click", async (e) => {
+      const modeBtn = e.target.closest("[data-ctx-mode]");
+      if (modeBtn) {
+        const m = modeBtn.dataset.ctxMode;
+        closeDesktopContextMenu();
+        switchWorkspaceMode(m);
+        return;
+      }
+      const btn = e.target.closest("[data-ctx]");
+      if (!btn) return;
+      const act = btn.dataset.ctx;
+      const inp = ctxTargetInput;
+      const cid = ctxTargetCardId;
+      closeDesktopContextMenu();
+
+      if (act === "copy") {
+        const text = (inp && typeof inp.selectionStart === "number" && inp.selectionEnd > inp.selectionStart)
+          ? inp.value.slice(inp.selectionStart, inp.selectionEnd)
+          : String(window.getSelection ? window.getSelection() : "");
+        if (text && navigator.clipboard && navigator.clipboard.writeText) {
+          try { await navigator.clipboard.writeText(text); showHearthToast("Copied to clipboard"); } catch (_) {}
+        }
+      } else if (act === "cut" && inp) {
+        const s = inp.selectionStart, en = inp.selectionEnd;
+        const text = inp.value.slice(s, en);
+        if (text && navigator.clipboard && navigator.clipboard.writeText) {
+          try { await navigator.clipboard.writeText(text); } catch (_) {}
+        }
+        inp.setRangeText("", s, en, "start");
+        inp.focus();
+      } else if (act === "paste" && inp) {
+        try {
+          const clip = navigator.clipboard && navigator.clipboard.readText ? await navigator.clipboard.readText() : "";
+          if (clip) {
+            const s = inp.selectionStart || 0, en = inp.selectionEnd || s;
+            inp.setRangeText(clip, s, en, "end");
+          }
+        } catch (_) {}
+        inp.focus();
+      } else if (act === "select-all" && inp) {
+        inp.focus();
+        if (typeof inp.select === "function") inp.select();
+      } else if (act === "card-open" && cid) {
+        expandCard(cid);
+      } else if (act === "card-popout" && cid) {
+        const card = (state.cards || []).find((c) => String(c.id) === cid);
+        if (card) invokeNativeAction("a2ui.spawn", { prompt: card.prompt || card.title || "" });
+      } else if (act === "card-remove" && cid) {
+        const cardEl = dom.cardsStage && dom.cardsStage.querySelector(`.hearth-card[data-card-id="${CSS.escape(cid)}"]`);
+        pruneCard(cid, cardEl);
+      } else if (act === "gobbonet") {
+        invokeNativeAction("app.open", { app: "gobbonet" });
+        showHearthToast(APP_TOAST_LABELS.gobbonet);
+      } else if (act === "photos") {
+        invokeNativeAction("app.open", { app: "photos" });
+        showHearthToast(APP_TOAST_LABELS.photos);
+      } else if (act === "calendar") {
+        invokeNativeAction("app.open", { app: "calendar" });
+        showHearthToast(APP_TOAST_LABELS.calendar);
+      } else if (act === "calm") {
+        invokeNativeAction("app.open", { app: "calm" });
+        showHearthToast(APP_TOAST_LABELS.calm);
+      } else if (act === "guide") {
+        setComposerMode("guide");
+        dispatchDriveAction("guide");
+        if (dom.promptInput) dom.promptInput.focus();
+      } else if (act === "terminal") {
+        invokeNativeAction("app.open", { app: "terminal" });
+        showHearthToast(APP_TOAST_LABELS.terminal);
+      } else if (act === "browser") {
+        invokeNativeAction("app.open", { app: "browser" });
+        showHearthToast(APP_TOAST_LABELS.browser);
+      } else if (act === "files") {
+        invokeNativeAction("app.open", { app: "files" });
+        showHearthToast(APP_TOAST_LABELS.files);
+      } else if (act === "palette") {
+        invokeNativeAction("app.open", { app: "palette" });
+      } else if (act === "new-seed") {
+        if (dom.promptInput) {
+          setComposerMode("grow");
+          dom.promptInput.focus();
+        }
+      } else if (act === "screenshot") {
+        invokeNativeAction("app.open", { app: "screenshot" });
+      } else if (act === "record") {
+        invokeNativeAction("app.open", { app: "record" });
+      } else if (act === "drive") {
+        setComposerMode("drive");
+        dispatchDriveAction("toggle");
+        if (dom.promptInput) dom.promptInput.focus();
+      } else if (act === "brain") {
+        openBrainDrawer();
+      } else if (act === "fairies-hpc") {
+        window.location.href = "./hpc";
+      } else if (act === "theme") {
+        invokeNativeAction("app.open", { app: "theme-studio" });
+      } else if (act === "stage-toggle") {
+        invokeNativeAction("app.open", { app: "stage-toggle" });
+      } else if (act === "control-center") {
+        invokeNativeAction("control-center", {});
+      } else if (act === "system-care") {
+        invokeNativeAction("app.open", { app: "system-care" });
+      } else if (act === "refresh") {
+        hydrateFromServer(true);
+        refreshTelemetry();
+        showHearthToast("Desktop refreshed");
+      }
+    });
+  }
+
+  // Parent <-> Embedded Iframe Bridge (openaw:tier & openaw:ai_result)
+  window.addEventListener("message", (ev) => {
+    const origin = String((ev && ev.origin) || "");
+    const trustedOrigin = (origin && origin === window.location.origin)
+      || /^(https:\/\/([a-z0-9-]+\.)?(openaw\.org|aitherium\.com)|https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?)$/i.test(origin);
+    if (!trustedOrigin) return;
+    const d = ev && ev.data;
+    if (!d || typeof d !== "object") return;
+    if (d.type === "openaw:ai_result" && d.requestId && _pendingParentAi.has(d.requestId)) {
+      const cb = _pendingParentAi.get(d.requestId);
+      if (cb) cb(d);
+    } else if (d.type === "openaw:tier" && d.tier) {
+      show(d.tier, d.theme ? { color_scheme: d.theme } : {});
+    }
+  });
+
+  // Boot
+  if (IS_EMBEDDED && dom.body) {
+    dom.body.classList.add("is-embedded");
+  }
+  if (INITIAL_SHELL) {
+    show(INITIAL_SHELL);
+  }
+  resizeCanvas();
+  initSwarmMotes(48);
+  hydrateFromServer(false);
+  if (!isRemoteWebRuntime()) {
+    refreshBackendBadgeQuiet();
+    refreshEdgeBadgeQuiet();
+  }
+  setInterval(() => {
+    if (!isAnimationPaused() && !isRemoteWebRuntime()) {
+      refreshTelemetry();
+    }
+  }, 8000);
+  anim.rafId = requestAnimationFrame(tick);
+})();

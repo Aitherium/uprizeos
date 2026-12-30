@@ -431,10 +431,15 @@ html[data-appearance="daylight"] #uprize-desktop-root [data-uprize-platform-pill
 html[data-appearance="daylight"] #uprize-desktop-root [data-uprize-theme-popover="true"],
 html[data-appearance="daylight"] #uprize-desktop-root [data-spatial-verb-ribbon="true"],
 html[data-appearance="daylight"] #uprize-desktop-root [data-hydra-ops-pulse="true"],
+html[data-appearance="daylight"] #uprize-desktop-root [data-homeos-openaw-surface="true"],
+html[data-appearance="daylight"] #uprize-desktop-root [data-uprize-bento-command="true"] section,
+html[data-appearance="daylight"] #uprize-desktop-root [data-uprize-bento-command="true"] [data-hydra-tile],
 html[data-appearance="daylight"] #uprize-desktop-root [data-os-hit],
 html[data-appearance="daylight"] #uprize-desktop-root [data-orbit-node="true"],
 html[data-appearance="daylight"] #uprize-desktop-root form,
 html[data-appearance="daylight"] #uprize-desktop-root [class*="bg-[#0"],
+html[data-appearance="daylight"] #uprize-desktop-root [class*="bg-[#1"],
+html[data-appearance="daylight"] #uprize-desktop-root [class*="bg-[#2"],
 html[data-appearance="daylight"] #uprize-desktop-root [class*="bg-slate-950"],
 html[data-appearance="daylight"] #uprize-desktop-root [class*="bg-slate-900"],
 html[data-appearance="daylight"] #uprize-desktop-root [class*="bg-slate-800"],
@@ -448,6 +453,12 @@ html[data-appearance="daylight"] #uprize-desktop-root [class*="bg-black"] {
 
 html[data-appearance="daylight"] #uprize-desktop-root aside {
   background-color: #F7F3EA !important;
+}
+
+html[data-appearance="daylight"] #uprize-desktop-root [data-uprize-bento-command="true"],
+html[data-appearance="daylight"] #uprize-desktop-root [data-homeos-openaw-surface="true"] {
+  background-color: #F5F2EB !important;
+  color: #1A1814 !important;
 }
 
 html[data-appearance="daylight"] #uprize-desktop-root [class*="text-white"],

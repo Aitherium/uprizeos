@@ -69,25 +69,44 @@ export const ACTIVITY_DECK_LABELS: Record<ActivityDeckMode, string> = {
 }
 
 /**
- * Pure Business & Server OS spatial domains for Tier 3 UprizeOS (Hydra Desk).
- * Zero consumer hobby clutter (no Watch / Sci-Fi & Anime / Creator Feeds / Shop):
- * every domain & orbital node maps directly to the 10-Headed Occupy Hydra Business
- * Suite, Autonomous Ops Morning Brief, Server Manager, and 4 Sovereign Foundation Roles.
+ * Pure Business & Server OS spatial domains for Tier 3 UprizeOS (10-Headed Hydra Desk).
+ * Default ring ("Hydra 10") mounts ALL 10 Occupy Hydra Business Apps directly on the
+ * spatial control ring with zero duplicates and zero consumer hobby clutter.
  */
 export const UPRIZE_BUSINESS_VERBS: readonly ActivityVerb[] = [
   {
-    id: 'command',
+    id: 'hydra10',
     index: 1,
     keyHint: '1',
-    label: 'Command',
-    sub: 'Brief · Server',
-    icon: '▲',
+    label: 'Hydra 10',
+    sub: 'All 10 Business Apps',
+    icon: '⬡',
     accent: '#10B981',
     rolodexDecks: ['Ops'],
-    rolodexApps: [
-      { id: 'biz_app_server', label: 'Server Manager', hint: 'Roles, GPO & awpatch', icon: '▣', kind: 'app', appId: 'settings' },
-      { id: 'biz_app_suite', label: '10-Headed Hydra', hint: 'All 10 business heads', icon: '⬡', kind: 'app', appId: 'aitherone' },
+    rolodexApps: [],
+    children: [
+      { id: 'biz_h10_salescompel', label: 'SalesCompel', hint: 'CRM & Pipeline', icon: '◈', kind: 'prompt', prompt: 'Open SalesCompel CRM pipeline and accounts' },
+      { id: 'biz_h10_signxline', label: 'SignXLine', hint: 'eSignature & Vault', icon: '✦', kind: 'prompt', prompt: 'Open SignXLine contracts and signature envelopes' },
+      { id: 'biz_h10_greetwell', label: 'Greetwell', hint: 'Support · $0 AI', icon: '◉', kind: 'prompt', prompt: 'Open Greetwell customer support inbox' },
+      { id: 'biz_h10_gidora', label: 'Gidora', hint: 'Issues & Sprints', icon: '◫', kind: 'prompt', prompt: 'Open Gidora engineering sprint board' },
+      { id: 'biz_h10_sophidora', label: 'Sophidora', hint: 'Wiki & Knowledge', icon: '▤', kind: 'prompt', prompt: 'Open Sophidora wiki and runbooks' },
+      { id: 'biz_h10_servidora', label: 'Servidora', hint: 'ITSM & CMDB', icon: '⚙', kind: 'prompt', prompt: 'Open Servidora IT service desk and CMDB' },
+      { id: 'biz_h10_datawell', label: 'DataWell', hint: 'SLO & Chronicle', icon: '◎', kind: 'prompt', prompt: 'Open DataWell telemetry and SLO dashboard' },
+      { id: 'biz_h10_serenehr', label: 'SereneHR', hint: 'HR, PTO & Vault', icon: '⛨', kind: 'prompt', prompt: 'Open SereneHR directory, PTO and ADA vault' },
+      { id: 'biz_h10_whisperwell', label: 'Whisperwell', hint: 'Team & Agent Chat', icon: '❖', kind: 'prompt', prompt: 'Open Whisperwell team messaging streams' },
+      { id: 'biz_h10_zeroauthy', label: 'ZeroAuthy', hint: 'SSO, OIDC & SCIM', icon: '◆', kind: 'prompt', prompt: 'Open ZeroAuthy identity console and passkeys' },
     ],
+  },
+  {
+    id: 'command',
+    index: 2,
+    keyHint: '2',
+    label: 'Autopilot',
+    sub: 'Brief · Server',
+    icon: '▲',
+    accent: '#34D399',
+    rolodexDecks: ['Ops'],
+    rolodexApps: [],
     children: [
       { id: 'biz_cmd_brief', label: 'Morning Brief', hint: '60s T0/T1/T2 Autopilot', icon: '✦', kind: 'prompt', prompt: 'Open Morning Brief and summarize pending T1/T2 approvals across all 10 Hydra heads' },
       { id: 'biz_cmd_server', label: 'Server Manager', hint: 'Roles, GPO & awpatch', icon: '▣', kind: 'prompt', prompt: 'Open UprizeOS Server Manager and inspect active roles and patches' },
@@ -99,16 +118,14 @@ export const UPRIZE_BUSINESS_VERBS: readonly ActivityVerb[] = [
   },
   {
     id: 'revenue',
-    index: 2,
-    keyHint: '2',
+    index: 3,
+    keyHint: '3',
     label: 'Revenue',
     sub: 'CRM · Deals',
     icon: '◈',
     accent: '#34D399',
     rolodexDecks: ['Ops'],
-    rolodexApps: [
-      { id: 'biz_app_crm', label: 'SalesCompel CRM', hint: 'Pipeline & accounts', icon: '◈', kind: 'app', appId: 'aitherone' },
-    ],
+    rolodexApps: [],
     children: [
       { id: 'biz_rev_crm', label: 'SalesCompel CRM', hint: 'Pipeline & accounts', icon: '◈', kind: 'prompt', prompt: 'Open SalesCompel CRM pipeline and active deals' },
       { id: 'biz_rev_sign', label: 'SignXLine', hint: 'eSignature & vault', icon: '✦', kind: 'prompt', prompt: 'Open SignXLine pending contracts and signature envelopes' },
@@ -120,16 +137,14 @@ export const UPRIZE_BUSINESS_VERBS: readonly ActivityVerb[] = [
   },
   {
     id: 'operations',
-    index: 3,
-    keyHint: '3',
+    index: 4,
+    keyHint: '4',
     label: 'Ops & IT',
     sub: 'ITSM · Sprints',
     icon: '⚙',
     accent: '#38BDF8',
     rolodexDecks: ['Ops'],
-    rolodexApps: [
-      { id: 'biz_app_term', label: 'Sovereign Shell', hint: 'awsh / fleet ops', icon: '>_', kind: 'app', appId: 'terminal' },
-    ],
+    rolodexApps: [],
     children: [
       { id: 'biz_ops_servidora', label: 'Servidora ITSM', hint: 'Tickets, SLAs & CMDB', icon: '⚙', kind: 'prompt', prompt: 'Open Servidora ITSM service desk and SLA breach queue' },
       { id: 'biz_ops_gidora', label: 'Gidora Issues', hint: 'Sprints & releases', icon: '◫', kind: 'prompt', prompt: 'Open Gidora engineering sprint board and blockers' },
@@ -141,16 +156,14 @@ export const UPRIZE_BUSINESS_VERBS: readonly ActivityVerb[] = [
   },
   {
     id: 'people',
-    index: 4,
-    keyHint: '4',
+    index: 5,
+    keyHint: '5',
     label: 'People',
     sub: 'HR · Chat · SSO',
     icon: '◉',
-    accent: '#2DD4BF',
+    accent: '#38BDF8',
     rolodexDecks: ['Ops'],
-    rolodexApps: [
-      { id: 'biz_app_sso', label: 'ZeroAuthy SSO', hint: 'OIDC, SAML & Passkeys', icon: '◆', kind: 'app', appId: 'settings' },
-    ],
+    rolodexApps: [],
     children: [
       { id: 'biz_ppl_hr', label: 'SereneHR', hint: 'Directory, PTO & Vault', icon: '▤', kind: 'prompt', prompt: 'Open SereneHR employee directory, PTO approvals, and onboarding checklists' },
       { id: 'biz_ppl_chat', label: 'Whisperwell', hint: 'Team & Agent Chat', icon: '◉', kind: 'prompt', prompt: 'Open Whisperwell team messaging streams and AitherRelay rooms' },
@@ -162,8 +175,8 @@ export const UPRIZE_BUSINESS_VERBS: readonly ActivityVerb[] = [
   },
   {
     id: 'security',
-    index: 5,
-    keyHint: '5',
+    index: 6,
+    keyHint: '6',
     label: 'Security',
     sub: 'Gov · Vault',
     icon: '◆',
@@ -181,8 +194,8 @@ export const UPRIZE_BUSINESS_VERBS: readonly ActivityVerb[] = [
   },
   {
     id: 'deploy',
-    index: 6,
-    keyHint: '6',
+    index: 7,
+    keyHint: '7',
     label: 'Deploy',
     sub: 'Roles · IaC',
     icon: '▣',
@@ -200,8 +213,8 @@ export const UPRIZE_BUSINESS_VERBS: readonly ActivityVerb[] = [
   },
   {
     id: 'finance',
-    index: 7,
-    keyHint: '7',
+    index: 8,
+    keyHint: '8',
     label: 'Finance',
     sub: 'P&L · Savings',
     icon: '◫',
@@ -219,17 +232,14 @@ export const UPRIZE_BUSINESS_VERBS: readonly ActivityVerb[] = [
   },
   {
     id: 'docs',
-    index: 8,
-    keyHint: '8',
+    index: 9,
+    keyHint: '9',
     label: 'Knowledge',
     sub: 'Brain · Drive',
     icon: '▤',
     accent: '#A78BFA',
     rolodexDecks: ['Ops'],
-    rolodexApps: [
-      { id: 'biz_app_files', label: 'Strata Drive', hint: 'Encrypted org files', icon: '▤', kind: 'app', appId: 'aitherone' },
-      { id: 'biz_app_browser', label: 'Web Workspace', hint: 'Internal & web apps', icon: '◎', kind: 'app', appId: 'aitherbrowser' },
-    ],
+    rolodexApps: [],
     children: [
       { id: 'biz_doc_brain', label: 'Company Brain', hint: 'Org knowledge memory', icon: '◈', kind: 'prompt', prompt: 'Open Company Brain institutional knowledge memory' },
       { id: 'biz_doc_contracts', label: 'Contract Vault', hint: 'Signed SignXLine PDFs', icon: '✦', kind: 'prompt', prompt: 'Open signed contracts and NDA vault in SignXLine' },
@@ -376,7 +386,7 @@ export const ACTIVITY_VERBS: readonly ActivityVerb[] = [
     label: 'Watch',
     sub: 'Streams · Video',
     icon: '▶',
-    accent: '#00E5FF',
+    accent: '#38BDF8',
     rolodexDecks: ['Play', 'Create'],
     rolodexApps: [
       { id: 'app_watch_browser', label: 'AitherBrowser', hint: 'Full web player', icon: '🌐', kind: 'app', appId: 'aitherbrowser' },
@@ -649,7 +659,7 @@ export function buildActivityDeckSlots(params: {
       icon: '+',
       label: 'Add Task',
       desc: `Capture a quick task under ${verb.label}`,
-      accent: '#00E5FF',
+      accent: '#38BDF8',
       active: false,
     })
   } else {
@@ -720,7 +730,7 @@ export function buildActivityDeckSlots(params: {
     icon: '◉',
     label: 'Ask Voice',
     desc: `Speak to Aither in ${verb.label} context (V)`,
-    accent: '#00E5FF',
+    accent: '#38BDF8',
     active: true,
   })
 

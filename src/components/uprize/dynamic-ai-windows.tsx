@@ -106,6 +106,7 @@ export interface DynamicAiWindowHostProps {
   onAction: (win: DynamicAiWindow, msg: ActionMessage | ErrorMessage) => void
   onFollowUp: (win: DynamicAiWindow, followUpPrompt: string) => void
   onHandoff?: (win: DynamicAiWindow, toAgent: string) => void
+  onOpenInBrowser?: (url: string) => void
 }
 
 function DynamicWindowCard({
@@ -122,6 +123,7 @@ function DynamicWindowCard({
   onAction,
   onFollowUp,
   onHandoff,
+  onOpenInBrowser,
 }: {
   win: DynamicAiWindow
   focused: boolean
@@ -136,6 +138,7 @@ function DynamicWindowCard({
   onAction: (msg: ActionMessage | ErrorMessage) => void
   onFollowUp: (text: string) => void
   onHandoff?: (toAgent: string) => void
+  onOpenInBrowser?: (url: string) => void
 }) {
   const [followUp, setFollowUp] = useState('')
   const [dragging, setDragging] = useState(false)
@@ -306,7 +309,7 @@ function DynamicWindowCard({
           {win.agentId && (
             <span
               data-dynamic-agent-pill={win.agentId}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-cyan-200"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-sky-200"
               title={win.agentName || `@${win.agentId}`}
             >
               <Bot className="h-2.5 w-2.5" />
@@ -367,7 +370,7 @@ function DynamicWindowCard({
                   setHandoffOpen((v) => !v)
                 }}
                 title="Hand off this dynamic workspace to another A2A agent"
-                className="flex items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
+                className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-sky-200 transition hover:bg-sky-500/25"
               >
                 <span>Hand Off</span>
                 <ArrowRight className="h-2.5 w-2.5" />
@@ -409,10 +412,10 @@ function DynamicWindowCard({
                           })
                         }
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left font-mono text-[10px] text-cyan-100 hover:bg-cyan-500/20"
+                      className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left font-mono text-[10px] text-sky-100 hover:bg-sky-500/20"
                     >
                       <span>@{target}</span>
-                      <ArrowRight className="h-2.5 w-2.5 text-cyan-400" />
+                      <ArrowRight className="h-2.5 w-2.5 text-sky-400" />
                     </button>
                   ))}
                 </div>
@@ -438,8 +441,8 @@ function DynamicWindowCard({
           {win.mcpUiUrl && (
             <button
               type="button"
-              onClick={() => window.open(win.mcpUiUrl, '_blank', 'noopener,noreferrer')}
-              title="Open in new tab"
+              onClick={() => { if (win.mcpUiUrl) { if (onOpenInBrowser) onOpenInBrowser(win.mcpUiUrl); else onFollowUp(`Summarize and interact with ${win.mcpUiUrl}`) } }}
+              title="Open in OS Browser"
               className="rounded-lg p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
             >
               <ExternalLink className="h-3.5 w-3.5" />
@@ -670,6 +673,7 @@ export function DynamicAiWindowHost({
   onAction,
   onFollowUp,
   onHandoff,
+  onOpenInBrowser,
 }: DynamicAiWindowHostProps) {
   const visible = windows.filter((w) => !w.minimized)
   if (visible.length === 0) return null
@@ -693,6 +697,7 @@ export function DynamicAiWindowHost({
           onMinimize={() => onMinimize(win.id)}
           onClose={() => onClose(win.id)}
           onUndo={() => onUndo(win.id)}
+          onOpenInBrowser={onOpenInBrowser}
           onRetry={() => onRetry(win)}
           onAction={(msg) => onAction(win, msg)}
           onFollowUp={(text) => onFollowUp(win, text)}

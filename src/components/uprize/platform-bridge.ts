@@ -247,7 +247,7 @@ export interface OidcDiscovery {
 
 export const DEAL_STAGES: readonly { id: string; label: string; color: string }[] = [
   { id: 'prospecting', label: 'Prospecting', color: '#38BDF8' },
-  { id: 'qualification', label: 'Qualified', color: '#22D3EE' },
+  { id: 'qualification', label: 'Qualified', color: '#38BDF8' },
   { id: 'proposal', label: 'Proposal', color: '#A78BFA' },
   { id: 'negotiation', label: 'Negotiation', color: '#FACC15' },
   { id: 'closed_won', label: 'Won', color: '#10B981' },
@@ -1363,7 +1363,7 @@ export function hitText(hit: BrainHit): string {
   return String(hit.snippet || hit.text || hit.content || '').trim()
 }
 
-// ── M9: Enterprise Identity & Trust (WorkOS Parity + Sovereign aw* Bricks ↔ FAIRIES Server OS) ──
+// ── M9: Enterprise Identity & SSO (AitherIdentity + Sovereign aw* Bricks ↔ FAIRIES Server OS) ──
 export type WorkOsPortalIntent =
   | 'sso'
   | 'dsync'

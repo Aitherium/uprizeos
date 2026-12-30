@@ -30,11 +30,11 @@ export const ACTION_BAR_LANES: readonly {
   accent: string
 }[] = [
   { id: 'ring', label: 'RING', accent: '#10B981' },
-  { id: 'window', label: 'WINDOW', accent: '#00E5FF' },
+  { id: 'window', label: 'WINDOW', accent: '#38BDF8' },
   { id: 'agents', label: 'AGENTS', accent: '#A78BFA' },
   { id: 'enterprise', label: 'ENTERPRISE', accent: '#10B981' },
-  { id: 'xr', label: 'XR', accent: '#00E5FF' },
-  { id: 'context', label: 'CONTEXT', accent: '#22D3EE' },
+  { id: 'xr', label: 'XR', accent: '#38BDF8' },
+  { id: 'context', label: 'CONTEXT', accent: '#38BDF8' },
   { id: 'rolodex', label: 'ROLODEX', accent: '#FACC15' },
   { id: 'copilot', label: 'COPILOT', accent: '#38BDF8' },
 ]
@@ -295,8 +295,8 @@ export function AdaptiveActionBar({
                 contextBadge.sensitive
                   ? 'border-amber-400/45 bg-amber-500/12 text-amber-200'
                   : contextBadge.frozen
-                    ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
-                    : 'border-white/[0.09] bg-black/50 text-slate-300 hover:border-cyan-400/40'
+                    ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                    : 'border-white/[0.09] bg-black/50 text-slate-300 hover:border-sky-400/40'
               }`}
             >
               <span className="truncate text-[9px] font-bold uppercase tracking-wider">

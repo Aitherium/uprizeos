@@ -359,8 +359,8 @@ function BrowserBody({
         </button>
         <button
           type="button"
-          onClick={() => window.open(activeUrl, '_blank', 'noopener,noreferrer')}
-          title="Open in full browser tab (for sites that block iframes)"
+          onClick={() => { setUrlInput(activeUrl); setActiveUrl(activeUrl); onGenerateFromText(`Extract key facts and build an interactive briefing view for ${activeUrl}`) }}
+          title="Open live interactive view inside OS"
           className="rounded-lg border border-white/[0.10] p-1.5 text-slate-300 hover:bg-white/[0.08] hover:text-white"
         >
           <ExternalLink className="h-3.5 w-3.5" />
@@ -396,7 +396,7 @@ function BrowserBody({
           </button>
         ))}
         <span className="ml-auto hidden font-mono text-[9px] text-slate-500 sm:inline">
-          Sites that block framing open via ↗
+          In-OS Sovereign Frame · AI Remix ready
         </span>
       </div>
 
@@ -943,7 +943,7 @@ function SettingsBody({
                   type="button"
                   disabled={ctrlBusy}
                   onClick={() => void runOsControl('display.xr.toggle', { enabled: !osState.xr_enabled })}
-                  className="rounded border border-white/10 px-1.5 py-0.5 text-[9.5px] text-cyan-200 hover:bg-white/10"
+                  className="rounded border border-white/10 px-1.5 py-0.5 text-[9.5px] text-sky-200 hover:bg-white/10"
                 >
                   {osState.xr_enabled ? 'XR ON' : 'XR OFF'}
                 </button>
@@ -1652,9 +1652,11 @@ function nextStage(stage?: string): string | null {
 function SalesCompelBody({
   accentHex,
   onGenerateFromText,
+  onOpenInBrowser,
 }: {
   accentHex: string
   onGenerateFromText: (prompt: string) => void
+  onOpenInBrowser?: (url: string) => void
 }) {
   const [bridgeLive, setBridgeLive] = useState<boolean>(() => isPlatformBridgeAvailable())
   const bridge = bridgeLive
@@ -1787,8 +1789,8 @@ function SalesCompelBody({
         tone: 'ok',
         text: `AitherOne proposal ready: “${r.data.title || deal.name}” (${r.data.aitherone_live ? 'live :8224' : 'local draft'})`,
       })
-      if (r.data.url && r.data.aitherone_live) {
-        window.open(r.data.url, '_blank', 'noopener,noreferrer')
+      if (r.data.url && r.data.aitherone_live && onOpenInBrowser) {
+        onOpenInBrowser(r.data.url)
       }
       return
     }
@@ -3065,7 +3067,7 @@ function BasicWindowFrame({
     ) : win.id === 'server_manager' ? (
       <Server className="h-3.5 w-3.5 text-emerald-400" />
     ) : win.id === 'a2a_studio' ? (
-      <Bot className="h-3.5 w-3.5 text-cyan-400" />
+      <Bot className="h-3.5 w-3.5 text-sky-400" />
     ) : (
       <Settings className="h-3.5 w-3.5 text-slate-300" />
     )
@@ -3493,7 +3495,7 @@ export function UprizeBasicWindowHost({
             <ZeroAuthyBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
           )}
           {win.id === 'salescompel' && (
-            <SalesCompelBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
+            <SalesCompelBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} onOpenInBrowser={onOpenBasicWindow ? (u) => onOpenBasicWindow('browser', u) : undefined} />
           )}
           {win.id === 'proton' && (
             <ProtonSuiteBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />

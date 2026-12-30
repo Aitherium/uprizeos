@@ -244,101 +244,76 @@ export function buildClientFallbackHtml(
 <title>${safeTitle}</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#070B12;color:#F1F5F9;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
-body{padding:14px;display:flex;flex-direction:column;gap:12px}
-.hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid rgba(255,255,255,.09);padding-bottom:10px}
+html,body{margin:0;padding:0;background:#07080B;color:#EEF4F8;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+body{padding:16px;display:flex;flex-direction:column;gap:12px}
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid rgba(201,214,226,.12);padding-bottom:10px}
 .badge{font:600 10px/1 monospace;letter-spacing:.1em;text-transform:uppercase;color:${accent};background:${accent}18;border:1px solid ${accent}44;padding:4px 8px;border-radius:999px}
 h1{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em}
-.sub{font:11px/1.4 monospace;color:#94A3B8;margin-top:2px}
-.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.card{background:#0D1320;border:1px solid rgba(255,255,255,.09);border-radius:12px;padding:10px 12px}
-.k{font:600 9px/1 monospace;text-transform:uppercase;letter-spacing:.08em;color:#94A3B8}
-.v{font:700 20px/1.2 monospace;color:#F8FAFC;margin-top:4px}
+.sub{font:11.5px/1.4 monospace;color:#93A4B5;margin-top:3px}
+.notice{background:#0C0E13;border:1px solid rgba(201,214,226,.12);border-radius:10px;padding:10px 12px;font-size:12px;color:#B4C2CF;line-height:1.45}
 .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-input{background:#05080F;border:1px solid rgba(255,255,255,.12);color:#F1F5F9;border-radius:8px;padding:6px 9px;font-size:12px;outline:none}
+input{background:#0C0E13;border:1px solid rgba(201,214,226,.14);color:#EEF4F8;border-radius:8px;padding:7px 10px;font-size:12.5px;outline:none}
 input:focus{border-color:${accent}}
-button{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#E2E8F0;border-radius:8px;padding:6px 10px;font:600 11px/1 system-ui,sans-serif;cursor:pointer;transition:.15s}
-button:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.25)}
-button.pri{background:${accent};border-color:${accent};color:#04100C}
+button{background:#0C0E13;border:1px solid rgba(201,214,226,.14);color:#EEF4F8;border-radius:8px;padding:7px 11px;font:600 11.5px/1 system-ui,sans-serif;cursor:pointer;transition:.15s}
+button:hover{background:#12161E;border-color:${accent}66}
+button.pri{background:${accent};border-color:${accent};color:#05090D}
 .list{display:flex;flex-direction:column;gap:6px}
-.row{display:flex;align-items:center;gap:8px;background:#0D1320;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:8px 10px;font-size:12px}
+.empty{padding:16px 12px;text-align:center;font:12px/1.4 monospace;color:#758697;border:1px dashed rgba(201,214,226,.14);border-radius:10px}
+.row{display:flex;align-items:center;gap:8px;background:#0C0E13;border:1px solid rgba(201,214,226,.11);border-radius:10px;padding:9px 11px;font-size:12.5px}
 .row.done{opacity:.55;text-decoration:line-through}
-.pill{font:600 9px/1 monospace;padding:3px 6px;border-radius:6px;background:rgba(255,255,255,.06);color:#94A3B8;margin-left:auto}
-svg{width:100%;height:74px;display:block}
+.meta{font:11px/1 monospace;color:#758697;margin-left:auto}
 </style>
 </head>
 <body>
 <div class="hdr">
   <div><h1>${safeTitle}</h1><div class="sub">${safePrompt}</div></div>
-  <span class="badge">${safeCtx} · LOCAL</span>
+  <span class="badge">${safeCtx} · OFFLINE SCRATCHPAD</span>
 </div>
-<div class="grid">
-  <div class="card"><div class="k">Active Items</div><div class="v" id="m_open">3</div></div>
-  <div class="card"><div class="k">Completed</div><div class="v" id="m_done">1</div></div>
-  <div class="card"><div class="k">Signal Score</div><div class="v" id="m_score">84%</div></div>
-</div>
-<div class="card">
-  <div class="k" style="margin-bottom:6px">Live Activity Telemetry</div>
-  <svg id="chart" viewBox="0 0 360 74" preserveAspectRatio="none"></svg>
-</div>
+<div class="notice">No live local LLM responded on <code>:10000</code> / <code>:8150</code>. Use this real local scratchpad below, or connect a model in Backends to generate live AI views.</div>
 <div class="bar">
-  <input id="inp" style="flex:1;min-width:160px" placeholder="Add item, filter, or note..." />
+  <input id="inp" style="flex:1;min-width:160px" placeholder="Add a real note or task item..." />
   <button class="pri" data-uprize-action="add_item" id="btn_add">+ Add</button>
   <button data-uprize-action="filter_open" id="btn_open">Open Only</button>
-  <button data-uprize-action="boost_signal" id="btn_sim">Simulate Pulse</button>
   <button data-uprize-action="export_json" id="btn_exp">Copy JSON</button>
 </div>
 <div class="list" id="list"></div>
 <script>
-var items = [
-  { id: 1, text: "Primary objective: " + ${JSON.stringify(title)}, tag: "HIGH", done: false },
-  { id: 2, text: "Interactive filter & local state ready", tag: "LIVE", done: false },
-  { id: 3, text: "Evolve this workspace or connect local LLM (:10000 / :8150)", tag: "LOCAL", done: false },
-  { id: 4, text: "Workspace initialized", tag: "DONE", done: true }
-];
-var series = [38, 52, 47, 68, 61, 79, 74, 88, 84];
+var items = [];
 var onlyOpen = false;
-function renderChart(){
-  var svg = document.getElementById('chart');
-  var pts = series.map(function(v,i){ return (i*(360/(series.length-1))).toFixed(1)+','+(70-(v*0.62)).toFixed(1); }).join(' ');
-  svg.innerHTML = '<polyline fill="none" stroke="${accent}" stroke-width="2.2" points="'+pts+'" />' +
-    series.map(function(v,i){ return '<circle cx="'+(i*(360/(series.length-1))).toFixed(1)+'" cy="'+(70-(v*0.62)).toFixed(1)+'" r="2.8" fill="${accent}" />'; }).join('');
-}
 function render(){
-  var openCnt = items.filter(function(x){return !x.done}).length;
-  document.getElementById('m_open').textContent = String(openCnt);
-  document.getElementById('m_done').textContent = String(items.length - openCnt);
-  document.getElementById('m_score').textContent = String(series[series.length-1]) + '%';
   var el = document.getElementById('list');
   el.innerHTML = '';
-  items.filter(function(x){return !onlyOpen || !x.done}).forEach(function(it){
+  var vis = items.filter(function(x){return !onlyOpen || !x.done});
+  if(!vis.length){
+    var emp = document.createElement('div');
+    emp.className = 'empty';
+    emp.textContent = items.length ? 'All items completed.' : 'No items yet — add one above.';
+    el.appendChild(emp);
+    return;
+  }
+  vis.forEach(function(it){
     var r = document.createElement('div');
     r.className = 'row' + (it.done ? ' done' : '');
     var cb = document.createElement('input');
     cb.type = 'checkbox'; cb.checked = it.done;
     cb.onchange = function(){ it.done = cb.checked; render(); };
     var sp = document.createElement('span'); sp.textContent = it.text;
-    var tg = document.createElement('span'); tg.className = 'pill'; tg.textContent = it.tag;
-    r.appendChild(cb); r.appendChild(sp); r.appendChild(tg);
+    var mt = document.createElement('span'); mt.className = 'meta'; mt.textContent = it.done ? 'DONE' : 'OPEN';
+    r.appendChild(cb); r.appendChild(sp); r.appendChild(mt);
     el.appendChild(r);
   });
-  renderChart();
 }
 document.getElementById('btn_add').onclick = function(){
   var inp = document.getElementById('inp');
   var t = (inp.value || '').trim();
-  if(!t) t = 'New item #' + (items.length + 1);
-  items.unshift({ id: Date.now(), text: t, tag: 'NEW', done: false });
+  if(!t) return;
+  items.unshift({ id: Date.now(), text: t, done: false });
   inp.value = ''; render();
 };
 document.getElementById('inp').onkeydown = function(e){ if(e.key==='Enter') document.getElementById('btn_add').click(); };
 document.getElementById('btn_open').onclick = function(){
   onlyOpen = !onlyOpen;
   document.getElementById('btn_open').textContent = onlyOpen ? 'Show All' : 'Open Only';
-  render();
-};
-document.getElementById('btn_sim').onclick = function(){
-  series.shift(); series.push(Math.min(99, Math.max(25, Math.round(series[series.length-1] + (Math.random()*24-10)))));
   render();
 };
 document.getElementById('btn_exp').onclick = function(){
@@ -1079,19 +1054,19 @@ export function getOccupySaasStaticPreview(): OccupySaasStaticPreviewState {
       { id: 'sophidora', name: 'Sophidora', replaces: 'Confluence Wiki', category: 'Knowledge & Docs', port: 8086, accent: '#A78BFA', summary: 'Confluence-compatible versioned team wiki & XML import', repo: 'https://github.com/occupysaas/sophidora', agentId: 'sophidora-agent', defaultMcpTool: { pack: 'sophidora', tool: 'pages.list' } },
       { id: 'servidora', name: 'Servidora', replaces: 'ServiceNow ITSM', category: 'IT Service Desk', port: 8088, accent: '#34D399', summary: 'ServiceNow Table API IT service desk, incidents & CMDB', repo: 'https://github.com/occupysaas/servidora', agentId: 'servidora-agent', defaultMcpTool: { pack: 'servidora', tool: 'incidents.list' } },
       { id: 'serenehr', name: 'SereneHR', replaces: 'BambooHR', category: 'HR & People Ops', port: 8089, accent: '#EC4899', summary: 'BambooHR-compatible employee directory, PTO, reviews, onboarding & segregated ADA medical vault', repo: 'https://github.com/occupysaas/serenehr', agentId: 'serenehr-agent', defaultMcpTool: { pack: 'serenehr', tool: 'employees.list' } },
-      { id: 'whisperwell', name: 'Whisperwell', replaces: 'Slack / Zulip', category: 'Team Messaging', port: 8091, accent: '#22D3EE', summary: 'Zulip /api/v1/* team & agent rooms over hosted AitherRelay + AitherMesh wire', repo: 'https://github.com/Aitherium/whisperwell-mobile', agentId: 'whisperwell-agent', defaultMcpTool: { pack: 'whisperwell', tool: 'streams.list' } },
-      { id: 'greetwell', name: 'Greetwell', replaces: 'Intercom / Fin', category: 'Customer Support', port: 8093, accent: '#14B8A6', summary: 'Intercom-compatible shared inbox, website chat widget, help center & $0.00/resolution local AI (SalesCompel + Gidora + Sophidora linked)', repo: 'https://github.com/occupysaas/greetwell', agentId: 'greetwell-agent', defaultMcpTool: { pack: 'greetwell', tool: 'conversations.list' } },
+      { id: 'whisperwell', name: 'Whisperwell', replaces: 'Slack / Zulip', category: 'Team Messaging', port: 8091, accent: '#38BDF8', summary: 'Zulip /api/v1/* team & agent rooms over hosted AitherRelay + AitherMesh wire', repo: 'https://github.com/Aitherium/whisperwell-mobile', agentId: 'whisperwell-agent', defaultMcpTool: { pack: 'whisperwell', tool: 'streams.list' } },
+      { id: 'greetwell', name: 'Greetwell', replaces: 'Intercom / Fin', category: 'Customer Support', port: 8093, accent: '#38BDF8', summary: 'Intercom-compatible shared inbox, website chat widget, help center & $0.00/resolution local AI (SalesCompel + Gidora + Sophidora linked)', repo: 'https://github.com/occupysaas/greetwell', agentId: 'greetwell-agent', defaultMcpTool: { pack: 'greetwell', tool: 'conversations.list' } },
       { id: 'datawell', name: 'DataWell', replaces: 'Datadog', category: 'Observability & Data', port: 8095, accent: '#8B5CF6', summary: 'Datadog-compatible metrics, logs, OTLP traces, SLO monitors & Chronicle .anb replay receipts across all 10 Hydra heads', repo: 'https://github.com/occupysaas/datawell', agentId: 'datawell-agent', defaultMcpTool: { pack: 'datawell', tool: 'monitors.list' } },
     ],
     bundles: [
       { id: 'occupy-hydra-10', name: 'Full 10-Headed Occupy Hydra Suite', description: 'All 10 Heads: ZeroAuthy, SalesCompel, Gidora, SignXLine, Sophidora, Servidora, SereneHR, Whisperwell, Greetwell & DataWell', apps: ['zeroauthy', 'salescompel', 'gidora', 'signxline', 'sophidora', 'servidora', 'serenehr', 'whisperwell', 'greetwell', 'datawell'] },
       { id: 'occupy-hydra-8', name: 'Occupy Hydra 8-Head Core', description: 'ZeroAuthy, SalesCompel, Gidora, SignXLine, Sophidora, Servidora, SereneHR & Whisperwell', apps: ['zeroauthy', 'salescompel', 'gidora', 'signxline', 'sophidora', 'servidora', 'serenehr', 'whisperwell'] },
-      { id: 'full-suite', name: 'Full OccupySaaS WorkOS (Core 6)', description: 'Identity, CRM, Jira Issues, DocuSign eSign, Wiki & ITSM', apps: ['zeroauthy', 'salescompel', 'gidora', 'signxline', 'sophidora', 'servidora'] },
+      { id: 'full-suite', name: 'Full OccupySaaS Business Suite (Core 6)', description: 'Identity, CRM, Jira Issues, DocuSign eSign, Wiki & ITSM', apps: ['zeroauthy', 'salescompel', 'gidora', 'signxline', 'sophidora', 'servidora'] },
       { id: 'people-comms', name: 'People Ops & Team Comms Stack', description: 'ZeroAuthy SSO + SereneHR + Whisperwell + SignXLine Offer Signing', apps: ['zeroauthy', 'serenehr', 'whisperwell', 'signxline'] },
       { id: 'revenue-ops', name: 'Revenue & Contracts Stack', description: 'ZeroAuthy SSO + SalesCompel CRM + SignXLine eSignature', apps: ['zeroauthy', 'salescompel', 'signxline'] },
       { id: 'engineering-ops', name: 'Engineering & Knowledge Stack', description: 'ZeroAuthy SSO + Gidora Issues + Sophidora Team Wiki', apps: ['zeroauthy', 'gidora', 'sophidora'] },
       { id: 'it-ops', name: 'IT Service & Operations Stack', description: 'ZeroAuthy SSO + Servidora ITSM + Gidora + Sophidora KB', apps: ['zeroauthy', 'servidora', 'gidora', 'sophidora'] },
-      { id: 'identity-core', name: 'Identity Core', description: 'ZeroAuthy OIDC/SAML/MFA foundation for WorkOS', apps: ['zeroauthy'] },
+      { id: 'identity-core', name: 'Identity Core', description: 'ZeroAuthy OIDC/SAML/MFA foundation for AitherIdentity', apps: ['zeroauthy'] },
     ],
     engines: [
       { id: 'aitherzero', label: 'AitherZero (.psd1 + pwsh)', summary: 'Declarative 3069_Deploy-OccupySaaSSuite.ps1 playbook & Quadlets' },
@@ -2330,7 +2305,7 @@ export function getStaticA2aAgents(orgInput = 'acme'): A2aAgentsResponse {
       role: 'Multi-Agent Orchestrator & Blueprint Planner',
       category: 'spirit',
       hydra_head: null,
-      accent: '#00E5FF',
+      accent: '#38BDF8',
       description: 'Coordinates multi-agent task DAGs, cross-head handoffs, and UprizeOS Server Manager blueprints.',
       capabilities: ['a2a-routing', 'a2ui-v0.9', 'blueprint-planning', 'handoff-orchestration'],
       mcp_tools: ['uprize-server.blueprint.plan', 'uprize-server.bricks.status', 'hydra-ops.brief.get'],
@@ -2571,7 +2546,7 @@ export function getStaticA2aAgents(orgInput = 'acme'): A2aAgentsResponse {
       role: 'Zulip /api/v1/* Streams · Agent Rooms · Briefs',
       category: 'hydra_head',
       hydra_head: 'whisperwell',
-      accent: '#22D3EE',
+      accent: '#38BDF8',
       description: 'Broadcasts cross-app updates, Morning Brief digests, and incident alerts into Whisperwell rooms.',
       capabilities: ['stream-broadcast', 'zulip-api-v1', 'morning-brief-post', 'a2ui-v0.9'],
       mcp_tools: ['whisperwell.streams.list', 'whisperwell.messages.list', 'whisperwell.messages.post'],
@@ -2591,7 +2566,7 @@ export function getStaticA2aAgents(orgInput = 'acme'): A2aAgentsResponse {
       role: 'Shared Inbox · $0.00 Local AI · Gidora Escalation',
       category: 'hydra_head',
       hydra_head: 'greetwell',
-      accent: '#14B8A6',
+      accent: '#38BDF8',
       description: 'Resolves Intercom-compatible customer conversations at $0.00/resolution using local AI + SalesCompel/Sophidora context, or escalates bugs to Gidora.',
       capabilities: ['shared-inbox', 'zero-dollar-ai-reply', 'gidora-bug-escalation', 'a2ui-v0.9'],
       mcp_tools: [
@@ -2782,7 +2757,7 @@ export function getStaticMcpUiCatalog(orgInput = 'acme'): McpUiCatalogResponse {
       schema: {
         type: 'object',
         properties: {
-          project: { type: 'string', title: 'Project Key', default: 'WORKOS' },
+          project: { type: 'string', title: 'Project Key', default: 'HYDRA' },
           status: { type: 'string', title: 'Status', enum: ['all', 'todo', 'in_progress', 'in_review', 'done'], default: 'all' },
         },
       },
@@ -2799,7 +2774,7 @@ export function getStaticMcpUiCatalog(orgInput = 'acme'): McpUiCatalogResponse {
       schema: {
         type: 'object',
         properties: {
-          project: { type: 'string', title: 'Project Key', default: 'WORKOS' },
+          project: { type: 'string', title: 'Project Key', default: 'HYDRA' },
           title: { type: 'string', title: 'Issue Summary', description: 'Short actionable engineering summary' },
           priority: { type: 'string', title: 'Priority', enum: ['critical', 'high', 'medium', 'low'], default: 'high' },
           issue_type: { type: 'string', title: 'Type', enum: ['task', 'bug', 'story', 'incident'], default: 'task' },
@@ -4185,7 +4160,7 @@ export function getStaticGreetwellPreview(orgInput = 'acme'): {
           {
             id: 'rep_1',
             sender: '@greetwell-agent (Local AI · $0.00)',
-            body: 'Download SAML metadata at https://auth.acme.internal/saml/metadata and enable Passkeys under WorkOS → AuthKit. Linked Sophidora KB guide attached.',
+            body: 'Download SAML metadata at https://auth.acme.internal/saml/metadata and enable Passkeys under AitherIdentity → AuthKit. Linked Sophidora KB guide attached.',
             ai_resolved: true,
             cost_usd: 0,
             created_at: now,

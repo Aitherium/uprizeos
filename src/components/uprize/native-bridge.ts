@@ -107,13 +107,13 @@ export function subscribeNativeScene(cb: (scene: string) => void): () => void {
 
 /** Subscribes to live native OS tier switches (`window` `'uprize:tier'`). */
 export function subscribeNativeTier(
-  cb: (tier: 'aitheros' | 'uprizeos') => void,
+  cb: (tier: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies') => void,
 ): () => void {
   if (typeof window === 'undefined') return () => {}
   const handler = (event: Event) => {
     const custom = event as CustomEvent<{ tier?: string; stage?: string } | null>
     const raw = String(custom.detail?.tier || custom.detail?.stage || '').trim().toLowerCase()
-    if (raw === 'aitheros' || raw === 'uprizeos') {
+    if (raw === 'hearth' || raw === 'aitheros' || raw === 'uprizeos' || raw === 'fairies') {
       cb(raw)
     }
   }
@@ -216,7 +216,7 @@ export async function postLocalDriveAction(
   return { ok: false, error: 'Local Drive endpoint unavailable' }
 }
 
-export type ThemePaletteId = 'obsidian' | 'stone' | 'nordic' | 'forest' | 'contrast'
+export type ThemePaletteId = 'aither' | 'platinum' | 'nixmas' | 'frost' | 'hearth' | 'obsidian' | 'daylight'
 
 export const CURATED_THEME_PALETTES: readonly {
   id: ThemePaletteId
@@ -227,19 +227,23 @@ export const CURATED_THEME_PALETTES: readonly {
   isLight: boolean
   desc: string
 }[] = [
-  { id: 'obsidian', label: 'Obsidian', short: 'Obsidian', swatch: '#0e1718', ring: '#10b981', isLight: false, desc: 'Signature deep obsidian glass' },
-  { id: 'stone', label: 'Warm Stone', short: 'Stone', swatch: '#e2dcd0', ring: '#0f6b4e', isLight: true, desc: 'Editorial warm sandstone paper (zero glare)' },
-  { id: 'nordic', label: 'Nordic Slate', short: 'Nordic', swatch: '#283447', ring: '#6bc4ff', isLight: false, desc: 'Matte twilight slate mid-tone' },
-  { id: 'forest', label: 'Forest & Ember', short: 'Forest', swatch: '#172720', ring: '#d8a648', isLight: false, desc: 'Organic deep evergreen & warm brass' },
-  { id: 'contrast', label: 'High Contrast', short: 'Contrast', swatch: '#06080d', ring: '#ffffff', isLight: false, desc: 'WCAG-AAA 14:1 studio contrast' },
+  { id: 'aither', label: 'Aither', short: 'Aither', swatch: '#07080B', ring: '#38BDF8', isLight: false, desc: 'Obsidian + Electric Blue & Brushed Platinum (openaw.org)' },
+  { id: 'platinum', label: 'Platinum', short: 'Platinum', swatch: '#07080B', ring: '#E4E8F0', isLight: false, desc: 'Obsidian + Brushed Platinum Monochrome (openaw.org)' },
+  { id: 'nixmas', label: 'Nixmas', short: 'Nixmas', swatch: '#060C0E', ring: '#F0C65A', isLight: false, desc: 'Pine-Obsidian + Warm Gold, Holly Emerald & Berry (openaw.org)' },
+  { id: 'frost', label: 'Frost', short: 'Frost', swatch: '#070B13', ring: '#7DD3FC', isLight: false, desc: 'Arctic Glacier Slate + Silver-Ice (openaw.org)' },
+  { id: 'hearth', label: 'Hearth', short: 'Hearth', swatch: '#0D0907', ring: '#F5A642', isLight: false, desc: 'Fireside Espresso Obsidian + Candlelight Amber (openaw.org)' },
+  { id: 'obsidian', label: 'Obsidian', short: 'Obsidian', swatch: '#0D0C0A', ring: '#E8B04A', isLight: false, desc: 'Signature Warm Obsidian + Burnished Gold (openaw.org)' },
+  { id: 'daylight', label: 'Daylight', short: 'Daylight', swatch: '#F5F2EB', ring: '#9A6300', isLight: true, desc: 'Crisp Sunlit Alabaster Paper + Deep Ink (openaw.org)' },
 ]
 
 export function normalizeThemePalette(raw: string | null | undefined): ThemePaletteId {
   const s = String(raw || '').trim().toLowerCase()
-  if (s === 'stone' || s === 'light' || s === 'daylight' || s === 'paper' || s === 'warm-stone') return 'stone'
-  if (s === 'nordic' || s === 'slate' || s === 'nordic-slate' || s === 'dusk') return 'nordic'
-  if (s === 'forest' || s === 'ember' || s === 'botanical' || s === 'forest-ember') return 'forest'
-  if (s === 'contrast' || s === 'high-contrast' || s === 'studio') return 'contrast'
+  if (s === 'daylight' || s === 'light' || s === 'stone' || s === 'paper' || s === 'warm-stone' || s === 'papyrus' || s === 'white') return 'daylight'
+  if (s === 'platinum' || s === 'mono' || s === 'monochrome') return 'platinum'
+  if (s === 'aither' || s === 'electric' || s === 'blue' || s === 'grey' || s === 'graphite' || s === 'contrast' || s === 'high-contrast' || s === 'studio') return 'aither'
+  if (s === 'nixmas' || s === 'holiday' || s === 'forest' || s === 'ember' || s === 'botanical' || s === 'forest-ember') return 'nixmas'
+  if (s === 'frost' || s === 'arctic' || s === 'glacier' || s === 'nordic' || s === 'slate' || s === 'nordic-slate' || s === 'dusk') return 'frost'
+  if (s === 'hearth' || s === 'fireside' || s === 'warm' || s === 'candle') return 'hearth'
   return 'obsidian'
 }
 

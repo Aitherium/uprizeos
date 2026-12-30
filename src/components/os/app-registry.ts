@@ -97,7 +97,7 @@ export const UPRIZE_OS_APP_REGISTRY: readonly OSAppRegistryEntry[] = [
   {
     id: 'workos',
     title: 'Enterprise Identity & Trust',
-    subtitle: 'WorkOS Parity — SSO, Domain Verification, Admin Portal, IAM, RBAC/FGA, Vault & Audit',
+    subtitle: 'AitherIdentity — Enterprise SSO, Domain Verification, Admin Portal, IAM, RBAC/FGA, Vault & Audit',
     category: 'enterprise',
     edition: 'uprizeos',
   },

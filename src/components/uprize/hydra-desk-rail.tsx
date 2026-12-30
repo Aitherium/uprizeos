@@ -12,7 +12,8 @@
    on every head and zero personal/consumer/spatial clutter.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import React from 'react'
+import React, { useState } from 'react'
+import type { DeployedProjectEntry } from './openaw-cloud-bridge'
 import { Briefcase, Sparkles, ArrowLeftRight, ShieldCheck, Activity } from 'lucide-react'
 import type { BasicWindowId } from './uprize-basic-windows'
 import type { OccupySaasTab } from './occupysaas-suite-window'
@@ -64,7 +65,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         label: 'A2A · MCP Studio',
         sub: '16 Agents · 38 Tools',
         icon: '✦',
-        accent: '#22D3EE',
+        accent: '#38BDF8',
         target: { kind: 'a2a_studio', tab: 'a2a' },
         agentId: 'hydra',
         summonPrompt: 'Open a live 10-Headed Occupy Hydra A2A handoff & MCP-to-UI command deck',
@@ -112,7 +113,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         label: 'Greetwell',
         sub: 'Support & $0 AI',
         icon: '💬',
-        accent: '#14B8A6',
+        accent: '#38BDF8',
         target: { kind: 'occupysaas', tab: 'greetwell' },
         agentId: 'greetwell-agent',
         summonPrompt: 'Open a Greetwell customer inbox & $0.00/resolution local AI deflection desk',
@@ -190,7 +191,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         label: 'Whisperwell',
         sub: 'Team & Agent Chat',
         icon: '◈',
-        accent: '#22D3EE',
+        accent: '#38BDF8',
         target: { kind: 'occupysaas', tab: 'whisperwell' },
         agentId: 'whisperwell-agent',
         summonPrompt: 'Open a Whisperwell Zulip-compatible team & agent stream room',
@@ -261,16 +262,18 @@ export interface HydraDeskFkeySlotSpec {
 
 export const HYDRA_DESK_FKEY_SLOTS: readonly HydraDeskFkeySlotSpec[] = [
   { key: 'F1', id: 'hd_brief', icon: '☀', label: 'Morning Brief', hint: '60s Hydra Ops T0/T1/T2', accent: '#F59E0B', highlight: true },
-  { key: 'F2', id: 'hd_a2a', icon: '✦', label: 'A2A/MCP', hint: '16 Agents & 38 MCP Tools', accent: '#22D3EE' },
+  { key: 'F2', id: 'hd_a2a', icon: '✦', label: 'A2A/MCP', hint: '16 Agents & 38 MCP Tools', accent: '#38BDF8' },
   { key: 'F3', id: 'hd_hydra', icon: '✨', label: 'Summon Hydra', hint: 'Spawn @hydra Dynamic UI', accent: '#10B981' },
   { key: 'F4', id: 'hd_crm', icon: '💼', label: 'SalesCompel', hint: 'Sovereign CRM & Pipeline', accent: '#38BDF8' },
   { key: 'F5', id: 'hd_sign', icon: '✍', label: 'SignXLine', hint: 'eSignature Envelopes', accent: '#F59E0B' },
   { key: 'F6', id: 'hd_gidora', icon: '⬡', label: 'Gidora', hint: 'Issues & Sprint Board', accent: '#6366F1' },
-  { key: 'F7', id: 'hd_greet', icon: '💬', label: 'Greetwell', hint: 'Support & $0 Local AI', accent: '#14B8A6' },
-  { key: 'F8', id: 'hd_chat', icon: '◈', label: 'Whisperwell', hint: 'Team & Agent Streams', accent: '#22D3EE' },
+  { key: 'F7', id: 'hd_greet', icon: '💬', label: 'Greetwell', hint: 'Support & $0 Local AI', accent: '#38BDF8' },
+  { key: 'F8', id: 'hd_chat', icon: '◈', label: 'Whisperwell', hint: 'Team & Agent Streams', accent: '#38BDF8' },
   { key: 'F9', id: 'hd_server', icon: '▣', label: 'Server Mgr', hint: 'Roles, GPO & awpatch', accent: '#10B981' },
   { key: 'F10', id: 'hd_voice', icon: '◉', label: 'Voice Ops', hint: 'Hands-Free Business Ops', accent: '#34D399' },
 ]
+
+export type AppCatalogTab = 'hydra' | 'projects' | 'apps' | 'solutions'
 
 export interface HydraDeskRailProps {
   org?: string
@@ -278,13 +281,44 @@ export interface HydraDeskRailProps {
   t1PendingCount: number
   t2PendingCount: number
   activeWindowId?: string | null
+  projects?: DeployedProjectEntry[]
+  initialCatalogTab?: AppCatalogTab
   onOpenBasicWindow: (id: BasicWindowId) => void
   onOpenA2aStudio: (tab: A2aStudioTab) => void
   onOpenOccupyHead: (tab: OccupySaasTab) => void
   onOpenBrain: () => void
   onSummonAgentUi: (agentId: string, prompt: string) => void
   onSwitchToSpatial: () => void
+  onLaunchProject?: (proj: DeployedProjectEntry) => void
+  onPromoteProject?: (projId: string) => void
+  onInstallSolution?: (solutionId: 'occupysaas_suite' | 'sovereign_dev' | 'homeos_suite') => void
 }
+
+const COMPLETED_SOLUTIONS: ReadonlyArray<{
+  id: 'occupysaas_suite' | 'sovereign_dev' | 'homeos_suite'
+  title: string
+  summary: string
+  badge: string
+}> = [
+  {
+    id: 'occupysaas_suite',
+    title: 'OccupySaaS Sovereign Business Suite',
+    summary: 'All 10 Hydra business apps + Morning Brief (T0/T1/T2) + 4 UprizeOS Sovereign Roles',
+    badge: '10 Heads + Brief',
+  },
+  {
+    id: 'sovereign_dev',
+    title: 'Sovereign Dev Studio',
+    summary: 'AitherOS + A2A·MCP Studio + Sovereign Shell (awsh) + Strata Files + Server Manager',
+    badge: 'Dev + Agents',
+  },
+  {
+    id: 'homeos_suite',
+    title: 'HomeOS Personal Suite',
+    summary: 'OpenAW Ask, Live Web Search, Feed, Spaces, Messaging & Local Notes (Hearth Theme)',
+    badge: 'Personal',
+  },
+]
 
 export function HydraDeskRail({
   org = 'acme',
@@ -292,13 +326,19 @@ export function HydraDeskRail({
   t1PendingCount,
   t2PendingCount,
   activeWindowId,
+  projects = [],
+  initialCatalogTab = 'hydra',
   onOpenBasicWindow,
   onOpenA2aStudio,
   onOpenOccupyHead,
   onOpenBrain,
   onSummonAgentUi,
   onSwitchToSpatial,
+  onLaunchProject,
+  onPromoteProject,
+  onInstallSolution,
 }: HydraDeskRailProps) {
+  const [catalogTab, setCatalogTab] = useState<AppCatalogTab>(initialCatalogTab)
   const handleOpen = (item: HydraDeskRailApp) => {
     if (item.target.kind === 'a2a_studio') {
       onOpenA2aStudio(item.target.tab)
@@ -353,9 +393,144 @@ export function HydraDeskRail({
             <span>AitherOS</span>
           </button>
         </div>
+
+        <div
+          role="tablist"
+          aria-label="App Catalog Categories"
+          className="mt-2 grid grid-cols-4 gap-1 rounded-lg border border-white/[0.08] bg-black/40 p-0.5 font-mono text-[9px]"
+        >
+          {(
+            [
+              { id: 'hydra', label: 'Hydra' },
+              { id: 'projects', label: 'Projects' },
+              { id: 'apps', label: 'Apps' },
+              { id: 'solutions', label: 'Solutions' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={catalogTab === t.id}
+              onClick={() => setCatalogTab(t.id)}
+              className={`rounded-md px-1 py-1 font-semibold transition ${
+                catalogTab === t.id
+                  ? 'bg-sky-500/20 text-sky-200'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
+      {catalogTab === 'projects' && (
+        <div data-catalog-section="projects" className="flex-1 space-y-2 overflow-y-auto px-2.5 py-2.5">
+          <div className="px-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+            Projects · Build App &amp; Dynamic UX ({projects.filter((pr) => pr.status !== 'completed').length})
+          </div>
+          {projects.filter((pr) => pr.status !== 'completed').length === 0 ? (
+            <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3 text-[11px] text-slate-400">
+              No active Build App or agent UX projects yet. Build an app in OpenAW Ask or prompt the OS to populate Projects.
+            </div>
+          ) : (
+            projects
+              .filter((pr) => pr.status !== 'completed')
+              .map((proj) => (
+                <div key={proj.id} className="space-y-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] p-2.5">
+                  <div className="text-[11.5px] font-semibold text-white">{proj.title}</div>
+                  <div className="line-clamp-2 font-mono text-[9.5px] text-slate-400">{proj.summary}</div>
+                  <div className="flex items-center gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onLaunchProject?.(proj)}
+                      className="rounded-md border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                    >
+                      Launch in OS
+                    </button>
+                    {onPromoteProject && (
+                      <button
+                        type="button"
+                        onClick={() => onPromoteProject(proj.id)}
+                        className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                      >
+                        Deploy to OS
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+          )}
+        </div>
+      )}
+
+      {catalogTab === 'apps' && (
+        <div data-catalog-section="completed-apps" className="flex-1 space-y-1.5 overflow-y-auto px-2.5 py-2.5">
+          <div className="px-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+            Completed Apps · Native OS
+          </div>
+          {HYDRA_DESK_BUSINESS_GROUPS.flatMap((g) => g.items).map((item) => (
+            <button
+              key={`app_${item.id}`}
+              type="button"
+              onClick={() => handleOpen(item)}
+              className="flex w-full items-center gap-2 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2 py-1.5 text-left transition hover:border-sky-400/35 hover:bg-white/[0.05]"
+            >
+              <span className="text-xs" style={{ color: item.accent }}>{item.icon}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[11px] font-semibold text-slate-100">{item.label}</span>
+                <span className="block truncate font-mono text-[9px] text-slate-500">{item.sub}</span>
+              </span>
+            </button>
+          ))}
+          {projects
+            .filter((pr) => pr.status === 'completed')
+            .map((proj) => (
+              <button
+                key={`done_${proj.id}`}
+                type="button"
+                onClick={() => onLaunchProject?.(proj)}
+                className="flex w-full items-center gap-2 rounded-lg border border-emerald-400/25 bg-emerald-500/[0.06] px-2 py-1.5 text-left transition hover:border-emerald-400/50"
+              >
+                <span className="text-xs text-emerald-300">✦</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[11px] font-semibold text-white">{proj.title}</span>
+                  <span className="block truncate font-mono text-[9px] text-emerald-300/80">Deployed App</span>
+                </span>
+              </button>
+            ))}
+        </div>
+      )}
+
+      {catalogTab === 'solutions' && (
+        <div data-catalog-section="completed-solutions" className="flex-1 space-y-2 overflow-y-auto px-2.5 py-2.5">
+          <div className="px-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+            Completed Solutions · Turnkey Bundles
+          </div>
+          {COMPLETED_SOLUTIONS.map((sol) => (
+            <div key={sol.id} className="space-y-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] p-2.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11.5px] font-semibold text-white">{sol.title}</span>
+                <span className="shrink-0 rounded-full border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[8.5px] text-sky-200">
+                  {sol.badge}
+                </span>
+              </div>
+              <div className="text-[10.5px] text-slate-400">{sol.summary}</div>
+              <button
+                type="button"
+                onClick={() => onInstallSolution?.(sol.id)}
+                className="w-full rounded-lg border border-emerald-400/40 bg-emerald-500/15 py-1 font-mono text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+              >
+                Install &amp; Launch Solution
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Business Job Groups */}
+      {catalogTab === 'hydra' && (
       <nav className="flex-1 space-y-3 overflow-y-auto px-2.5 py-2.5">
         {HYDRA_DESK_BUSINESS_GROUPS.map((group) => (
           <div key={group.id} data-hydra-desk-group={group.id}>
@@ -420,7 +595,7 @@ export function HydraDeskRail({
                         onClick={() => onSummonAgentUi(item.agentId!, item.summonPrompt!)}
                         title={`Summon @${item.agentId} floating A2UI workspace`}
                         aria-label={`Summon ${item.label} Agent UI`}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-cyan-400/25 bg-cyan-500/10 text-[11px] text-cyan-200 transition hover:border-cyan-300/60 hover:bg-cyan-500/25 hover:text-white"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-sky-400/25 bg-sky-500/10 text-[11px] text-sky-200 transition hover:border-sky-300/60 hover:bg-sky-500/25 hover:text-white"
                       >
                         <Sparkles className="h-3 w-3" />
                       </button>
@@ -432,6 +607,7 @@ export function HydraDeskRail({
           </div>
         ))}
       </nav>
+      )}
 
       {/* Footer Status */}
       <div className="border-t border-white/[0.08] px-3 py-2 font-mono text-[9.5px] text-slate-400">

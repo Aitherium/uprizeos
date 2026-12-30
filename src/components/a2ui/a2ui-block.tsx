@@ -26,7 +26,7 @@ export interface A2uiBlockProps {
 }
 
 const BTN = 'rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors disabled:opacity-40'
-const FIELD = 'w-full rounded-lg bg-black/30 border border-white/15 px-2.5 py-1.5 text-[13px] text-white focus:border-cyan-500/50 focus:outline-none'
+const FIELD = 'w-full rounded-lg bg-black/30 border border-white/15 px-2.5 py-1.5 text-[13px] text-white focus:border-sky-500/50 focus:outline-none'
 
 export function A2uiBlock({ source, onEvent }: A2uiBlockProps) {
   const loaded = useMemo(() => load(source), [source])
@@ -161,7 +161,7 @@ function Component({ c, ...p }: NodeProps & { c: A2uiComponent }) {
         <span className="inline-flex flex-col gap-1">
           <button type="button" disabled={!interactive}
             data-testid={`a2ui-button-${c.id}`}
-            className={`${BTN} ${primary ? 'bg-cyan-500/20 text-cyan-200 hover:bg-cyan-500/30' : 'bg-white/5 text-slate-200 hover:bg-white/10'}`}
+            className={`${BTN} ${primary ? 'bg-sky-500/20 text-sky-200 hover:bg-sky-500/30' : 'bg-white/5 text-slate-200 hover:bg-white/10'}`}
             onClick={() => {
               const bad = failedChecks(c, s.data, scope)
               setProblems(bad)

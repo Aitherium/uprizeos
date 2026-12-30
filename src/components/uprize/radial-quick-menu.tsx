@@ -43,7 +43,7 @@ const SPIRIT_ORBS: readonly { name: string; color: string }[] = [
   { name: 'Create', color: '#EC4899' },
   { name: 'Worlds', color: '#A78BFA' },
   { name: 'News', color: '#F97316' },
-  { name: 'Verify', color: '#00E5FF' },
+  { name: 'Verify', color: '#38BDF8' },
 ]
 
 function polarPt(cx: number, cy: number, r: number, deg: number): [number, number] {

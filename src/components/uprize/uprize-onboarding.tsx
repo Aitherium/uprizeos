@@ -478,7 +478,7 @@ export function UprizeOnboardingModal({
                   onClick={() => { onClose(); onTryOpenWorkOs?.() }}
                   className="flex flex-col items-start gap-1 rounded-2xl border border-emerald-400/30 bg-white/[0.03] p-3.5 text-left transition hover:border-emerald-400/60 hover:bg-emerald-500/10"
                 >
-                  <span className="font-mono text-[10px] text-emerald-300">01 · ZEROAUTHY DC &amp; WORKOS TRUST</span>
+                  <span className="font-mono text-[10px] text-emerald-300">01 · ZEROAUTHY DC &amp; AITHERIDENTITY TRUST</span>
                   <span className="text-xs font-semibold text-white">Enterprise Identity, AuthKit &amp; Radar</span>
                   <span className="text-[11px] text-slate-400">Pure Apache-2.0 ZeroAuthy DC, MFA/Passkeys, SCIM/awiam, Vault &amp; SIEM audit.</span>
                 </button>

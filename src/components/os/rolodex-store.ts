@@ -113,7 +113,7 @@ export const DEFAULT_ROLODEX_ITEMS: ReadonlyArray<RolodexItem> = [
   },
   {
     id: 'up_basic_workos',
-    title: 'WorkOS Console',
+    title: 'AitherIdentity Console',
     subtitle: 'SSO, AuthKit, Radar, SCIM, RBAC/FGA, Vault & SIEM',
     kind: 'app',
     target: 'workos',

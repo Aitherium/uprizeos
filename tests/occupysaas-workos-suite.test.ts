@@ -73,7 +73,7 @@ test('OccupySaasSuiteWindow renders all 6 enterprise apps and Deploy Studio with
     'awrun',
     'AitherComet',
     'Podman Quadlet',
-    'Full OccupySaaS WorkOS',
+    'Full OccupySaaS Business Suite',
     'Revenue &amp; Contracts Stack',
     'Engineering &amp; Knowledge Stack',
     'IT Service &amp; Operations Stack',

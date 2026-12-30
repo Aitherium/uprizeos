@@ -109,7 +109,7 @@ export interface WaybarTopBarProps {
   onOpenServerManager?: () => void
   onOpenServerOobe?: () => void
   onOpenA2aStudio?: () => void
-  activeOsTier?: 'uprizeos' | 'aitheros'
+  activeOsTier?: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
 }
 
 const WORKSPACES: readonly { id: UprizeWorkspaceId; title: string }[] = [
@@ -245,21 +245,29 @@ export function WaybarTopBar({
               color: accentHex,
             }}
             title={
-              activeOsTier === 'aitheros'
-                ? 'AitherOS · Personal + Work Hybrid (Spatial UI + Living 1M Particles)'
-                : 'UprizeOS · Pure Business & Work Server OS (Spatial UI + 10-Headed Hydra Desk)'
+              activeOsTier === 'hearth'
+                ? 'HomeOS · OpenAW Personal Capabilities (Hearth Theme)'
+                : activeOsTier === 'aitheros'
+                  ? 'AitherOS · OpenAW + Aitherium Dev Platform (Spatial UI + Living 1M Particles)'
+                  : activeOsTier === 'fairies'
+                    ? 'FAIRIES · AI Supercomputer & GPU Cluster OS'
+                    : 'UprizeOS · Pure Business 10-Headed Hydra + Aitherium'
             }
           >
-            <span>{activeOsTier === 'aitheros' ? '◈' : '▲'}</span>
-            <span>{activeOsTier === 'aitheros' ? 'aitheros' : 'uprizeos'}</span>
+            <span>{activeOsTier === 'hearth' ? '✿' : activeOsTier === 'aitheros' ? '◈' : activeOsTier === 'fairies' ? '✦' : '▲'}</span>
+            <span>{activeOsTier === 'hearth' ? 'homeos' : activeOsTier === 'aitheros' ? 'aitheros' : activeOsTier === 'fairies' ? 'fairies' : 'uprizeos'}</span>
             <span
               className={`hidden rounded px-1 text-[9px] uppercase tracking-wider lg:inline ${
-                activeOsTier === 'aitheros'
-                  ? 'bg-sky-500/18 text-sky-300/95'
-                  : 'bg-emerald-500/15 text-emerald-300/90'
+                activeOsTier === 'hearth'
+                  ? 'bg-amber-500/18 text-amber-300/95'
+                  : activeOsTier === 'aitheros'
+                    ? 'bg-sky-500/18 text-sky-300/95'
+                    : activeOsTier === 'fairies'
+                      ? 'bg-amber-500/18 text-amber-300/95'
+                      : 'bg-emerald-500/15 text-emerald-300/90'
               }`}
             >
-              {activeOsTier === 'aitheros' ? 'Hybrid · 1M' : 'Server OS'}
+              {activeOsTier === 'hearth' ? 'OpenAW' : activeOsTier === 'aitheros' ? 'Dev · 1M' : activeOsTier === 'fairies' ? 'GPU Cluster' : 'Hydra OS'}
             </span>
           </button>
 
@@ -292,13 +300,13 @@ export function WaybarTopBar({
                     setSysOpen(false)
                     onOpenA2aStudio()
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/15"
+                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-sky-200 hover:bg-sky-500/15"
                 >
                   <span className="flex items-center gap-1.5">
-                    <Bot className="h-3 w-3 text-cyan-300" />
+                    <Bot className="h-3 w-3 text-sky-300" />
                     <span>A2A · MCP Studio</span>
                   </span>
-                  <span className="text-[9px] text-cyan-300/80">Hydra</span>
+                  <span className="text-[9px] text-sky-300/80">Hydra</span>
                 </button>
               )}
               {onOpenServerOobe && (
@@ -458,9 +466,9 @@ export function WaybarTopBar({
               data-waybar-a2a-studio="true"
               onClick={onOpenA2aStudio}
               title="A2A/1.0 · MCP-to-UI Studio · 10-Headed Occupy Hydra & 60s Morning Brief"
-              className="mr-0.5 flex h-[24px] items-center gap-1 rounded-md border border-cyan-400/40 bg-cyan-500/14 px-2 text-[10px] font-semibold text-cyan-200 transition hover:border-cyan-300/65 hover:bg-cyan-500/24"
+              className="mr-0.5 flex h-[24px] items-center gap-1 rounded-md border border-sky-400/40 bg-sky-500/14 px-2 text-[10px] font-semibold text-sky-200 transition hover:border-sky-300/65 hover:bg-sky-500/24"
             >
-              <Bot className="h-3 w-3 text-cyan-300" />
+              <Bot className="h-3 w-3 text-sky-300" />
               <span className="hidden lg:inline">A2A · MCP</span>
             </button>
           )}
@@ -669,7 +677,7 @@ export function WaybarTopBar({
               awdiveStatus.pausedTakeover
                 ? 'border-amber-400/55 bg-amber-500/18 text-amber-200'
                 : awdiveStatus.active && awdiveStatus.mode === 'guide'
-                  ? 'border-teal-400/55 bg-teal-500/18 text-teal-200'
+                  ? 'border-sky-400/55 bg-sky-500/18 text-sky-200'
                   : awdiveStatus.active
                     ? 'border-emerald-400/65 bg-emerald-500/20 text-emerald-200'
                     : awdiveStatus.online
@@ -911,9 +919,9 @@ export function WaybarTopBar({
           type="button"
           onClick={onOpenSettings}
           title="System Care, Calm Mode &amp; Reduce Motion"
-          className="hidden h-[24px] items-center gap-1 rounded-full border border-teal-400/25 bg-teal-500/10 px-2 text-[10px] font-semibold text-teal-300 transition hover:border-teal-300/50 hover:bg-teal-500/18 md:flex"
+          className="hidden h-[24px] items-center gap-1 rounded-full border border-sky-400/25 bg-sky-500/10 px-2 text-[10px] font-semibold text-sky-300 transition hover:border-sky-300/50 hover:bg-sky-500/18 md:flex"
         >
-          <ShieldCheck className="h-3 w-3 text-teal-300" />
+          <ShieldCheck className="h-3 w-3 text-sky-300" />
           <span>Calm</span>
         </button>
 

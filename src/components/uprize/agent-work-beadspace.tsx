@@ -77,7 +77,7 @@ export interface AgentWorkBeadspaceProps {
 const POLL_MS = 12_000
 
 const ROLE_COLORS: Record<string, string> = {
-  orchestrator: '#00E5FF',
+  orchestrator: '#38BDF8',
   planner: '#10B981',
   builder: '#FACC15',
   researcher: '#38BDF8',
@@ -88,18 +88,18 @@ const ROLE_COLORS: Record<string, string> = {
   reviewer: '#EC4899',
   salescompel: '#38BDF8',
   company: '#10B981',
-  workforce: '#22D3EE',
+  workforce: '#38BDF8',
   enterprise: '#F59E0B',
   zeroauthy: '#A78BFA',
-  atlas: '#00E5FF',
+  atlas: '#38BDF8',
   demi: '#F472B6',
   lyra: '#A78BFA',
   iris: '#F59E0B',
   hydra: '#10B981',
   'salescompel-agent': '#38BDF8',
   'serenehr-agent': '#EC4899',
-  'whisperwell-agent': '#22D3EE',
-  'greetwell-agent': '#14B8A6',
+  'whisperwell-agent': '#38BDF8',
+  'greetwell-agent': '#38BDF8',
   'datawell-agent': '#8B5CF6',
   'hydra-ops-agent': '#10B981',
 }
@@ -552,7 +552,7 @@ export function AgentWorkBeadspace({
             data-beadspace-spawn-agent-ui="true"
             disabled={a2aBusy}
             onClick={() => void runSpawnAgentUi()}
-            className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-cyan-100 hover:bg-cyan-500/25 disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-sky-100 hover:bg-sky-500/25 disabled:opacity-40"
           >
             <Sparkles className="h-3 w-3" />
             Spawn Agent UI
@@ -599,7 +599,7 @@ export function AgentWorkBeadspace({
         className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#05080E]/92 px-4 py-1.5 font-mono text-[10px]"
       >
         <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 uppercase tracking-wider text-cyan-300">Swarm:</span>
+          <span className="mr-1 uppercase tracking-wider text-sky-300">Swarm:</span>
           {SWARM_ENGINES.map((eng) => (
             <button
               key={eng.id}
@@ -608,7 +608,7 @@ export function AgentWorkBeadspace({
               onClick={() => setSwarmEngine(eng.id)}
               className={`rounded-full border px-2 py-0.5 transition ${
                 swarmEngine === eng.id
-                  ? 'border-cyan-400/60 bg-cyan-500/20 font-semibold text-cyan-100'
+                  ? 'border-sky-400/60 bg-sky-500/20 font-semibold text-sky-100'
                   : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
               }`}
             >

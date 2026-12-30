@@ -112,7 +112,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
   },
   {
     id: 'basic_workos',
-    label: 'WorkOS',
+    label: 'AitherIdentity',
     hint: 'Enterprise Identity, Trust & OccupySaaS Deploy',
     icon: '🏛',
     accent: '#10B981',
@@ -139,7 +139,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     label: 'A2A · MCP Studio',
     hint: '16 A2A Agents, 38 MCP-to-UI Tools & 60s Hydra Morning Brief',
     icon: '✦',
-    accent: '#22D3EE',
+    accent: '#38BDF8',
     basicWindowId: 'a2a_studio',
   },
 ]
@@ -241,8 +241,8 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
   },
   {
     id: 'up_basic_workos',
-    title: 'WorkOS · Identity & Deploy',
-    subtitle: 'WorkOS Parity · FAIRIES Server + awrun/Comet/AitherZero',
+    title: 'AitherIdentity · Enterprise Identity & SSO',
+    subtitle: 'AitherIdentity · FAIRIES Server + awrun/Comet/AitherZero',
     kind: 'app',
     target: 'workos',
     deck: 'Ops',

@@ -1,10 +1,10 @@
 'use client'
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   OCCUPYSAAS BUSINESS SUITE & MULTI-ENGINE DEPLOY STUDIO — UprizeOS WorkOS
+   OCCUPYSAAS BUSINESS SUITE & MULTI-ENGINE DEPLOY STUDIO — UprizeOS Business Suite
 
    Integrates all 6 clean-room Apache-2.0 OccupySaaS enterprise apps directly
-   into UprizeOS ("WorkOS") backed by real Aitherium deployment & identity
+   into UprizeOS Business Suite backed by real Aitherium deployment & identity
    infrastructure:
      • ZeroAuthy   (Auth0 / Okta OIDC, SAML, Passkeys, MFA — :8443)
      • SalesCompel (Salesforce CRM — :8080)
@@ -114,6 +114,7 @@ import {
   type WhisperwellMessage,
   type WhisperwellStream,
 } from './platform-bridge'
+import { fetchOpenawHydraBundle, openawFetch } from './openaw-cloud-bridge'
 import {
   getOccupySaasStaticPreview,
   getStaticDataWellPreview,
@@ -269,7 +270,7 @@ export function OccupySaasSuiteWindow({
 
   // Gidora state
   const [issues, setIssues] = useState<GidoraIssue[]>([])
-  const [newIssueProj, setNewIssueProj] = useState('WORKOS')
+  const [newIssueProj, setNewIssueProj] = useState('HYDRA')
   const [newIssueTitle, setNewIssueTitle] = useState('')
   const [newIssuePrio, setNewIssuePrio] = useState<GidoraIssue['priority']>('medium')
 
@@ -374,20 +375,30 @@ export function OccupySaasSuiteWindow({
 
   const refreshAll = useCallback(async () => {
     if (!bridgeAvailable) {
-      setStatusOffline(true)
       const hrPrev = getStaticSereneHrPreview(org)
       const wwPrev = getStaticWhisperwellPreview(org)
       const gwPrev = getStaticGreetwellPreview(org)
       const dwPrev = getStaticDataWellPreview(org)
-      setEmployees(hrPrev.employees)
-      setPtoRequests(hrPrev.pto)
-      setOnboardingItems(hrPrev.onboarding)
-      setStreams(wwPrev.streams)
-      setWwMessages(wwPrev.messages)
-      setConversations(gwPrev.conversations)
-      setDwMonitors(dwPrev.monitors)
-      setDwEvents(dwPrev.events)
-      setHydraBrief(getStaticHydraOpsBrief(org))
+      setLoading(true)
+      try {
+        const cloud = await fetchOpenawHydraBundle(org)
+        setStatusOffline(!cloud.live)
+        if (cloud.issues) setIssues(cloud.issues)
+        if (cloud.pages) setPages(cloud.pages)
+        if (cloud.incidents) setIncidents(cloud.incidents)
+        if (cloud.deals) setDeals(cloud.deals)
+        setEmployees(cloud.employees && cloud.employees.length > 0 ? cloud.employees : hrPrev.employees)
+        setPtoRequests(cloud.pto && cloud.pto.length > 0 ? cloud.pto : hrPrev.pto)
+        setOnboardingItems(cloud.onboarding && cloud.onboarding.length > 0 ? cloud.onboarding : hrPrev.onboarding)
+        setStreams(cloud.streams && cloud.streams.length > 0 ? cloud.streams : wwPrev.streams)
+        setWwMessages(cloud.messages && cloud.messages.length > 0 ? cloud.messages : wwPrev.messages)
+        setConversations(gwPrev.conversations)
+        setDwMonitors(dwPrev.monitors)
+        setDwEvents(dwPrev.events)
+        setHydraBrief(cloud.brief || getStaticHydraOpsBrief(org))
+      } finally {
+        setLoading(false)
+      }
       return
     }
     setLoading(true)
@@ -581,9 +592,31 @@ export function OccupySaasSuiteWindow({
 
   const handleCreateIssue = async () => {
     if (!newIssueTitle.trim()) return
+    if (!bridgeAvailable) {
+      const proj = (newIssueProj || 'HYDRA').trim()
+      const created: GidoraIssue = {
+        id: `gid_${Date.now()}`,
+        issue_key: `${proj}-${issues.length + 101}`,
+        project: proj,
+        title: newIssueTitle.trim(),
+        description: '',
+        issue_type: 'task',
+        status: 'todo',
+        priority: newIssuePrio,
+        sprint: 'Current',
+        assignee: 'operator',
+      }
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/tasks`, {
+        body: { title: created.title, priority: created.priority, lane: 'todo' },
+      })
+      setIssues((prev) => [created, ...prev])
+      setNewIssueTitle('')
+      setBanner({ kind: 'ok', text: `Created Gidora issue ${created.issue_key}.` })
+      return
+    }
     setBusy('gidora:create')
     const r = await createGidoraIssue({
-      project: newIssueProj || 'WORKOS',
+      project: newIssueProj || 'HYDRA',
       title: newIssueTitle.trim(),
       priority: newIssuePrio,
       issue_type: 'task',
@@ -658,6 +691,27 @@ export function OccupySaasSuiteWindow({
 
   const handleSavePage = async () => {
     if (!newPageTitle.trim()) return
+    if (!bridgeAvailable) {
+      const title = newPageTitle.trim()
+      const spaceKey = newPageSpace || 'ENG'
+      await openawFetch(`/api/projects/${encodeURIComponent(org)}/sophidora/articles`, {
+        body: { space_key: spaceKey, title, body_md: newPageBody },
+      })
+      const created: SophidoraPage = {
+        id: editingPageId || `kb_${Date.now()}`,
+        space_key: spaceKey,
+        title,
+        body_markdown: newPageBody,
+        version: 1,
+        author: 'operator',
+      }
+      setPages((prev) => [created, ...prev.filter((pg) => pg.id !== created.id)])
+      setEditingPageId(null)
+      setNewPageTitle('')
+      setNewPageBody('')
+      setBanner({ kind: 'ok', text: `Published Sophidora page "${title}".` })
+      return
+    }
     setBusy('soph:save')
     const r = editingPageId
       ? await updateSophidoraPage(editingPageId, { title: newPageTitle.trim(), body_markdown: newPageBody })
@@ -676,6 +730,27 @@ export function OccupySaasSuiteWindow({
 
   const handleCreateIncident = async () => {
     if (!newIncDesc.trim()) return
+    if (!bridgeAvailable) {
+      const shortDesc = newIncDesc.trim()
+      const impact = newIncPrio === 'P1' ? '1' : newIncPrio === 'P2' ? '2' : '3'
+      await openawFetch(`/api/now/table/incident?project=${encodeURIComponent(org)}`, {
+        body: { short_description: shortDesc, category: newIncCat, impact, urgency: impact },
+      })
+      const created: ServidoraIncident = {
+        id: `inc_${Date.now()}`,
+        number: `INC${String(incidents.length + 1001).padStart(7, '0')}`,
+        short_description: shortDesc,
+        description: '',
+        priority: newIncPrio,
+        state: 'new',
+        category: newIncCat,
+        assigned_to: 'ops-autopilot',
+      }
+      setIncidents((prev) => [created, ...prev])
+      setNewIncDesc('')
+      setBanner({ kind: 'ok', text: `Filed Servidora incident ${created.number}.` })
+      return
+    }
     setBusy('serv:create')
     const r = await createServidoraIncident({
       short_description: newIncDesc.trim(),
@@ -788,6 +863,25 @@ export function OccupySaasSuiteWindow({
 
   const handlePostWhisperwell = async () => {
     if (!newMsgBody.trim()) return
+    if (!bridgeAvailable) {
+      const content = newMsgBody.trim()
+      const topic = newMsgTopic.trim() || 'general'
+      await openawFetch(`/api/projects/${encodeURIComponent(org)}/whisperwell/api/v1/messages`, {
+        body: { to: activeStream.replace(/^#/, ''), topic, content },
+      })
+      const created: WhisperwellMessage = {
+        id: `ww_${Date.now()}`,
+        stream: activeStream,
+        topic,
+        sender: 'operator@uprizeos',
+        content,
+        created_at: new Date().toISOString(),
+      }
+      setWwMessages((prev) => [...prev, created])
+      setNewMsgBody('')
+      setBanner({ kind: 'ok', text: `Posted to ${activeStream}.` })
+      return
+    }
     setBusy('ww:msg')
     const r = await postWhisperwellMessage({
       org,
@@ -939,9 +1033,9 @@ export function OccupySaasSuiteWindow({
   const renderHeadAgentBar = (headId: OccupySaasAppId, label: string) => {
     const meta = HEAD_AGENT_META[headId]
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-400/20 bg-cyan-500/[0.06] px-3 py-2 font-mono text-[10.5px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/20 bg-sky-500/[0.06] px-3 py-2 font-mono text-[10.5px]">
         <span className="text-slate-300">
-          <span className="font-semibold text-cyan-200">@{meta.agentId}</span> · {label} MCP tool:{' '}
+          <span className="font-semibold text-sky-200">@{meta.agentId}</span> · {label} MCP tool:{' '}
           <span className="text-emerald-300">
             {meta.pack}.{meta.tool}
           </span>
@@ -951,7 +1045,7 @@ export function OccupySaasSuiteWindow({
             type="button"
             data-head-tab-summon={headId}
             onClick={() => summonHeadAgent(headId)}
-            className="flex items-center gap-1 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-2.5 py-1 text-[10px] font-semibold text-cyan-100 hover:bg-cyan-500/25"
+            className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 text-[10px] font-semibold text-sky-100 hover:bg-sky-500/25"
           >
             <Bot className="h-3 w-3" />
             <span>Summon Agent UI</span>
@@ -1005,7 +1099,7 @@ export function OccupySaasSuiteWindow({
               <h2 className="text-xs font-bold tracking-wide text-white">
                 UPRIZE HYDRA DESK · OCCUPY HYDRA 10-HEADED SUITE
               </h2>
-              <span className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-cyan-200">
+              <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-sky-200">
                 10-Headed Hydra
               </span>
               <span
@@ -1186,7 +1280,7 @@ export function OccupySaasSuiteWindow({
                       type="button"
                       data-hydra-summon-agent={app.id}
                       onClick={() => summonHeadAgent(app.id)}
-                      className="flex items-center gap-1 rounded-lg border border-cyan-400/35 bg-cyan-500/12 px-2 py-1 text-cyan-200 hover:bg-cyan-500/22"
+                      className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2 py-1 text-sky-200 hover:bg-sky-500/22"
                       title={`Summon @${HEAD_AGENT_META[app.id].agentId} floating A2UI window`}
                     >
                       <Bot className="h-2.5 w-2.5" />
@@ -1261,7 +1355,7 @@ export function OccupySaasSuiteWindow({
               <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 font-mono text-[10.5px]">
                 {[
                   {
-                    label: 'ZeroAuthy / WorkOS OIDC',
+                    label: 'ZeroAuthy / AitherIdentity OIDC',
                     val: status?.business_integrations?.oidc_sso?.issuer || 'https://127.0.0.1:8443',
                     live: Boolean(status?.business_integrations?.oidc_sso?.live),
                     sub: 'SSO for CRM, Jira, Wiki & ITSM',
@@ -1544,7 +1638,7 @@ export function OccupySaasSuiteWindow({
                 value={newIssueProj}
                 onChange={(e) => setNewIssueProj(e.target.value.toUpperCase())}
                 className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                placeholder="WORKOS"
+                placeholder="HYDRA"
               />
               <input
                 value={newIssueTitle}
@@ -2136,7 +2230,7 @@ export function OccupySaasSuiteWindow({
               <aside className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-bold text-white">Zulip /api/v1/* Streams</h3>
-                  <span className="font-mono text-[9.5px] text-cyan-300">{streams.length}</span>
+                  <span className="font-mono text-[9.5px] text-sky-300">{streams.length}</span>
                 </div>
                 <div className="flex gap-1.5 font-mono text-[10.5px]">
                   <input
@@ -2149,7 +2243,7 @@ export function OccupySaasSuiteWindow({
                     type="button"
                     disabled={busy === 'ww:stream' || statusOffline}
                     onClick={() => void handleCreateStream()}
-                    className="rounded-lg border border-cyan-400/45 bg-cyan-500/20 px-2 py-1 text-cyan-100 disabled:opacity-45"
+                    className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2 py-1 text-sky-100 disabled:opacity-45"
                   >
                     +
                   </button>
@@ -2162,11 +2256,11 @@ export function OccupySaasSuiteWindow({
                       onClick={() => setActiveStream(st.name)}
                       className={`w-full rounded-xl border p-2.5 text-left transition ${
                         activeStream === st.name
-                          ? 'border-cyan-400/55 bg-cyan-500/15 text-white'
+                          ? 'border-sky-400/55 bg-sky-500/15 text-white'
                           : 'border-white/[0.07] bg-black/40 text-slate-300 hover:border-white/[0.18]'
                       }`}
                     >
-                      <div className="font-bold text-cyan-200">{st.name}</div>
+                      <div className="font-bold text-sky-200">{st.name}</div>
                       <div className="mt-0.5 line-clamp-2 text-[9.5px] text-slate-400">{st.description}</div>
                     </button>
                   ))}
@@ -2183,7 +2277,7 @@ export function OccupySaasSuiteWindow({
                         Whisperwell · Hosted AitherRelay + AitherMesh team &amp; agent rooms
                       </p>
                     </div>
-                    <span className="rounded-full border border-cyan-400/35 bg-cyan-500/12 px-2 py-0.5 font-mono text-[9.5px] text-cyan-200">
+                    <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9.5px] text-sky-200">
                       Zulip /api/v1/*
                     </span>
                   </div>
@@ -2197,7 +2291,7 @@ export function OccupySaasSuiteWindow({
                         >
                           <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
                             <div className="flex items-center gap-2">
-                              <span className="font-bold text-cyan-300">{msg.sender}</span>
+                              <span className="font-bold text-sky-300">{msg.sender}</span>
                               <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-[9px] text-slate-300">
                                 {msg.topic}
                               </span>
@@ -2230,7 +2324,7 @@ export function OccupySaasSuiteWindow({
                     type="button"
                     disabled={busy === 'ww:msg' || statusOffline}
                     onClick={() => void handlePostWhisperwell()}
-                    className="flex items-center gap-1 rounded-lg border border-cyan-400/45 bg-cyan-500/20 px-3 py-1.5 font-semibold text-cyan-100 hover:bg-cyan-500/30 disabled:opacity-45"
+                    className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
                   >
                     <Send className="h-3.5 w-3.5" />
                     <span>Send</span>
@@ -2249,10 +2343,10 @@ export function OccupySaasSuiteWindow({
             <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
               <div className="space-y-3">
                 {/* New Inbound Conversation Form */}
-                <section className="space-y-2 rounded-2xl border border-teal-400/25 bg-[#090F1B] p-3.5 font-mono text-[11px]">
+                <section className="space-y-2 rounded-2xl border border-sky-400/25 bg-[#090F1B] p-3.5 font-mono text-[11px]">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-white">Greetwell Shared Inbox ({conversations.length})</span>
-                    <span className="rounded-full border border-teal-400/40 bg-teal-500/15 px-2 py-0.5 text-[9.5px] font-bold text-teal-200">
+                    <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[9.5px] font-bold text-sky-200">
                       $0.00 / resolution Local AI
                     </span>
                   </div>
@@ -2287,7 +2381,7 @@ export function OccupySaasSuiteWindow({
                       type="button"
                       disabled={busy === 'gw:create' || statusOffline}
                       onClick={() => void handleCreateConversation()}
-                      className="rounded-lg border border-teal-400/45 bg-teal-500/20 px-3 py-1.5 font-semibold text-teal-100 hover:bg-teal-500/30 disabled:opacity-45"
+                      className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
                     >
                       + New Thread
                     </button>
@@ -2305,7 +2399,7 @@ export function OccupySaasSuiteWindow({
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
-                            <span className="font-bold text-teal-300">{conv.id}</span>
+                            <span className="font-bold text-sky-300">{conv.id}</span>
                             <span className="rounded bg-white/[0.07] px-1.5 py-0.5 uppercase text-slate-300">
                               {conv.channel}
                             </span>
@@ -2343,9 +2437,9 @@ export function OccupySaasSuiteWindow({
                           {conv.replies.map((rep, idx) => (
                             <div
                               key={rep.id || idx}
-                              className="rounded-lg border border-teal-400/25 bg-teal-500/[0.08] px-2.5 py-1.5 text-[11px]"
+                              className="rounded-lg border border-sky-400/25 bg-sky-500/[0.08] px-2.5 py-1.5 text-[11px]"
                             >
-                              <div className="font-mono text-[9.5px] font-semibold text-teal-200">{rep.sender}</div>
+                              <div className="font-mono text-[9.5px] font-semibold text-sky-200">{rep.sender}</div>
                               <div className="mt-0.5 text-slate-200">{rep.body}</div>
                             </div>
                           ))}
@@ -2366,7 +2460,7 @@ export function OccupySaasSuiteWindow({
                           data-greetwell-ai-reply={conv.id}
                           disabled={busy === `gw:${conv.id}` || statusOffline}
                           onClick={() => void handleReplyConversation(conv, { aiResolved: true })}
-                          className="rounded-lg border border-teal-400/50 bg-teal-500/20 px-2.5 py-1 font-semibold text-teal-100 hover:bg-teal-500/30 disabled:opacity-45"
+                          className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
                         >
                           $0.00/resolution Local AI Reply
                         </button>
@@ -2388,25 +2482,25 @@ export function OccupySaasSuiteWindow({
               {/* Website Chat Widget Preview */}
               <aside
                 data-greetwell-widget-preview="true"
-                className="flex flex-col justify-between rounded-2xl border border-teal-400/30 bg-[#08121A] p-4"
+                className="flex flex-col justify-between rounded-2xl border border-sky-400/30 bg-[#08121A] p-4"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-teal-300">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-sky-300">
                       Website Chat Widget Preview
                     </span>
-                    <span className="rounded bg-teal-500/20 px-1.5 py-0.5 font-mono text-[8.5px] text-teal-100">
+                    <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[8.5px] text-sky-100">
                       :8093 · Embed
                     </span>
                   </div>
                   <div className="rounded-2xl border border-white/[0.1] bg-[#050911] p-3 space-y-2">
                     <div className="flex items-center gap-2 border-b border-white/[0.08] pb-2">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-teal-500/25 text-xs text-teal-200">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-sky-500/25 text-xs text-sky-200">
                         ✦
                       </span>
                       <div>
                         <div className="text-xs font-bold text-white">{org.toUpperCase()} Help Center</div>
-                        <div className="font-mono text-[9px] text-teal-300">
+                        <div className="font-mono text-[9px] text-sky-300">
                           Powered by Greetwell · $0.00 Local AI
                         </div>
                       </div>
@@ -2414,7 +2508,7 @@ export function OccupySaasSuiteWindow({
                     <div className="rounded-xl bg-white/[0.05] p-2 text-[11px] text-slate-200">
                       Hi! Ask anything about your account, SSO setup, or open orders — grounded live in Sophidora KB + SalesCompel.
                     </div>
-                    <div className="rounded-xl border border-teal-400/25 bg-teal-500/10 p-2 font-mono text-[9.5px] text-teal-100">
+                    <div className="rounded-xl border border-sky-400/25 bg-sky-500/10 p-2 font-mono text-[9.5px] text-sky-100">
                       Zero per-resolution Fin fees · Escalates confirmed bugs straight to Gidora + DataWell .anb audit receipt.
                     </div>
                   </div>
@@ -2591,7 +2685,7 @@ export function OccupySaasSuiteWindow({
                   <button
                     type="button"
                     onClick={() => onOpenWindow('a2a_studio')}
-                    className="rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-3 py-1.5 font-semibold text-cyan-100 hover:bg-cyan-500/25"
+                    className="rounded-lg border border-sky-400/45 bg-sky-500/15 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/25"
                   >
                     Open Full A2A · MCP Studio →
                   </button>

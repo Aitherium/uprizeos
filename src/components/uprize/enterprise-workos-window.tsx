@@ -1,10 +1,10 @@
 'use client'
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   UPRIZEOS ENTERPRISE IDENTITY & TRUST — WorkOS Parity Console
+   UPRIZEOS ENTERPRISE IDENTITY & SSO — AitherIdentity Console
 
    First-class Enterprise Workstation OS console enrolled in FAIRIES Server OS,
-   delivering full WorkOS parity backed by:
+   delivering full AitherIdentity enterprise SSO & trust parity backed by:
      • FAIRIES Server OS (`AitherIdentity` / `AitherSecrets` / `RBAC`)
      • Local Sovereign Bricks (`awiam`, `awbac`, `awpermit`, `awseal`,
        `awshare`, `awdit`) via the loopback bridge `:47940` (`/api/workos/*`)
@@ -987,7 +987,7 @@ export function EnterpriseWorkOsWindow({
                 </span>
               </div>
               <div className="font-mono text-[10px] text-slate-400">
-                UprizeOS Enterprise Workstation OS ↔ FAIRIES Server OS · WorkOS Parity Console
+                UprizeOS Enterprise Workstation OS ↔ FAIRIES Server OS · AitherIdentity Console
               </div>
             </div>
           </div>

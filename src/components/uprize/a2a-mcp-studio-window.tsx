@@ -45,6 +45,7 @@ import {
 import { A2uiBlock } from '../a2ui/a2ui-block'
 import type { ActionMessage, ErrorMessage } from '@/lib/a2ui/protocol'
 import { agUiBus } from './ag-ui-bus'
+import { fetchOpenawHydraBundle, openawFetch } from './openaw-cloud-bridge'
 import {
   approveHydraT1Batch,
   decideHydraT2Card,
@@ -277,10 +278,11 @@ export function A2aMcpStudioWindow({
   const refreshAll = useCallback(
     async (targetOrg = org) => {
       if (!isPlatformBridgeAvailable()) {
-        setBridgeOffline(true)
         setAgents(getStaticA2aAgents(targetOrg).agents || [])
         setMcpCatalog(getStaticMcpUiCatalog(targetOrg))
-        setBrief(getStaticHydraOpsBrief(targetOrg))
+        const cloud = await fetchOpenawHydraBundle(targetOrg)
+        setBridgeOffline(!cloud.live)
+        setBrief(cloud.brief || getStaticHydraOpsBrief(targetOrg))
         return
       }
       setLoading(true)
@@ -772,7 +774,15 @@ export function A2aMcpStudioWindow({
     if (pendingIds.length === 0) return
     setBusy('t1_all')
     try {
-      const r = await approveHydraT1Batch({ org, card_ids: pendingIds })
+      const r = isPlatformBridgeAvailable()
+        ? await approveHydraT1Batch({ org, card_ids: pendingIds })
+        : await (async () => {
+            const c = await openawFetch<{ ok?: boolean; approved_count?: number; receipt_id?: string }>(
+              `/api/projects/${encodeURIComponent(org)}/hydra-ops/brief/approve-batch`,
+              { body: { card_ids: pendingIds } },
+            )
+            return c.ok ? { ok: true, offline: false, data: c.data } : { ok: false, offline: true, data: {} as { ok?: boolean; approved_count?: number; receipt_id?: string }, error: c.error }
+          })()
       if (r.ok && r.data?.ok) {
         setBanner({
           kind: 'ok',
@@ -809,12 +819,20 @@ export function A2aMcpStudioWindow({
     }
     setBusy(`t2:${cardId}`)
     try {
-      const r = await decideHydraT2Card({
-        org,
-        card_id: cardId,
-        decision,
-        approval_card_id: approvalId,
-      })
+      const r = isPlatformBridgeAvailable()
+        ? await decideHydraT2Card({
+            org,
+            card_id: cardId,
+            decision,
+            approval_card_id: approvalId,
+          })
+        : await (async () => {
+            const c = await openawFetch<{ ok?: boolean; audit_event_id?: string; detail?: string }>(
+              `/api/projects/${encodeURIComponent(org)}/hydra-ops/decisions/${encodeURIComponent(cardId)}/resolve`,
+              { body: { decision, approval_card_id: approvalId } },
+            )
+            return c.ok ? { ok: true, offline: false, data: c.data } : { ok: false, offline: true, data: c.data, error: c.error }
+          })()
       if (r.ok && r.data?.ok) {
         setBanner({
           kind: 'ok',
@@ -843,7 +861,15 @@ export function A2aMcpStudioWindow({
   const handleRollbackReceipt = async (receiptId: string) => {
     setBusy(`rb:${receiptId}`)
     try {
-      const r = await rollbackHydraReceipt({ org, receipt_id: receiptId })
+      const r = isPlatformBridgeAvailable()
+        ? await rollbackHydraReceipt({ org, receipt_id: receiptId })
+        : await (async () => {
+            const c = await openawFetch<{ ok?: boolean; summary?: string }>(
+              `/api/projects/${encodeURIComponent(org)}/hydra-ops/receipts/${encodeURIComponent(receiptId)}/rollback`,
+              { body: {} },
+            )
+            return c.ok ? { ok: true, offline: false, data: c.data } : { ok: false, offline: true, data: {} as { ok?: boolean; summary?: string }, error: c.error }
+          })()
       if (r.ok && r.data?.ok) {
         setBanner({ kind: 'ok', text: r.data.summary || `Rolled back ${receiptId} · awdit rollback logged.` })
         await refreshAll(org)
@@ -929,9 +955,9 @@ export function A2aMcpStudioWindow({
               </span>
               <span
                 data-agui-pulse-counter="true"
-                className="inline-flex items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-500/12 px-2 py-0.5 font-mono text-[9.5px] text-cyan-200"
+                className="inline-flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9.5px] text-sky-200"
               >
-                <Activity className="h-2.5 w-2.5 text-cyan-300" />
+                <Activity className="h-2.5 w-2.5 text-sky-300" />
                 <span>AG-UI · {aguiPulseCount}</span>
               </span>
             </div>
@@ -1192,7 +1218,7 @@ export function A2aMcpStudioWindow({
               >
                 <div>
                   <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                    <GitBranch className="h-3.5 w-3.5 text-cyan-400" />
+                    <GitBranch className="h-3.5 w-3.5 text-sky-400" />
                     <span>A2A Handoff Studio</span>
                   </h3>
                   <p className="mt-0.5 font-mono text-[10px] text-slate-400">
@@ -1213,7 +1239,7 @@ export function A2aMcpStudioWindow({
                         setHandoffPrompt(preset.prompt)
                         void executeHandoff(preset.from, preset.to, preset.prompt)
                       }}
-                      className="flex items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-500/12 px-2.5 py-1 text-cyan-200 transition hover:bg-cyan-500/22"
+                      className="flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 text-sky-200 transition hover:bg-sky-500/22"
                     >
                       <Play className="h-2.5 w-2.5" />
                       <span>{preset.label}</span>
@@ -1233,7 +1259,7 @@ export function A2aMcpStudioWindow({
                       <option key={a.id} value={a.id}>{a.handle} ({a.role.split('·')[0].trim()})</option>
                     ))}
                   </select>
-                  <ArrowRight className="mx-auto h-4 w-4 text-cyan-400" />
+                  <ArrowRight className="mx-auto h-4 w-4 text-sky-400" />
                   <select
                     aria-label="To agent"
                     value={handoffTo}
@@ -1251,14 +1277,14 @@ export function A2aMcpStudioWindow({
                     value={handoffPrompt}
                     onChange={(e) => setHandoffPrompt(e.target.value)}
                     placeholder="Handoff directive & context envelope summary…"
-                    className="flex-1 rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-white outline-none focus:border-cyan-400/50"
+                    className="flex-1 rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-white outline-none focus:border-sky-400/50"
                   />
                   <button
                     type="button"
                     data-execute-handoff="true"
                     disabled={busy === 'handoff'}
                     onClick={() => void executeHandoff()}
-                    className="flex items-center gap-1.5 rounded-lg border border-cyan-400/50 bg-cyan-500/20 px-3 py-1.5 font-semibold text-cyan-100 hover:bg-cyan-500/30 disabled:opacity-45"
+                    className="flex items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
                   >
                     {busy === 'handoff' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                     <span>Execute Handoff</span>
@@ -1279,8 +1305,8 @@ export function A2aMcpStudioWindow({
                 {handoffEdges.length > 0 && (
                   <div className="space-y-1">
                     {handoffEdges.slice(0, 4).map((e, i) => (
-                      <div key={e.id || i} className="flex items-center justify-between rounded-lg border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1.5 text-[10px]">
-                        <span className="text-cyan-200">
+                      <div key={e.id || i} className="flex items-center justify-between rounded-lg border border-sky-400/25 bg-sky-500/10 px-2.5 py-1.5 text-[10px]">
+                        <span className="text-sky-200">
                           @{e.from_agent} → @{e.to_agent}
                         </span>
                         <span className="truncate pl-2 text-slate-300">{e.prompt || e.child_task_id}</span>
@@ -1298,7 +1324,7 @@ export function A2aMcpStudioWindow({
                       <div key={t.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/45 px-2.5 py-1.5">
                         <div className="min-w-0">
                           <span className="font-semibold text-emerald-300">@{t.agent}</span>
-                          {t.handoff_from && <span className="ml-1.5 text-cyan-300">← @{t.handoff_from}</span>}
+                          {t.handoff_from && <span className="ml-1.5 text-sky-300">← @{t.handoff_from}</span>}
                           <div className="truncate text-[10px] text-slate-300">{t.prompt}</div>
                         </div>
                         <span className="shrink-0 rounded bg-white/[0.07] px-1.5 py-0.5 text-[9px] uppercase text-slate-200">
@@ -1552,7 +1578,7 @@ export function A2aMcpStudioWindow({
                           key={`${h.agent}_${h.label}`}
                           type="button"
                           onClick={() => void executeHandoff(selectedTool.agent_id || 'hydra', h.agent, h.prompt)}
-                          className="rounded-full border border-cyan-400/35 bg-cyan-500/12 px-2.5 py-0.5 text-cyan-200 hover:bg-cyan-500/22"
+                          className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2.5 py-0.5 text-sky-200 hover:bg-sky-500/22"
                         >
                           → @{h.agent} · {h.label}
                         </button>

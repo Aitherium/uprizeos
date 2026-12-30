@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aither Hearth — Living Seed Desktop</title>
+  <link rel="stylesheet" href="./hearth.css" />
+</head>
+<body data-scene="seed" data-shell="hearth">
+  <canvas id="hearth-canvas" aria-hidden="true"></canvas>
+
+  <main id="hearth-app" class="hearth-shell">
+    <!-- Top headline zone (clears 32px transparent Waybar cleanly) -->
+    <header class="hearth-header">
+      <h1 id="hearth-headline" class="hearth-headline">An empty canvas. Nothing here until you ask.</h1>
+      <p id="hearth-subhead" class="hearth-subhead" hidden></p>
+      <!-- HomeOS (Tier 1) — Real OpenAW personal capabilities in warm Hearth theme -->
+      <div id="homeos-starter-bar" class="tier-quick-bar" data-tier-scope="hearth-only" role="region" aria-label="HomeOS OpenAW Personal Workspace">
+        <button type="button" class="tier-quick-chip tier-quick-warm" data-homeos-view="ask">✦ Ask &amp; Search</button>
+        <button type="button" class="tier-quick-chip tier-quick-warm" data-homeos-view="chat">💬 Chat</button>
+        <button type="button" class="tier-quick-chip tier-quick-warm" data-homeos-view="feed">◈ Feed</button>
+        <button type="button" class="tier-quick-chip tier-quick-warm" data-homeos-view="spaces">⊞ Spaces</button>
+        <button type="button" class="tier-quick-chip tier-quick-warm" data-homeos-view="messages">✉ Messaging</button>
+        <button type="button" class="tier-quick-chip tier-quick-warm" data-homeos-view="notes">▤ Files &amp; Notes</button>
+        <button type="button" class="tier-quick-chip" data-family-guide="true">◎ Guide Me Safely</button>
+        <button type="button" class="tier-quick-chip" data-family-app="browser">🌐 Browser</button>
+        <button type="button" class="tier-quick-chip" data-family-app="photos">🖼 Photos</button>
+        <button type="button" class="tier-quick-chip" data-family-app="calendar">📅 Calendar</button>
+        <button type="button" class="tier-quick-chip" data-family-app="calm">🌙 Calm</button>
+      </div>
+      <!-- AitherOS (Tier 2) sovereign AI operator quick-launch bar -->
+      <div id="aitheros-operator-bar" class="tier-quick-bar" data-tier-scope="aitheros-only" role="region" aria-label="AitherOS Operator Quick Launch">
+        <button type="button" class="tier-quick-chip tier-quick-pro" data-op-app="terminal">▸_ AitherShell</button>
+        <button type="button" class="tier-quick-chip tier-quick-pro" data-op-app="awcopilot">◈ awcopilot + Fairies</button>
+        <button type="button" class="tier-quick-chip" data-op-app="persona">✦ Persona &amp; Fairies</button>
+        <button type="button" class="tier-quick-chip" data-op-app="mission-control">⊞ Mission Control</button>
+        <button type="button" class="tier-quick-chip" data-op-app="expeditions">✦ Expeditions</button>
+        <button type="button" class="tier-quick-chip" data-op-app="files">▤ Strata Files</button>
+        <button type="button" class="tier-quick-chip" data-op-app="decisions">✓ Decisions</button>
+        <button type="button" class="tier-quick-chip" id="btn-aitheros-spaces">✿ Personal Spaces</button>
+      </div>
+      <div id="hpc-tier-bar" class="hpc-tier-bar" role="region" aria-label="FAIRIES Tier 4 Server and HPC Cluster Command">
+        <span id="hpc-telemetry-pill" class="hpc-telemetry-pill"><span class="hpc-live-dot" aria-hidden="true"></span><span id="hpc-telemetry-text">FAIRIES SERVER &amp; CLUSTER · Probing Control Plane, GPU silicon &amp; AitherMesh…</span></span>
+        <div class="hpc-tier-actions">
+          <button type="button" id="btn-hpc-veil" class="hpc-action-chip hpc-action-primary">✦ Production Veil + Genesis</button>
+          <button type="button" id="btn-hpc-workos" class="hpc-action-chip">◈ Server Control Plane</button>
+          <button type="button" id="btn-hpc-fabric" class="hpc-action-chip">⬡ Comet · Flow · AitherZero</button>
+          <button type="button" id="btn-hpc-neuralnet" class="hpc-action-chip">◎ NeuralNet</button>
+          <button type="button" id="btn-hpc-registry" class="hpc-action-chip">⊞ Registry</button>
+          <button type="button" id="btn-hpc-flow" class="hpc-action-chip">⎇ AitherFlow</button>
+          <a class="hpc-action-chip" href="./hpc">⚡ Topology (/hpc)</a>
+          <button type="button" id="btn-hpc-forge" class="hpc-action-chip">⚙ Model Forge</button>
+          <button type="button" id="btn-hpc-edge" class="hpc-action-chip">☁ Edge Status</button>
+          <button type="button" id="btn-hpc-veil-os" class="hpc-action-chip">◈ Full Veil OS</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main interactive stage -->
+    <section class="hearth-main">
+      <!-- Left Rail: "Your seed" leaf list (visible when cards exist) -->
+      <aside id="left-rail" class="hearth-rail hearth-rail-left" aria-label="Your seed spaces" hidden>
+        <div class="rail-title">Your seed</div>
+        <div id="leaf-list" class="leaf-list"></div>
+      </aside>
+
+      <!-- Center Stage: Grown Interactive Cards Canvas -->
+      <div id="focus-backdrop" class="focus-backdrop" aria-hidden="true" hidden></div>
+      <section id="cards-stage" class="cards-stage" aria-label="Grown spaces" hidden></section>
+
+      <!-- HomeOS Tier 1 In-OS OpenAW Personal Surface (Ask/Search, Chat, Feed, Spaces, Messaging, Files/Notes) -->
+      <section id="homeos-openaw-panel" class="homeos-openaw-panel" aria-label="HomeOS OpenAW Personal Workspace" hidden>
+        <div class="homeos-openaw-head">
+          <div class="homeos-openaw-tabs" role="tablist" aria-label="HomeOS OpenAW capabilities">
+            <button type="button" class="homeos-tab-btn active" data-homeos-tab="ask" role="tab" aria-selected="true">✦ Ask &amp; Search</button>
+            <button type="button" class="homeos-tab-btn" data-homeos-tab="chat" role="tab" aria-selected="false">💬 Chat</button>
+            <button type="button" class="homeos-tab-btn" data-homeos-tab="feed" role="tab" aria-selected="false">◈ Feed</button>
+            <button type="button" class="homeos-tab-btn" data-homeos-tab="spaces" role="tab" aria-selected="false">⊞ Spaces</button>
+            <button type="button" class="homeos-tab-btn" data-homeos-tab="messages" role="tab" aria-selected="false">✉ Messaging</button>
+            <button type="button" class="homeos-tab-btn" data-homeos-tab="notes" role="tab" aria-selected="false">▤ Files &amp; Notes</button>
+          </div>
+          <button type="button" id="btn-homeos-openaw-close" class="drawer-close" title="Close (Esc)" aria-label="Close HomeOS OpenAW panel">×</button>
+        </div>
+        <form id="homeos-openaw-form" class="homeos-openaw-form" autocomplete="off">
+          <input id="homeos-openaw-input" class="homeos-openaw-input" type="text" placeholder="Ask anything, search OpenAW &amp; the web, or write a note…" aria-label="HomeOS OpenAW input" />
+          <button type="submit" id="btn-homeos-openaw-go" class="drawer-primary-btn">Go</button>
+        </form>
+        <div id="homeos-openaw-body" class="homeos-openaw-body"></div>
+      </section>
+
+      <!-- AitherOS Tier 2 Sovereign AI Operator Cockpit HUD (visible in aitheros default landing) -->
+      <section id="aitheros-operator-hud" class="aitheros-operator-hud" data-tier-scope="aitheros-only" aria-label="AitherOS Sovereign Operator Workstation">
+        <div class="op-grid">
+          <button type="button" class="op-card" data-op-app="terminal">
+            <span class="op-kicker">SHELL · AWSH :8362</span>
+            <strong class="op-title">AitherShell Terminal</strong>
+            <span class="op-sub">Native PTY harness, multi-agent coding &amp; local tools</span>
+          </button>
+          <button type="button" class="op-card" data-op-app="awcopilot">
+            <span class="op-kicker">COMPANIONS · AWDESK :47931</span>
+            <strong class="op-title">awcopilot &amp; Companion Fairies</strong>
+            <span class="op-sub">Right-rail copilot, Decision Cards &amp; orbiting agent sprites</span>
+          </button>
+          <button type="button" class="op-card" data-op-app="persona">
+            <span class="op-kicker">STAGE · AVATARS &amp; VOICE</span>
+            <strong class="op-title">Persona &amp; Companion Fairies</strong>
+            <span class="op-sub">VRM avatars, 6-fairy companion swarm &amp; voice narrator</span>
+          </button>
+          <button type="button" class="op-card" data-op-app="mission-control">
+            <span class="op-kicker">COMMAND · :9446</span>
+            <strong class="op-title">Mission Control</strong>
+            <span class="op-sub">Live fleet telemetry, Ops board &amp; Fusion lanes</span>
+          </button>
+          <button type="button" class="op-card" data-op-app="expeditions">
+            <span class="op-kicker">MISSIONS · AUTONOMOUS</span>
+            <strong class="op-title">Expeditions &amp; Swarm</strong>
+            <span class="op-sub">Long-running agent expeditions, goals &amp; receipts</span>
+          </button>
+          <button type="button" class="op-card" data-op-app="files">
+            <span class="op-kicker">STORAGE · STRATA</span>
+            <strong class="op-title">Strata Mesh Files</strong>
+            <span class="op-sub">Local-first indexed files across your sovereign nodes</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- FAIRIES Tier 4 Dual-Plane Server & Supercomputer Cluster Command HUD (visible only in fairies + seed scene) -->
+      <section id="fairies-cluster-hud" class="fairies-cluster-hud" aria-label="FAIRIES Server and Supercomputer Cluster Telemetry">
+        <aside class="fairies-hud-col fairies-hud-left" aria-label="Compute Rack and Mesh Nodes">
+          <div class="fairies-hud-kicker"><span class="fairies-led"></span>COMPUTE PLANE · RACK &amp; MESH TOPOLOGY</div>
+          <div id="fairies-rack-list" class="fairies-rack-list">
+            <div class="fairies-node-card">
+              <div class="fairies-node-top"><span class="fairies-node-name">Probing local silicon…</span><span class="fairies-node-badge">LOCAL</span></div>
+              <div class="fairies-node-sub">Querying GPU VRAM, RAM &amp; AitherMesh peers</div>
+            </div>
+          </div>
+        </aside>
+
+        <div class="fairies-hud-center-spacer" aria-hidden="true"></div>
+
+        <aside class="fairies-hud-col fairies-hud-right" aria-label="Dual-Plane Server Control and HPC Kernel Planes">
+          <div class="fairies-hud-kicker"><span class="fairies-led sky"></span>CONTROL PLANE + HPC KERNEL PLANES</div>
+          <div id="fairies-planes-list" class="fairies-planes-list">
+            <button type="button" class="fairies-plane-card" data-plane-action="workos-fleet" title="Open Server Control Plane &amp; UprizeOS Fleet">
+              <div class="fairies-plane-head"><span class="fairies-plane-id">L00 · SERVER OS CONTROL PLANE</span><span id="fairies-plane-control" class="fairies-plane-stat">SOVEREIGN</span></div>
+              <div class="fairies-plane-title">AitherIdentity · Hydra Desk · UprizeOS Fleet</div>
+              <div id="fairies-plane-control-meta" class="fairies-plane-meta">Enrolls UprizeOS workstations · SSO/OIDC/Passkeys/SIEM</div>
+            </button>
+            <button type="button" class="fairies-plane-card" data-plane-action="fairies-fabric" title="Open AitherComet, AitherFlow &amp; AitherZero IaC">
+              <div class="fairies-plane-head"><span class="fairies-plane-id">L01 · COMET &amp; AITHERZERO</span><span id="fairies-plane-comet" class="fairies-plane-stat">ARMED</span></div>
+              <div class="fairies-plane-title">AitherComet + AitherZero IaC</div>
+              <div id="fairies-plane-comet-meta" class="fairies-plane-meta">Quadlet · PXE · OpenTofu · PS7 playbooks</div>
+            </button>
+            <button type="button" class="fairies-plane-card" data-plane-action="open-models" title="Inspect local awzeal-core &amp; Hardware-Adaptive Models">
+              <div class="fairies-plane-head"><span class="fairies-plane-id">L02 · INFERENCE &amp; KV</span><span id="fairies-plane-awzeal" class="fairies-plane-stat">ZERO-LIBC</span></div>
+              <div class="fairies-plane-title">awzeal-core + awzeal-3fs</div>
+              <div class="fairies-plane-meta">15.8 KB ELF · io_uring · 1.58b TurboQuant (7.76×)</div>
+            </button>
+            <button type="button" class="fairies-plane-card" data-plane-action="veil-registry" title="Open AitherRegistry &amp; AitherNeuralNet Topology">
+              <div class="fairies-plane-head"><span class="fairies-plane-id">L03 · REGISTRY &amp; NEURALNET</span><span id="fairies-plane-mesh" class="fairies-plane-stat">MESH</span></div>
+              <div class="fairies-plane-title">AitherRegistry × AitherNeuralNet</div>
+              <div id="fairies-plane-reg-meta" class="fairies-plane-meta">316 services · 24 groups · live topology graph</div>
+            </button>
+            <button type="button" class="fairies-plane-card" data-plane-action="veil-flow" title="Open AitherFlow WorkflowHub &amp; MoLoRA Factory">
+              <div class="fairies-plane-head"><span class="fairies-plane-id">L04 · AITHERFLOW &amp; MOLORA</span><span id="fairies-plane-molora" class="fairies-plane-stat">CERTIFIED</span></div>
+              <div class="fairies-plane-title">AitherFlow + MoLoRA Factory</div>
+              <div id="fairies-plane-flow-meta" class="fairies-plane-meta">WorkflowHub DAGs · PlaybookEngine · FAIRIES-T4</div>
+            </button>
+          </div>
+          <div class="fairies-op-bar" role="group" aria-label="FAIRIES Cluster Probe and Control Actions">
+            <button type="button" class="fairies-op-btn" data-fairies-op="cluster_scan" title="Scan local silicon, VRAM &amp; Genesis cluster nodes">↻ Scan</button>
+            <button type="button" class="fairies-op-btn" data-fairies-op="mesh_discover" title="Probe AitherMesh peer latency &amp; connectivity">◈ Mesh</button>
+            <button type="button" class="fairies-op-btn" data-fairies-op="workos_status" title="Inspect FAIRIES Server OS Control Plane">◈ Server</button>
+            <button type="button" class="fairies-op-btn fairies-op-gold" data-fairies-op="benchmark_probe" title="Probe local awzeal / GPU silicon readiness">⚡ Probe</button>
+          </div>
+          <div id="fairies-op-toast" class="fairies-op-toast" role="status" aria-live="polite" hidden></div>
+        </aside>
+
+        <div id="fairies-kpi-dock" class="fairies-kpi-dock" aria-label="Live Cluster KPI Readout">
+          <div class="fairies-kpi">
+            <span class="fairies-kpi-k">ACTIVE FABRIC</span>
+            <strong id="fairies-kpi-fabric" class="fairies-kpi-v gold">Probing…</strong>
+            <span id="fairies-kpi-fabric-s" class="fairies-kpi-s">AitherMesh WireGuard</span>
+          </div>
+          <div class="fairies-kpi">
+            <span class="fairies-kpi-k">LOCAL SILICON</span>
+            <strong id="fairies-kpi-gpu" class="fairies-kpi-v sky">Probing GPU…</strong>
+            <span id="fairies-kpi-gpu-s" class="fairies-kpi-s">VRAM · Thermal · RAM</span>
+          </div>
+          <div class="fairies-kpi">
+            <span class="fairies-kpi-k">VERIFIED B=1 DECODE</span>
+            <strong class="fairies-kpi-v gold">174.4 / 121.1 / 68.9</strong>
+            <span class="fairies-kpi-s">5090 · Spark · 2×H100 (tok/s)</span>
+          </div>
+          <div class="fairies-kpi">
+            <span class="fairies-kpi-k">3FS TIERED KV</span>
+            <strong class="fairies-kpi-v em">1.04M ctx · 7.76×</strong>
+            <span id="fairies-kpi-certs-s" class="fairies-kpi-s">TurboQuant 1.58b + MoLoRA</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Center Stage: AitherMesh & Model Family Root View -->
+      <section id="mesh-stage" class="mesh-stage" aria-label="AitherMesh and Aither model family" hidden>
+        <div class="mesh-seed-banner">
+          <span class="mesh-pill-dot"></span>
+          <span id="mesh-seed-summary">Your seed · On this PC — no account</span>
+          <span class="mesh-sep">·</span>
+          <span id="mesh-status-text">Checking AitherMesh…</span>
+          <span class="mesh-sep">·</span>
+          <span id="mesh-quota-pill" class="mesh-quota-pill">$0 on this PC</span>
+        </div>
+
+        <div id="model-family-grid" class="model-family-grid"></div>
+
+        <div class="mesh-constellation-spacer" id="mesh-constellation-spacer">
+          <div id="mesh-node-badges" class="mesh-node-badges"></div>
+        </div>
+
+        <div id="service-pills" class="service-pills"></div>
+
+        <div class="mesh-footer-actions">
+          <button type="button" id="btn-back-seed" class="hearth-chip">← Back to your seed</button>
+          <button type="button" id="btn-mesh-control" class="hearth-chip hearth-chip-subtle">Control Center ↗</button>
+        </div>
+      </section>
+
+      <!-- Right Rail: "Devices" live peer list (visible in cards & mesh scenes) -->
+      <aside id="right-rail" class="hearth-rail hearth-rail-right" aria-label="Connected devices" hidden>
+        <div class="rail-title">Devices</div>
+        <div id="devices-list" class="devices-list"></div>
+      </aside>
+    </section>
+
+    <!-- Minimal Bottom Row: Local Menu + Home↔Pro↔Spatial Pill | Prompt Pill | Privacy Caption -->
+    <footer class="hearth-footer">
+      <div class="footer-left-group">
+        <div class="local-menu-anchor">
+          <button type="button" id="btn-local-menu" class="local-badge" aria-haspopup="menu" aria-expanded="false">
+            <span class="local-dot" id="local-dot"></span>
+            <span id="local-badge-text">On this PC</span>
+            <span class="local-caret">▾</span>
+          </button>
+
+          <div id="local-popover" class="local-popover" role="menu" hidden>
+            <div class="pop-section-label" data-tier-scope="hearth-only">Family Spaces (On This PC)</div>
+            <button type="button" class="pop-item" data-cmd="plant-starters" data-tier-scope="hearth-only" role="menuitem">
+              <span class="pop-ico">✿</span><span>Plant Starter Family Spaces</span>
+            </button>
+            <button type="button" class="pop-item" data-cmd="auto-arrange" data-tier-scope="hearth-only" role="menuitem">
+              <span class="pop-ico">⊞</span><span>Tidy Card Layout</span>
+            </button>
+            <button type="button" class="pop-item" data-family-app="gobbonet" data-tier-scope="hearth-only" role="menuitem">
+              <span class="pop-ico">💬</span><span>GobboNet Family Chat</span>
+            </button>
+            <button type="button" class="pop-item" data-family-app="browser" data-tier-scope="hearth-only" role="menuitem">
+              <span class="pop-ico">🌐</span><span>Web Browser</span>
+            </button>
+            <button type="button" class="pop-item" data-family-app="photos" data-tier-scope="hearth-only" role="menuitem">
+              <span class="pop-ico">🖼</span><span>Photos &amp; Media</span>
+            </button>
+            <button type="button" class="pop-item" data-family-app="calendar" data-tier-scope="hearth-only" role="menuitem">
+              <span class="pop-ico">📅</span><span>Family Calendar</span>
+            </button>
+            <button type="button" class="pop-item" data-family-app="artcraft" data-tier-scope="hearth-only" role="menuitem">
+              <span class="pop-ico">🎨</span><span>ArtCraft Studio</span>
+            </button>
+            <button type="button" class="pop-item" data-family-app="aitherone" data-tier-scope="hearth-only" role="menuitem">
+              <span class="pop-ico">✦</span><span>AitherOne Workspace</span>
+            </button>
+            <button type="button" class="pop-item" data-family-app="calm" data-tier-scope="hearth-only" role="menuitem">
+              <span class="pop-ico">🌙</span><span>Toggle Calm Mode</span>
+            </button>
+            <button type="button" class="pop-item" data-cmd="replay-intro" data-tier-scope="hearth-only" role="menuitem">
+              <span class="pop-ico">↻</span><span>Replay Seed Intro</span>
+            </button>
+            <button type="button" class="pop-item" data-cmd="reset-seed" data-tier-scope="hearth-only" role="menuitem">
+              <span class="pop-ico">◎</span><span>Clear to Empty Canvas</span>
+            </button>
+
+            <div class="pop-section-label" data-tier-scope="fairies-only">FAIRIES Server &amp; Cluster Controls</div>
+            <button type="button" class="pop-item" data-fairies-cmd="open-hpc" data-tier-scope="fairies-only" role="menuitem">
+              <span class="pop-ico">⚡</span><span>Open /hpc Topology &amp; Estimator</span>
+            </button>
+            <button type="button" class="pop-item" data-fairies-cmd="workos-fleet" data-tier-scope="fairies-only" role="menuitem">
+              <span class="pop-ico">🛡</span><span>Inspect UprizeOS Enrolled Fleet</span>
+            </button>
+            <button type="button" class="pop-item" data-op-app="vault" data-tier-scope="fairies-only" role="menuitem">
+              <span class="pop-ico">🔑</span><span>AitherSecrets Vault &amp; Registry</span>
+            </button>
+            <button type="button" class="pop-item" data-cmd="open-backends" data-tier-scope="fairies-only" role="menuitem">
+              <span class="pop-ico">⚙</span><span>Model Backends &amp; GPU Pools</span>
+            </button>
+            <button type="button" class="pop-item" data-cmd="toggle-mesh" data-tier-scope="fairies-only" role="menuitem">
+              <span class="pop-ico">◈</span><span>Live AitherMesh &amp; Node Fabric</span>
+            </button>
+            <button type="button" class="pop-item" data-op-app="terminal" data-tier-scope="fairies-only" role="menuitem">
+              <span class="pop-ico">▸_</span><span>Open Cluster Terminal</span>
+            </button>
+
+            <div class="pop-section-label" data-tier-scope="pro-only">Operator Tools &amp; Spaces</div>
+            <button type="button" class="pop-item" data-cmd="swarm-pulse" data-tier-scope="pro-only" role="menuitem">
+              <span class="pop-ico">✦</span><span>Swarm Pulse (Companion Agents)</span>
+            </button>
+
+            <div class="pop-divider" data-tier-scope="pro-only"></div>
+            <div class="pop-section-label" data-tier-scope="pro-only">AitherMesh &amp; Extensions</div>
+            <button type="button" class="pop-item" data-cmd="open-extensions" data-tier-scope="pro-only" role="menuitem">
+              <span class="pop-ico">✦</span><span>Extensions &amp; Shop</span>
+            </button>
+            <button type="button" class="pop-item pop-backend-row" data-cmd="open-backends" data-tier-scope="pro-only" role="menuitem">
+              <span class="pop-ico">⚡</span><span class="pop-backend-lbl">Model Backends</span><span id="pop-backend-badge" class="pop-drive-badge ready">⚡ Local $0</span>
+            </button>
+            <div id="pop-quota-summary" class="pop-quota-summary">Local: $0.00 · Cloud: Checking</div>
+            <button type="button" class="pop-item pop-edge-row" data-cmd="open-edge" role="menuitem">
+              <span class="pop-ico">☁</span><span class="pop-backend-lbl">Edge Workers</span><span id="pop-edge-badge" class="pop-drive-badge">Checking</span>
+            </button>
+            <button type="button" class="pop-item" data-cmd="open-proton" data-tier-scope="pro-only" role="menuitem">
+              <span class="pop-ico">🛡</span><span>Proton Suite (Privacy &amp; Lumo)</span>
+            </button>
+            <button type="button" class="pop-item" data-cmd="open-brain" data-tier-scope="pro-only" role="menuitem">
+              <span class="pop-ico">🧠</span><span>Memory &amp; Web Search</span>
+            </button>
+            <div class="pop-scope-row" data-tier-scope="pro-only" role="group" aria-label="Brain memory scope">
+              <button type="button" class="pop-scope-btn" data-brain-scope="personal" title="Search Personal private spaces only">🔒 Personal</button>
+              <button type="button" class="pop-scope-btn" data-brain-scope="company" title="Search shared Company Brain only">🏢 Company</button>
+              <button type="button" class="pop-scope-btn active" data-brain-scope="both" title="Search both Personal and Company scopes">✦ Both</button>
+            </div>
+            <button type="button" class="pop-item" data-cmd="toggle-mesh" data-tier-scope="pro-only" role="menuitem">
+              <span class="pop-ico">◈</span><span>AitherMesh &amp; Models</span>
+            </button>
+
+            <div class="pop-divider" data-tier-scope="pro-only"></div>
+            <div class="pop-section-row" data-tier-scope="pro-only">
+              <span class="pop-section-label">Screen Agent (Drive)</span>
+              <span id="pop-drive-badge" class="pop-drive-badge">Offline</span>
+            </div>
+            <div class="pop-target-row" data-tier-scope="pro-only" role="group" aria-label="Computer-use target">
+              <button type="button" class="pop-target-btn active" data-drive-target="awdive" title="Local desktop automation via awdive (:9452)">awdive · Local</button>
+              <button type="button" class="pop-target-btn" data-drive-target="skydive" title="4B-Omni &amp; Obscura browser agent via AitherSkyDive">SkyDive · 4B-Omni</button>
+            </div>
+            <div class="pop-drive-row" data-tier-scope="pro-only">
+              <button type="button" class="pop-drive-btn" data-drive="drive" title="Drive — let Aither act on your screen">◎ Drive</button>
+              <button type="button" class="pop-drive-btn" data-drive="guide" title="Guide — step-by-step on-screen help">◎ Guide</button>
+              <button type="button" class="pop-drive-btn" data-drive="voice" title="Voice — talk to Drive hands-free">
+                <svg class="mini-mic-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>
+                <span>Voice</span>
+              </button>
+            </div>
+            <button type="button" id="pop-drive-stop" class="pop-item pop-drive-stop" data-drive="stop" role="menuitem" hidden>
+              <span class="pop-ico">■</span><span>Stop Screen Agent</span>
+            </button>
+
+            <div class="pop-divider"></div>
+            <div class="pop-section-label">Workspace Mode (4-Tier OS)</div>
+            <div class="pop-mode-grid">
+              <button type="button" class="pop-mode-btn active" data-shell="hearth" title="Tier 1: HomeOS · Calm family desktop &amp; local GobboNet">
+                <span class="pop-mode-name">✿ HomeOS</span>
+                <span class="pop-mode-sub">Family · Calm</span>
+              </button>
+              <button type="button" class="pop-mode-btn" data-shell="aitheros" title="Tier 2: AitherOS · Sovereign AI operator workstation">
+                <span class="pop-mode-name">◈ AitherOS</span>
+                <span class="pop-mode-sub">Operator · Pro</span>
+              </button>
+              <button type="button" class="pop-mode-btn" data-shell="uprizeos" title="Tier 3: UprizeOS · Enterprise Identity, CRM, Backends &amp; Spatial XR">
+                <span class="pop-mode-name">▲ UprizeOS</span>
+                <span class="pop-mode-sub">Enterprise · XR</span>
+              </button>
+              <button type="button" class="pop-mode-btn" data-shell="fairies" title="Tier 4: FAIRIES · Server &amp; Supercomputer Cluster OS (Control Plane + HPC)">
+                <span class="pop-mode-name">✦ FAIRIES</span>
+                <span class="pop-mode-sub">Server · HPC</span>
+              </button>
+              <button type="button" class="pop-mode-btn pop-mode-btn-wide" data-shell="zen" title="Zen Mode — distraction-free OpenAW app & UI (toggle out anytime)">
+                <span class="pop-mode-name">◎ Zen · OpenAW</span>
+                <span class="pop-mode-sub">OpenAW App &amp; UI</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Minimal 1-click Home ↔ AitherOS ↔ UprizeOS ↔ FAIRIES Progression Toggle + openaw.org 6-Theme Switcher -->
+        <div id="stage-toggle" class="stage-toggle" role="group" aria-label="Workspace progression: HomeOS, AitherOS, UprizeOS, FAIRIES">
+          <button type="button" class="stage-btn active" data-stage="hearth" title="Tier 1: HomeOS — Personal & Family Calm Canvas">✿ HomeOS</button>
+          <button type="button" class="stage-btn" data-stage="aitheros" title="Tier 2: AitherOS — Clean fast Dev &amp; Platform OS (Obsidian + Electric Blue)">◈ AitherOS</button>
+          <button type="button" class="stage-btn" data-stage="uprizeos" title="Tier 3: UprizeOS — Business &amp; Enterprise · 10-Headed OccupySaaS Hydra · Autonomous Ops · 4 Sovereign Roles">▲ UprizeOS</button>
+          <button type="button" class="stage-btn" data-stage="fairies" title="Tier 4: FAIRIES — THE Spatial OS (1M WebGL2 Particles · Planet Earth · Spatial Rings · GPU Cluster · a30.sh)">✦ FAIRIES</button>
+          <button type="button" class="stage-btn" data-stage="zen" title="Zen Mode — distraction-free OpenAW app & UI">◎ Zen</button>
+          <span class="stage-sep" aria-hidden="true"></span>
+          <div class="theme-picker-anchor">
+            <button type="button" id="btn-appearance" class="stage-btn stage-appearance-btn" title="Switch openaw.org theme across all 4 OS editions" aria-label="Choose color theme" aria-expanded="false"><span class="theme-swatch-dot" id="appearance-dot" aria-hidden="true"></span><span id="appearance-label">Aither</span></button>
+            <div id="theme-picker-pop" class="theme-picker-pop" role="menu" aria-label="openaw.org Color Themes" hidden>
+              <button type="button" class="theme-opt-btn" data-theme-mode="aither" role="menuitemradio"><span class="theme-swatch-dot" style="background:#07080B;border-color:#38BDF8"></span>Aither</button>
+              <button type="button" class="theme-opt-btn" data-theme-mode="graphite" role="menuitemradio"><span class="theme-swatch-dot" style="background:#13151A;border-color:#38BDF8"></span>Graphite</button>
+              <button type="button" class="theme-opt-btn" data-theme-mode="platinum" role="menuitemradio"><span class="theme-swatch-dot" style="background:#07080B;border-color:#E4E8F0"></span>Platinum</button>
+              <button type="button" class="theme-opt-btn" data-theme-mode="nixmas" role="menuitemradio"><span class="theme-swatch-dot" style="background:#060C0E;border-color:#F0C65A"></span>Nixmas</button>
+              <button type="button" class="theme-opt-btn" data-theme-mode="frost" role="menuitemradio"><span class="theme-swatch-dot" style="background:#070B13;border-color:#7DD3FC"></span>Frost</button>
+              <button type="button" class="theme-opt-btn" data-theme-mode="hearth" role="menuitemradio"><span class="theme-swatch-dot" style="background:#0D0907;border-color:#F5A642"></span>Hearth</button>
+              <button type="button" class="theme-opt-btn" data-theme-mode="obsidian" role="menuitemradio"><span class="theme-swatch-dot" style="background:#0D0C0A;border-color:#E8B04A"></span>Obsidian</button>
+              <button type="button" class="theme-opt-btn" data-theme-mode="daylight" role="menuitemradio"><span class="theme-swatch-dot" style="background:#F5F2EB;border-color:#9A6300"></span>Daylight</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer-stack">
+        <!-- Calm live status whisper when Drive / Guide / Voice is active (hidden when idle) -->
+        <div id="drive-whisper" class="drive-whisper" role="status" aria-live="polite" hidden>
+          <span class="drive-whisper-dot" id="drive-whisper-dot"></span>
+          <span class="drive-whisper-text" id="drive-whisper-text">◎ Driving…</span>
+          <button type="button" id="btn-drive-stop" class="drive-stop-btn" title="Stop Drive immediately">Stop</button>
+        </div>
+
+        <div id="skydive-plan-card" class="skydive-plan-card" role="status" aria-live="polite" hidden></div>
+
+        <form id="prompt-form" class="prompt-pill" autocomplete="off" data-mode="grow">
+          <div id="composer-modes" class="composer-modes" role="tablist" aria-label="Composer mode">
+            <button type="button" class="cmode-btn active" data-cmode="grow" role="tab" aria-selected="true" title="Grow a local interactive space on your seed">✿ Grow</button>
+            <button type="button" class="cmode-btn" data-cmode="search" role="tab" aria-selected="false" title="Search — find answers locally on this PC">◎ Search</button>
+            <button type="button" class="cmode-btn" data-cmode="drive" role="tab" aria-selected="false" title="Drive — let Aither handle tasks on your screen hands-free">
+              <span class="cmode-dot" id="drive-ready-dot"></span>◎ Drive
+            </button>
+            <button type="button" class="cmode-btn" data-cmode="guide" role="tab" aria-selected="false" title="Guide — highlight and walk you through steps without moving your mouse">◎ Guide</button>
+          </div>
+          <div id="drive-target-toggle" class="drive-target-toggle" role="group" aria-label="Computer-use engine" hidden>
+            <button type="button" class="dtarget-btn active" data-drive-target="awdive" title="Local desktop screen helper">Local</button>
+            <button type="button" class="dtarget-btn" data-drive-target="skydive" title="Web &amp; browser helper (SkyDive)">SkyDive</button>
+          </div>
+          <input
+            id="prompt-input"
+            class="prompt-input"
+            type="text"
+            maxlength="240"
+            placeholder="What do you want this to be?"
+            aria-label="What do you want this to be?"
+          />
+          <button type="button" id="btn-drive-voice" class="prompt-mic" title="Speak a voice command (Ctrl+Alt+Space)" aria-label="Speak a voice command">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>
+          </button>
+          <button type="submit" id="prompt-send" class="prompt-send" title="Grow from your seed (Enter)" aria-label="Send prompt">
+            ↑
+          </button>
+        </form>
+      </div>
+
+      <div id="privacy-caption" class="privacy-caption">100% local · No account · Yours</div>
+    </footer>
+  </main>
+
+  <!-- OLED Extensions & AitherShop Drawer (hidden on empty seed until opened) -->
+  <aside id="ext-drawer" class="hearth-drawer" aria-label="Extensions and AitherShop" hidden>
+    <div class="drawer-head">
+      <div class="drawer-title-group">
+        <div class="drawer-title">✦ Extensions &amp; AitherShop</div>
+        <div class="drawer-sub">Packs, skills, agents, apps &amp; hardware-adaptive Aither models</div>
+      </div>
+      <button type="button" id="btn-ext-close" class="drawer-close" title="Close (Esc)" aria-label="Close Extensions drawer">×</button>
+    </div>
+
+    <!-- Pinned ABOVE the fold: Hardware-Adaptive Inference + Aither Model Ladder + MoLoRA Specialists -->
+    <div id="posture-summary-card" class="posture-card posture-card-pinned">
+      <div class="posture-top">
+        <div>
+          <div class="posture-kicker">HARDWARE-ADAPTIVE INFERENCE</div>
+          <div id="posture-hw-title" class="posture-title">Probing GPU &amp; RAM…</div>
+        </div>
+        <span id="posture-active-badge" class="ext-badge">auto</span>
+      </div>
+      <div id="posture-hw-meta" class="posture-meta">Checking VRAM, system memory, and Aither GGUF weights…</div>
+      <div id="posture-ladder-chips" class="posture-chip-row" aria-label="Aither model family ladder">
+        <span class="ladder-chip">AitherCore-3B / 8B / 14B MoLoRA</span>
+        <span class="ladder-chip">AitherBits-4B-v3 SkyDive</span>
+        <span class="ladder-chip">AitherZeal-35B</span>
+        <span class="ladder-chip">AitherApex-552B</span>
+      </div>
+      <div class="posture-spec-row">
+        <span class="posture-spec-label">MoLoRA:</span>
+        <div id="posture-specialist-chips" class="specialist-chip-row" role="group" aria-label="MoLoRA specialist adapters">
+          <button type="button" class="spec-chip" data-specialist="aithercore/scout">scout</button>
+          <button type="button" class="spec-chip" data-specialist="aithercore/ignis">ignis</button>
+          <button type="button" class="spec-chip" data-specialist="aithercore/aither">aither</button>
+          <button type="button" class="spec-chip active" data-specialist="aithercore/auto">auto</button>
+        </div>
+      </div>
+      <div class="posture-actions">
+        <button type="button" id="btn-posture-autotune" class="drawer-primary-btn">⚡ Auto-Tune</button>
+        <button type="button" id="btn-posture-dryrun" class="drawer-ghost-btn">Preview Plan</button>
+      </div>
+    </div>
+
+    <div id="ext-tabs" class="drawer-tabs" role="tablist">
+      <button type="button" class="drawer-tab active" data-ext-tab="packs" role="tab" aria-selected="true">Packs</button>
+      <button type="button" class="drawer-tab" data-ext-tab="skills" role="tab" aria-selected="false">Skills</button>
+      <button type="button" class="drawer-tab" data-ext-tab="agents" role="tab" aria-selected="false">Agents</button>
+      <button type="button" class="drawer-tab" data-ext-tab="shop" role="tab" aria-selected="false">Shop</button>
+      <button type="button" class="drawer-tab" data-ext-tab="catalog" role="tab" aria-selected="false">Catalog</button>
+      <button type="button" class="drawer-tab" data-ext-tab="models" role="tab" aria-selected="false">Aither Models</button>
+      <button type="button" class="drawer-tab" data-ext-tab="backends" role="tab" aria-selected="false">⚡ Backends</button>
+      <button type="button" class="drawer-tab" data-ext-tab="edge" role="tab" aria-selected="false">☁ Edge</button>
+      <button type="button" class="drawer-tab" data-ext-tab="proton" role="tab" aria-selected="false">🛡 Proton</button>
+    </div>
+
+    <div id="ext-search-row" class="drawer-search-row">
+      <input id="ext-search" class="drawer-search" type="text" placeholder="Filter packs, skills, agents, or AitherShop…" aria-label="Filter extensions" />
+      <button type="button" id="btn-ext-refresh" class="drawer-mini-btn" title="Refresh">↻</button>
+    </div>
+
+    <div id="ext-list" class="drawer-body"></div>
+
+    <div id="ext-posture-pane" class="drawer-body" hidden>
+      <div id="posture-models-list" class="posture-models-list"></div>
+    </div>
+
+    <div id="ext-backends-pane" class="drawer-body" hidden></div>
+
+    <div id="ext-edge-pane" class="drawer-body" hidden></div>
+
+    <div id="ext-proton-pane" class="drawer-body" hidden></div>
+
+    <div id="ext-catalog-pane" class="drawer-body" hidden></div>
+  </aside>
+
+  <!-- OLED Brain & Local Intelligence Hub Drawer (Memory · Web Search · Deep Research · Code Graph + A2A) -->
+  <aside id="brain-drawer" class="hearth-drawer" aria-label="Aither Brain and Local Search" hidden>
+    <div class="drawer-head">
+      <div class="drawer-title-group">
+        <div class="drawer-title">✦ Memory &amp; Web Search</div>
+        <div class="drawer-sub">Personal &amp; shared memory · Web Search · Deep Research · Code</div>
+      </div>
+      <span id="brain-status-pill" class="ext-badge">checking</span>
+      <button type="button" id="btn-brain-close" class="drawer-close" title="Close (Esc)" aria-label="Close Brain drawer">×</button>
+    </div>
+
+    <div id="brain-tabs" class="drawer-tabs" role="tablist" aria-label="Brain and Intelligence modes">
+      <button type="button" class="drawer-tab active" data-brain-tab="memory" role="tab" aria-selected="true">Memory</button>
+      <button type="button" class="drawer-tab" data-brain-tab="search" role="tab" aria-selected="false">Web Search</button>
+      <button type="button" class="drawer-tab" data-brain-tab="research" role="tab" aria-selected="false">Deep Research</button>
+      <button type="button" class="drawer-tab" data-brain-tab="graph" role="tab" aria-selected="false">Code Graph</button>
+    </div>
+
+    <div id="brain-scope-bar" class="brain-scope-bar" role="group" aria-label="Two-tier memory scope">
+      <button type="button" class="brain-scope-pill" data-brain-scope="personal">🔒 Personal</button>
+      <button type="button" class="brain-scope-pill" data-brain-scope="company">🏢 Company</button>
+      <button type="button" class="brain-scope-pill active" data-brain-scope="both">✦ Both</button>
+    </div>
+
+    <div id="research-depth-bar" class="research-depth-bar" role="group" aria-label="Deep Research depth" hidden>
+      <button type="button" class="depth-pill active" data-research-depth="standard">Standard</button>
+      <button type="button" class="depth-pill" data-research-depth="deep">Deep</button>
+      <button type="button" class="depth-pill" data-research-depth="peer">Peer Review</button>
+      <button type="button" class="depth-pill" data-research-depth="writing">Report</button>
+    </div>
+
+    <form id="brain-search-form" class="drawer-search-row" autocomplete="off">
+      <input id="brain-search-input" class="drawer-search" type="text" placeholder="Search Personal spaces, awm &amp; Company knowledge…" aria-label="Search Aither Brain" />
+      <button type="submit" id="btn-brain-go" class="drawer-primary-btn drawer-search-go">Search</button>
+    </form>
+
+    <!-- A2A Specialist Delegation Chips -->
+    <div id="a2a-chip-bar" class="a2a-chip-bar" role="group" aria-label="Delegate to A2A specialist">
+      <span class="a2a-kicker">A2A:</span>
+      <button type="button" class="a2a-chip" data-a2a-agent="@atlas" title="Delegate architecture or planning to @atlas">@atlas</button>
+      <button type="button" class="a2a-chip" data-a2a-agent="@demi" title="Delegate build or engineering task to @demi">@demi</button>
+      <button type="button" class="a2a-chip" data-a2a-agent="@lyra" title="Delegate research or synthesis to @lyra">@lyra</button>
+      <button type="button" class="a2a-chip" data-a2a-agent="@iris" title="Delegate visual or creative task to @iris">@iris</button>
+    </div>
+
+    <div id="brain-confirm-bar" class="brain-confirm-bar" hidden>
+      <div class="brain-confirm-title">🏢 Share to Company Brain?</div>
+      <div id="brain-confirm-desc" class="brain-confirm-desc"></div>
+      <div class="brain-confirm-note">Requires explicit confirmation. Your Personal copy stays private; a curated team copy is published with provenance.</div>
+      <div class="brain-confirm-actions">
+        <button type="button" id="btn-brain-confirm-yes" class="drawer-primary-btn">Confirm Share</button>
+        <button type="button" id="btn-brain-confirm-no" class="drawer-ghost-btn">Cancel</button>
+      </div>
+    </div>
+
+    <div id="brain-results" class="drawer-body"></div>
+  </aside>
+
+  <nav id="hearth-ctx-menu" class="hearth-ctx-menu" role="menu" aria-label="Desktop Context Menu" hidden></nav>
+
+  <div id="hearth-toast" class="hearth-toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./hearth.js" defer></script>
+</body>
+</html>

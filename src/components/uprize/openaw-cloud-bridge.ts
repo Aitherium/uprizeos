@@ -54,6 +54,61 @@ export function getOpenawContext(): OpenawContextConfig {
   return runtimeCtx
 }
 
+async function tryParentWorkspaceFetch<T = Record<string, unknown>>(
+  path: string,
+  method: string,
+  body: unknown,
+  timeoutMs: number,
+): Promise<{ ok: boolean; status: number; data: T; error?: string } | null> {
+  if (typeof window === 'undefined' || window.self === window.top || typeof window.parent?.postMessage !== 'function') {
+    return null
+  }
+  if (path.startsWith('http')) return null
+  const requestId = `oaw_ws_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+  return await new Promise((resolve) => {
+    let done = false
+    const finish = (val: { ok: boolean; status: number; data: T; error?: string } | null) => {
+      if (done) return
+      done = true
+      window.removeEventListener('message', onMsg)
+      clearTimeout(timer)
+      resolve(val)
+    }
+    const onMsg = (ev: MessageEvent) => {
+      if (!ev.origin || !/^(https:\/\/([a-z0-9-]+\.)?(openaw\.org|aitherium\.com)|https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?)$/i.test(ev.origin)) return
+      const d = ev.data as { type?: string; requestId?: string; ok?: boolean; status?: number; data?: unknown; error?: string } | null
+      if (!d || (d.type !== 'openaw:workspace_fetch_result' && d.type !== 'openaw:workspace_result') || d.requestId !== requestId) return
+      finish({
+        ok: Boolean(d.ok),
+        status: Number(d.status || (d.ok ? 200 : 500)),
+        data: ((d.data && typeof d.data === 'object' ? d.data : {}) as T),
+        error: d.error ? String(d.error) : undefined,
+      })
+    }
+    const timer = setTimeout(() => finish(null), Math.min(timeoutMs, 2200))
+    window.addEventListener('message', onMsg)
+    try {
+      window.parent.postMessage(
+        {
+          type: 'openaw:workspace_fetch',
+          requestId,
+          path,
+          method,
+          headers: {
+            Accept: 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          },
+          body,
+        },
+        '*',
+      )
+    } catch {
+      finish(null)
+    }
+  })
+}
+
 export async function openawFetch<T = Record<string, unknown>>(
   path: string,
   opts: { method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: unknown; timeoutMs?: number } = {},
@@ -61,7 +116,12 @@ export async function openawFetch<T = Record<string, unknown>>(
   const ctx = getOpenawContext()
   const url = path.startsWith('http') ? path : `${ctx.apiBase}${path.startsWith('/') ? path : `/${path}`}`
   const method = opts.method || (opts.body !== undefined ? 'POST' : 'GET')
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const bridged = await tryParentWorkspaceFetch<T>(path, method, opts.body, opts.timeoutMs ?? 6000)
+  if (bridged && bridged.ok) return bridged
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  }
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
   if (ctx.token) headers.Authorization = `Bearer ${ctx.token}`
   try {

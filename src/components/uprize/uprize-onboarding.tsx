@@ -10,6 +10,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import {
+  Bot,
   Check,
   CheckCircle2,
   Compass,
@@ -231,7 +232,7 @@ export function UprizeOnboardingModal({
     aitheros: {
       glyph: '◈',
       title: 'AitherOS — Developer & Platform OS',
-      subtitle: 'OpenAW + Aitherium Platform · 1M WebGL2 Particles · Planet Earth · awsh Terminal · Agents & Swarms',
+      subtitle: 'OpenAW + Aitherium Platform · awsh Terminal · Repos & PRs · Agents & MCP · Swarms & Build App',
     },
     uprizeos: {
       glyph: '▲',
@@ -240,8 +241,8 @@ export function UprizeOnboardingModal({
     },
     fairies: {
       glyph: '✦',
-      title: 'FAIRIES — AI Supercomputer & GPU Cluster OS',
-      subtitle: 'awboot PXE · awzeal-3fs KV Fabric · MoLoRA · Swarm100K Cluster Orchestration',
+      title: 'FAIRIES — THE Spatial OS & GPU Cluster',
+      subtitle: '1M WebGL2 Particles · Planet Earth · Spatial Clusters · awboot PXE · awzeal-3fs · a30.sh',
     },
   }
   const meta = tierMeta[activeOsTier]
@@ -305,16 +306,16 @@ export function UprizeOnboardingModal({
               },
             },
             {
-              id: 'step_spatial',
+              id: 'step_dev_swarms',
               num: '03',
-              title: 'Planet Earth & Live Agents Working',
-              desc: 'Spin the interactive 3D Earth globe or inspect live agent swarms executing work beads in Workspace 2.',
-              cta: 'Try: Enlarge Planet Earth',
-              icon: Globe2,
+              title: 'Live Agent Swarms & MCP Tools',
+              desc: 'Inspect live coding agent swarms executing work beads in Workspace 2 or compose MCP tools directly.',
+              cta: 'Try: Open Agent Swarms',
+              icon: Bot,
               onRun: () => {
-                markStep('step_spatial')
+                markStep('step_dev_swarms')
                 onClose()
-                onTryOpenEarth()
+                onTryOpenAgents()
               },
             },
             {
@@ -347,9 +348,22 @@ export function UprizeOnboardingModal({
                 },
               },
               {
-                id: 'step_fairies_shell',
+                id: 'step_spatial',
                 num: '02',
-                title: 'Cluster Shell & Backends',
+                title: 'Explore Planet Earth & Spatial Clusters',
+                desc: 'Spin the 3D Earth globe, interact with the 1M WebGL2 particle canvas, and monitor global cluster telemetry.',
+                cta: 'Try: Enlarge Planet Earth',
+                icon: Globe2,
+                onRun: () => {
+                  markStep('step_spatial')
+                  onClose()
+                  onTryOpenEarth()
+                },
+              },
+              {
+                id: 'step_fairies_shell',
+                num: '03',
+                title: 'Cluster Shell & Backends (a30.sh)',
                 desc: 'Configure RTX 5090 + DGX Spark GPU backends and run sovereign cluster commands.',
                 cta: 'Try: Open Terminal',
                 icon: Terminal,

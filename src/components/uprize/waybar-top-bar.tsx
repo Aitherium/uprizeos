@@ -246,11 +246,11 @@ export function WaybarTopBar({
             }}
             title={
               activeOsTier === 'hearth'
-                ? 'HomeOS · OpenAW Personal Capabilities (Hearth Theme)'
+                ? 'HomeOS · Personal & Family Seed (Hearth Theme)'
                 : activeOsTier === 'aitheros'
-                  ? 'AitherOS · OpenAW + Aitherium Dev Platform (Spatial UI + Living 1M Particles)'
+                  ? 'AitherOS · OpenAW + Aitherium Developer & Platform OS'
                   : activeOsTier === 'fairies'
-                    ? 'FAIRIES · AI Supercomputer & GPU Cluster OS'
+                    ? 'FAIRIES · THE Spatial OS · 1M Particles · Planet Earth · GPU Cluster'
                     : 'UprizeOS · Pure Business 10-Headed Hydra + Aitherium'
             }
           >
@@ -267,7 +267,7 @@ export function WaybarTopBar({
                       : 'bg-sky-500/15 text-sky-300/90'
               }`}
             >
-              {activeOsTier === 'hearth' ? 'Jan 1 Beta' : activeOsTier === 'aitheros' ? 'Dev · 0 VRAM' : activeOsTier === 'fairies' ? 'Spatial · 1M' : 'Hydra OS'}
+              {activeOsTier === 'hearth' ? 'Hearth' : activeOsTier === 'aitheros' ? 'Dev OS' : activeOsTier === 'fairies' ? 'Spatial · GPU' : 'Hydra OS'}
             </span>
           </button>
 
@@ -275,19 +275,19 @@ export function WaybarTopBar({
             <div className="absolute left-0 top-[30px] z-[65] w-60 rounded-xl border border-white/[0.12] bg-[#070B12]/96 p-1.5 shadow-2xl backdrop-blur-2xl">
               <div className="px-2 py-1 text-[9px] uppercase tracking-wider text-slate-500">
                 {activeOsTier === 'hearth'
-                  ? 'HomeOS · Jan 1 Beta'
+                  ? 'HomeOS · OpenAW Personal'
                   : activeOsTier === 'aitheros'
                     ? 'AitherOS · Dev & Platform OS'
                     : activeOsTier === 'fairies'
-                      ? 'FAIRIES · The Spatial OS'
+                      ? 'FAIRIES · GPU Cluster OS'
                       : 'UprizeOS · Business & Enterprise OS'}
                 <div className="text-[8.5px] normal-case text-sky-400/80">
                   {activeOsTier === 'hearth'
-                    ? 'Warm Hearth · Family · Mail · Notes · Media'
+                    ? 'Ask · Search · Feed · Spaces · Notes'
                     : activeOsTier === 'aitheros'
-                      ? 'Zero-Particle Dev OS · awsh · awgit · MCP'
+                      ? 'OpenAW + Aitherium · awsh · MCP · Repos'
                       : activeOsTier === 'fairies'
-                        ? '1M Particles · Planet Earth · GPU Cluster'
+                        ? '1M Particles · Planet Earth · a30.sh'
                         : '10-Headed Hydra · Morning Brief · Roles'}
                 </div>
               </div>

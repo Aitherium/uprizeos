@@ -63,6 +63,7 @@ import { EnterpriseWorkOsWindow } from './enterprise-workos-window'
 import { OccupySaasSuiteWindow, type OccupySaasLaunchCommand } from './occupysaas-suite-window'
 import { ServerManagerWindow, type ServerManagerLaunchCommand } from './server-manager-window'
 import { A2aMcpStudioWindow, type A2aMcpStudioLaunchCommand } from './a2a-mcp-studio-window'
+import { HomeOsOpenAwSurface } from './homeos-openaw-surface'
 import {
   createAitherOneProposal,
   createDeal,
@@ -106,7 +107,7 @@ import {
 
 export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
 
-export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos' | 'occupysaas' | 'server_manager' | 'a2a_studio'
+export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'openaw' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos' | 'occupysaas' | 'server_manager' | 'a2a_studio'
 
 export interface BasicWindowCustomSnapshot {
   html: string
@@ -223,6 +224,7 @@ const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
   terminal: ['Add live GPU/CPU telemetry', 'Command cheat-sheet rail', 'Script runner deck'],
   files: ['Kanban board view', 'Tag filter & search', 'Markdown split preview'],
   settings: ['Audio & visual theme lab', 'Shortcut cheat-sheet', 'Performance profiler'],
+  openaw: ['Live web search & feed', 'Spaces & messaging switcher', 'Local-first notes capture'],
   zeroauthy: ['Live OIDC & MFA audit board', 'Tenant client matrix', 'Token inspector'],
   salescompel: ['Deal funnel & forecast chart', 'Lead triage kanban', 'Quarterly KPI board'],
   proton: ['SoD & escrow compliance audit', 'Encrypted mail triage deck', 'Lumo AI zero-log workspace'],
@@ -3066,6 +3068,8 @@ function BasicWindowFrame({
       <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
     ) : win.id === 'server_manager' ? (
       <Server className="h-3.5 w-3.5 text-sky-400" />
+    ) : win.id === 'openaw' ? (
+      <Globe className="h-3.5 w-3.5 text-amber-300" />
     ) : win.id === 'a2a_studio' ? (
       <Bot className="h-3.5 w-3.5 text-sky-400" />
     ) : (
@@ -3540,6 +3544,12 @@ export function UprizeBasicWindowHost({
                   : undefined
               }
               onGenerateFromText={onGenerateFromText}
+            />
+          )}
+          {win.id === 'openaw' && (
+            <HomeOsOpenAwSurface
+              onOpenFiles={onOpenBasicWindow ? () => onOpenBasicWindow('files') : undefined}
+              onOpenBrowser={onOpenBasicWindow ? (u) => onOpenBasicWindow('browser', u) : undefined}
             />
           )}
           {win.id === 'settings' && (

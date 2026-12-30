@@ -87,6 +87,8 @@ export function SpatialCopilotDrawer({
   onMountMcpUi,
   onFocusDynamicWindow,
 }: SpatialCopilotDrawerProps) {
+  const [mounted, setMounted] = useState(false)
+  const [selfEmbedded, setSelfEmbedded] = useState(false)
   const [pinned, setPinned] = useState(false)
   const [wide, setWide] = useState(false)
   const [tab, setTab] = useState<'chat' | 'apps' | 'activity'>('chat')
@@ -105,8 +107,18 @@ export function SpatialCopilotDrawer({
   ])
 
   useEffect(() => {
+    setMounted(true)
+    let embeddedEnv = false
+    try {
+      const sp = new URLSearchParams(window.location.search)
+      embeddedEnv = sp.get('embed') === '1' || sp.get('embed') === 'true' || window.self !== window.top
+    } catch {
+      embeddedEnv = true
+    }
+    setSelfEmbedded(embeddedEnv)
     if (didInitPinRef.current) return
     didInitPinRef.current = true
+    if (hideEdgeHandle || embeddedEnv) return
     try {
       const saved = window.localStorage.getItem(COPILOT_PIN_KEY)
       if (saved === '1') {
@@ -116,7 +128,7 @@ export function SpatialCopilotDrawer({
     } catch {
       /* ignore */
     }
-  }, [onOpenChange])
+  }, [hideEdgeHandle, onOpenChange])
 
   useEffect(() => {
     return agUiBus.subscribe(() => {
@@ -179,7 +191,7 @@ export function SpatialCopilotDrawer({
 
   return (
     <>
-      {!open && !hideEdgeHandle && (
+      {mounted && !open && !hideEdgeHandle && !selfEmbedded && (
         <button
           type="button"
           onClick={() => {

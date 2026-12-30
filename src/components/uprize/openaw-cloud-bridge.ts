@@ -39,7 +39,7 @@ export function getOpenawContext(): OpenawContextConfig {
     try {
       const sp = new URLSearchParams(window.location.search)
       const qApi = sp.get('openaw_api')?.trim()
-      const qSlug = (sp.get('slug') || sp.get('org') || '').trim().toLowerCase()
+      const qSlug = (sp.get('workspace') || sp.get('project') || sp.get('slug') || sp.get('org') || '').trim().toLowerCase()
       if (qApi || qSlug) {
         runtimeCtx = {
           ...runtimeCtx,

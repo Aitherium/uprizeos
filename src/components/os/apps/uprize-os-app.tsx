@@ -203,6 +203,7 @@ const TASKS_STORAGE_KEY = 'uprizeos:tasks:v1'
 const HISTORY_STORAGE_KEY = 'uprizeos:history:v1'
 const WELCOME_DISMISSED_KEY = 'uprizeos:welcome-pill-dismissed:v1'
 const SHELL_MODE_STORAGE_KEY = 'uprizeos:shell-mode:v1'
+const ACTIVE_TIER_STORAGE_KEY = 'uprizeos:active-tier:v1'
 const ACCENT_HEX = '#10B981'
 const SECONDARY_HEX = '#38BDF8'
 
@@ -342,10 +343,17 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   }, [storedRolodexItems])
 
   // Waybar & Workspace OS State (`1` Swarm, `2` Agents Working, `3` Earth, `4` Dynamic AI Apps)
-  // UprizeOS defaults to calm matte Obsidian `Hydra Desk` (`'hydra'`); living 1M particles activate on AitherOS or Spatial Workspace/Power mode.
+  // UprizeOS keeps the FULL Spatial UI + 10-Headed Hydra Desk MINUS particles; switching to AitherOS activates Spatial UI WITH living 1M particles.
   const [workspace, setWorkspace] = useState<UprizeWorkspaceId>(1)
+  const [activeOsTier, setActiveOsTier] = useState<'uprizeos' | 'aitheros'>('uprizeos')
   const [shellMode, setShellMode] = useState<UprizeShellMode>('hydra')
   const [shellModeHydrated, setShellModeHydrated] = useState(false)
+  const isAitherOsParticleMode = activeOsTier === 'aitheros'
+  const showHydraRail = shellMode === 'hydra' && !isAitherOsParticleMode && workspace !== 2
+  const orbitCx = showHydraRail ? 53 : 46
+  const orbitRx = showHydraRail ? 20.5 : 26.5
+  const orbitRy = showHydraRail ? 30 : 31
+  const effectiveAccentHex = isAitherOsParticleMode ? '#38BDF8' : ACCENT_HEX
   const [hydraOrg, setHydraOrg] = useState<string>('acme')
   const [hydraBriefCounts, setHydraBriefCounts] = useState<{ t1: number; t2: number }>(() => {
     const sb = getStaticHydraOpsBrief('acme')
@@ -1435,7 +1443,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     return merged.slice(0, 8)
   }, [walked.ringNodes, activeVerb.rolodexApps])
 
-  const orbitCoords = useMemo(() => computeOrbitCoords(orbitNodes.length, 46, 26.5, 31), [orbitNodes.length])
+  const orbitCoords = useMemo(
+    () => computeOrbitCoords(orbitNodes.length, orbitCx, orbitRx, orbitRy),
+    [orbitNodes.length, orbitCx, orbitRx, orbitRy],
+  )
 
   const syncRemainingTopWindowContext = useCallback(
     (nextBasic: readonly BasicOsWindow[], nextAi: readonly DynamicAiWindow[]) => {
@@ -1591,15 +1602,29 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     if (typeof window === 'undefined') return
     try {
       const qs = new URLSearchParams(window.location.search)
+      const qTier = (qs.get('tier') || '').trim().toLowerCase()
       const qMode = (qs.get('mode') || '').trim().toLowerCase()
       const qScene = (qs.get('scene') || '').trim().toLowerCase()
+      if (qTier === 'aitheros' || qMode === 'aitheros') {
+        setActiveOsTier('aitheros')
+        setShellMode('workspace')
+      } else if (qTier === 'uprizeos') {
+        setActiveOsTier('uprizeos')
+      } else {
+        const savedTier = (window.localStorage.getItem(ACTIVE_TIER_STORAGE_KEY) || '').trim().toLowerCase()
+        if (savedTier === 'aitheros' || savedTier === 'uprizeos') {
+          setActiveOsTier(savedTier)
+        }
+      }
       if (qMode === 'hydra' || qMode === 'hydra-desk' || qMode === 'workos') {
+        setActiveOsTier('uprizeos')
         setShellMode('hydra')
       } else if (qMode === 'zen' || qMode === 'workspace' || qMode === 'power') {
         setShellMode(qMode)
       } else if (qScene === 'hydra-desk' || qScene === 'hydra_desk' || qScene === 'workos-mode' || qScene === 'workos_mode') {
+        setActiveOsTier('uprizeos')
         setShellMode('hydra')
-      } else {
+      } else if (qTier !== 'aitheros' && qMode !== 'aitheros') {
         const saved = (window.localStorage.getItem(SHELL_MODE_STORAGE_KEY) || '').trim().toLowerCase()
         if (saved === 'hydra' || saved === 'workos') {
           setShellMode('hydra')
@@ -1610,6 +1635,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     } catch { /* ignore storage errors */ }
     setShellModeHydrated(true)
   }, [])
+
+  useEffect(() => {
+    if (!shellModeHydrated || typeof window === 'undefined') return
+    try {
+      window.localStorage.setItem(ACTIVE_TIER_STORAGE_KEY, activeOsTier)
+    } catch { /* ignore storage errors */ }
+  }, [activeOsTier, shellModeHydrated])
 
   useEffect(() => {
     if (!shellModeHydrated || typeof window === 'undefined') return
@@ -3710,17 +3742,34 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   const handleSwitchStage = useCallback(
     async (target: ProgressionStageId) => {
-      if (target === 'uprizeos') return
+      if (target === 'aitheros') {
+        setActiveOsTier('aitheros')
+        setShellMode('workspace')
+        pushDispatch('STAGE', 'Switched to ◈ AitherOS — Personal + Work Hybrid (Spatial UI + Living 1M Particles)')
+        firePulse()
+        if (isNativeSpatialDesktop()) {
+          void switchNativeStage('aitheros')
+        }
+        return
+      }
+      if (target === 'uprizeos') {
+        setActiveOsTier('uprizeos')
+        setShellMode('hydra')
+        pushDispatch('STAGE', 'Switched to ▲ UprizeOS — Pure Business Spatial UI (Calm Obsidian · 10-Headed Hydra Desk)')
+        firePulse()
+        if (isNativeSpatialDesktop()) {
+          void switchNativeStage('uprizeos')
+        }
+        return
+      }
       setStageSwitching(target)
       pushDispatch(
         'STAGE',
         target === 'hearth'
-          ? 'Switching to ✿ HomeOS (Tier 1 · Family Calm)'
-          : target === 'aitheros'
-            ? 'Switching to ◈ AitherOS (Tier 2 · Operator Workstation)'
-            : target === 'fairies'
-              ? 'Switching to ✦ FAIRIES (Tier 4 · AI Supercomputer & GPU Cluster OS)'
-              : 'Switching to ✦ Zen Mode',
+          ? 'Switching to ✿ HomeOS (Tier 1 · Personal & Family Calm)'
+          : target === 'fairies'
+            ? 'Switching to ✦ FAIRIES (Tier 4 · AI Supercomputer & GPU Cluster OS)'
+            : 'Switching to ✦ Zen Mode',
       )
       firePulse()
       const res = await switchNativeStage(target)
@@ -3728,7 +3777,6 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setStageSwitching(null)
         const portalUrls: Partial<Record<ProgressionStageId, string>> = {
           hearth: 'https://aitherium.com/os/',
-          aitheros: 'https://app.aitherium.com',
           fairies: 'https://fairies.space/',
         }
         const portal = portalUrls[target]
@@ -4123,13 +4171,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a' })
           openBasicWindow('a2a_studio')
         }}
+        activeOsTier={activeOsTier}
       />
 
-      {/* LAYER 0: FULL-BLEED 1M-PARTICLE LIVING SWARM WALLPAPER (disabled cleanly in Hydra Desk matte Obsidian mode; active on AitherOS / Spatial modes) */}
+      {/* LAYER 0: FULL-BLEED 1M-PARTICLE LIVING SWARM WALLPAPER (Active on AitherOS switcher; OFF on UprizeOS so UprizeOS keeps full Spatial UI minus particles) */}
       <div
         data-uprize-fullbleed-canvas="true"
+        data-particles-active={isAitherOsParticleMode ? 'true' : 'false'}
         className={`pointer-events-auto absolute inset-0 z-0 transition-opacity duration-500 ${
-          workspace !== 2 && shellMode !== 'hydra' && !(xrGlassMode && xrOptics.backdrop === 'void_focus')
+          workspace !== 2 && isAitherOsParticleMode && !(xrGlassMode && xrOptics.backdrop === 'void_focus')
             ? 'opacity-100'
             : 'opacity-0 pointer-events-none'
         }`}
@@ -4137,11 +4187,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         <AetherParticleField
           scene={sceneId}
           particleCount={density}
-          accentHex={xrGlassMode ? '#00E5FF' : ACCENT_HEX}
+          accentHex={xrGlassMode ? '#00E5FF' : effectiveAccentHex}
           secondaryHex={SECONDARY_HEX}
           intensity={
-            shellMode === 'hydra'
-              ? 0.08
+            !isAitherOsParticleMode
+              ? 0
               : xrGlassMode && xrOptics.backdrop === 'prism_clear'
                 ? 0.34
                 : hasActiveWindow
@@ -4152,14 +4202,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       ? 0.85
                       : 1.0
           }
-          interactive={!hasActiveWindow && shellMode !== 'hydra'}
-          hoverField={!hasActiveWindow && shellMode !== 'hydra'}
+          interactive={!hasActiveWindow && isAitherOsParticleMode}
+          hoverField={!hasActiveWindow && isAitherOsParticleMode}
           dragMode="push"
           pulseNonce={pulseNonce}
           hubs={gpuHubs}
           swarmActivity={
-            shellMode === 'hydra'
-              ? 0.05
+            !isAitherOsParticleMode
+              ? 0
               : voiceListening || generatingUi
                 ? 0.96
                 : Math.min(1, 0.3 + compute.llmInFlight * 0.14)
@@ -4168,11 +4218,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         />
       </div>
 
-      {/* Hydra Desk Calm Matte Obsidian Business Backdrop (UprizeOS pure business default) */}
-      {shellMode === 'hydra' && (
+      {/* UprizeOS Calm Matte Obsidian Backdrop (Full Spatial UI stays active on top — minus the 1M particles!) */}
+      {!isAitherOsParticleMode && (
         <div
           data-hydra-desk-backdrop="true"
-          className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(circle_at_24%_18%,rgba(16,185,129,0.07),transparent_44%),linear-gradient(180deg,#070A10_0%,#05070C_100%)]"
+          className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(circle_at_53%_48%,rgba(16,185,129,0.08),transparent_48%),linear-gradient(180deg,#070A10_0%,#05070C_100%)]"
         />
       )}
 
@@ -4235,8 +4285,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           </div>
         )}
 
-        {/* 1B3. Dedicated Hydra Desk · 10-Headed Business App Rail (docked left whenever shellMode === 'hydra', cleared above bottom tier switcher) */}
-        {shellMode === 'hydra' && workspace !== 2 && (
+        {/* 1B3. Dedicated Hydra Desk · 10-Headed Business App Rail (docked left on UprizeOS Hydra Desk; hidden in AitherOS Hybrid mode) */}
+        {showHydraRail && (
           <div className="pointer-events-auto absolute bottom-[64px] left-0 top-0 z-[18] hidden md:flex">
             <HydraDeskRail
               org={hydraOrg}
@@ -4259,7 +4309,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               onSummonAgentUi={(agentId, prompt) => {
                 void summonAgentUiDirectly(agentId, prompt)
               }}
-              onSwitchToSpatial={() => setShellMode('workspace')}
+              onSwitchToSpatial={() => void handleSwitchStage('aitheros')}
             />
           </div>
         )}
@@ -4271,7 +4321,39 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               hasActiveWindow || fieldOnly || rolodexOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'
             }`}
           >
-            {shellMode !== 'zen' && shellMode !== 'hydra' && (
+            {/* Compact Top Spatial Verb Ribbon when HydraDeskRail is docked on the left (keeps FULL Spatial UI accessible!) */}
+            {shellMode !== 'zen' && showHydraRail && (
+              <div
+                data-spatial-verb-ribbon="true"
+                style={{ left: `${orbitCx}%` }}
+                className="pointer-events-auto absolute top-3 z-20 hidden max-w-[60vw] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full border border-white/[0.08] bg-[#06090F]/78 px-2 py-1 backdrop-blur-xl md:flex"
+              >
+                {verbs.map((v) => {
+                  const active = v.id === activeVerb.id
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => selectVerb(v.id)}
+                      title={`${v.label} — ${v.sub} (Key ${v.keyHint})`}
+                      className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] transition ${
+                        active
+                          ? 'bg-white/[0.12] font-semibold text-white'
+                          : 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-100'
+                      }`}
+                      style={active ? { boxShadow: `inset 0 -2px 0 ${v.accent}` } : undefined}
+                    >
+                      <span className="text-[11px]" style={{ color: active ? v.accent : undefined }}>
+                        {v.icon}
+                      </span>
+                      <span>{v.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {shellMode !== 'zen' && !showHydraRail && (
               <aside className="pointer-events-auto absolute left-3 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-0.5 rounded-2xl border border-white/[0.08] bg-[#06090F]/64 p-1.5 backdrop-blur-xl md:flex">
                 {verbs.map((v) => {
                   const active = v.id === activeVerb.id
@@ -4507,18 +4589,18 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               </div>
             </div>
 
-            {shellMode !== 'zen' && shellMode !== 'hydra' && (
+            {shellMode !== 'zen' && (
               <svg
                 className="pointer-events-none absolute inset-0 hidden h-full w-full md:block"
                 viewBox="0 0 100 100"
                 preserveAspectRatio="none"
               >
-                <ellipse cx="46" cy="50" rx="18" ry="21" fill="none" stroke={ACCENT_HEX} strokeOpacity="0.16" strokeWidth="0.14" />
-                <ellipse cx="46" cy="50" rx="26.5" ry="31" fill="none" stroke={activeVerb.accent} strokeOpacity="0.14" strokeWidth="0.12" strokeDasharray="0.7 0.7" />
+                <ellipse cx={orbitCx} cy="50" rx={orbitRx * 0.68} ry={orbitRy * 0.68} fill="none" stroke={effectiveAccentHex} strokeOpacity="0.18" strokeWidth="0.14" />
+                <ellipse cx={orbitCx} cy="50" rx={orbitRx} ry={orbitRy} fill="none" stroke={activeVerb.accent} strokeOpacity="0.15" strokeWidth="0.12" strokeDasharray="0.7 0.7" />
                 {orbitCoords.map((pt, i) => (
                   <line
                     key={orbitNodes[i]?.id || i}
-                    x1="46"
+                    x1={orbitCx}
                     y1="50"
                     x2={pt.x}
                     y2={pt.y}
@@ -4530,12 +4612,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               </svg>
             )}
 
-            {/* Right Side Literal Interactive 3D Planet Earth Globe (hidden in distraction-free Hydra Desk mode) */}
-            {!copilotOpen && shellMode !== 'hydra' && (
-              <div className="pointer-events-none absolute right-[3%] top-1/2 z-20 hidden -translate-y-1/2 lg:block">
+            {/* Right Side Literal Interactive 3D Planet Earth Globe (kept on BOTH UprizeOS Spatial UI & AitherOS Spatial Particle UI) */}
+            {!copilotOpen && (
+              <div className="pointer-events-none absolute right-[2.5%] top-1/2 z-20 hidden -translate-y-1/2 lg:block">
                 <ShadowBrokerEarthGlobe
                   headlines={headlines}
-                  accentHex={ACCENT_HEX}
+                  accentHex={effectiveAccentHex}
                   expanded={false}
                   onExpandedChange={setEarthExpanded}
                   onOpenShadowBrokerWindow={() =>
@@ -4547,7 +4629,6 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             )}
 
             {shellMode !== 'zen' &&
-              shellMode !== 'hydra' &&
               orbitNodes.map((node, i) => {
                 const pt = orbitCoords[i]
                 if (!pt) return null
@@ -4592,8 +4673,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
             {/* Center Voice + Drive + Dynamic AI App Generator Capsule (Desktop) */}
             <div
-              className="pointer-events-auto absolute top-1/2 z-20 hidden w-[min(488px,58vw)] -translate-x-1/2 -translate-y-1/2 md:block"
-              style={{ left: shellMode === 'hydra' ? '58%' : shellMode === 'zen' ? '50%' : '46%' }}
+              className="pointer-events-auto absolute top-1/2 z-20 hidden w-[min(460px,46vw)] -translate-x-1/2 -translate-y-1/2 md:block"
+              style={{ left: shellMode === 'zen' ? '50%' : `${orbitCx}%` }}
             >
               {/* Calm live Drive / Guide status whisper (hidden when idle) */}
               {(driveBusy || driveWhisperText) && (
@@ -5229,13 +5310,16 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         <button
           type="button"
           data-uprize-stage-btn="aitheros"
+          aria-pressed={isAitherOsParticleMode}
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('aitheros')}
-          title="Tier 2: AitherOS — Personal + Work Hybrid (Living 1M Particles, Spatial XR, Planet Earth & awscope)"
-          className={`rounded-full px-3 py-1 font-medium transition ${
-            stageSwitching === 'aitheros'
-              ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 animate-pulse'
-              : 'border border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-sky-200'
+          title="Tier 2: AitherOS — Personal + Work Hybrid (Spatial UI + Living 1M Particles)"
+          className={`rounded-full px-3 py-1 transition ${
+            isAitherOsParticleMode
+              ? 'border border-sky-400/55 bg-sky-500/20 font-semibold text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.28)]'
+              : stageSwitching === 'aitheros'
+                ? 'border border-sky-400/50 bg-sky-500/20 font-medium text-sky-200 animate-pulse'
+                : 'border border-transparent font-medium text-slate-400 hover:bg-white/[0.05] hover:text-sky-200'
           }`}
         >
           ◈ AitherOS
@@ -5243,10 +5327,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         <button
           type="button"
           data-uprize-stage-btn="uprizeos"
-          aria-pressed="true"
+          aria-pressed={!isAitherOsParticleMode}
           onClick={() => void handleSwitchStage('uprizeos')}
-          title="Tier 3: UprizeOS — Pure Business & Work OS (Server Manager + 10-Headed Hydra Desk · Active)"
-          className="rounded-full border border-emerald-400/45 bg-emerald-500/18 px-3 py-1 font-semibold text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.22)]"
+          title="Tier 3: UprizeOS — Pure Business & Work OS (Full Spatial UI minus Particles + 10-Headed Hydra Desk)"
+          className={`rounded-full px-3 py-1 transition ${
+            !isAitherOsParticleMode
+              ? 'border border-emerald-400/45 bg-emerald-500/18 font-semibold text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.22)]'
+              : 'border border-transparent font-medium text-slate-400 hover:bg-white/[0.05] hover:text-emerald-200'
+          }`}
         >
           ▲ UprizeOS
         </button>

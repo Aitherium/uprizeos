@@ -344,11 +344,11 @@ export function HydraDeskRail({
           <button
             type="button"
             onClick={onSwitchToSpatial}
-            title="Switch to Spatial Workspace (Particles & Explorer)"
-            className="flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] text-slate-300 transition hover:border-cyan-400/40 hover:bg-cyan-500/12 hover:text-cyan-200"
+            title="Switch to AitherOS — Spatial UI + Living 1M Particles (Personal + Work Hybrid)"
+            className="flex items-center gap-1 rounded-md border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 transition hover:border-sky-400/55 hover:bg-sky-500/20 hover:text-white"
           >
             <ArrowLeftRight className="h-2.5 w-2.5" />
-            <span>Spatial</span>
+            <span>AitherOS</span>
           </button>
         </div>
       </div>

@@ -382,7 +382,7 @@ export function UprizeBentoCommandCenter({
             className="inline-flex items-center gap-1 rounded-lg border border-[#1E2330] bg-[#11141B] px-2.5 py-1 font-mono text-[11px] text-slate-200 transition hover:border-[#38BDF8]/45 hover:text-white"
           >
             <Terminal className="h-3 w-3 text-[#38BDF8]" />
-            <span>&gt;_ Shell</span>
+            <span>Shell</span>
           </button>
         </div>
       </div>

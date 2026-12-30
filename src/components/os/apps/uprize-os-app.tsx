@@ -390,14 +390,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               : appearance === 'daylight'
                 ? '#0284C7'
                 : '#38BDF8'
-  const [hydraOrg, setHydraOrg] = useState<string>('acme')
-  const [hydraBriefCounts, setHydraBriefCounts] = useState<{ t1: number; t2: number }>(() => {
-    const sb = getStaticHydraOpsBrief('acme')
-    return {
-      t1: (sb.t1_brief_cards || []).filter((c) => c.status === 'pending').length,
-      t2: (sb.t2_decision_cards || []).filter((c) => c.status === 'pending').length,
-    }
-  })
+  const [hydraOrg, setHydraOrg] = useState<string>('openaw')
+  const [hydraBriefCounts, setHydraBriefCounts] = useState<{ t1: number; t2: number }>({ t1: 0, t2: 0 })
   const [staged, setStaged] = useState(false)
   const [fieldOnly, setFieldOnly] = useState(false)
   const [clockText, setClockText] = useState('')
@@ -795,13 +789,17 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     try { window.localStorage.setItem('uprizeos:appearance:v2', appearance) } catch { /* ignore */ }
   }, [appearance, activeOsTier])
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || window.self === window.top) return
-    try {
-      const emittedTier = shellMode === 'zen' ? 'zen' : activeOsTier === 'hearth' ? 'homeos' : activeOsTier
-      window.parent.postMessage({ type: 'uprize:tier_changed', tier: emittedTier }, '*')
-    } catch { /* ignore */ }
-  }, [activeOsTier, shellMode])
+  const emitParentTierChanged = useCallback(
+    (tierId: 'homeos' | 'aitheros' | 'uprizeos' | 'fairies' | 'zen') => {
+      if (typeof window === 'undefined' || window.self === window.top) return
+      try {
+        window.parent.postMessage({ type: 'uprize:tier_changed', tier: tierId }, '*')
+      } catch {
+        /* ignore */
+      }
+    },
+    [],
+  )
 
   // OpenAW parent iframe parity bridge (live theme, 5-mode tier & workspace context sync)
   useEffect(() => {
@@ -816,6 +814,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         accent?: string
         tier?: string
         app?: string
+        workspace?: string
+        project?: string
         slug?: string
         apiBase?: string
         token?: string
@@ -841,6 +841,20 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       } else if (d.type === 'openaw:tier' && d.tier) {
         const t = String(d.tier).trim().toLowerCase()
         const reqTheme = d.theme ? normalizeThemePalette(d.theme) : null
+        const tierWorkspace = String(d.workspace || d.project || d.slug || '').trim().toLowerCase()
+        if (tierWorkspace) {
+          const ctx = setOpenawContext({
+            slug: tierWorkspace,
+            ...(d.apiBase ? { apiBase: d.apiBase } : {}),
+            ...(d.token ? { token: d.token } : {}),
+          })
+          if (ctx.slug) {
+            setHydraOrg(ctx.slug)
+            void fetchOpenawWfpApps(ctx.slug).then((apps) => {
+              if (apps.length > 0) setDeployedProjects(apps)
+            })
+          }
+        }
         if (t === 'hearth' || t === 'homeos') {
           setActiveOsTier('hearth')
           setShellMode('workspace')
@@ -864,8 +878,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       } else if (d.type === 'openaw:open_app' && d.app) {
         window.dispatchEvent(new CustomEvent('uprize:scene', { detail: { scene: String(d.app) } }))
       } else if (d.type === 'openaw:context') {
+        const msgSlug = String(d.workspace || d.project || d.slug || '').trim().toLowerCase()
         const ctx = setOpenawContext({
-          ...(d.slug ? { slug: d.slug } : {}),
+          ...(msgSlug ? { slug: msgSlug } : {}),
           ...(d.apiBase ? { apiBase: d.apiBase } : {}),
           ...(d.token ? { token: d.token } : {}),
         })
@@ -1951,11 +1966,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     if (typeof window === 'undefined') return
     try {
       const qs = new URLSearchParams(window.location.search)
-      const qSlug = (qs.get('slug') || qs.get('org') || '').trim().toLowerCase()
+      const qSlug = (qs.get('workspace') || qs.get('project') || qs.get('slug') || qs.get('org') || '').trim().toLowerCase()
       const qApi = (qs.get('openaw_api') || '').trim()
       if (qSlug || qApi) {
         const ctx = setOpenawContext({ ...(qSlug ? { slug: qSlug } : {}), ...(qApi ? { apiBase: qApi } : {}) })
         if (ctx.slug) setHydraOrg(ctx.slug)
+      } else {
+        setOpenawContext({ slug: 'openaw' })
       }
       const qTier = (qs.get('tier') || '').trim().toLowerCase()
       const qMode = (qs.get('mode') || '').trim().toLowerCase()
@@ -4254,6 +4271,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setActiveOsTier('aitheros')
         setShellMode('workspace')
         setAppearance((cur) => (cur === 'hearth' ? 'aither' : cur))
+        emitParentTierChanged('aitheros')
         pushDispatch('STAGE', 'Switched to ◈ AitherOS — OpenAW + Aitherium Developer & Platform OS')
         firePulse()
         if (isDesktopHostOrigin()) {
@@ -4266,6 +4284,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setActiveOsTier('uprizeos')
         setShellMode('hydra')
         setAppearance((cur) => (cur === 'hearth' ? 'aither' : cur))
+        emitParentTierChanged('uprizeos')
         pushDispatch('STAGE', 'Switched to ▲ UprizeOS — Pure Business Spatial UI (Calm Obsidian · 10-Headed Hydra Desk)')
         firePulse()
         if (isDesktopHostOrigin()) {
@@ -4282,6 +4301,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           document.documentElement.dataset.osTier = 'hearth'
         }
         setAppearance('hearth')
+        emitParentTierChanged('homeos')
         pushDispatch('STAGE', 'Switched to ✿ HomeOS — OpenAW Personal (Hearth Theme)')
       } else if (target === 'fairies') {
         setActiveOsTier('fairies')
@@ -4289,9 +4309,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (typeof document !== 'undefined') {
           document.documentElement.dataset.osTier = 'fairies'
         }
+        emitParentTierChanged('fairies')
         pushDispatch('STAGE', 'Switched to ✦ FAIRIES — THE Spatial OS (1M Particles · Planet Earth · GPU Cluster)')
       } else {
         setShellMode('zen')
+        emitParentTierChanged('zen')
         pushDispatch('STAGE', 'Switched to ◎ Zen Mode — OpenAW Distraction-Free Focus')
       }
       firePulse()
@@ -4304,7 +4326,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }
       }
     },
-    [firePulse, openBasicWindow, pushDispatch, stageSwitching],
+    [emitParentTierChanged, firePulse, openBasicWindow, pushDispatch, stageSwitching],
   )
 
   useEffect(() => {
@@ -5989,7 +6011,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         open={copilotOpen}
         accentHex={effectiveAccentHex}
         voiceListening={voiceListening}
-        hideEdgeHandle={isEmbedded}
+        hideEdgeHandle={isEmbedded || activeOsTier === 'hearth'}
         dynamicWindows={aiWindows}
         onOpenChange={(next) => toggleCopilot(next)}
         onPulse={firePulse}
@@ -6665,11 +6687,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   if (solId === 'occupysaas_suite') {
                     setActiveOsTier('uprizeos')
                     setShellMode('hydra')
+                    emitParentTierChanged('uprizeos')
                     setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'suite', org: hydraOrg })
                     openBasicWindow('occupysaas')
                   } else if (solId === 'sovereign_dev') {
                     setActiveOsTier('aitheros')
                     setShellMode('workspace')
+                    emitParentTierChanged('aitheros')
                     setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a', org: hydraOrg })
                     openBasicWindow('a2a_studio')
                   } else {

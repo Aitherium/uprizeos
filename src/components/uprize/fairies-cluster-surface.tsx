@@ -136,7 +136,7 @@ export function FairiesClusterSurface({
               className="inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 font-mono text-[11px] text-slate-200 hover:border-sky-400/45"
             >
               <Terminal className="h-3 w-3 text-sky-300" />
-              <span>&gt;_ awsh</span>
+              <span>awsh</span>
             </button>
           )}
           {onSwitchTier && (

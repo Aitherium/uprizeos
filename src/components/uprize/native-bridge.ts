@@ -48,6 +48,8 @@ export interface NativeOsState {
   a2uiCount?: number
   uiShell?: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies' | string
   stage?: string
+  colorScheme?: 'dark' | 'light' | string
+  isLight?: boolean
   services?: Record<string, boolean>
   drive?: NativeDriveState
 }
@@ -212,6 +214,92 @@ export async function postLocalDriveAction(
     return { ok: true, via: 'native' }
   }
   return { ok: false, error: 'Local Drive endpoint unavailable' }
+}
+
+export type ThemePaletteId = 'obsidian' | 'stone' | 'nordic' | 'forest' | 'contrast'
+
+export const CURATED_THEME_PALETTES: readonly {
+  id: ThemePaletteId
+  label: string
+  short: string
+  swatch: string
+  ring: string
+  isLight: boolean
+  desc: string
+}[] = [
+  { id: 'obsidian', label: 'Obsidian', short: 'Obsidian', swatch: '#0e1718', ring: '#10b981', isLight: false, desc: 'Signature deep obsidian glass' },
+  { id: 'stone', label: 'Warm Stone', short: 'Stone', swatch: '#e2dcd0', ring: '#0f6b4e', isLight: true, desc: 'Editorial warm sandstone paper (zero glare)' },
+  { id: 'nordic', label: 'Nordic Slate', short: 'Nordic', swatch: '#283447', ring: '#6bc4ff', isLight: false, desc: 'Matte twilight slate mid-tone' },
+  { id: 'forest', label: 'Forest & Ember', short: 'Forest', swatch: '#172720', ring: '#d8a648', isLight: false, desc: 'Organic deep evergreen & warm brass' },
+  { id: 'contrast', label: 'High Contrast', short: 'Contrast', swatch: '#06080d', ring: '#ffffff', isLight: false, desc: 'WCAG-AAA 14:1 studio contrast' },
+]
+
+export function normalizeThemePalette(raw: string | null | undefined): ThemePaletteId {
+  const s = String(raw || '').trim().toLowerCase()
+  if (s === 'stone' || s === 'light' || s === 'daylight' || s === 'paper' || s === 'warm-stone') return 'stone'
+  if (s === 'nordic' || s === 'slate' || s === 'nordic-slate' || s === 'dusk') return 'nordic'
+  if (s === 'forest' || s === 'ember' || s === 'botanical' || s === 'forest-ember') return 'forest'
+  if (s === 'contrast' || s === 'high-contrast' || s === 'studio') return 'contrast'
+  return 'obsidian'
+}
+
+/** Subscribes to live native curated theme palette switches (`window` `'uprize:appearance'`). */
+export function subscribeNativeAppearance(
+  cb: (appearance: ThemePaletteId) => void,
+): () => void {
+  if (typeof window === 'undefined') return () => {}
+  const handler = (event: Event) => {
+    const custom = event as CustomEvent<{ appearance?: string; scheme?: string; theme?: string } | null>
+    const raw = String(custom.detail?.appearance || custom.detail?.scheme || custom.detail?.theme || '').trim().toLowerCase()
+    if (raw) {
+      cb(normalizeThemePalette(raw))
+    }
+  }
+  window.addEventListener('uprize:appearance', handler)
+  return () => {
+    window.removeEventListener('uprize:appearance', handler)
+  }
+}
+
+/** Subscribes to warm-standby visibility changes (`window` `'uprize:visibility'`) to pause GPU particles when hidden. */
+export function subscribeNativeVisibility(
+  cb: (hidden: boolean) => void,
+): () => void {
+  if (typeof window === 'undefined') return () => {}
+  const handler = (event: Event) => {
+    const custom = event as CustomEvent<{ hidden?: boolean } | null>
+    if (typeof custom.detail?.hidden === 'boolean') {
+      cb(custom.detail.hidden)
+    }
+  }
+  window.addEventListener('uprize:visibility', handler)
+  return () => {
+    window.removeEventListener('uprize:visibility', handler)
+  }
+}
+
+/** Switch system-wide curated contrasting theme palette via desktop-host /api/appearance. */
+export async function switchNativeAppearance(
+  scheme: ThemePaletteId | 'toggle',
+): Promise<{ ok: boolean; color_scheme?: ThemePaletteId }> {
+  if (isDesktopHostOrigin()) {
+    try {
+      const res = await fetch('/api/appearance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scheme }),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(2500),
+      })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; color_scheme?: string }
+      if (res.ok && data.ok !== false) {
+        return { ok: true, color_scheme: normalizeThemePalette(data.color_scheme) }
+      }
+    } catch {
+      /* fall through */
+    }
+  }
+  return { ok: false }
 }
 
 /** Fetch live telemetry (including drive status) from desktop-host /api/telemetry. */

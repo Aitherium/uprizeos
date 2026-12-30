@@ -38,6 +38,7 @@ import {
   ACTIVITY_DECK_LABELS,
   ACTIVITY_DECK_MODES,
   ACTIVITY_VERBS,
+  UPRIZE_BUSINESS_VERBS,
   walkActivityPath,
   type ActivityDeckMode,
   type ActivityNode,
@@ -68,18 +69,24 @@ import {
   type AwdiveLiveStatus,
 } from '../../uprize/awdive-bridge'
 import {
+  CURATED_THEME_PALETTES,
   fetchLocalTelemetry,
   invokeNativeSpatial,
   isDesktopHostOrigin,
   isNativeSpatialDesktop,
+  normalizeThemePalette,
   postLocalDriveAction,
+  subscribeNativeAppearance,
   subscribeNativeOsState,
   subscribeNativeScene,
   subscribeNativeTier,
+  subscribeNativeVisibility,
+  switchNativeAppearance,
   switchNativeStage,
   type NativeDriveState,
   type NativeOsState,
   type ProgressionStageId,
+  type ThemePaletteId,
 } from '../../uprize/native-bridge'
 import {
   SpatialRolodex,
@@ -351,7 +358,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [shellMode, setShellMode] = useState<UprizeShellMode>('hydra')
   const [shellModeHydrated, setShellModeHydrated] = useState(false)
   const isAitherOsParticleMode = activeOsTier === 'aitheros'
-  const showHydraRail = shellMode === 'hydra' && !isAitherOsParticleMode && workspace !== 2
+  const isPureBusinessUprize = !isAitherOsParticleMode
+  const showHydraRail = isPureBusinessUprize && shellMode !== 'zen' && workspace !== 2
   const orbitCx = showHydraRail ? 53 : 46
   const orbitRx = showHydraRail ? 20.5 : 26.5
   const orbitRy = showHydraRail ? 30 : 31
@@ -530,13 +538,17 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     void getQuotaUsage().then((q) => setQuotaSnap(q))
   }, [])
 
-  // Activity radial & live feeds (sanitized)
-  const [verbs, setVerbs] = useState<readonly ActivityVerb[]>(() =>
+  // Activity radial & live feeds (Tier-scoped: UprizeOS uses pure-business domains; AitherOS uses personal+work hybrid)
+  const [consumerVerbs, setVerbs] = useState<readonly ActivityVerb[]>(() =>
     ACTIVITY_VERBS.map(sanitizeVerbForUprize),
+  )
+  const verbs = useMemo(
+    () => (isPureBusinessUprize ? UPRIZE_BUSINESS_VERBS : consumerVerbs),
+    [isPureBusinessUprize, consumerVerbs],
   )
   const [liveExtras, setLiveExtras] = useState<Record<string, ActivityNode[]>>({})
   const [headlines, setHeadlines] = useState<EarthOsintHeadline[]>([])
-  const [activeVerbId, setActiveVerbId] = useState<string>('watch')
+  const [activeVerbId, setActiveVerbId] = useState<string>('command')
   const [path, setPath] = useState<string[]>([])
   const [focusIdx, setFocusIdx] = useState(0)
 
@@ -585,9 +597,19 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const aitherVoiceRef = useRef<AitherVoiceFallbackController | null>(null)
 
   const activeVerb = useMemo(
-    () => verbs.find((v) => v.id === activeVerbId) ?? verbs[4] ?? verbs[0],
+    () => verbs.find((v) => v.id === activeVerbId) ?? verbs[0],
     [verbs, activeVerbId],
   )
+
+  // Keep active verb aligned whenever switching between UprizeOS (Business) and AitherOS (Personal+Work Hybrid)
+  useEffect(() => {
+    setActiveVerbId((cur) => {
+      if (verbs.some((v) => v.id === cur)) return cur
+      return isPureBusinessUprize ? 'command' : 'watch'
+    })
+    setPath([])
+    setFocusIdx(0)
+  }, [isPureBusinessUprize, verbs])
 
   const visibleBasicWindows = useMemo(() => basicWindows.filter((w) => !w.minimized), [basicWindows])
   const visibleAiWindows = useMemo(() => aiWindows.filter((w) => !w.minimized), [aiWindows])
@@ -714,12 +736,40 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   // Track timestamp of user-initiated tier switches so stale 1.5s OS-state polls never bounce the UI back
   const lastLocalTierSwitchRef = useRef<number>(0)
+  const lastLocalAppearanceSwitchRef = useRef<number>(0)
+  const [nativeHidden, setNativeHidden] = useState(false)
+  const [themePickerOpen, setThemePickerOpen] = useState(false)
+  const [appearance, setAppearance] = useState<ThemePaletteId>(() => {
+    if (typeof window === 'undefined') return 'obsidian'
+    const qp = new URLSearchParams(window.location.search).get('appearance')?.trim().toLowerCase()
+    if (qp) return normalizeThemePalette(qp)
+    try {
+      const saved = window.localStorage.getItem('uprizeos:appearance:v2')
+      if (saved) return normalizeThemePalette(saved)
+    } catch { /* ignore */ }
+    return 'obsidian'
+  })
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    document.documentElement.dataset.appearance = appearance
+    document.documentElement.dataset.osTier = activeOsTier
+    try { window.localStorage.setItem('uprizeos:appearance:v2', appearance) } catch { /* ignore */ }
+  }, [appearance, activeOsTier])
+
+  const handleSelectTheme = useCallback(async (next: ThemePaletteId) => {
+    lastLocalAppearanceSwitchRef.current = Date.now()
+    setAppearance(next)
+    setThemePickerOpen(false)
+    await switchNativeAppearance(next)
+  }, [])
 
   // Subscribe to instant native OS tier switches (`uprize:tier` pushed by aither-desktop socket)
   useEffect(() => {
     return subscribeNativeTier((tier) => {
       lastLocalTierSwitchRef.current = Date.now()
       setStageSwitching(null)
+      setNativeHidden(false)
       if (tier === 'aitheros') {
         setActiveOsTier('aitheros')
         setShellMode('workspace')
@@ -730,6 +780,19 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       firePulse()
     })
   }, [firePulse])
+
+  useEffect(() => {
+    return subscribeNativeAppearance((nextApp) => {
+      lastLocalAppearanceSwitchRef.current = Date.now()
+      setAppearance(normalizeThemePalette(nextApp))
+    })
+  }, [])
+
+  useEffect(() => {
+    return subscribeNativeVisibility((hidden) => {
+      setNativeHidden(hidden)
+    })
+  }, [])
 
   // Subscribe to live native spatial desktop OS state (`uprize:os-state`)
   useEffect(() => {
@@ -746,6 +809,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           setShellMode(hostTier === 'aitheros' ? 'workspace' : 'hydra')
           return hostTier
         })
+      }
+      const rawHostApp = String(state.colorScheme || '').trim().toLowerCase()
+      if (rawHostApp && Date.now() - lastLocalAppearanceSwitchRef.current > 2200) {
+        const normApp = normalizeThemePalette(rawHostApp)
+        setAppearance((prev) => (prev === normApp ? prev : normApp))
       }
     })
   }, [])
@@ -1642,25 +1710,27 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setShellMode('workspace')
       } else if (qTier === 'uprizeos') {
         setActiveOsTier('uprizeos')
+        setShellMode(qMode === 'zen' ? 'zen' : 'hydra')
       } else {
         const savedTier = (window.localStorage.getItem(ACTIVE_TIER_STORAGE_KEY) || '').trim().toLowerCase()
         if (savedTier === 'aitheros' || savedTier === 'uprizeos') {
           setActiveOsTier(savedTier)
+          if (savedTier === 'uprizeos') setShellMode('hydra')
         }
       }
       if (qMode === 'hydra' || qMode === 'hydra-desk' || qMode === 'workos') {
         setActiveOsTier('uprizeos')
         setShellMode('hydra')
-      } else if (qMode === 'zen' || qMode === 'workspace' || qMode === 'power') {
+      } else if (qMode === 'zen') {
+        setShellMode('zen')
+      } else if ((qMode === 'workspace' || qMode === 'power') && qTier !== 'uprizeos') {
         setShellMode(qMode)
       } else if (qScene === 'hydra-desk' || qScene === 'hydra_desk' || qScene === 'workos-mode' || qScene === 'workos_mode') {
         setActiveOsTier('uprizeos')
         setShellMode('hydra')
-      } else if (qTier !== 'aitheros' && qMode !== 'aitheros') {
+      } else if (qTier === 'aitheros') {
         const saved = (window.localStorage.getItem(SHELL_MODE_STORAGE_KEY) || '').trim().toLowerCase()
-        if (saved === 'hydra' || saved === 'workos') {
-          setShellMode('hydra')
-        } else if (saved === 'zen' || saved === 'workspace' || saved === 'power') {
+        if (saved === 'zen' || saved === 'workspace' || saved === 'power') {
           setShellMode(saved)
         }
       }
@@ -1935,6 +2005,74 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setPath((prev) => [...prev, node.id])
         setFocusIdx(0)
         firePulse()
+        return
+      }
+      if (node.id === 'biz_cmd_brief' || node.id === 'biz_cmd_decisions') {
+        setA2aLaunchCmd({ nonce: Date.now(), tab: 'hydra', org: hydraOrg })
+        openBasicWindow('a2a_studio')
+        pushDispatch('HYDRA', `Opened ${node.label}`)
+        return
+      }
+      if (node.id === 'biz_cmd_a2a') {
+        setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a', org: hydraOrg })
+        openBasicWindow('a2a_studio')
+        pushDispatch('HYDRA', 'Opened A2A · MCP Studio')
+        return
+      }
+      if (node.id === 'biz_cmd_server' || node.id === 'biz_dep_roles') {
+        setServerLaunchCmd({ nonce: Date.now(), tab: 'roles' })
+        openBasicWindow('server_manager')
+        pushDispatch('SERVER', `Opened ${node.label}`)
+        return
+      }
+      if (node.id === 'biz_dep_blueprints') {
+        setServerLaunchCmd({ nonce: Date.now(), tab: 'blueprints' })
+        openBasicWindow('server_manager')
+        return
+      }
+      if (node.id === 'biz_dep_ingress') {
+        setServerLaunchCmd({ nonce: Date.now(), tab: 'ingress' })
+        openBasicWindow('server_manager')
+        return
+      }
+      if (node.id === 'biz_sec_patch') {
+        setServerLaunchCmd({ nonce: Date.now(), tab: 'patches' })
+        openBasicWindow('server_manager')
+        return
+      }
+      if (node.id === 'biz_cmd_hydra') {
+        setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'suite', org: hydraOrg })
+        openBasicWindow('occupysaas')
+        return
+      }
+      if (node.id === 'biz_rev_crm') {
+        openBasicWindow('salescompel')
+        return
+      }
+      if (node.id === 'biz_ppl_sso') {
+        openBasicWindow('zeroauthy')
+        return
+      }
+      if (node.id === 'biz_doc_brain') {
+        setBrainTab('memory')
+        toggleBrain(true)
+        return
+      }
+      const hydraTabById: Record<string, 'signxline' | 'greetwell' | 'servidora' | 'gidora' | 'sophidora' | 'datawell' | 'serenehr' | 'whisperwell'> = {
+        biz_rev_sign: 'signxline',
+        biz_doc_contracts: 'signxline',
+        biz_rev_greet: 'greetwell',
+        biz_ops_servidora: 'servidora',
+        biz_ops_gidora: 'gidora',
+        biz_ops_sophidora: 'sophidora',
+        biz_ops_datawell: 'datawell',
+        biz_ppl_hr: 'serenehr',
+        biz_ppl_chat: 'whisperwell',
+      }
+      if (hydraTabById[node.id]) {
+        setOccupySaasLaunchCmd({ nonce: Date.now(), tab: hydraTabById[node.id], org: hydraOrg })
+        openBasicWindow('occupysaas')
+        pushDispatch('HYDRA', `Opened ${node.label}`)
         return
       }
       if (node.appId === 'shadowbroker' || node.id.startsWith('sb_news_') || node.id.startsWith('sb_geo_')) {
@@ -3770,7 +3908,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       ? 'Tell Drive what to do on your screen...'
       : composerMode === 'guide'
         ? 'Ask Guide to walk you through anything...'
-        : "Speak (Alt+V) or type any app to generate live, or 'open terminal'..."
+        : isPureBusinessUprize
+          ? "Ask UprizeOS — e.g. 'open Morning Brief', 'deploy SereneHR', 'compare Q4 ARR'..."
+          : "Speak (Alt+V) or type any app to generate live, or 'open terminal'..."
 
   const handleSwitchStage = useCallback(
     async (target: ProgressionStageId) => {
@@ -4219,6 +4359,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             : 'opacity-0 pointer-events-none'
         }`}
       >
+        {!nativeHidden && (
         <AetherParticleField
           scene={sceneId}
           particleCount={density}
@@ -4251,6 +4392,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           }
           onStats={setGpuStats}
         />
+        )}
       </div>
 
       {/* UprizeOS Calm Matte Obsidian Backdrop (Full Spatial UI stays active on top — minus the 1M particles!) */}
@@ -4647,8 +4789,74 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               </svg>
             )}
 
-            {/* Right Side Literal Interactive 3D Planet Earth Globe (kept on BOTH UprizeOS Spatial UI & AitherOS Spatial Particle UI) */}
-            {!copilotOpen && (
+            {/* Right Side: Pure-Business Hydra Ops Pulse on UprizeOS; Interactive 3D Planet Earth Globe on AitherOS Hybrid */}
+            {!copilotOpen && isPureBusinessUprize && (
+              <div
+                data-hydra-ops-pulse="true"
+                className="pointer-events-auto absolute right-[2.2%] top-1/2 z-20 hidden w-[216px] -translate-y-1/2 flex-col gap-2.5 rounded-2xl border border-emerald-400/25 bg-[#06090F]/88 p-3.5 font-sans shadow-[0_14px_38px_rgba(0,0,0,0.55)] backdrop-blur-2xl lg:flex"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-300">
+                    ▲ HYDRA OPS PULSE
+                  </span>
+                  <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-200">
+                    $0 AI
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-left">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'suite', org: hydraOrg })
+                      openBasicWindow('occupysaas')
+                    }}
+                    className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 transition hover:border-emerald-400/40 hover:bg-emerald-500/10"
+                  >
+                    <div className="font-mono text-[9px] uppercase text-slate-400">Hydra Suite</div>
+                    <div className="mt-0.5 text-sm font-bold text-white">10 Heads</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setServerLaunchCmd({ nonce: Date.now(), tab: 'roles' })
+                      openBasicWindow('server_manager')
+                    }}
+                    className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 transition hover:border-emerald-400/40 hover:bg-emerald-500/10"
+                  >
+                    <div className="font-mono text-[9px] uppercase text-slate-400">Sovereign</div>
+                    <div className="mt-0.5 text-sm font-bold text-white">4 Roles</div>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setA2aLaunchCmd({ nonce: Date.now(), tab: 'hydra', org: hydraOrg })
+                    openBasicWindow('a2a_studio')
+                  }}
+                  className="flex items-center justify-between rounded-xl border border-emerald-400/35 bg-emerald-500/14 px-2.5 py-2 text-left transition hover:bg-emerald-500/24"
+                >
+                  <div>
+                    <div className="text-[11px] font-semibold text-emerald-100">Morning Brief</div>
+                    <div className="font-mono text-[9.5px] text-slate-400">
+                      {hydraBriefCounts.t1} T1 · {hydraBriefCounts.t2} T2 pending
+                    </div>
+                  </div>
+                  <span className="font-mono text-xs text-emerald-300">→</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setServerLaunchCmd({ nonce: Date.now(), tab: 'patches' })
+                    openBasicWindow('server_manager')
+                  }}
+                  className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.02] px-2.5 py-1.5 text-left text-[11px] text-slate-300 transition hover:border-emerald-400/35 hover:text-white"
+                >
+                  <span>▣ Server &amp; awpatch</span>
+                  <span className="font-mono text-[10px] text-emerald-300">LIVE</span>
+                </button>
+              </div>
+            )}
+            {!copilotOpen && !isPureBusinessUprize && (
               <div className="pointer-events-none absolute right-[2.5%] top-1/2 z-20 hidden -translate-y-1/2 lg:block">
                 <ShadowBrokerEarthGlobe
                   headlines={headlines}
@@ -5387,13 +5595,69 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         >
           ✦ FAIRIES
         </button>
+        <span className="mx-0.5 h-3.5 w-px bg-white/15" aria-hidden="true" />
+        <div className="relative">
+          <button
+            type="button"
+            data-uprize-appearance-btn="true"
+            aria-expanded={themePickerOpen}
+            onClick={() => setThemePickerOpen((v) => !v)}
+            title="Switch curated contrasting color theme across all 4 OS editions"
+            className="flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 font-medium text-slate-200 transition hover:bg-white/[0.10]"
+          >
+            <span
+              className="inline-block h-2.5 w-2.5 rounded-full border"
+              style={{
+                backgroundColor: (CURATED_THEME_PALETTES.find((p) => p.id === appearance) ?? CURATED_THEME_PALETTES[0]).swatch,
+                borderColor: (CURATED_THEME_PALETTES.find((p) => p.id === appearance) ?? CURATED_THEME_PALETTES[0]).ring,
+              }}
+              aria-hidden="true"
+            />
+            <span>{(CURATED_THEME_PALETTES.find((p) => p.id === appearance) ?? CURATED_THEME_PALETTES[0]).short}</span>
+          </button>
+          {themePickerOpen && (
+            <div
+              data-uprize-theme-popover="true"
+              role="menu"
+              aria-label="Curated Color Themes"
+              className="absolute bottom-full left-0 mb-2 flex items-center gap-1 rounded-2xl border border-white/15 bg-[#06090F]/95 p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
+            >
+              {CURATED_THEME_PALETTES.map((pal) => {
+                const isSel = pal.id === appearance
+                return (
+                  <button
+                    key={pal.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={isSel}
+                    data-uprize-theme-opt={pal.id}
+                    title={`${pal.label} — ${pal.desc}`}
+                    onClick={() => void handleSelectTheme(pal.id)}
+                    className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                      isSel
+                        ? 'border border-emerald-400/55 bg-emerald-500/20 font-semibold text-emerald-200'
+                        : 'border border-transparent text-slate-300 hover:bg-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-full border"
+                      style={{ backgroundColor: pal.swatch, borderColor: pal.ring }}
+                      aria-hidden="true"
+                    />
+                    <span>{pal.short}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Bottom-Right Platform Quick Pill: Extensions & Shop · Aither Two-Tier Brain · SalesCompel CRM */}
+      {/* Bottom-Right Platform Quick Pill: Pure Business Hydra Desk Actions on UprizeOS · Full Hybrid Tools on AitherOS */}
       <div
         data-uprize-platform-pill="true"
         role="group"
-        aria-label="UprizeOS Extensions, Brain and Enterprise CRM"
+        aria-label="UprizeOS Business Suite, Identity and Server Controls"
         className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] right-5 z-30 hidden items-center gap-0.5 rounded-full border border-emerald-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
       >
         <button
@@ -5427,66 +5691,108 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 ? '⚡ Local $0'
                 : '⚡ Local 1st'}
         </button>
-        {shellMode !== 'hydra' && (
+        {isPureBusinessUprize ? (
           <button
             type="button"
-            aria-pressed={extensionsOpen && extensionsTab !== 'backends'}
             onClick={() => {
-              if (extensionsOpen && extensionsTab !== 'backends') {
-                toggleExtensions(false)
-              } else {
-                setExtensionsTab('packs')
-                toggleExtensions(true)
-              }
+              setA2aLaunchCmd({ nonce: Date.now(), tab: 'hydra', org: hydraOrg })
+              openBasicWindow('a2a_studio')
             }}
-            title="Extensions, Packs, Skills & Hardware Models (Alt+X)"
-            className={`rounded-full px-3 py-1 font-medium transition ${
-              extensionsOpen && extensionsTab !== 'backends'
-                ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
-                : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-emerald-200'
-            }`}
+            title="Autonomous Ops Morning Brief — 60s T0/T1/T2 approvals across all 10 Hydra heads"
+            className="rounded-full border border-amber-400/35 bg-amber-500/14 px-2.5 py-1 font-medium text-amber-200 transition hover:bg-amber-500/24"
           >
-            ✦ Shop
+            ✦ Brief
           </button>
+        ) : (
+          shellMode !== 'hydra' && (
+            <button
+              type="button"
+              aria-pressed={extensionsOpen && extensionsTab !== 'backends'}
+              onClick={() => {
+                if (extensionsOpen && extensionsTab !== 'backends') {
+                  toggleExtensions(false)
+                } else {
+                  setExtensionsTab('packs')
+                  toggleExtensions(true)
+                }
+              }}
+              title="Extensions, Packs, Skills & Hardware Models (Alt+X)"
+              className={`rounded-full px-3 py-1 font-medium transition ${
+                extensionsOpen && extensionsTab !== 'backends'
+                  ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
+                  : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-emerald-200'
+              }`}
+            >
+              ✦ Packs
+            </button>
+          )
         )}
         <button
           type="button"
           aria-pressed={brainOpen}
           onClick={() => toggleBrain()}
-          title="Aither Two-Tier Brain — Personal ↔ Company Memory (Alt+B)"
-          className={`rounded-full px-3 py-1 font-medium transition ${
+          title="Company Brain — Institutional Knowledge & Memory (Alt+B)"
+          className={`rounded-full px-2.5 py-1 font-medium transition ${
             brainOpen
               ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
               : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-emerald-200'
           }`}
         >
-          🔒 Brain
+          ◈ Brain
         </button>
         <button
           type="button"
           onClick={() => openBasicWindow('salescompel')}
           title="SalesCompel Sovereign CRM & Pipeline"
-          className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-sky-200"
+          className="rounded-full border border-transparent px-2.5 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-sky-200"
         >
-          💼 CRM
+          CRM
         </button>
+        {isPureBusinessUprize && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'serenehr', org: hydraOrg })
+                openBasicWindow('occupysaas')
+              }}
+              title="SereneHR — Employee Directory, PTO & ADA Vault"
+              className="rounded-full border border-transparent px-2.5 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-emerald-200"
+            >
+              HR
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'servidora', org: hydraOrg })
+                openBasicWindow('occupysaas')
+              }}
+              title="Servidora ITSM — Tickets, SLAs & CMDB"
+              className="rounded-full border border-transparent px-2.5 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-sky-200"
+            >
+              ITSM
+            </button>
+          </>
+        )}
         <button
           type="button"
           onClick={() => openBasicWindow('zeroauthy')}
           title="ZeroAuthy Sovereign OIDC Identity"
-          className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-emerald-200"
+          className="rounded-full border border-transparent px-2.5 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-emerald-200"
         >
-          🛡 Auth
+          SSO
         </button>
-        <button
-          type="button"
-          onClick={() => openBasicWindow('proton')}
-          title="Proton Sovereign Suite — Mail, Bridge, Pass SoD, Drive Escrow, VPN & Lumo AI"
-          className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-violet-200"
-        >
-          🛡 Proton
-        </button>
-        {shellMode !== 'hydra' && (
+        {!isPureBusinessUprize && (
+          <button
+            type="button"
+            onClick={() => openBasicWindow('proton')}
+            title="Proton Sovereign Suite — Mail, Bridge, Pass SoD, Drive Escrow, VPN & Lumo AI"
+            className="rounded-full border border-transparent px-2.5 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-violet-200"
+          >
+            Proton
+          </button>
+        )}
+        {!isPureBusinessUprize && shellMode !== 'hydra' && (
           <button
             type="button"
             onClick={() => openOnboarding('demo')}
@@ -5500,10 +5806,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         <button
           type="button"
           onClick={() => openBasicWindow('workos')}
-          title="Enterprise Identity & Trust — WorkOS-compatible SSO, SCIM, AuthKit, Radar & Audit"
-          className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-emerald-200"
+          title="Enterprise Identity & Trust — SSO, SCIM, Directory & Audit"
+          className="rounded-full border border-transparent px-2.5 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-emerald-200"
         >
-          🏛 Identity
+          Identity
         </button>
         <button
           type="button"
@@ -5540,7 +5846,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           aria-pressed={mcpUiOpen}
           onClick={() => setMcpUiOpen((v) => !v)}
           title="Dynamic MCP-to-UI A2UI Projector"
-          className={`rounded-full px-3 py-1 font-medium transition ${
+          className={`rounded-full px-2.5 py-1 font-medium transition ${
             mcpUiOpen
               ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
               : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-emerald-200'
@@ -5548,7 +5854,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         >
           ⚙ MCP-UI
         </button>
-        {shellMode !== 'hydra' && (
+        {!isPureBusinessUprize && shellMode !== 'hydra' && (
           <>
             <button
               type="button"

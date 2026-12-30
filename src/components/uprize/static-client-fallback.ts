@@ -3850,7 +3850,12 @@ export function evaluateMcpInvokeGate(
 
 export type HydraSceneResolution =
   | { kind: 'a2a_studio'; tab: 'a2a' | 'mcp' | 'hydra'; org: string; scope: 'hydra-control-plane' }
-  | { kind: 'occupysaas'; tab: 'serenehr' | 'whisperwell' | 'greetwell' | 'datawell'; org: string; scope: 'occupy-hydra-head' }
+  | {
+      kind: 'occupysaas'
+      tab: 'serenehr' | 'whisperwell' | 'greetwell' | 'datawell' | 'gidora' | 'signxline' | 'sophidora' | 'servidora'
+      org: string
+      scope: 'occupy-hydra-head'
+    }
   | { kind: 'hydra_desk'; org: string; scope: 'hydra-desk-shell' }
 
 /**
@@ -3875,7 +3880,16 @@ export function resolveHydraSceneRoute(rawScene: string, rawOrg?: string | null)
   if (k === 'hydra' || k === 'hydra-ops' || k === 'morning-brief') {
     return { kind: 'a2a_studio', tab: 'hydra', org, scope: 'hydra-control-plane' }
   }
-  if (k === 'serenehr' || k === 'whisperwell' || k === 'greetwell' || k === 'datawell') {
+  if (
+    k === 'serenehr' ||
+    k === 'whisperwell' ||
+    k === 'greetwell' ||
+    k === 'datawell' ||
+    k === 'gidora' ||
+    k === 'signxline' ||
+    k === 'sophidora' ||
+    k === 'servidora'
+  ) {
     return { kind: 'occupysaas', tab: k, org, scope: 'occupy-hydra-head' }
   }
   return null

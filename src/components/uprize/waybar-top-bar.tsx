@@ -246,11 +246,11 @@ export function WaybarTopBar({
             }}
             title={
               activeOsTier === 'hearth'
-                ? 'HomeOS · OpenAW Personal Capabilities (Hearth Theme)'
+                ? 'HomeOS · Personal & Family Seed (Hearth Theme)'
                 : activeOsTier === 'aitheros'
-                  ? 'AitherOS · OpenAW + Aitherium Dev Platform (Spatial UI + Living 1M Particles)'
+                  ? 'AitherOS · OpenAW + Aitherium Developer & Platform OS'
                   : activeOsTier === 'fairies'
-                    ? 'FAIRIES · AI Supercomputer & GPU Cluster OS'
+                    ? 'FAIRIES · THE Spatial OS · 1M Particles · Planet Earth · GPU Cluster'
                     : 'UprizeOS · Pure Business 10-Headed Hydra + Aitherium'
             }
           >
@@ -267,7 +267,7 @@ export function WaybarTopBar({
                       : 'bg-sky-500/15 text-sky-300/90'
               }`}
             >
-              {activeOsTier === 'hearth' ? 'OpenAW' : activeOsTier === 'aitheros' ? 'Dev · 1M' : activeOsTier === 'fairies' ? 'GPU Cluster' : 'Hydra OS'}
+              {activeOsTier === 'hearth' ? 'Hearth' : activeOsTier === 'aitheros' ? 'Dev OS' : activeOsTier === 'fairies' ? 'Spatial · GPU' : 'Hydra OS'}
             </span>
           </button>
 
@@ -285,9 +285,9 @@ export function WaybarTopBar({
                   {activeOsTier === 'hearth'
                     ? 'Ask · Search · Feed · Spaces · Notes'
                     : activeOsTier === 'aitheros'
-                      ? 'OpenAW + Aitherium · 1M Particles · awsh'
+                      ? 'OpenAW + Aitherium · awsh · MCP · Repos'
                       : activeOsTier === 'fairies'
-                        ? 'awboot PXE · awzeal-3fs · Swarm100K'
+                        ? '1M Particles · Planet Earth · a30.sh'
                         : '10-Headed Hydra · Morning Brief · Roles'}
                 </div>
               </div>

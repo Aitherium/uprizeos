@@ -64,6 +64,7 @@ export interface SpatialCopilotDrawerProps {
   open: boolean
   accentHex: string
   voiceListening?: boolean
+  hideEdgeHandle?: boolean
   dynamicWindows?: readonly DynamicAiWindow[]
   onOpenChange: (open: boolean) => void
   onPulse?: () => void
@@ -77,6 +78,7 @@ export function SpatialCopilotDrawer({
   open,
   accentHex,
   voiceListening = false,
+  hideEdgeHandle = false,
   dynamicWindows = [],
   onOpenChange,
   onPulse,
@@ -177,7 +179,7 @@ export function SpatialCopilotDrawer({
 
   return (
     <>
-      {!open && (
+      {!open && !hideEdgeHandle && (
         <button
           type="button"
           onClick={() => {

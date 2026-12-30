@@ -309,11 +309,19 @@ export function HomeOsOpenAwSurface({
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <button
                   type="button"
-                  onClick={() => setTab('feed')}
+                  onClick={() => {
+                    setQuery('What shipped in open-weights AI today?')
+                    void searchOpenawLive('What shipped in open-weights AI today?').then((live) => {
+                      if (live.ok) {
+                        setAnswer(live.answer || '')
+                        setResults(live.results)
+                      }
+                    })
+                  }}
                   className="rounded-xl border border-amber-400/20 bg-[#16100C]/80 p-3 text-left transition hover:border-amber-400/50"
                 >
-                  <div className="text-xs font-semibold text-amber-100">Live Feed</div>
-                  <div className="mt-0.5 text-[11px] text-[#C7B29C]">{feed.length} OpenAW posts loaded</div>
+                  <div className="text-xs font-semibold text-amber-100">Live Web Briefing</div>
+                  <div className="mt-0.5 text-[11px] text-[#C7B29C]">Run cited OpenAW search</div>
                 </button>
                 <button
                   type="button"
@@ -329,7 +337,7 @@ export function HomeOsOpenAwSurface({
                   className="rounded-xl border border-amber-400/20 bg-[#16100C]/80 p-3 text-left transition hover:border-amber-400/50"
                 >
                   <div className="text-xs font-semibold text-amber-100">Files &amp; Notes</div>
-                  <div className="mt-0.5 text-[11px] text-[#C7B29C]">{notes.length} local notes saved</div>
+                  <div className="mt-0.5 text-[11px] text-[#C7B29C]">{notes.length > 0 ? `${notes.length} notes saved` : 'Open workspace notes'}</div>
                 </button>
               </div>
             )}

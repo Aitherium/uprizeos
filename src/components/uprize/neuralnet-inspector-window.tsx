@@ -142,10 +142,10 @@ export function NeuralNetInspectorWindow({
     <div
       data-neuralnet-inspector="true"
       data-inspected-node={node.id}
-      className="pointer-events-auto fixed right-5 top-16 z-[38] flex flex-col overflow-hidden rounded-xl border border-white/[0.11] bg-[#090B11]/95 text-slate-100 shadow-[0_24px_72px_rgba(0,0,0,0.78)] backdrop-blur-2xl"
+      className="pointer-events-auto fixed right-5 top-[88px] z-[38] flex flex-col overflow-hidden rounded-xl border border-white/[0.11] bg-[#090B11]/95 text-slate-100 shadow-[0_24px_72px_rgba(0,0,0,0.78)] backdrop-blur-2xl"
       style={{
-        width: minimized ? 290 : 392,
-        maxHeight: minimized ? 46 : 'calc(100vh - 168px)',
+        width: minimized ? 290 : 'min(392px, calc(100vw - 32px))',
+        maxHeight: minimized ? 46 : 'calc(100vh - 204px)',
         transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
         fontFamily: 'var(--font-sans, Inter, system-ui, sans-serif)',
       }}

@@ -97,3 +97,284 @@ body {
 [data-xr-glass="true"][data-xr-scale="90"] #uprize-desktop-root { font-size: 92%; }
 [data-xr-glass="true"][data-xr-scale="115"] #uprize-desktop-root { font-size: 112%; }
 [data-xr-glass="true"][data-xr-scale="130"] #uprize-desktop-root { font-size: 124%; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   CURATED 5-THEME CONTRASTING PALETTE SYSTEM
+   (obsidian · stone · nordic · forest · contrast)
+   Real semantic surface & ink tokens — ZERO flat hospital white, ZERO unreadable pastel pills!
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* 1. WARM STONE — Editorial Sandstone Paper (warm #e4ded3 canvas, #f4efe6 cards, #1a1714 ink) */
+html[data-appearance="stone"] {
+  color-scheme: light;
+  --uprize-bg: #e2dcd0;
+  --uprize-surface: #ece6da;
+  --uprize-card: #f5f0e7;
+  --uprize-elevated: #dad2c3;
+  --uprize-ink: #1a1714;
+  --uprize-ink-dim: #463f37;
+  --uprize-border: rgba(38, 32, 24, 0.20);
+  --uprize-accent: #0f6b4e;
+}
+
+html[data-appearance="stone"][data-os-tier="aitheros"] {
+  --uprize-bg: #e2e0da;
+  --uprize-surface: #ebe9e2;
+  --uprize-card: #f4f2ec;
+  --uprize-elevated: #d6d3ca;
+  --uprize-ink: #151923;
+  --uprize-ink-dim: #3d4658;
+  --uprize-border: rgba(21, 25, 35, 0.20);
+  --uprize-accent: #1d4ed8;
+}
+
+html[data-appearance="stone"] body,
+html[data-appearance="stone"] #uprize-desktop-root {
+  background: var(--uprize-bg) !important;
+  color: var(--uprize-ink) !important;
+}
+
+html[data-appearance="stone"] [data-uprize-fullbleed-canvas="true"] canvas {
+  filter: invert(0.87) sepia(0.24) hue-rotate(174deg) saturate(1.38) brightness(0.93) contrast(1.18);
+}
+
+html[data-appearance="stone"] [data-hydra-desk-backdrop="true"] {
+  background:
+    radial-gradient(circle at 54% 46%, rgba(15, 107, 78, 0.10), transparent 54%),
+    linear-gradient(180deg, #e7e1d5 0%, #dbd4c5 100%) !important;
+}
+
+html[data-appearance="stone"] #uprize-desktop-root aside,
+html[data-appearance="stone"] #uprize-desktop-root [data-uprize-stage-pill="true"],
+html[data-appearance="stone"] #uprize-desktop-root [data-uprize-platform-pill="true"],
+html[data-appearance="stone"] #uprize-desktop-root [data-spatial-verb-ribbon="true"],
+html[data-appearance="stone"] #uprize-desktop-root [data-hydra-ops-pulse="true"],
+html[data-appearance="stone"] #uprize-desktop-root [data-os-hit],
+html[data-appearance="stone"] #uprize-desktop-root form,
+html[data-appearance="stone"] #uprize-desktop-root [class*="bg-[#0"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="bg-slate-950"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="bg-slate-900"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="bg-zinc-950"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="bg-black"] {
+  background-color: var(--uprize-card) !important;
+  border-color: var(--uprize-border) !important;
+  box-shadow: 0 8px 24px rgba(32, 26, 18, 0.10), 0 1px 2px rgba(32, 26, 18, 0.08) !important;
+}
+
+html[data-appearance="stone"] #uprize-desktop-root aside {
+  background-color: var(--uprize-surface) !important;
+}
+
+/* Crisp dark-ink overrides for ALL light Tailwind tints — ZERO washed-out pale text on Warm Stone! */
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-white"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-slate-100"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-slate-200"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-slate-300"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-zinc-100"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-zinc-200"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-zinc-300"] {
+  color: var(--uprize-ink) !important;
+}
+
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-slate-400"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-slate-500"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-zinc-400"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-zinc-500"] {
+  color: var(--uprize-ink-dim) !important;
+}
+
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-emerald-100"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-emerald-200"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-emerald-300"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-emerald-400"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-teal-100"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-teal-200"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-teal-300"] {
+  color: #065f46 !important;
+}
+
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-sky-100"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-sky-200"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-sky-300"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-cyan-100"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-cyan-200"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-cyan-300"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-blue-200"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-blue-300"] {
+  color: #0c4a6e !important;
+}
+
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-violet-100"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-violet-200"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-violet-300"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-purple-200"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-indigo-200"] {
+  color: #4c1d95 !important;
+}
+
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-amber-100"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-amber-200"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-amber-300"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-yellow-200"] {
+  color: #78350f !important;
+}
+
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-rose-100"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-rose-200"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="text-rose-300"] {
+  color: #881337 !important;
+}
+
+/* Rich tinted Warm Stone badges so highlighted buttons have crisp contrast */
+html[data-appearance="stone"] #uprize-desktop-root [class*="bg-emerald-500/"] {
+  background-color: rgba(6, 95, 70, 0.14) !important;
+  border-color: rgba(6, 95, 70, 0.42) !important;
+}
+html[data-appearance="stone"] #uprize-desktop-root [class*="bg-cyan-500/"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="bg-sky-500/"] {
+  background-color: rgba(12, 74, 110, 0.14) !important;
+  border-color: rgba(12, 74, 110, 0.40) !important;
+}
+html[data-appearance="stone"] #uprize-desktop-root [class*="bg-violet-500/"] {
+  background-color: rgba(76, 29, 149, 0.13) !important;
+  border-color: rgba(76, 29, 149, 0.38) !important;
+}
+html[data-appearance="stone"] #uprize-desktop-root [class*="bg-amber-500/"] {
+  background-color: rgba(146, 64, 14, 0.14) !important;
+  border-color: rgba(146, 64, 14, 0.40) !important;
+}
+html[data-appearance="stone"] #uprize-desktop-root [class*="bg-white/"] {
+  background-color: rgba(38, 32, 24, 0.08) !important;
+}
+
+html[data-appearance="stone"] #uprize-desktop-root [class*="border-white"],
+html[data-appearance="stone"] #uprize-desktop-root [class*="border-slate-800"] {
+  border-color: var(--uprize-border) !important;
+}
+
+html[data-appearance="stone"] #uprize-desktop-root input,
+html[data-appearance="stone"] #uprize-desktop-root textarea {
+  color: var(--uprize-ink) !important;
+  background-color: #faf6ee !important;
+}
+html[data-appearance="stone"] #uprize-desktop-root input::placeholder,
+html[data-appearance="stone"] #uprize-desktop-root textarea::placeholder {
+  color: #6b6257 !important;
+}
+html[data-appearance="stone"] #uprize-desktop-root svg circle,
+html[data-appearance="stone"] #uprize-desktop-root svg line,
+html[data-appearance="stone"] #uprize-desktop-root svg ellipse {
+  stroke-opacity: 0.48;
+}
+
+/* 2. NORDIC SLATE — Matte Cool Twilight Mid-Tone (zero pitch-black, zero glare) */
+html[data-appearance="nordic"] {
+  color-scheme: dark;
+  --uprize-bg: #1f2836;
+  --uprize-surface: #273245;
+  --uprize-card: #2f3c52;
+  --uprize-border: rgba(186, 211, 244, 0.22);
+}
+
+html[data-appearance="nordic"][data-os-tier="uprizeos"] {
+  --uprize-bg: #1d2a2d;
+  --uprize-surface: #25363a;
+  --uprize-card: #2e4247;
+  --uprize-border: rgba(167, 232, 214, 0.22);
+}
+
+html[data-appearance="nordic"] body,
+html[data-appearance="nordic"] #uprize-desktop-root {
+  background: var(--uprize-bg) !important;
+  color: #eef4fc !important;
+}
+html[data-appearance="nordic"] [data-hydra-desk-backdrop="true"] {
+  background:
+    radial-gradient(circle at 54% 44%, rgba(56, 217, 169, 0.12), transparent 55%),
+    linear-gradient(180deg, #213034 0%, #192428 100%) !important;
+}
+html[data-appearance="nordic"] #uprize-desktop-root aside,
+html[data-appearance="nordic"] #uprize-desktop-root [data-uprize-stage-pill="true"],
+html[data-appearance="nordic"] #uprize-desktop-root [data-uprize-platform-pill="true"],
+html[data-appearance="nordic"] #uprize-desktop-root [data-spatial-verb-ribbon="true"],
+html[data-appearance="nordic"] #uprize-desktop-root [data-hydra-ops-pulse="true"],
+html[data-appearance="nordic"] #uprize-desktop-root [data-os-hit],
+html[data-appearance="nordic"] #uprize-desktop-root [class*="bg-[#0"],
+html[data-appearance="nordic"] #uprize-desktop-root [class*="bg-slate-950"],
+html[data-appearance="nordic"] #uprize-desktop-root [class*="bg-black/"] {
+  background-color: rgba(41, 53, 72, 0.90) !important;
+  border-color: var(--uprize-border) !important;
+}
+html[data-appearance="nordic"][data-os-tier="uprizeos"] #uprize-desktop-root aside,
+html[data-appearance="nordic"][data-os-tier="uprizeos"] #uprize-desktop-root [data-uprize-stage-pill="true"],
+html[data-appearance="nordic"][data-os-tier="uprizeos"] #uprize-desktop-root [data-uprize-platform-pill="true"],
+html[data-appearance="nordic"][data-os-tier="uprizeos"] #uprize-desktop-root [data-spatial-verb-ribbon="true"],
+html[data-appearance="nordic"][data-os-tier="uprizeos"] #uprize-desktop-root [data-hydra-ops-pulse="true"],
+html[data-appearance="nordic"][data-os-tier="uprizeos"] #uprize-desktop-root [data-os-hit],
+html[data-appearance="nordic"][data-os-tier="uprizeos"] #uprize-desktop-root [class*="bg-[#0"] {
+  background-color: rgba(39, 56, 61, 0.92) !important;
+}
+
+/* 3. FOREST & EMBER — Organic Deep Evergreen / Brass */
+html[data-appearance="forest"] {
+  color-scheme: dark;
+  --uprize-bg: #101b16;
+  --uprize-surface: #172720;
+  --uprize-card: #1f342a;
+  --uprize-border: rgba(216, 166, 72, 0.28);
+}
+
+html[data-appearance="forest"] body,
+html[data-appearance="forest"] #uprize-desktop-root {
+  background: var(--uprize-bg) !important;
+  color: #eff7f2 !important;
+}
+html[data-appearance="forest"] [data-hydra-desk-backdrop="true"] {
+  background:
+    radial-gradient(circle at 54% 44%, rgba(216, 166, 72, 0.11), transparent 54%),
+    linear-gradient(180deg, #13221b 0%, #0d1712 100%) !important;
+}
+html[data-appearance="forest"] #uprize-desktop-root aside,
+html[data-appearance="forest"] #uprize-desktop-root [data-uprize-stage-pill="true"],
+html[data-appearance="forest"] #uprize-desktop-root [data-uprize-platform-pill="true"],
+html[data-appearance="forest"] #uprize-desktop-root [data-spatial-verb-ribbon="true"],
+html[data-appearance="forest"] #uprize-desktop-root [data-hydra-ops-pulse="true"],
+html[data-appearance="forest"] #uprize-desktop-root [data-os-hit],
+html[data-appearance="forest"] #uprize-desktop-root [class*="bg-[#0"],
+html[data-appearance="forest"] #uprize-desktop-root [class*="bg-slate-950"] {
+  background-color: rgba(25, 42, 34, 0.92) !important;
+  border-color: var(--uprize-border) !important;
+}
+
+/* 4. HIGH CONTRAST STUDIO — WCAG-AAA 14:1+ Crisp Matte Ink + High-Vis Borders */
+html[data-appearance="contrast"] {
+  color-scheme: dark;
+  --uprize-bg: #05070b;
+  --uprize-surface: #0e131c;
+  --uprize-card: #131a26;
+  --uprize-border: rgba(226, 232, 240, 0.44);
+}
+html[data-appearance="contrast"] body,
+html[data-appearance="contrast"] #uprize-desktop-root {
+  background: #05070b !important;
+  color: #ffffff !important;
+}
+html[data-appearance="contrast"] #uprize-desktop-root aside,
+html[data-appearance="contrast"] #uprize-desktop-root [data-uprize-stage-pill="true"],
+html[data-appearance="contrast"] #uprize-desktop-root [data-uprize-platform-pill="true"],
+html[data-appearance="contrast"] #uprize-desktop-root [data-spatial-verb-ribbon="true"],
+html[data-appearance="contrast"] #uprize-desktop-root [data-hydra-ops-pulse="true"],
+html[data-appearance="contrast"] #uprize-desktop-root [data-os-hit],
+html[data-appearance="contrast"] #uprize-desktop-root [class*="bg-[#0"] {
+  background-color: #0e131c !important;
+  border-color: rgba(226, 232, 240, 0.48) !important;
+  border-width: 1.5px !important;
+}
+html[data-appearance="contrast"] #uprize-desktop-root [class*="text-slate-400"],
+html[data-appearance="contrast"] #uprize-desktop-root [class*="text-slate-500"] {
+  color: #dbe4f0 !important;
+}
+html[data-appearance="contrast"] #uprize-desktop-root [class*="text-slate-300"],
+html[data-appearance="contrast"] #uprize-desktop-root [class*="text-slate-200"] {
+  color: #ffffff !important;
+}

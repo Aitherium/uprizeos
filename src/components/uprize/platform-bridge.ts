@@ -4798,7 +4798,7 @@ export function getStaticConnectStatus(workspace = 'openaw'): ConnectStatusRespo
   }
 }
 
-export const AITHER_STACK_INSTALL_COMMAND = 'curl -fsSL https://a30.sh/install | sh'
+export const AITHER_STACK_INSTALL_COMMAND = 'curl -fsSL https://a30.sh/install -o aither-install.sh && sh aither-install.sh'
 
 export function getStaticConnectStack(workspace = 'openaw'): ConnectStackResponse {
   const ws = sanitizeWorkspaceSlug(workspace)

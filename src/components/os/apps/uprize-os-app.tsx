@@ -72,6 +72,7 @@ import {
 import {
   ACTION_BAR_LANES,
   AdaptiveActionBar,
+  computeNextActionBarLane,
   type ActionBarLane,
   type AdaptiveSlot,
   type TaskbarWindowChip,
@@ -930,13 +931,16 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     })
   }, [])
 
+  const prevHasActiveWindowRef = useRef(hasActiveWindow)
   useEffect(() => {
-    if (hasActiveWindow) {
+    const prev = prevHasActiveWindowRef.current
+    prevHasActiveWindowRef.current = hasActiveWindow
+    if (!prev && hasActiveWindow) {
       setBarLane('window')
-    } else if (barLane === 'window') {
-      setBarLane(workspace === 2 ? 'agents' : 'ring')
+    } else if (prev && !hasActiveWindow) {
+      setBarLane((cur) => (cur === 'window' ? (workspace === 2 ? 'agents' : 'ring') : cur))
     }
-  }, [barLane, hasActiveWindow, workspace])
+  }, [hasActiveWindow, workspace])
 
   useEffect(() => {
     const tick = () => setClockText(formatWaybarClock(new Date()))
@@ -3787,13 +3791,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   const flipBarHorizontal = useCallback(
     (delta: -1 | 1) => {
-      setBarLane((cur) => {
-        const idx = ACTION_BAR_LANES.findIndex((l) => l.id === cur)
-        return ACTION_BAR_LANES[(idx + delta + ACTION_BAR_LANES.length) % ACTION_BAR_LANES.length].id
-      })
+      setBarLane((cur) => computeNextActionBarLane(cur, delta, hasActiveWindow))
       firePulse()
     },
-    [firePulse],
+    [firePulse, hasActiveWindow],
   )
 
   const flipBarVertical = useCallback(
@@ -7699,6 +7700,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               accentHex={effectiveAccentHex}
               slots={adaptiveBar.slots}
               openWindows={taskbarWindows}
+              hasActiveWindow={hasActiveWindow}
               showWindowStripAttr={isWorkOrFairies}
               embeddedMode={isEmbedded}
               adaptiveControls={{
@@ -7753,7 +7755,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 closeWindowById(rest.join(':'), kind === 'ai' ? 'ai' : 'os')
               }}
               onFlipHorizontal={flipBarHorizontal}
-              onSelectLane={(nextLane) => { setBarLane(nextLane); firePulse() }}
+              onSelectLane={(nextLane) => {
+                if (nextLane === 'window' && !hasActiveWindow) return
+                setBarLane(nextLane)
+                firePulse()
+              }}
               onFlipVertical={flipBarVertical}
             />
           </div>

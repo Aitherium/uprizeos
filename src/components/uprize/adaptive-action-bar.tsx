@@ -38,6 +38,35 @@ export const ACTION_BAR_LANES: readonly {
   { id: 'copilot', label: 'COPILOT', accent: '#38BDF8' },
 ]
 
+export function getAvailableActionBarLanes(hasActiveWindow: boolean) {
+  return hasActiveWindow
+    ? ACTION_BAR_LANES
+    : ACTION_BAR_LANES.filter((l) => l.id !== 'window')
+}
+
+export function computeNextActionBarLane(
+  current: ActionBarLane,
+  delta: -1 | 1,
+  hasActiveWindow: boolean,
+): ActionBarLane {
+  const lanes = getAvailableActionBarLanes(hasActiveWindow)
+  if (lanes.length === 0) return 'ring'
+  const idx = lanes.findIndex((l) => l.id === current)
+  if (idx >= 0) {
+    return lanes[(idx + delta + lanes.length) % lanes.length].id
+  }
+  // If current lane was 'window' while !hasActiveWindow, step past its slot cleanly
+  const fullIdx = ACTION_BAR_LANES.findIndex((l) => l.id === current)
+  if (fullIdx >= 0) {
+    const n = ACTION_BAR_LANES.length
+    for (let step = 1; step <= n; step++) {
+      const candidate = ACTION_BAR_LANES[(fullIdx + delta * step + n) % n].id
+      if (lanes.some((l) => l.id === candidate)) return candidate
+    }
+  }
+  return lanes[0].id
+}
+
 export interface AdaptiveSlot {
   key: string
   id: string
@@ -104,6 +133,7 @@ export interface AdaptiveActionBarProps {
   accentHex: string
   slots: readonly AdaptiveSlot[]
   openWindows: readonly TaskbarWindowChip[]
+  hasActiveWindow?: boolean
   contextBadge?: AdaptiveActionBarContextBadge
   quotaBadge?: AdaptiveActionBarQuotaBadge
   showWindowStripAttr?: boolean
@@ -127,6 +157,7 @@ export function AdaptiveActionBar({
   accentHex,
   slots,
   openWindows,
+  hasActiveWindow,
   contextBadge,
   quotaBadge,
   showWindowStripAttr = false,
@@ -141,6 +172,9 @@ export function AdaptiveActionBar({
 }: AdaptiveActionBarProps) {
   const laneMeta = ACTION_BAR_LANES.find((l) => l.id === lane) ?? ACTION_BAR_LANES[0]
   const barAccent = lane === 'ring' ? accentHex : laneMeta.accent
+  const effectiveHasActiveWindow =
+    typeof hasActiveWindow === 'boolean' ? hasActiveWindow : true
+  const visibleLanes = getAvailableActionBarLanes(effectiveHasActiveWindow)
 
   return (
     <footer
@@ -237,33 +271,38 @@ export function AdaptiveActionBar({
       {/* 2-Axis Adaptive Context Switcher + F1-F10 Context Slots (Real sleek OS hotbar — zero fat emoji pills) */}
       {true && (
         <>
-          <div className={`hidden shrink-0 items-center gap-0.5 rounded-xl border border-white/[0.09] bg-black/50 px-1 sm:flex ${embeddedMode ? 'h-9' : 'h-11'}`}>
+          <div className={`hidden shrink-0 items-center gap-1 rounded-xl border border-white/[0.09] bg-black/50 px-1.5 sm:flex ${embeddedMode ? 'h-9' : 'h-11'}`}>
             <button
               type="button"
+              data-adaptive-lane-prev="true"
               onClick={() => onFlipHorizontal(-1)}
               title="Previous context lane ([)"
-              className="rounded-lg p-1 text-slate-400 transition hover:bg-white/[0.08] hover:text-white"
+              className="shrink-0 rounded-lg p-1 text-slate-400 transition hover:bg-white/[0.08] hover:text-white"
             >
-              <ChevronLeft className="h-3.5 w-3.5" />
+              <ChevronLeft className="h-3.5 w-3.5 shrink-0" />
             </button>
 
-            <div className="flex min-w-[88px] flex-col items-center justify-center px-0.5">
-              <span className="max-w-[92px] truncate font-mono text-[10px] font-bold tracking-wider" style={{ color: barAccent }}>
+            <div className="flex min-w-[96px] max-w-[114px] flex-col items-center justify-center overflow-hidden px-1">
+              <span className="max-w-[108px] truncate whitespace-nowrap font-mono text-[10px] font-bold tracking-wider" style={{ color: barAccent }}>
                 {laneTitle}
               </span>
-              <span className="font-mono text-[9px] text-slate-400">
+              <span
+                data-adaptive-subdeck-label="true"
+                className="max-w-[108px] truncate whitespace-nowrap font-mono text-[9px] text-slate-400"
+              >
                 {subDeckLabel} {subDeckIndex + 1}/{subDeckCount}
               </span>
               <div className="mt-0.5 flex items-center gap-1">
-                {ACTION_BAR_LANES.map((l) => {
+                {visibleLanes.map((l) => {
                   const active = l.id === lane
                   return (
                     <button
                       key={l.id}
                       type="button"
+                      data-adaptive-lane-dot={l.id}
                       onClick={() => onSelectLane(l.id)}
                       title={`Switch bar to ${l.label}`}
-                      className="h-1 rounded-full transition-all"
+                      className="h-1 shrink-0 rounded-full transition-all"
                       style={{
                         width: active ? 12 : 4,
                         backgroundColor: active ? barAccent : 'rgba(255,255,255,0.2)',
@@ -276,21 +315,22 @@ export function AdaptiveActionBar({
 
             <button
               type="button"
+              data-adaptive-lane-next="true"
               onClick={() => onFlipHorizontal(1)}
               title="Next context lane (])"
-              className="rounded-lg p-1 text-slate-400 transition hover:bg-white/[0.08] hover:text-white"
+              className="shrink-0 rounded-lg p-1 text-slate-400 transition hover:bg-white/[0.08] hover:text-white"
             >
-              <ChevronRight className="h-3.5 w-3.5" />
+              <ChevronRight className="h-3.5 w-3.5 shrink-0" />
             </button>
 
-            <span className="mx-0.5 h-7 w-px bg-white/[0.08]" />
+            <span className="mx-0.5 h-7 w-px shrink-0 bg-white/[0.08]" />
 
-            <div className="flex flex-col items-center justify-between">
+            <div className="flex shrink-0 flex-col items-center justify-between">
               <button
                 type="button"
                 onClick={() => onFlipVertical(-1)}
                 title="Previous vertical deck (PageUp)"
-                className="rounded p-0.5 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+                className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-white/[0.08] hover:text-white"
               >
                 <ChevronUp className="h-3 w-3" />
               </button>
@@ -298,7 +338,7 @@ export function AdaptiveActionBar({
                 type="button"
                 onClick={() => onFlipVertical(1)}
                 title="Next vertical deck (PageDown)"
-                className="rounded p-0.5 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+                className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-white/[0.08] hover:text-white"
               >
                 <ChevronDown className="h-3 w-3" />
               </button>

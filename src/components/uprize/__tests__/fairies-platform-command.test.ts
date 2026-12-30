@@ -55,6 +55,11 @@ import { A2aMcpStudioWindow } from '@/components/uprize/a2a-mcp-studio-window'
 import { ConnectWorkspaceWindow } from '@/components/uprize/connect-workspace-window'
 import { UprizeBasicWindowHost, type BasicOsWindow } from '@/components/uprize/uprize-basic-windows'
 import { WaybarTopBar } from '@/components/uprize/waybar-top-bar'
+import {
+  AdaptiveActionBar,
+  computeNextActionBarLane,
+  getAvailableActionBarLanes,
+} from '@/components/uprize/adaptive-action-bar'
 
 const ROOT = process.cwd()
 
@@ -426,7 +431,8 @@ test('ConnectWorkspaceWindow defaults to Tab 1 Aither Stack, renders all 5 tabs,
   assert.ok(stackHtml.includes('Copy Install'))
   assert.ok(stackHtml.includes('Re-Probe'))
   assert.ok(stackHtml.includes('adk connect w/openaw --stack'))
-  assert.ok(stackHtml.includes('curl -fsSL https://a30.sh/install | sh'))
+  assert.ok(stackHtml.includes('curl -fsSL https://a30.sh/install -o aither-install.sh &amp;&amp; sh aither-install.sh'))
+  assert.equal(stackHtml.includes('curl -fsSL https://a30.sh/install | sh'), false)
   for (const tabId of ['aither_stack', 'harnesses', 'remote_mcp', 'local_mcp', 'external_agents']) {
     assert.ok(stackHtml.includes(`data-connect-tab="${tabId}"`), `Missing connect tab ${tabId}`)
   }
@@ -588,6 +594,69 @@ test('ConnectWorkspaceWindow defaults to Tab 1 Aither Stack, renders all 5 tabs,
   assert.ok(quotaChunk.includes('shrink-0'), 'Waybar $0 · 40/40 pill must include shrink-0')
 })
 
+test('AdaptiveActionBar horizontal arrow skips window lane when idle, never yanks back when window open, and prevents sub-deck label crowding', () => {
+  // (a) No active window: '>' from 'ring' lands on 'agents' (skips 'window', never bounces back to 'ring')
+  assert.equal(computeNextActionBarLane('ring', 1, false), 'agents')
+  assert.equal(computeNextActionBarLane('agents', -1, false), 'ring')
+  assert.equal(computeNextActionBarLane('window', 1, false), 'agents')
+  assert.equal(
+    getAvailableActionBarLanes(false).some((l) => l.id === 'window'),
+    false,
+    'window lane dot must be omitted when hasActiveWindow=false',
+  )
+
+  // (b) Active window open: '>' from 'window' advances to 'agents', and uprize-os-app uses transition-only ref effect
+  assert.equal(computeNextActionBarLane('window', 1, true), 'agents')
+  assert.equal(computeNextActionBarLane('ring', 1, true), 'window')
+  assert.equal(computeNextActionBarLane('agents', -1, true), 'window')
+  const appSrc = readOwned('src/components/os/apps/uprize-os-app.tsx')
+  assert.ok(
+    appSrc.includes('const prevHasActiveWindowRef = useRef(hasActiveWindow)'),
+    'uprize-os-app must guard auto-switch with transition-only prevHasActiveWindowRef',
+  )
+  assert.ok(
+    appSrc.includes('if (!prev && hasActiveWindow)'),
+    'uprize-os-app must only auto-switch to window lane on false -> true transition',
+  )
+  assert.ok(
+    appSrc.includes('computeNextActionBarLane(cur, delta, hasActiveWindow)'),
+    'flipBarHorizontal must use computeNextActionBarLane to skip window lane when idle',
+  )
+
+  // (c) '<' and '>' buttons have shrink-0 and sub-deck label has max-w-[108px] truncate whitespace-nowrap
+  const barHtml = renderToStaticMarkup(
+    React.createElement(AdaptiveActionBar, {
+      brandGlyph: '▲',
+      lane: 'ring',
+      laneTitle: 'FAIRIES · PLATFORM',
+      subDeckLabel: 'COMMAND F1–F10',
+      subDeckIndex: 0,
+      subDeckCount: 3,
+      accentHex: '#F5A642',
+      slots: [],
+      openWindows: [],
+      hasActiveWindow: false,
+      onOpenRadial: () => {},
+      onFocusWindow: () => {},
+      onCloseWindow: () => {},
+      onFlipHorizontal: () => {},
+      onSelectLane: () => {},
+      onFlipVertical: () => {},
+    }),
+  )
+  const prevIdx = barHtml.indexOf('data-adaptive-lane-prev="true"')
+  const nextIdx = barHtml.indexOf('data-adaptive-lane-next="true"')
+  const subIdx = barHtml.indexOf('data-adaptive-subdeck-label="true"')
+  assert.ok(prevIdx >= 0 && nextIdx >= 0 && subIdx >= 0, 'AdaptiveActionBar arrow & sub-deck markers must render')
+  assert.ok(barHtml.slice(prevIdx, prevIdx + 240).includes('shrink-0'), '< arrow must have shrink-0')
+  assert.ok(barHtml.slice(nextIdx, nextIdx + 240).includes('shrink-0'), '> arrow must have shrink-0')
+  const subChunk = barHtml.slice(subIdx, subIdx + 200)
+  assert.ok(subChunk.includes('truncate'), 'sub-deck label must have truncate')
+  assert.ok(subChunk.includes('whitespace-nowrap'), 'sub-deck label must have whitespace-nowrap')
+  assert.ok(subChunk.includes('max-w-[108px]'), 'sub-deck label must have max-w-[108px]')
+  assert.equal(barHtml.includes('data-adaptive-lane-dot="window"'), false, 'no dead window lane dot when idle')
+})
+
 test('Law #0 & Aitherium Engineering Dark Glass policy: zero emojis, --dg-* tokens, zero banned teal/cyan, zero WorkOS, zero STANDBY, LF-only', () => {
   const ownedFiles = [
     'src/components/uprize/platform-bridge.ts',
@@ -614,6 +683,7 @@ test('Law #0 & Aitherium Engineering Dark Glass policy: zero emojis, --dg-* toke
     assert.equal(/WorkOS/.test(content), false, `Forbidden 'WorkOS' copy found in ${rel}`)
     assert.equal(/standby/i.test(content), false, `Forbidden 'standby' copy found in ${rel}`)
     assert.equal(/deepseek-v4-flash-pool/i.test(content), false, `Retired model deepseek-v4-flash-pool found in ${rel}`)
+    assert.equal(/curl\s+[^|\n]*\|\s*sh\b/i.test(content), false, `MicroSec MSEC-002 curl|sh found in ${rel}`)
   }
   for (const rel of uiFiles) {
     const content = readOwned(rel)

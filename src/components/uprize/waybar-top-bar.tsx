@@ -109,6 +109,7 @@ export interface WaybarTopBarProps {
   onOpenServerManager?: () => void
   onOpenServerOobe?: () => void
   onOpenA2aStudio?: () => void
+  activeOsTier?: 'uprizeos' | 'aitheros'
 }
 
 const WORKSPACES: readonly { id: UprizeWorkspaceId; title: string }[] = [
@@ -171,6 +172,7 @@ export function WaybarTopBar({
   onOpenServerManager,
   onOpenServerOobe,
   onOpenA2aStudio,
+  activeOsTier = 'uprizeos',
 }: WaybarTopBarProps) {
   const [sysOpen, setSysOpen] = useState(false)
   const [modeOpen, setModeOpen] = useState(false)
@@ -242,12 +244,22 @@ export function WaybarTopBar({
               backgroundColor: `${accentHex}14`,
               color: accentHex,
             }}
-            title="UprizeOS Business & Organization Server OS · Tier 3 Sovereign Server"
+            title={
+              activeOsTier === 'aitheros'
+                ? 'AitherOS · Personal + Work Hybrid (Spatial UI + Living 1M Particles)'
+                : 'UprizeOS · Pure Business & Work Server OS (Spatial UI + 10-Headed Hydra Desk)'
+            }
           >
-            <span>▲</span>
-            <span>uprizeos</span>
-            <span className="hidden rounded bg-emerald-500/15 px-1 text-[9px] uppercase tracking-wider text-emerald-300/90 lg:inline">
-              Server OS
+            <span>{activeOsTier === 'aitheros' ? '◈' : '▲'}</span>
+            <span>{activeOsTier === 'aitheros' ? 'aitheros' : 'uprizeos'}</span>
+            <span
+              className={`hidden rounded px-1 text-[9px] uppercase tracking-wider lg:inline ${
+                activeOsTier === 'aitheros'
+                  ? 'bg-sky-500/18 text-sky-300/95'
+                  : 'bg-emerald-500/15 text-emerald-300/90'
+              }`}
+            >
+              {activeOsTier === 'aitheros' ? 'Hybrid · 1M' : 'Server OS'}
             </span>
           </button>
 

@@ -76,6 +76,22 @@ export function HearthWebEmbed({
       } | null
       if (!d || typeof d !== 'object') return
 
+      if (d.type === 'openaw:open_workspace_tab') {
+        if (window.self !== window.top && typeof window.parent?.postMessage === 'function') {
+          try { window.parent.postMessage(d, '*') } catch { /* ignore */ }
+        } else {
+          const tab = String((d as { tab?: string }).tab || '').trim().toLowerCase()
+          const app = String((d as { app?: string }).app || '').trim().toLowerCase()
+          if (tab === 'terminal' || app === 'terminal') onOpenBasicWindow('terminal')
+          else if (tab === 'files' || app === 'files') onOpenBasicWindow('files')
+          else if (tab === 'mcp' || app === 'mcp') onOpenA2aStudio('mcp')
+          else if (d.prompt || (d as { title?: string }).title) {
+            onRunAiPrompt(String(d.prompt || (d as { title?: string }).title), 'create')
+          }
+        }
+        return
+      }
+
       if (d.type === 'uprize:tier_changed' && d.tier) {
         const t = String(d.tier).trim().toLowerCase()
         if (t === 'hearth' || t === 'homeos') onSwitchTier('hearth')

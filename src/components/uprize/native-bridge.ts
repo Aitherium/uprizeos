@@ -238,9 +238,20 @@ export const CURATED_THEME_PALETTES: readonly {
 
 export function normalizeThemePalette(raw: string | null | undefined): ThemePaletteId {
   const s = String(raw || '').trim().toLowerCase()
-  if (s === 'daylight' || s === 'light' || s === 'stone' || s === 'paper' || s === 'warm-stone' || s === 'papyrus' || s === 'white') return 'daylight'
+  if (
+    s === 'daylight' ||
+    s === 'light' ||
+    s.startsWith('light-') ||
+    s.endsWith('-papyrus') ||
+    s.endsWith('-white') ||
+    s === 'stone' ||
+    s === 'paper' ||
+    s === 'warm-stone' ||
+    s === 'papyrus' ||
+    s === 'white'
+  ) return 'daylight'
   if (s === 'platinum' || s === 'mono' || s === 'monochrome') return 'platinum'
-  if (s === 'aither' || s === 'electric' || s === 'blue' || s === 'grey' || s === 'graphite' || s === 'contrast' || s === 'high-contrast' || s === 'studio') return 'aither'
+  if (s === 'aither' || s === 'electric' || s === 'blue' || s === 'grey' || s === 'dark-grey' || s === 'graphite' || s === 'contrast' || s === 'high-contrast' || s === 'studio') return 'aither'
   if (s === 'nixmas' || s === 'holiday' || s === 'forest' || s === 'ember' || s === 'botanical' || s === 'forest-ember') return 'nixmas'
   if (s === 'frost' || s === 'arctic' || s === 'glacier' || s === 'nordic' || s === 'slate' || s === 'nordic-slate' || s === 'dusk') return 'frost'
   if (s === 'hearth' || s === 'fireside' || s === 'warm' || s === 'candle') return 'hearth'

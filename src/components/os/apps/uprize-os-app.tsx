@@ -371,8 +371,17 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [appearance, setAppearance] = useState<ThemePaletteId>(() => {
     if (typeof window === 'undefined') return 'aither'
     const sp = new URLSearchParams(window.location.search)
-    const qp = (sp.get('theme') || sp.get('appearance') || '').trim().toLowerCase()
-    if (qp) return normalizeThemePalette(qp)
+    const qpTheme = (sp.get('theme') || sp.get('appearance') || '').trim().toLowerCase()
+    const qpSurface = (sp.get('surface') || '').trim().toLowerCase()
+    const qpAccent = (sp.get('accent') || '').trim().toLowerCase()
+    if (qpTheme.startsWith('light') || qpTheme === 'daylight' || qpSurface === 'papyrus' || qpSurface === 'white') {
+      return 'daylight'
+    }
+    if (qpAccent && (!qpTheme || qpTheme === 'dark' || qpTheme === 'dark-obsidian' || qpTheme === 'dark-grey')) {
+      return normalizeThemePalette(qpAccent)
+    }
+    if (qpTheme) return normalizeThemePalette(qpTheme)
+    if (qpAccent) return normalizeThemePalette(qpAccent)
     try {
       const saved = window.localStorage.getItem('uprizeos:appearance:v2')
       if (saved) return normalizeThemePalette(saved)
@@ -792,14 +801,31 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       const d = ev.data as {
         type?: string
         theme?: string
+        mode?: string
+        surface?: string
+        accent?: string
         tier?: string
+        app?: string
         slug?: string
         apiBase?: string
         token?: string
       } | null
       if (!d || typeof d !== 'object') return
-      if (d.type === 'openaw:theme' && d.theme) {
-        const norm = normalizeThemePalette(d.theme)
+      if (d.type === 'openaw:theme') {
+        const rawMode = String(d.mode || '').trim().toLowerCase()
+        const rawSurface = String(d.surface || '').trim().toLowerCase()
+        const rawAccent = String(d.accent || '').trim().toLowerCase()
+        const rawTheme = String(d.theme || '').trim().toLowerCase()
+        let norm: ThemePaletteId
+        if (rawMode === 'light' || rawSurface === 'papyrus' || rawSurface === 'white' || rawTheme === 'daylight' || rawTheme.startsWith('light')) {
+          norm = 'daylight'
+        } else if (rawAccent && (!rawTheme || rawTheme === 'dark' || rawTheme === 'dark-obsidian' || rawTheme === 'dark-grey')) {
+          norm = normalizeThemePalette(rawAccent)
+        } else if (rawTheme || rawAccent || rawSurface) {
+          norm = normalizeThemePalette(rawTheme || rawAccent || rawSurface)
+        } else {
+          return
+        }
         document.documentElement.dataset.appearance = norm
         setAppearance(norm)
       } else if (d.type === 'openaw:tier' && d.tier) {
@@ -807,8 +833,6 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (t === 'hearth' || t === 'homeos') {
           setActiveOsTier('hearth')
           setShellMode('workspace')
-          document.documentElement.dataset.appearance = 'hearth'
-          setAppearance('hearth')
         } else if (t === 'aitheros') {
           setActiveOsTier('aitheros')
           setShellMode('workspace')
@@ -821,6 +845,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         } else if (t === 'zen') {
           setShellMode('zen')
         }
+      } else if (d.type === 'openaw:open_app' && d.app) {
+        window.dispatchEvent(new CustomEvent('uprize:scene', { detail: { scene: String(d.app) } }))
       } else if (d.type === 'openaw:context') {
         const ctx = setOpenawContext({
           ...(d.slug ? { slug: d.slug } : {}),
@@ -946,6 +972,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     }
     setAppearance(next)
     setThemePickerOpen(false)
+    if (typeof window !== 'undefined' && window.self !== window.top && typeof window.parent?.postMessage === 'function') {
+      try {
+        window.parent.postMessage({ type: 'uprize:theme', theme: next }, '*')
+      } catch { /* ignore */ }
+    }
     await switchNativeAppearance(next)
   }, [activeOsTier])
 
@@ -1916,8 +1947,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (qTier === 'hearth' || qTier === 'homeos' || qMode === 'hearth' || qMode === 'homeos') {
         setActiveOsTier('hearth')
         setShellMode('workspace')
-        document.documentElement.dataset.appearance = 'hearth'
-        setAppearance('hearth')
+        if (!qs.get('theme') && !qs.get('appearance') && !qs.get('accent') && !qs.get('surface')) {
+          document.documentElement.dataset.appearance = 'hearth'
+          setAppearance('hearth')
+        }
       } else if (qTier === 'aitheros' || qMode === 'aitheros') {
         setActiveOsTier('aitheros')
         setShellMode('workspace')
@@ -2118,8 +2151,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       const qs = new URLSearchParams(window.location.search)
       const sceneParam = qs.get('scene')
       const openParam = qs.get('open')
+      const appParam = qs.get('app')
       if (sceneParam) openPanel(sceneParam)
       if (openParam) openPanel(openParam)
+      if (appParam) openPanel(appParam)
     }
     return subscribeNativeScene(openPanel)
   }, [openBasicWindow])
@@ -4140,10 +4175,18 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const handleSwitchStage = useCallback(
     async (target: ProgressionStageId) => {
       if (stageSwitching !== null) return
+      const notifyParentTier = (tierId: ProgressionStageId) => {
+        if (typeof window !== 'undefined' && window.self !== window.top && typeof window.parent?.postMessage === 'function') {
+          try {
+            window.parent.postMessage({ type: 'uprize:tier', tier: tierId }, '*')
+          } catch { /* ignore */ }
+        }
+      }
       if (target === 'aitheros') {
         lastLocalTierSwitchRef.current = Date.now()
         setActiveOsTier('aitheros')
         setShellMode('workspace')
+        notifyParentTier('aitheros')
         pushDispatch('STAGE', 'Switched to ◈ AitherOS — Personal + Work Hybrid (Spatial UI + Living 1M Particles)')
         firePulse()
         if (isDesktopHostOrigin()) {
@@ -4155,6 +4198,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         lastLocalTierSwitchRef.current = Date.now()
         setActiveOsTier('uprizeos')
         setShellMode('hydra')
+        notifyParentTier('uprizeos')
         pushDispatch('STAGE', 'Switched to ▲ UprizeOS — Pure Business Spatial UI (Calm Obsidian · 10-Headed Hydra Desk)')
         firePulse()
         if (isDesktopHostOrigin()) {
@@ -4166,21 +4210,22 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (target === 'hearth') {
         setActiveOsTier('hearth')
         setShellMode('workspace')
+        notifyParentTier('hearth')
         if (typeof document !== 'undefined') {
-          document.documentElement.dataset.appearance = 'hearth'
           document.documentElement.dataset.osTier = 'hearth'
         }
-        setAppearance('hearth')
-        pushDispatch('STAGE', 'Switched to ✿ HomeOS — OpenAW Personal (Hearth Theme)')
+        pushDispatch('STAGE', 'Switched to ✿ HomeOS — OpenAW Personal')
       } else if (target === 'fairies') {
         setActiveOsTier('fairies')
         setShellMode('workspace')
+        notifyParentTier('fairies')
         if (typeof document !== 'undefined') {
           document.documentElement.dataset.osTier = 'fairies'
         }
         pushDispatch('STAGE', 'Switched to ✦ FAIRIES — AI Supercomputer & GPU Cluster OS')
       } else {
         setShellMode('zen')
+        notifyParentTier('zen')
         pushDispatch('STAGE', 'Switched to ◎ Zen Mode — OpenAW Distraction-Free Focus')
       }
       firePulse()

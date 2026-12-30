@@ -10,7 +10,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, Bot, Briefcase, Building2, ChevronRight, RefreshCw, Send, Sparkles, X } from 'lucide-react'
+import { Activity, ArrowLeft, Bot, Briefcase, Building2, ChevronRight, RefreshCw, Send, Sparkles, X } from 'lucide-react'
 import { stripVendorCopy } from './uprize-basics'
 import { buildClientA2aDelegatePreview, isStaticOnlyHost } from './static-client-fallback'
 import {
@@ -72,6 +72,7 @@ export interface AgentWorkBeadspaceProps {
   onSpawnAgentWindow?: (spec: A2aSpawnWindowSpec) => void
   onOpenSalesCompel?: (dealId?: string) => void
   onSwarmReceipt?: (receipt: EdgeTriageResult) => void
+  onBack?: () => void
 }
 
 const POLL_MS = 12_000
@@ -147,6 +148,7 @@ export function AgentWorkBeadspace({
   onSpawnAgentWindow,
   onOpenSalesCompel,
   onSwarmReceipt,
+  onBack,
 }: AgentWorkBeadspaceProps) {
   const [nodes, setNodes] = useState<RawWorkNode[]>([])
   const [edges, setEdges] = useState<Array<{ from: string; to: string; kind: string }>>([])
@@ -170,6 +172,28 @@ export function AgentWorkBeadspace({
   const [lastReceipt, setLastReceipt] = useState<EdgeTriageResult | null>(null)
   const [swarmBusy, setSwarmBusy] = useState(false)
   const bridge = isPlatformBridgeAvailable()
+
+  useEffect(() => {
+    if (!onBack || typeof window === 'undefined') return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName?.toUpperCase()
+      const editable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target?.isContentEditable)
+      if (editable) {
+        target?.blur()
+        return
+      }
+      e.preventDefault()
+      if (selected) {
+        setSelected(null)
+        return
+      }
+      onBack()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onBack, selected])
 
   const refreshEdgeAndQuota = useCallback(async () => {
     const [tel, q] = await Promise.all([getEdgeWorkerTelemetry(), getQuotaUsage()])
@@ -436,6 +460,18 @@ export function AgentWorkBeadspace({
       {/* Top filter bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#07080B]/90 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
+          {onBack && (
+            <button
+              type="button"
+              data-swarm-back="true"
+              onClick={onBack}
+              title="Back to OS stage (Esc)"
+              className="mr-1 inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0C0E14] px-2.5 py-1 font-mono text-[11px] font-medium text-slate-200 transition hover:border-[#38BDF8]/55 hover:bg-[#11141B] hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 text-[#38BDF8]" />
+              <span>Back</span>
+            </button>
+          )}
           <span className="mr-1 inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-sky-300">
             <Activity className="h-3.5 w-3.5" />
             Live Agent Swarm
@@ -750,7 +786,7 @@ export function AgentWorkBeadspace({
         </svg>
 
         {/* Bottom active task strip */}
-        <div className="pointer-events-auto absolute inset-x-4 bottom-3 flex gap-2 overflow-x-auto pb-1">
+        <div className="pointer-events-auto absolute inset-x-4 bottom-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {visibleNodes.slice(0, 8).map((n) => (
             <button
               key={n.id}

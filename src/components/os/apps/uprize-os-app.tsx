@@ -759,10 +759,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   const handleSelectTheme = useCallback(async (next: ThemePaletteId) => {
     lastLocalAppearanceSwitchRef.current = Date.now()
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.appearance = next
+      document.documentElement.dataset.osTier = activeOsTier
+    }
     setAppearance(next)
     setThemePickerOpen(false)
     await switchNativeAppearance(next)
-  }, [])
+  }, [activeOsTier])
 
   // Subscribe to instant native OS tier switches (`uprize:tier` pushed by aither-desktop socket)
   useEffect(() => {
@@ -770,6 +774,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       lastLocalTierSwitchRef.current = Date.now()
       setStageSwitching(null)
       setNativeHidden(false)
+      if (typeof document !== 'undefined') {
+        document.documentElement.dataset.osTier = tier
+      }
       if (tier === 'aitheros') {
         setActiveOsTier('aitheros')
         setShellMode('workspace')
@@ -784,7 +791,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   useEffect(() => {
     return subscribeNativeAppearance((nextApp) => {
       lastLocalAppearanceSwitchRef.current = Date.now()
-      setAppearance(normalizeThemePalette(nextApp))
+      const norm = normalizeThemePalette(nextApp)
+      if (typeof document !== 'undefined') {
+        document.documentElement.dataset.appearance = norm
+      }
+      setAppearance(norm)
     })
   }, [])
 
@@ -4467,6 +4478,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           <div className="pointer-events-auto absolute bottom-[64px] left-0 top-0 z-[18] hidden md:flex">
             <HydraDeskRail
               org={hydraOrg}
+              themeLabel={(CURATED_THEME_PALETTES.find((p) => p.id === appearance) ?? CURATED_THEME_PALETTES[0]).label}
               t1PendingCount={hydraBriefCounts.t1}
               t2PendingCount={hydraBriefCounts.t2}
               activeWindowId={activeWinRef?.id || null}

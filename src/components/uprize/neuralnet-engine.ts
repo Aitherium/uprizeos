@@ -545,32 +545,32 @@ export function computeNeuralLayout(frame: NeuralNetFrameV1, zoom: NeuralZoomSta
     const core = frame.nodes.find((n) => n.id === 'mesh:aitherium-core')
     if (core) add(core, 0, 0, 32)
 
-    // Inner silicon ring
+    // Inner silicon ring (offset cleanly from 12-o'clock ring caption)
     const gpus = frame.nodes.filter((n) => n.kind === 'gpu')
-    const gpuR = 135
-    rings.push({ radius: gpuR, label: 'SILICON FABRIC', color: 'rgba(245,166,66,0.20)' })
+    const gpuR = 138
+    rings.push({ radius: gpuR, label: 'SILICON FABRIC', color: 'rgba(245,166,66,0.22)' })
     gpus.forEach((g, idx) => {
-      const a = -Math.PI / 2 + (idx * Math.PI * 2) / Math.max(1, gpus.length)
+      const a = -Math.PI / 2 + 0.42 + (idx * Math.PI * 2) / Math.max(1, gpus.length)
       add(g, Math.cos(a) * gpuR, Math.sin(a) * gpuR, 17)
     })
 
-    // Mid ring: World Model spiral + Federation meshes
+    // Mid ring: World Model spiral + Federation meshes (top-right clear arc)
     const otherMeshes = frame.nodes.filter((n) => n.kind === 'mesh' && n.id !== 'mesh:aitherium-core')
-    const meshR = 212
-    rings.push({ radius: meshR, label: 'AITHERNET FEDERATION & JEPA', color: 'rgba(167,139,250,0.18)' })
+    const meshR = 216
+    rings.push({ radius: meshR, label: 'AITHERNET FEDERATION & JEPA', color: 'rgba(167,139,250,0.20)' })
     otherMeshes.forEach((m, idx) => {
-      const a = Math.PI / 6 + (idx * Math.PI * 2) / Math.max(2, otherMeshes.length)
+      const a = -Math.PI / 4 + (idx * Math.PI * 2) / Math.max(2, otherMeshes.length)
       add(m, Math.cos(a) * meshR, Math.sin(a) * meshR, 19)
     })
 
-    // Outer halo: all 13 L0..L12 layer gateways
+    // Outer halo: all 13 L0..L12 layer gateways (offset slightly so 12-o'clock halo label stays unobstructed)
     const layerNodes = LAYER_ORDER
       .map((lid) => frame.nodes.find((n) => n.id === `layer:${lid}`))
       .filter((n): n is NeuralNode => Boolean(n))
-    const haloR = 308
-    rings.push({ radius: haloR, label: 'L0–L12 PLATFORM NEURALNET HALO', color: 'rgba(56,189,248,0.20)' })
+    const haloR = 312
+    rings.push({ radius: haloR, label: 'L0–L12 PLATFORM NEURALNET HALO', color: 'rgba(56,189,248,0.22)' })
     layerNodes.forEach((ln, idx) => {
-      const a = -Math.PI / 2 + (idx * Math.PI * 2) / Math.max(1, layerNodes.length)
+      const a = -Math.PI / 2 + 0.24 + (idx * Math.PI * 2) / Math.max(1, layerNodes.length)
       add(ln, Math.cos(a) * haloR, Math.sin(a) * haloR, 14)
     })
 
@@ -598,9 +598,9 @@ export function computeNeuralLayout(frame: NeuralNetFrameV1, zoom: NeuralZoomSta
               : 'rgba(56,189,248,0.13)'
       rings.push({ radius: r, label: `${lid} ${LAYER_LABELS[lid]}`, layerId: lid, color: ringColor })
 
-      // Place layer anchor chip on top-right diagonal
+      // Spiral layer anchor chips evenly across all 4 quadrants so zero labels stack vertically
       const anchorNode = frame.nodes.find((n) => n.id === `layer:${lid}`)
-      const startAngle = -Math.PI / 2 + li * 0.24
+      const startAngle = -Math.PI * 0.88 + li * 0.48
       if (anchorNode) {
         add(anchorNode, Math.cos(startAngle) * r, Math.sin(startAngle) * r, 9.5)
       }

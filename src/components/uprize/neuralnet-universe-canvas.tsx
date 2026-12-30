@@ -429,8 +429,9 @@ export function NeuralNetUniverseCanvas({
 
       // Subtle dark obsidian radial vignette so neurons pop cleanly over the 1M-particle WebGL2 starfield
       const vig = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.12, cw / 2, ch / 2, Math.max(cw, ch) * 0.68)
-      vig.addColorStop(0, 'rgba(7, 8, 11, 0.34)')
-      vig.addColorStop(1, 'rgba(7, 8, 11, 0.72)')
+      const innerAlpha = zoomState.level === 'universe' ? 0.36 : 0.56
+      vig.addColorStop(0, `rgba(7, 8, 11, ${innerAlpha})`)
+      vig.addColorStop(1, 'rgba(7, 8, 11, 0.82)')
       ctx.fillStyle = vig
       ctx.fillRect(0, 0, cw, ch)
 
@@ -453,11 +454,11 @@ export function NeuralNetUniverseCanvas({
         ctx.stroke()
         ctx.setLineDash([])
 
-        if (zoomState.level !== 'neuralnet' || cam.k >= 0.62) {
+        if (zoomState.level !== 'neuralnet') {
           ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace'
-          ctx.fillStyle = 'rgba(148, 163, 184, 0.68)'
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.76)'
           ctx.textAlign = 'center'
-          ctx.fillText(ring.label, 0, -ring.radius - 6)
+          ctx.fillText(ring.label, 0, -ring.radius - 7)
         }
       }
 

@@ -5285,7 +5285,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           </div>
         )}
         {workspace !== 2 && activeOsTier === 'fairies' && shellMode !== 'zen' && !hasActiveWindow && !fieldOnly && !rolodexOpen && !copilotOpen && !earthExpanded && (
-          <div className={`pointer-events-none fixed right-5 z-[12] hidden lg:block ${isEmbedded ? 'bottom-[58px]' : 'bottom-[122px]'}`}>
+          <div className={`pointer-events-none fixed right-5 z-[12] hidden lg:block ${isEmbedded ? 'bottom-[58px]' : 'bottom-[calc(var(--awnix-bottom-inset,60px)+56px)]'}`}>
             <ShadowBrokerEarthGlobe
               headlines={headlines}
               accentHex={effectiveAccentHex}
@@ -6701,7 +6701,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         data-uprize-stage-pill="true"
         role="group"
         aria-label="4-Tier OS progression: HomeOS, AitherOS, UprizeOS, FAIRIES, Zen"
-        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] left-5 z-30 hidden items-center gap-0.5 rounded-full border border-sky-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
+        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+8px)] left-5 z-30 hidden items-center gap-0.5 rounded-full border border-sky-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
       >
         <button
           type="button"
@@ -6850,7 +6850,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         data-uprize-platform-pill="true"
         role="group"
         aria-label="Context-adaptive compute, apps, and control actions"
-        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] right-5 z-30 hidden items-center gap-1 rounded-full border border-sky-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
+        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+8px)] right-5 z-30 hidden items-center gap-1 rounded-full border border-sky-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
       >
         <button
           type="button"

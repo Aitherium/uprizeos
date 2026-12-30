@@ -850,11 +850,17 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   }, [activeOsTier])
 
   // Strict per-OS-tier window isolation: a window opened in FAIRIES NEVER leaks into Work (UprizeOS) or vice versa!
+  // Only reset workspace when the user actively switches tiers AFTER initial URL hydration (preserving ?ws=4 / ?open=neuralnet / ?specialist=swarms).
+  const prevHydratedTierRef = useRef<string | null>(null)
   useEffect(() => {
-    setWorkspace(1)
-    setEarthExpanded(false)
-    setAdaptivePopoverOpen(false)
-  }, [activeOsTier])
+    if (!shellModeHydrated) return
+    if (prevHydratedTierRef.current !== null && prevHydratedTierRef.current !== activeOsTier) {
+      setWorkspace(1)
+      setEarthExpanded(false)
+      setAdaptivePopoverOpen(false)
+    }
+    prevHydratedTierRef.current = activeOsTier
+  }, [activeOsTier, shellModeHydrated])
 
   const tierBasicWindows = useMemo(
     () => basicWindows.filter((w) => (w.ownerTier ?? 'uprizeos') === activeOsTier),

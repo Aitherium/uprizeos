@@ -78,16 +78,16 @@ const POLL_MS = 12_000
 
 const ROLE_COLORS: Record<string, string> = {
   orchestrator: '#38BDF8',
-  planner: '#10B981',
+  planner: '#38BDF8',
   builder: '#FACC15',
   researcher: '#38BDF8',
   monitor: '#F97316',
-  verifier: '#34D399',
+  verifier: '#38BDF8',
   creator: '#A78BFA',
   analyst: '#F59E0B',
   reviewer: '#EC4899',
   salescompel: '#38BDF8',
-  company: '#10B981',
+  company: '#38BDF8',
   workforce: '#38BDF8',
   enterprise: '#F59E0B',
   zeroauthy: '#A78BFA',
@@ -95,13 +95,13 @@ const ROLE_COLORS: Record<string, string> = {
   demi: '#F472B6',
   lyra: '#A78BFA',
   iris: '#F59E0B',
-  hydra: '#10B981',
+  hydra: '#38BDF8',
   'salescompel-agent': '#38BDF8',
   'serenehr-agent': '#EC4899',
   'whisperwell-agent': '#38BDF8',
   'greetwell-agent': '#38BDF8',
   'datawell-agent': '#8B5CF6',
-  'hydra-ops-agent': '#10B981',
+  'hydra-ops-agent': '#38BDF8',
 }
 
 const A2A_SPECIALISTS = [
@@ -131,7 +131,7 @@ export function cleanAgentRole(raw: string): string {
 }
 
 function statusColor(status: string): string {
-  if (status === 'in_progress') return '#10B981'
+  if (status === 'in_progress') return '#38BDF8'
   if (status === 'blocked') return '#F43F5E'
   if (status === 'open') return '#38BDF8'
   return '#64748B'

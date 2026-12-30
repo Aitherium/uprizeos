@@ -110,12 +110,15 @@ export async function searchOpenawLive(query: string): Promise<{
 }> {
   const q = query.trim()
   if (!q) return { ok: false, results: [], source: 'offline', error: 'Empty query' }
-  const r = await openawFetch<{
+  let r = await openawFetch<{
     answer?: string
     summary?: string
     results?: Array<{ title?: string; url?: string; snippet?: string; description?: string; source?: string }>
     items?: Array<{ title?: string; url?: string; snippet?: string; description?: string; source?: string }>
-  }>(`/api/search?q=${encodeURIComponent(q)}`, { timeoutMs: 8000 })
+  }>('/api/search', { body: { query: q, mode: 'quick', synthesize: true }, timeoutMs: 8000 })
+  if (!r.ok) {
+    r = await openawFetch(`/api/search?q=${encodeURIComponent(q)}`, { timeoutMs: 6000 })
+  }
   if (r.ok) {
     const raw = r.data.results || r.data.items || []
     return {

@@ -111,17 +111,17 @@ export interface ExtractedAction {
 }
 
 const VERB_ACCENT: Record<string, string> = {
-  shop: '#34D399',
+  shop: '#38BDF8',
   create: '#F472B6',
   research: '#38BDF8',
   news: '#F97316',
-  watch: '#10B981',
+  watch: '#38BDF8',
   listen: '#A78BFA',
   read: '#38BDF8',
   fix: '#F59E0B',
   locate: '#F97316',
   social: '#EC4899',
-  finance: '#10B981',
+  finance: '#38BDF8',
 }
 
 function inferVerb(prompt: string, explicit?: string): string {
@@ -490,7 +490,7 @@ export async function handleGenerateUiPayload(params: {
     typeof params.body.surfaceId === 'string' && /^[a-zA-Z0-9_-]{3,48}$/.test(params.body.surfaceId)
       ? params.body.surfaceId
       : `up_${verb}_${Date.now().toString(36)}`
-  const accent = VERB_ACCENT[verb] || '#10B981'
+  const accent = VERB_ACCENT[verb] || '#38BDF8'
 
   const scrubbedCtx = reScrubContextEnvelope(params.body.contextEnvelope || params.body.context)
   const osTier: OsTierId = params.body.osTier || scrubbedCtx?.os_tier || 'uprizeos'

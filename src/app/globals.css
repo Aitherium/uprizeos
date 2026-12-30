@@ -5,7 +5,7 @@
   --uprize-bg: #030508;
   --uprize-surface: #07080b;
   --uprize-card: #0c0e13;
-  --uprize-accent: #10b981;
+  --uprize-accent: #38BDF8;
 }
 
 html,
@@ -156,13 +156,16 @@ html[data-appearance="aither"] #uprize-desktop-root [class*="bg-emerald-500/"] {
   background-color: rgba(56, 189, 248, 0.16) !important;
   border-color: rgba(56, 189, 248, 0.56) !important;
 }
+html[data-appearance="aither"] #uprize-desktop-root [class*="border-emerald-"] {
+  border-color: rgba(56, 189, 248, 0.48) !important;
+}
 html[data-appearance="aither"] #uprize-desktop-root button[class*="bg-emerald-500"]:not([class*="bg-emerald-500/"]),
 html[data-appearance="aither"] #uprize-desktop-root button[class*="bg-emerald-400"]:not([class*="bg-emerald-400/"]) {
   background-color: #38BDF8 !important;
   color: #03101E !important;
 }
 
-/* 2. NIXMAS — Pine-Obsidian #060C0E + Warm Gold #F0C65A + Holly Emerald #34D399 + Berry #E84855 */
+/* 2. NIXMAS — Pine-Obsidian #060C0E + Warm Gold #F0C65A + Holly Emerald #38BDF8 + Berry #E84855 */
 html[data-appearance="nixmas"],
 html[data-appearance="forest"] {
   color-scheme: dark;
@@ -379,6 +382,9 @@ html[data-appearance="obsidian"] #uprize-desktop-root [class*="text-emerald-400"
 }
 html[data-appearance="obsidian"] #uprize-desktop-root [class*="bg-emerald-500/"] {
   background-color: rgba(232, 176, 74, 0.12) !important;
+  border-color: rgba(232, 176, 74, 0.44) !important;
+}
+html[data-appearance="obsidian"] #uprize-desktop-root [class*="border-emerald-"] {
   border-color: rgba(232, 176, 74, 0.44) !important;
 }
 html[data-appearance="obsidian"] #uprize-desktop-root button[class*="bg-emerald-500"]:not([class*="bg-emerald-500/"]),

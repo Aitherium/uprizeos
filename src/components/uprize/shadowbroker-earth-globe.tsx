@@ -299,7 +299,7 @@ function EarthCanvas({
       // Atmospheric inner rim highlight
       const rim = ctx.createRadialGradient(cx, cy, R * 0.72, cx, cy, R)
       rim.addColorStop(0, 'rgba(0,0,0,0)')
-      rim.addColorStop(0.84, 'rgba(16,185,129,0.06)')
+      rim.addColorStop(0.84, 'rgba(56, 189, 248,0.06)')
       rim.addColorStop(1, `${accent}78`)
       ctx.fillStyle = rim
       ctx.beginPath()

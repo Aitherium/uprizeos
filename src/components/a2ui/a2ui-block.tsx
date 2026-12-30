@@ -282,7 +282,7 @@ export function McpUiProjectorCard({
   toolName: initialTool = 'deals.list',
   org: initialOrg = 'acme',
   schema,
-  accentHex = '#10B981',
+  accentHex = '#38BDF8',
   autoProject = false,
   onActionResult,
   onHotbarActions,

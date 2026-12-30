@@ -170,7 +170,7 @@ function trustBadgeClass(tier: A2aTrustTier | string): string {
 }
 
 export function A2aMcpStudioWindow({
-  accentHex = '#10B981',
+  accentHex = '#38BDF8',
   initialTab = 'a2a',
   initialOrg = 'acme',
   launchCommand,
@@ -471,7 +471,7 @@ export function A2aMcpStudioWindow({
           title: data.title || targetCard?.name || `@${toId}`,
           subtitle: `Handoff from @${fromId} · ${isLive ? 'Live A2A/1.0' : 'Static Preview'}`,
           prompt: cleanPrompt,
-          accent: data.accent || targetCard?.accent || '#10B981',
+          accent: data.accent || targetCard?.accent || '#38BDF8',
           agentId: toId,
           agentName: targetCard?.name || toId,
           a2aTaskId: data.task?.id || data.task_id,

@@ -223,7 +223,7 @@ function normalizeMfaPolicies(
 }
 
 export function EnterpriseWorkOsWindow({
-  accentHex = '#10B981',
+  accentHex = '#38BDF8',
   initialTab = 'sso',
   onOpenWindow,
   onGenerateFromText,

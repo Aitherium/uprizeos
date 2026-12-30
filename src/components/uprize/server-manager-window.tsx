@@ -311,7 +311,7 @@ function truncateHex(hex?: string | null, head = 12, tail = 8): string {
 }
 
 export function ServerManagerWindow({
-  accentHex = '#10B981',
+  accentHex = '#38BDF8',
   initialTab = 'roles',
   initialOrg = 'acme',
   initialDryRunBlueprintId,

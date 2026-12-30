@@ -29,10 +29,10 @@ export const ACTION_BAR_LANES: readonly {
   label: string
   accent: string
 }[] = [
-  { id: 'ring', label: 'RING', accent: '#10B981' },
+  { id: 'ring', label: 'RING', accent: '#38BDF8' },
   { id: 'window', label: 'WINDOW', accent: '#38BDF8' },
   { id: 'agents', label: 'AGENTS', accent: '#A78BFA' },
-  { id: 'enterprise', label: 'ENTERPRISE', accent: '#10B981' },
+  { id: 'enterprise', label: 'ENTERPRISE', accent: '#38BDF8' },
   { id: 'xr', label: 'XR', accent: '#38BDF8' },
   { id: 'context', label: 'CONTEXT', accent: '#38BDF8' },
   { id: 'rolodex', label: 'ROLODEX', accent: '#FACC15' },
@@ -311,7 +311,7 @@ export function AdaptiveActionBar({
               data-uprize-quota-pill="true"
               onClick={quotaBadge.onOpenBackends}
               title={quotaBadge.title}
-              className="flex h-9 items-center rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-2 font-mono text-[10px] font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
+              className="flex h-9 items-center rounded-xl border border-sky-400/30 bg-sky-500/10 px-2 font-mono text-[10px] font-semibold text-sky-200 transition hover:bg-sky-500/20"
             >
               {quotaBadge.label}
             </button>

@@ -52,7 +52,7 @@ function deckAccent(deck: RolodexDeck): string {
     case 'Play':
       return '#A78BFA'
     case 'Create':
-      return '#10B981'
+      return '#38BDF8'
     case 'Ops':
       return '#38BDF8'
     case 'Custom':

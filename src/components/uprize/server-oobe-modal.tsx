@@ -66,7 +66,7 @@ const STEP_META: readonly { step: ServerOobeStep; title: string; short: string; 
 export function ServerOobeModal({
   open,
   initialStep = 1,
-  accentHex = '#10B981',
+  accentHex = '#38BDF8',
   onClose,
   onCompleted,
   onOpenServerManager,

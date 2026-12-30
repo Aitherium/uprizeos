@@ -81,7 +81,7 @@ export const UPRIZE_BUSINESS_VERBS: readonly ActivityVerb[] = [
     label: 'Hydra 10',
     sub: 'All 10 Business Apps',
     icon: '⬡',
-    accent: '#10B981',
+    accent: '#38BDF8',
     rolodexDecks: ['Ops'],
     rolodexApps: [],
     children: [
@@ -104,7 +104,7 @@ export const UPRIZE_BUSINESS_VERBS: readonly ActivityVerb[] = [
     label: 'Autopilot',
     sub: 'Brief · Server',
     icon: '▲',
-    accent: '#34D399',
+    accent: '#60A5FA',
     rolodexDecks: ['Ops'],
     rolodexApps: [],
     children: [
@@ -123,7 +123,7 @@ export const UPRIZE_BUSINESS_VERBS: readonly ActivityVerb[] = [
     label: 'Revenue',
     sub: 'CRM · Deals',
     icon: '◈',
-    accent: '#34D399',
+    accent: '#E8B04A',
     rolodexDecks: ['Ops'],
     rolodexApps: [],
     children: [
@@ -259,7 +259,7 @@ export const ACTIVITY_VERBS: readonly ActivityVerb[] = [
     label: 'Shop',
     sub: 'Compare · Track',
     icon: '◈',
-    accent: '#34D399',
+    accent: '#38BDF8',
     rolodexDecks: ['Custom', 'Ops'],
     rolodexApps: [
       { id: 'app_shop_browser', label: 'AitherBrowser', hint: 'Browse & compare', icon: '🌐', kind: 'app', appId: 'aitherbrowser' },
@@ -581,7 +581,7 @@ export function walkActivityPath(
       kind: 'task' as const,
       source: 'task' as const,
       prompt: `Help me complete my task: ${t.title}`,
-      accent: '#34D399',
+      accent: '#38BDF8',
     }))
 
   let currentPool: ActivityNode[] = [...verbTasks, ...liveExtras, ...verb.children]
@@ -638,7 +638,7 @@ export function buildActivityDeckSlots(params: {
         icon: '✓',
         kind: 'task',
         prompt: `Help me complete my task: ${t.title}`,
-        accent: '#34D399',
+        accent: '#38BDF8',
       }
       slots.push({
         key: `F${slots.length + 1}`,
@@ -647,7 +647,7 @@ export function buildActivityDeckSlots(params: {
         icon: '✓',
         label: t.title,
         desc: `[${t.verb.toUpperCase()}] ${t.title}`,
-        accent: t.verb === verb.id ? '#34D399' : '#94A3B8',
+        accent: t.verb === verb.id ? '#38BDF8' : '#94A3B8',
         active: t.verb === verb.id,
         node: tNode,
       })

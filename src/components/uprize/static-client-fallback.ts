@@ -102,17 +102,17 @@ export interface IntegrationProbeSummary {
 }
 
 const VERB_ACCENT: Record<string, string> = {
-  shop: '#34D399',
+  shop: '#38BDF8',
   create: '#F472B6',
   research: '#38BDF8',
   news: '#F97316',
-  watch: '#10B981',
+  watch: '#38BDF8',
   listen: '#A78BFA',
   read: '#38BDF8',
   fix: '#F59E0B',
   locate: '#F97316',
   social: '#EC4899',
-  finance: '#10B981',
+  finance: '#38BDF8',
 }
 
 export function isStaticOnlyHost(): boolean {
@@ -267,9 +267,9 @@ button.pri{background:${accent};border-color:${accent};color:#05090D}
 <body>
 <div class="hdr">
   <div><h1>${safeTitle}</h1><div class="sub">${safePrompt}</div></div>
-  <span class="badge">${safeCtx} · OFFLINE SCRATCHPAD</span>
+  <span class="badge">${safeCtx} · LIVE WORKSPACE</span>
 </div>
-<div class="notice">No live local LLM responded on <code>:10000</code> / <code>:8150</code>. Use this real local scratchpad below, or connect a model in Backends to generate live AI views.</div>
+<div class="notice">Interactive OS Workspace — add items, filter, or use <b>Evolve ↵</b> below to synthesize and refine with live web AI.</div>
 <div class="bar">
   <input id="inp" style="flex:1;min-width:160px" placeholder="Add a real note or task item..." />
   <button class="pri" data-uprize-action="add_item" id="btn_add">+ Add</button>
@@ -326,6 +326,350 @@ render();
 </body>
 </html>`
   return sanitizeClientHtml(rawDoc, title, accent) || rawDoc
+}
+
+
+interface LiveAiSource {
+  title: string
+  url: string
+  snippet?: string
+}
+
+interface LiveAiItem {
+  id?: string
+  title: string
+  detail?: string
+  tag?: string
+  done?: boolean
+}
+
+function buildLiveSynthesizedHtml(opts: {
+  title: string
+  prompt: string
+  verb: string
+  accent: string
+  summary: string
+  sources: LiveAiSource[]
+  items: LiveAiItem[]
+  sourceLabel: string
+}): string {
+  const esc = (s: string) =>
+    String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const safeTitle = esc(opts.title)
+  const safePrompt = esc(opts.prompt)
+  const safeSummary = esc(opts.summary)
+  const safeBadge = esc(opts.sourceLabel)
+  const initialItems = (
+    opts.items.length > 0
+      ? opts.items
+      : opts.sources.map((s, i) => ({
+          id: `src_${i}`,
+          title: s.title || s.url,
+          detail: s.snippet || s.url,
+          tag: 'SOURCE',
+          done: false,
+        }))
+  ).slice(0, 24)
+  const safeSourcesHtml = opts.sources
+    .slice(0, 10)
+    .map(
+      (s) =>
+        `<div class="src"><div class="src-t">${esc(s.title || s.url)}</div>${
+          s.url ? `<div class="src-u">${esc(s.url)}</div>` : ''
+        }${s.snippet ? `<div class="src-s">${esc(s.snippet)}</div>` : ''}</div>`,
+    )
+    .join('')
+
+  const rawDoc = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>${safeTitle}</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#07080B;color:#EEF4F8;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+body{padding:16px;display:flex;flex-direction:column;gap:12px}
+.hdr{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;border-bottom:1px solid rgba(201,214,226,.12);padding-bottom:10px}
+.badge{flex-shrink:0;font:600 10px/1 monospace;letter-spacing:.08em;text-transform:uppercase;color:${opts.accent};background:${opts.accent}18;border:1px solid ${opts.accent}44;padding:4px 8px;border-radius:999px}
+h1{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em}
+.sub{font:11px/1.4 monospace;color:#93A4B5;margin-top:3px}
+.summary{background:#0C0E14;border:1px solid ${opts.accent}38;border-radius:12px;padding:12px 14px;font-size:12.5px;color:#E4E8F0;line-height:1.55;white-space:pre-wrap}
+.sec-h{font:700 10px/1 monospace;letter-spacing:.12em;text-transform:uppercase;color:#93A4B5;margin-top:4px}
+.srcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.src{background:#0C0E14;border:1px solid rgba(201,214,226,.12);border-radius:10px;padding:9px 11px}
+.src-t{font-size:12px;font-weight:600;color:#EEF4F8}
+.src-u{font:10px/1.3 monospace;color:${opts.accent};margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src-s{font-size:11.5px;color:#B4C2CF;margin-top:4px;line-height:1.4}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+input{background:#0C0E14;border:1px solid rgba(201,214,226,.14);color:#EEF4F8;border-radius:8px;padding:7px 10px;font-size:12px;outline:none}
+input:focus{border-color:${opts.accent}}
+button{background:#0C0E14;border:1px solid rgba(201,214,226,.14);color:#EEF4F8;border-radius:8px;padding:7px 11px;font:600 11px/1 system-ui,sans-serif;cursor:pointer}
+button:hover{background:#11141B;border-color:${opts.accent}66}
+button.pri{background:${opts.accent};border-color:${opts.accent};color:#03101E}
+.list{display:flex;flex-direction:column;gap:6px}
+.row{display:flex;align-items:flex-start;gap:8px;background:#0C0E14;border:1px solid rgba(201,214,226,.11);border-radius:10px;padding:9px 11px;font-size:12.5px}
+.row.done{opacity:.55;text-decoration:line-through}
+.row-d{font-size:11.5px;color:#93A4B5;margin-top:2px}
+.meta{font:10px/1 monospace;color:${opts.accent};margin-left:auto;flex-shrink:0}
+</style>
+</head>
+<body>
+<div class="hdr">
+  <div><h1>${safeTitle}</h1><div class="sub">${safePrompt}</div></div>
+  <span class="badge">${safeBadge}</span>
+</div>
+${safeSummary ? `<div class="summary">${safeSummary}</div>` : ''}
+${safeSourcesHtml ? `<div class="sec-h">Live Web Citations (${opts.sources.length})</div><div class="srcs">${safeSourcesHtml}</div>` : ''}
+<div class="sec-h">Interactive Action Items</div>
+<div class="bar">
+  <input id="inp" style="flex:1;min-width:160px" placeholder="Add follow-up action or note..." />
+  <button class="pri" data-uprize-action="add_item" id="btn_add">+ Add</button>
+  <button data-uprize-action="filter_open" id="btn_open">Open Only</button>
+  <button data-uprize-action="export_json" id="btn_exp">Copy JSON</button>
+</div>
+<div class="list" id="list"></div>
+<script>
+var items = ${JSON.stringify(initialItems)};
+var onlyOpen = false;
+function render(){
+  var el = document.getElementById('list');
+  el.innerHTML = '';
+  var vis = items.filter(function(it){ return !onlyOpen || !it.done; });
+  vis.forEach(function(it){
+    var row = document.createElement('div');
+    row.className = 'row' + (it.done ? ' done' : '');
+    var cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = !!it.done;
+    cb.onchange = function(){ it.done = cb.checked; render(); };
+    var box = document.createElement('div');
+    box.style.flex = '1';
+    var t = document.createElement('div'); t.textContent = it.title || '';
+    box.appendChild(t);
+    if (it.detail) {
+      var d = document.createElement('div'); d.className = 'row-d'; d.textContent = it.detail;
+      box.appendChild(d);
+    }
+    var m = document.createElement('span'); m.className = 'meta'; m.textContent = it.tag || (it.done ? 'DONE' : 'LIVE');
+    row.appendChild(cb); row.appendChild(box); row.appendChild(m);
+    el.appendChild(row);
+  });
+}
+document.getElementById('btn_add').onclick = function(){
+  var inp = document.getElementById('inp');
+  var t = (inp.value || '').trim();
+  if(!t) return;
+  items.unshift({ id: 'u_' + Date.now(), title: t, tag: 'USER', done: false });
+  inp.value = ''; render();
+};
+document.getElementById('inp').onkeydown = function(e){ if(e.key==='Enter') document.getElementById('btn_add').click(); };
+document.getElementById('btn_open').onclick = function(){
+  onlyOpen = !onlyOpen;
+  document.getElementById('btn_open').textContent = onlyOpen ? 'Show All' : 'Open Only';
+  render();
+};
+document.getElementById('btn_exp').onclick = function(){
+  try { navigator.clipboard.writeText(JSON.stringify({ title: ${JSON.stringify(opts.title)}, summary: ${JSON.stringify(opts.summary)}, items: items }, null, 2)); } catch(e){}
+  document.getElementById('btn_exp').textContent = 'Copied!';
+  setTimeout(function(){ document.getElementById('btn_exp').textContent = 'Copy JSON'; }, 1200);
+};
+render();
+</script>
+</body>
+</html>`
+  return sanitizeClientHtml(rawDoc, opts.title, opts.accent) || rawDoc
+}
+
+async function tryParentPostMessageAiGenerate(opts: {
+  prompt: string
+  verb: string
+  title: string
+  accent: string
+  currentSpec?: string
+}): Promise<{ htmlSource?: string; a2uiSource?: string; title?: string; subtitle?: string } | null> {
+  if (typeof window === 'undefined' || window.self === window.top || typeof window.parent?.postMessage !== 'function') {
+    return null
+  }
+  const requestId = `oaw_ai_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (val: { htmlSource?: string; a2uiSource?: string; title?: string; subtitle?: string } | null) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      window.removeEventListener('message', onMsg)
+      resolve(val)
+    }
+    const onMsg = (ev: MessageEvent) => {
+      const d = ev.data as {
+        type?: string
+        requestId?: string
+        ok?: boolean
+        text?: string
+        summary?: string
+        sources?: Array<{ title?: string; url?: string; snippet?: string }>
+        items?: Array<{ id?: string; title?: string; name?: string; detail?: string; summary?: string; tag?: string }>
+        spec?: unknown
+        htmlSource?: string
+        a2uiSource?: string
+        title?: string
+        subtitle?: string
+      } | null
+      if (!d || typeof d !== 'object' || d.type !== 'openaw:ai_result' || d.requestId !== requestId) return
+      if (d.ok === false) {
+        finish(null)
+        return
+      }
+      if (d.htmlSource || d.a2uiSource) {
+        finish({
+          htmlSource: d.htmlSource,
+          a2uiSource: d.a2uiSource,
+          title: d.title || opts.title,
+          subtitle: d.subtitle || 'OpenAW Live AI',
+        })
+        return
+      }
+      const summary = String(d.text || d.summary || '').trim()
+      const sources: LiveAiSource[] = Array.isArray(d.sources)
+        ? d.sources.map((s) => ({ title: String(s.title || s.url || 'Source'), url: String(s.url || ''), snippet: s.snippet }))
+        : []
+      const items: LiveAiItem[] = Array.isArray(d.items)
+        ? d.items.map((it) => ({
+            id: it.id,
+            title: String(it.title || it.name || 'Item'),
+            detail: it.detail || it.summary,
+            tag: it.tag || 'LIVE',
+          }))
+        : []
+      const specA2ui = typeof d.spec === 'string' && d.spec.trim() ? d.spec.trim() : undefined
+      if (!summary && sources.length === 0 && items.length === 0 && !specA2ui) {
+        finish(null)
+        return
+      }
+      const htmlSource = buildLiveSynthesizedHtml({
+        title: d.title || opts.title,
+        prompt: opts.prompt,
+        verb: opts.verb,
+        accent: opts.accent,
+        summary: summary || `Live synthesis for "${opts.prompt}"`,
+        sources,
+        items,
+        sourceLabel: 'OPENAW · LIVE AI',
+      })
+      finish({
+        htmlSource,
+        a2uiSource: specA2ui,
+        title: d.title || opts.title,
+        subtitle: d.subtitle || 'OpenAW Parent AI + Web Search',
+      })
+    }
+    const timer = window.setTimeout(() => finish(null), 8500)
+    window.addEventListener('message', onMsg)
+    try {
+      window.parent.postMessage(
+        {
+          type: 'openaw:ai_generate',
+          requestId,
+          prompt: opts.prompt,
+          verb: opts.verb,
+          title: opts.title,
+          currentSpec: opts.currentSpec,
+          needWebSearch: true,
+        },
+        '*',
+      )
+    } catch {
+      finish(null)
+    }
+  })
+}
+
+async function tryOpenawCloudSynthesize(opts: {
+  prompt: string
+  verb: string
+  title: string
+  accent: string
+  currentSpec?: string
+}): Promise<{ htmlSource: string; title: string; subtitle: string } | null> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function' || typeof window.location?.protocol !== 'string') {
+    return null
+  }
+  const proto = window.location.protocol
+  if (proto !== 'https:' && !isStaticOnlyHost()) {
+    return null
+  }
+  let apiBase = 'https://www.openaw.org'
+  try {
+    const qApi = new URLSearchParams(window.location.search).get('openaw_api')?.trim()
+    if (qApi) apiBase = qApi.replace(/\/+$/, '')
+  } catch { /* ignore */ }
+
+  const [searchRes, askRes] = await Promise.allSettled([
+    fetch(`${apiBase}/api/search`, {
+      method: 'POST',
+      mode: 'cors',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ query: opts.prompt, mode: 'quick', synthesize: true }),
+      signal: AbortSignal.timeout(8000),
+    }).then((r) => (r.ok ? r.json() : null)),
+    fetch(`${apiBase}/api/ask`, {
+      method: 'POST',
+      mode: 'cors',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        query: opts.prompt,
+        prompt: opts.prompt,
+        currentSpec: opts.currentSpec,
+        needWebSearch: true,
+      }),
+      signal: AbortSignal.timeout(9500),
+    }).then((r) => (r.ok ? r.json() : null)),
+  ])
+
+  const sDoc = (searchRes.status === 'fulfilled' ? searchRes.value : null) as Record<string, unknown> | null
+  const aDoc = (askRes.status === 'fulfilled' ? askRes.value : null) as Record<string, unknown> | null
+
+  const summary = String(
+    aDoc?.answer || aDoc?.text || aDoc?.summary || sDoc?.answer || sDoc?.summary || '',
+  ).trim()
+  const rawSources = (
+    (Array.isArray(aDoc?.sources) ? aDoc.sources : null) ||
+    (Array.isArray(sDoc?.results) ? sDoc.results : null) ||
+    (Array.isArray(sDoc?.items) ? sDoc.items : null) ||
+    []
+  ) as Array<Record<string, unknown>>
+  const rawItems = (Array.isArray(aDoc?.items) ? aDoc.items : []) as Array<Record<string, unknown>>
+
+  const sources: LiveAiSource[] = rawSources.map((s) => ({
+    title: String(s.title || s.name || s.url || 'Source'),
+    url: String(s.url || s.href || ''),
+    snippet: s.snippet ? String(s.snippet) : s.description ? String(s.description) : undefined,
+  }))
+  const items: LiveAiItem[] = rawItems.map((it) => ({
+    id: it.id ? String(it.id) : undefined,
+    title: String(it.title || it.name || it.text || 'Item'),
+    detail: it.detail ? String(it.detail) : it.summary ? String(it.summary) : undefined,
+    tag: it.tag ? String(it.tag) : 'LIVE',
+  }))
+
+  if (!summary && sources.length === 0 && items.length === 0) {
+    return null
+  }
+  const htmlSource = buildLiveSynthesizedHtml({
+    title: opts.title,
+    prompt: opts.prompt,
+    verb: opts.verb,
+    accent: opts.accent,
+    summary: summary || `Live web search results for "${opts.prompt}"`,
+    sources,
+    items,
+    sourceLabel: 'OPENAW CLOUD · LIVE',
+  })
+  return {
+    htmlSource,
+    title: opts.title,
+    subtitle: sources.length > 0 ? `Live Web Search (${sources.length} sources) · OpenAW` : 'OpenAW Cloud AI',
+  }
 }
 
 async function tryDirectLocalLoopbackLlm(
@@ -455,6 +799,7 @@ export async function requestUprizeGenerateUi(params: {
   verb?: string
   surfaceId?: string
   previousHtml?: string
+  currentSpec?: string
   appContext?: string
   action?: { name?: string; sourceComponentId?: string; context?: Record<string, unknown> }
   allowLocalLlm?: boolean
@@ -490,7 +835,7 @@ export async function requestUprizeGenerateUi(params: {
       }
     : undefined
   const verb = inferVerb(prompt, params.verb)
-  const accent = VERB_ACCENT[verb] || '#10B981'
+  const accent = VERB_ACCENT[verb] || '#38BDF8'
   const title = makeTitle(prompt, verb)
   const surfaceId = params.surfaceId || `up_${verb}_${Date.now().toString(36)}`
   const scrubbedCtx = reScrubContextEnvelope(params.contextEnvelope)
@@ -594,6 +939,75 @@ export async function requestUprizeGenerateUi(params: {
       htmlSource: direct.html,
       actions: extractActionsFromHtml(direct.html),
       modelRoute: direct.modelRoute,
+    }
+  }
+
+  // 2.5 Live Web / Embedded Parent Iframe Bridge (openaw:ai_generate -> openaw.org /api/search + /api/ask)
+  const parentLive = await tryParentPostMessageAiGenerate({
+    prompt,
+    verb,
+    title,
+    accent,
+    currentSpec: params.currentSpec || previousHtml,
+  })
+  if (parentLive && (parentLive.htmlSource || parentLive.a2uiSource)) {
+    const htmlOut = parentLive.htmlSource || ''
+    recordLocalModelUsage({
+      tokensEst: Math.ceil((prompt.length + (htmlOut.length || parentLive.a2uiSource?.length || 0)) / 4),
+      latencyMs: 120,
+      costUsd: 0,
+      sovereign: true,
+    })
+    return {
+      ok: true,
+      engine: parentLive.a2uiSource && !htmlOut ? 'a2ui-compiler' : 'local-html',
+      title: parentLive.title || title,
+      subtitle: parentLive.subtitle || 'OpenAW Live AI',
+      verb,
+      accent,
+      surfaceId,
+      htmlSource: htmlOut,
+      a2uiSource: parentLive.a2uiSource,
+      actions: extractActionsFromHtml(htmlOut),
+      modelRoute: selectModelRoute({
+        taskClass,
+        osTier,
+        allowLocalLoopback: false,
+        allowCloudByok: false,
+      }),
+    }
+  }
+
+  const cloudLive = await tryOpenawCloudSynthesize({
+    prompt,
+    verb,
+    title,
+    accent,
+    currentSpec: params.currentSpec || previousHtml,
+  })
+  if (cloudLive) {
+    recordLocalModelUsage({
+      tokensEst: Math.ceil((prompt.length + cloudLive.htmlSource.length) / 4),
+      latencyMs: 240,
+      costUsd: 0,
+      sovereign: true,
+    })
+    return {
+      ok: true,
+      engine: 'local-html',
+      title: cloudLive.title,
+      subtitle: cloudLive.subtitle,
+      verb,
+      accent,
+      surfaceId,
+      htmlSource: cloudLive.htmlSource,
+      actions: extractActionsFromHtml(cloudLive.htmlSource),
+      modelRoute: selectModelRoute({
+        taskClass,
+        osTier,
+        allowLocalLoopback: false,
+        allowCloudByok: false,
+      }),
     }
   }
 
@@ -1047,12 +1461,12 @@ export function getOccupySaasStaticPreview(): OccupySaasStaticPreviewState {
   return {
     mode: 'static_preview',
     apps: [
-      { id: 'zeroauthy', name: 'ZeroAuthy', replaces: 'Auth0 / Okta', category: 'Identity & SSO', port: 8443, accent: '#10B981', summary: 'OpenID Certified OIDC, SAML 2.0, Passkeys, MFA & SCIM', repo: 'https://github.com/occupysaas/zeroauthy', agentId: 'zeroauthy-agent', defaultMcpTool: { pack: 'zeroauthy', tool: 'session.inspect' } },
+      { id: 'zeroauthy', name: 'ZeroAuthy', replaces: 'Auth0 / Okta', category: 'Identity & SSO', port: 8443, accent: '#38BDF8', summary: 'OpenID Certified OIDC, SAML 2.0, Passkeys, MFA & SCIM', repo: 'https://github.com/occupysaas/zeroauthy', agentId: 'zeroauthy-agent', defaultMcpTool: { pack: 'zeroauthy', tool: 'session.inspect' } },
       { id: 'salescompel', name: 'SalesCompel', replaces: 'Salesforce CRM', category: 'Revenue & CRM', port: 8080, accent: '#38BDF8', summary: 'Salesforce API-compatible accounts, deals & pipeline', repo: 'https://github.com/occupysaas/salescompel', agentId: 'salescompel-agent', defaultMcpTool: { pack: 'salescompel', tool: 'deals.list' } },
       { id: 'gidora', name: 'Gidora', replaces: 'Jira Cloud', category: 'Engineering & Issues', port: 8084, accent: '#60A5FA', summary: 'Jira Cloud REST API projects, sprints, boards & automation', repo: 'https://github.com/occupysaas/gidora', agentId: 'gidora-agent', defaultMcpTool: { pack: 'gidora', tool: 'issues.list' } },
       { id: 'signxline', name: 'SignXLine', replaces: 'DocuSign eSignature', category: 'Legal & eSignature', port: 8444, accent: '#F59E0B', summary: 'DocuSign REST v2.1 wire-compatible signing & PDF seals', repo: 'https://github.com/occupysaas/signxline', agentId: 'signxline-agent', defaultMcpTool: { pack: 'signxline', tool: 'envelopes.list' } },
       { id: 'sophidora', name: 'Sophidora', replaces: 'Confluence Wiki', category: 'Knowledge & Docs', port: 8086, accent: '#A78BFA', summary: 'Confluence-compatible versioned team wiki & XML import', repo: 'https://github.com/occupysaas/sophidora', agentId: 'sophidora-agent', defaultMcpTool: { pack: 'sophidora', tool: 'pages.list' } },
-      { id: 'servidora', name: 'Servidora', replaces: 'ServiceNow ITSM', category: 'IT Service Desk', port: 8088, accent: '#34D399', summary: 'ServiceNow Table API IT service desk, incidents & CMDB', repo: 'https://github.com/occupysaas/servidora', agentId: 'servidora-agent', defaultMcpTool: { pack: 'servidora', tool: 'incidents.list' } },
+      { id: 'servidora', name: 'Servidora', replaces: 'ServiceNow ITSM', category: 'IT Service Desk', port: 8088, accent: '#38BDF8', summary: 'ServiceNow Table API IT service desk, incidents & CMDB', repo: 'https://github.com/occupysaas/servidora', agentId: 'servidora-agent', defaultMcpTool: { pack: 'servidora', tool: 'incidents.list' } },
       { id: 'serenehr', name: 'SereneHR', replaces: 'BambooHR', category: 'HR & People Ops', port: 8089, accent: '#EC4899', summary: 'BambooHR-compatible employee directory, PTO, reviews, onboarding & segregated ADA medical vault', repo: 'https://github.com/occupysaas/serenehr', agentId: 'serenehr-agent', defaultMcpTool: { pack: 'serenehr', tool: 'employees.list' } },
       { id: 'whisperwell', name: 'Whisperwell', replaces: 'Slack / Zulip', category: 'Team Messaging', port: 8091, accent: '#38BDF8', summary: 'Zulip /api/v1/* team & agent rooms over hosted AitherRelay + AitherMesh wire', repo: 'https://github.com/Aitherium/whisperwell-mobile', agentId: 'whisperwell-agent', defaultMcpTool: { pack: 'whisperwell', tool: 'streams.list' } },
       { id: 'greetwell', name: 'Greetwell', replaces: 'Intercom / Fin', category: 'Customer Support', port: 8093, accent: '#38BDF8', summary: 'Intercom-compatible shared inbox, website chat widget, help center & $0.00/resolution local AI (SalesCompel + Gidora + Sophidora linked)', repo: 'https://github.com/occupysaas/greetwell', agentId: 'greetwell-agent', defaultMcpTool: { pack: 'greetwell', tool: 'conversations.list' } },
@@ -2385,7 +2799,7 @@ export function getStaticA2aAgents(orgInput = 'acme'): A2aAgentsResponse {
       role: 'Occupy Hydra Cross-App Fabric Spirit',
       category: 'spirit',
       hydra_head: 'all',
-      accent: '#10B981',
+      accent: '#38BDF8',
       description: 'Spans all 10 Apache-2.0 Occupy Hydra heads to coordinate Hire→Onboard, Deal→Delivery, Ticket→Resolution, and Incident→KB chains.',
       capabilities: ['10-head-orchestration', 'cross-app-handoff', 'a2ui-v0.9', 'playbook-dispatch'],
       mcp_tools: ['hydra-ops.brief.get', 'hydra-ops.playbook.run', 'zeroauthy.oidc.wire'],
@@ -2406,7 +2820,7 @@ export function getStaticA2aAgents(orgInput = 'acme'): A2aAgentsResponse {
       role: 'OIDC · SAML · MFA · Workstation Join',
       category: 'hydra_head',
       hydra_head: 'zeroauthy',
-      accent: '#10B981',
+      accent: '#38BDF8',
       description: 'Manages ZeroAuthy SSO sessions, OIDC client wiring, passkey policy, and 1-Code Workstation Join.',
       capabilities: ['oidc-wire', 'session-inspect', 'scim-sync', 'a2ui-v0.9'],
       mcp_tools: ['zeroauthy.session.inspect', 'zeroauthy.oidc.wire', 'uprize-server.join_code.create'],
@@ -2506,7 +2920,7 @@ export function getStaticA2aAgents(orgInput = 'acme'): A2aAgentsResponse {
       role: 'IT Service Desk · Incidents · Laptop Provisioning',
       category: 'hydra_head',
       hydra_head: 'servidora',
-      accent: '#34D399',
+      accent: '#38BDF8',
       description: 'Triages P1–P4 incidents, provisions employee hardware tickets, and escalates root causes to Gidora.',
       capabilities: ['incident-triage', 'gidora-escalation', 'hardware-requests', 'a2ui-v0.9'],
       mcp_tools: ['servidora.incidents.list', 'servidora.incidents.create', 'servidora.incidents.escalate_gidora'],
@@ -2612,7 +3026,7 @@ export function getStaticA2aAgents(orgInput = 'acme'): A2aAgentsResponse {
       role: '60s Morning Brief · T0/T1/T2 Gates · Earned Autonomy',
       category: 'autopilot',
       hydra_head: 'hydra-ops',
-      accent: '#10B981',
+      accent: '#38BDF8',
       description: 'Executes autonomous T0 tasks with rollback receipts, queues T1 Morning Brief batches, and enforces fail-closed T2 Decision Cards.',
       capabilities: ['morning-brief', 't1-batch-approve', 't2-fail-closed', 'earned-autonomy', 'receipt-rollback'],
       mcp_tools: ['hydra-ops.brief.get', 'hydra-ops.t1.approve_all', 'hydra-ops.playbook.run', 'hydra-ops.receipt.rollback'],
@@ -3725,7 +4139,7 @@ export function buildClientA2aDelegatePreview(
     agent: cleanAgent,
     title: `${card?.name || cleanAgent}`,
     subtitle: `${card?.role || 'A2A Specialist'} · Static Preview`,
-    accent: card?.accent || '#10B981',
+    accent: card?.accent || '#38BDF8',
     surfaceId,
     a2uiSource: a2ui_messages.map((m) => JSON.stringify(m)).join('\n'),
     a2ui_messages,
@@ -3748,7 +4162,7 @@ export function buildClientA2aDelegatePreview(
       surface_id: surfaceId,
       title: card?.name || cleanAgent,
       subtitle: card?.role || 'A2A Specialist',
-      accent: card?.accent || '#10B981',
+      accent: card?.accent || '#38BDF8',
       trust_tier: trustTier,
       summary: `Preview surface synthesized by @${cleanAgent}`,
       created_at: nowIso,

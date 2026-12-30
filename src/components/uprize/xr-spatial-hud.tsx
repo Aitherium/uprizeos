@@ -640,7 +640,7 @@ export function XrSpatialHud({
                 ctx.lineTo((mir ? 1 - pb.x : pb.x) * c.width, pb.y * c.height)
                 ctx.stroke()
               }
-              ctx.fillStyle = '#34D399'
+              ctx.fillStyle = '#38BDF8'
               for (const pt of h) {
                 ctx.beginPath()
                 ctx.arc((mir ? 1 - pt.x : pt.x) * c.width, pt.y * c.height, 3.5, 0, Math.PI * 2)

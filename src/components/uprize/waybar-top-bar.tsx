@@ -264,7 +264,7 @@ export function WaybarTopBar({
                     ? 'bg-sky-500/18 text-sky-300/95'
                     : activeOsTier === 'fairies'
                       ? 'bg-amber-500/18 text-amber-300/95'
-                      : 'bg-emerald-500/15 text-emerald-300/90'
+                      : 'bg-sky-500/15 text-sky-300/90'
               }`}
             >
               {activeOsTier === 'hearth' ? 'OpenAW' : activeOsTier === 'aitheros' ? 'Dev · 1M' : activeOsTier === 'fairies' ? 'GPU Cluster' : 'Hydra OS'}
@@ -275,7 +275,7 @@ export function WaybarTopBar({
             <div className="absolute left-0 top-[30px] z-[65] w-60 rounded-xl border border-white/[0.12] bg-[#070B12]/96 p-1.5 shadow-2xl backdrop-blur-2xl">
               <div className="px-2 py-1 text-[9px] uppercase tracking-wider text-slate-500">
                 UprizeOS · Tier 3 Business Server OS
-                <div className="text-[8.5px] normal-case text-emerald-400/80">ZeroAuthy DC · OccupySaaS · Caddy Ingress</div>
+                <div className="text-[8.5px] normal-case text-sky-400/80">ZeroAuthy DC · OccupySaaS · Caddy Ingress</div>
               </div>
               {onOpenServerManager && (
                 <button
@@ -284,13 +284,13 @@ export function WaybarTopBar({
                     setSysOpen(false)
                     onOpenServerManager()
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/15"
+                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-sky-200 hover:bg-sky-500/15"
                 >
                   <span className="flex items-center gap-1.5">
-                    <Server className="h-3 w-3 text-emerald-400" />
+                    <Server className="h-3 w-3 text-sky-400" />
                     <span>Server Manager</span>
                   </span>
-                  <span className="text-[9px] text-emerald-300/80">Roles</span>
+                  <span className="text-[9px] text-sky-300/80">Roles</span>
                 </button>
               )}
               {onOpenA2aStudio && (
@@ -328,7 +328,7 @@ export function WaybarTopBar({
                   setSysOpen(false)
                   onSpawnDynamicApp()
                 }}
-                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-emerald-300 hover:bg-emerald-500/12"
+                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-sky-300 hover:bg-sky-500/12"
               >
                 <span className="flex items-center gap-1.5">
                   <Sparkles className="h-3 w-3" />
@@ -422,7 +422,7 @@ export function WaybarTopBar({
                         setSysOpen(false)
                         invokeNativeSpatial('app.open', { app: item.id })
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-emerald-200 hover:bg-emerald-500/12"
+                      className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-sky-200 hover:bg-sky-500/12"
                     >
                       <span>{item.label}</span>
                       <span className="font-mono text-[9px] text-slate-400">{item.tag}</span>
@@ -454,9 +454,9 @@ export function WaybarTopBar({
               data-waybar-server-manager="true"
               onClick={onOpenServerManager}
               title="UprizeOS Server Manager — Roles, Business Solutions, Blueprints, Domain Join & Caddy Ingress"
-              className="mr-0.5 flex h-[24px] items-center gap-1 rounded-md border border-emerald-400/35 bg-emerald-500/12 px-2 text-[10px] font-semibold text-emerald-200 transition hover:border-emerald-300/60 hover:bg-emerald-500/22"
+              className="mr-0.5 flex h-[24px] items-center gap-1 rounded-md border border-sky-400/35 bg-sky-500/12 px-2 text-[10px] font-semibold text-sky-200 transition hover:border-sky-300/60 hover:bg-sky-500/22"
             >
-              <Server className="h-3 w-3 text-emerald-300" />
+              <Server className="h-3 w-3 text-sky-300" />
               <span className="hidden xl:inline">Server</span>
             </button>
           )}
@@ -484,13 +484,13 @@ export function WaybarTopBar({
             }
             className={`mr-0.5 flex h-[24px] items-center gap-1 rounded-md border px-2 text-[10px] font-semibold transition ${
               shellMode === 'hydra'
-                ? 'border-emerald-400/65 bg-emerald-500/22 text-emerald-100 shadow-[0_0_10px_rgba(16,185,129,0.28)]'
+                ? 'border-sky-400/65 bg-sky-500/22 text-sky-100 shadow-[0_0_10px_rgba(56, 189, 248,0.28)]'
                 : 'border-amber-400/35 bg-amber-500/12 text-amber-200 hover:border-amber-300/60 hover:bg-amber-500/22'
             }`}
           >
             <span>Hydra Desk</span>
             {shellMode === 'hydra' && (
-              <span className="hidden text-[9px] text-emerald-300/80 2xl:inline">↔ Spatial</span>
+              <span className="hidden text-[9px] text-sky-300/80 2xl:inline">↔ Spatial</span>
             )}
           </button>
           <button
@@ -549,7 +549,7 @@ export function WaybarTopBar({
             type="button"
             onClick={onSpawnDynamicApp}
             title="Generate new Dynamic AI App (+)"
-            className="flex h-[24px] w-[22px] items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.08] hover:text-emerald-300"
+            className="flex h-[24px] w-[22px] items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.08] hover:text-sky-300"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
@@ -587,7 +587,7 @@ export function WaybarTopBar({
                       : 'text-slate-300 hover:bg-white/[0.06]'
                   }`}
                 >
-                  <span className={m === 'hydra' ? 'font-semibold text-emerald-300' : 'capitalize'}>
+                  <span className={m === 'hydra' ? 'font-semibold text-sky-300' : 'capitalize'}>
                     {m === 'hydra' ? 'Hydra Desk' : m}
                   </span>
                   <span className="text-[9px] text-slate-500">
@@ -641,8 +641,8 @@ export function WaybarTopBar({
       {/* ── CENTER WAYBAR CLOCK (exact `Sat 12 Dec  23:22` format + live Voice preview) ── */}
       <div className="pointer-events-none hidden shrink-0 items-center justify-self-center gap-2 whitespace-nowrap px-1 lg:flex">
         {voiceListening ? (
-          <span className="flex items-center gap-1.5 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-3 py-0.5 text-[10px] font-semibold text-emerald-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
+          <span className="flex items-center gap-1.5 rounded-full border border-sky-400/45 bg-sky-500/15 px-3 py-0.5 text-[10px] font-semibold text-sky-200">
+            <span className="h-1.5 w-1.5 rounded-full bg-sky-400 animate-ping" />
             <span className="max-w-[260px] truncate">
               {voiceTranscript || 'Listening — speak any command or app to generate...'}
             </span>
@@ -679,15 +679,15 @@ export function WaybarTopBar({
                 : awdiveStatus.active && awdiveStatus.mode === 'guide'
                   ? 'border-sky-400/55 bg-sky-500/18 text-sky-200'
                   : awdiveStatus.active
-                    ? 'border-emerald-400/65 bg-emerald-500/20 text-emerald-200'
+                    ? 'border-sky-400/65 bg-sky-500/20 text-sky-200'
                     : awdiveStatus.online
-                      ? 'border-emerald-400/35 bg-[#0E1520] text-slate-100 hover:border-emerald-400/60'
+                      ? 'border-sky-400/35 bg-[#0E1520] text-slate-100 hover:border-sky-400/60'
                       : 'border-white/[0.11] bg-[#0C1018] text-slate-300 hover:border-white/25 hover:text-white'
             }`}
           >
             <Crosshair
               className={`h-3 w-3 ${
-                awdiveStatus.active ? 'animate-pulse text-emerald-300' : awdiveStatus.online ? 'text-emerald-400' : 'text-slate-400'
+                awdiveStatus.active ? 'animate-pulse text-sky-300' : awdiveStatus.online ? 'text-sky-400' : 'text-slate-400'
               }`}
             />
             <span>
@@ -712,8 +712,8 @@ export function WaybarTopBar({
                     className={`h-2 w-2 rounded-full ${
                       awdiveStatus.online
                         ? awdiveStatus.active
-                          ? 'animate-ping bg-emerald-400'
-                          : 'bg-emerald-400'
+                          ? 'animate-ping bg-sky-400'
+                          : 'bg-sky-400'
                         : 'bg-slate-500'
                     }`}
                   />
@@ -749,7 +749,7 @@ export function WaybarTopBar({
                             onAwdiveToggle?.()
                             setDiveOpen(false)
                           }}
-                          className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-1.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                          className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1.5 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25"
                         >
                           ◎ HUD
                         </button>
@@ -792,11 +792,11 @@ export function WaybarTopBar({
                       value={diveGoal}
                       onChange={(e) => setDiveGoal(e.target.value)}
                       placeholder="Drive or guide desktop..."
-                      className="flex-1 rounded-lg border border-white/[0.10] bg-black/55 px-2 py-1 text-[11px] text-white placeholder:text-slate-500 focus:border-emerald-400/45 focus:outline-none"
+                      className="flex-1 rounded-lg border border-white/[0.10] bg-black/55 px-2 py-1 text-[11px] text-white placeholder:text-slate-500 focus:border-sky-400/45 focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="rounded-lg bg-emerald-400 px-2 py-1 text-[10px] font-bold text-slate-950 hover:brightness-110"
+                      className="rounded-lg bg-sky-400 px-2 py-1 text-[10px] font-bold text-slate-950 hover:brightness-110"
                     >
                       Go
                     </button>
@@ -806,7 +806,7 @@ export function WaybarTopBar({
                     <button
                       type="button"
                       onClick={() => onAwdiveTogglePrivacy?.()}
-                      className="rounded border border-white/[0.09] bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-200 hover:border-emerald-400/40"
+                      className="rounded border border-white/[0.09] bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-200 hover:border-sky-400/40"
                     >
                       Shield: {awdiveStatus.privacyMask ? 'ON' : 'OFF'}
                     </button>
@@ -818,14 +818,14 @@ export function WaybarTopBar({
               ) : (
                 <div className="space-y-2 text-[10.5px] text-slate-300">
                   <p className="leading-relaxed text-slate-400">
-                    Connects directly to the shared <span className="text-emerald-300">awdive</span> real-time voice &amp; vision engine (<span className="text-slate-200">:9452</span>) running under AitherOS, Zen Mode, and UprizeOS.
+                    Connects directly to the shared <span className="text-sky-300">awdive</span> real-time voice &amp; vision engine (<span className="text-slate-200">:9452</span>) running under AitherOS, Zen Mode, and UprizeOS.
                   </p>
                   {!localProbingEnabled && (
                     <p className="rounded-lg border border-amber-400/25 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-200">
                       Local loopback probing is off by default on public web hosts. Click below to probe <span className="font-mono">127.0.0.1:9452</span>.
                     </p>
                   )}
-                  <div className="rounded-lg border border-white/[0.08] bg-black/55 px-2 py-1.5 font-mono text-[9.5px] text-emerald-300">
+                  <div className="rounded-lg border border-white/[0.08] bg-black/55 px-2 py-1.5 font-mono text-[9.5px] text-sky-300">
                     Linux: <span className="text-white">systemctl --user start awdive.service</span>
                     <div className="mt-0.5 text-slate-400">macOS / Win / Web: run <span className="text-white">awdive serve</span> (:9452) or use Copilot</div>
                   </div>
@@ -852,7 +852,7 @@ export function WaybarTopBar({
                         closeAllMenus()
                         onToggleCopilot()
                       }}
-                      className="flex-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                      className="flex-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25"
                     >
                       Use Copilot
                     </button>
@@ -879,7 +879,7 @@ export function WaybarTopBar({
         <div
           className={`flex h-[24px] items-center gap-1.5 rounded-full border px-2 text-[10px] transition ${
             voiceListening
-              ? 'border-emerald-400/50 bg-emerald-500/18 text-emerald-200'
+              ? 'border-sky-400/50 bg-sky-500/18 text-sky-200'
               : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
           }`}
         >
@@ -898,7 +898,7 @@ export function WaybarTopBar({
             className="flex items-center gap-1 font-semibold transition hover:brightness-125"
           >
             {voiceListening ? (
-              <Mic className="h-3 w-3 animate-pulse text-emerald-300" />
+              <Mic className="h-3 w-3 animate-pulse text-sky-300" />
             ) : (
               <MicOff className="h-3 w-3" />
             )}
@@ -947,7 +947,7 @@ export function WaybarTopBar({
             data-uprize-waybar-quota="true"
             onClick={onOpenBackends}
             title={quotaTitle || 'AI Usage & Quota Headroom'}
-            className="hidden h-[24px] items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 text-[10px] font-semibold text-emerald-200 transition hover:border-emerald-300/55 hover:bg-emerald-500/20 lg:flex"
+            className="hidden h-[24px] items-center gap-1 rounded-full border border-sky-400/30 bg-sky-500/10 px-2 text-[10px] font-semibold text-sky-200 transition hover:border-sky-300/55 hover:bg-sky-500/20 lg:flex"
           >
             <span>{quotaLabel}</span>
           </button>
@@ -955,7 +955,7 @@ export function WaybarTopBar({
 
         {/* Capsule 3: Network + Rolodex + Copilot + Radial (`[📶 ▤ ◈ 🧭]`) — hidden on narrow phones where bottom nav already exposes them */}
         <div className="hidden h-[24px] items-center gap-1 rounded-full border border-white/[0.10] bg-[#101521] px-2 text-slate-300 sm:flex">
-          <Wifi className="hidden h-3 w-3 text-emerald-400 md:block" />
+          <Wifi className="hidden h-3 w-3 text-sky-400 md:block" />
           <button
             type="button"
             onClick={onToggleRolodex}
@@ -981,7 +981,7 @@ export function WaybarTopBar({
             onClick={onToggleRadial}
             title="Radial Quick Menu (Alt+Space)"
             className={`rounded p-0.5 transition ${
-              radialOpen ? 'text-emerald-300' : 'hover:text-white'
+              radialOpen ? 'text-sky-300' : 'hover:text-white'
             }`}
           >
             <Compass className="h-3 w-3" />
@@ -993,9 +993,9 @@ export function WaybarTopBar({
           type="button"
           onClick={() => onOpenOnboarding('download')}
           title="Orientation, Self-Service Download & OccupySaaS Dev Connect (Alt+O)"
-          className="flex h-[24px] items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 text-[10px] font-semibold text-emerald-200 transition hover:border-emerald-300/65 hover:bg-emerald-500/22"
+          className="flex h-[24px] items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/12 px-2 text-[10px] font-semibold text-sky-200 transition hover:border-sky-300/65 hover:bg-sky-500/22"
         >
-          <Download className="h-3 w-3 text-emerald-300" />
+          <Download className="h-3 w-3 text-sky-300" />
           <span className="hidden sm:inline">Setup</span>
         </button>
 
@@ -1008,7 +1008,7 @@ export function WaybarTopBar({
         >
           <Bell className="h-3.5 w-3.5" />
           {taskCount > 0 && (
-            <span className="absolute right-0.5 top-0.5 flex h-3 min-w-[12px] items-center justify-center rounded-full bg-emerald-400 px-0.5 text-[8px] font-bold text-slate-950">
+            <span className="absolute right-0.5 top-0.5 flex h-3 min-w-[12px] items-center justify-center rounded-full bg-sky-400 px-0.5 text-[8px] font-bold text-slate-950">
               {taskCount}
             </span>
           )}

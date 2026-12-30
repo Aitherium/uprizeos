@@ -402,7 +402,7 @@ export function ExtensionStoreDrawer({
             <div className="flex flex-wrap items-center gap-1.5">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  b.reachable ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-slate-600'
+                  b.reachable ? 'bg-emerald-400 shadow-[0_0_8px_#38BDF8]' : 'bg-slate-600'
                 }`}
               />
               <span className="truncate text-xs font-semibold text-white">{b.label || b.name || b.id}</span>

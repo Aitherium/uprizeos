@@ -50,7 +50,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     label: 'Terminal',
     hint: 'Interactive shell',
     icon: '>_',
-    accent: '#10B981',
+    accent: '#38BDF8',
     basicWindowId: 'terminal',
   },
   {
@@ -91,7 +91,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     label: 'ZeroAuthy',
     hint: 'OIDC / SAML / MFA IdP',
     icon: '🛡',
-    accent: '#10B981',
+    accent: '#38BDF8',
     basicWindowId: 'zeroauthy',
   },
   {
@@ -115,7 +115,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     label: 'AitherIdentity',
     hint: 'Enterprise Identity, Trust & OccupySaaS Deploy',
     icon: '🏛',
-    accent: '#10B981',
+    accent: '#38BDF8',
     basicWindowId: 'workos',
   },
   {
@@ -131,7 +131,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     label: 'Server Manager',
     hint: 'Roles, Solutions, Blueprints, Domain Join & Caddy Ingress',
     icon: '▣',
-    accent: '#10B981',
+    accent: '#38BDF8',
     basicWindowId: 'server_manager',
   },
   {

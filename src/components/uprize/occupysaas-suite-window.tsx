@@ -234,7 +234,7 @@ const HEAD_AGENT_META: Record<
 }
 
 export function OccupySaasSuiteWindow({
-  accentHex = '#10B981',
+  accentHex = '#38BDF8',
   initialTab = 'suite',
   launchCommand,
   embedded = false,
@@ -1208,7 +1208,7 @@ export function OccupySaasSuiteWindow({
                         <div className="flex items-center gap-1.5">
                           <span
                             className="inline-block h-2 w-2 rounded-full"
-                            style={{ backgroundColor: app.healthy ? '#34D399' : app.quadlet_staged ? '#F59E0B' : '#64748B' }}
+                            style={{ backgroundColor: app.healthy ? '#38BDF8' : app.quadlet_staged ? '#F59E0B' : '#64748B' }}
                           />
                           <h3 className="text-xs font-bold text-white">{app.name}</h3>
                           <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[9px] text-slate-300">

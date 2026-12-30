@@ -216,7 +216,7 @@ const HISTORY_STORAGE_KEY = 'uprizeos:history:v1'
 const WELCOME_DISMISSED_KEY = 'uprizeos:welcome-pill-dismissed:v1'
 const SHELL_MODE_STORAGE_KEY = 'uprizeos:shell-mode:v1'
 const ACTIVE_TIER_STORAGE_KEY = 'uprizeos:active-tier:v1'
-const ACCENT_HEX = '#10B981'
+const ACCENT_HEX = '#38BDF8'
 const SECONDARY_HEX = '#38BDF8'
 
 const BASIC_TITLES: Record<BasicWindowId, string> = {
@@ -368,7 +368,31 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const orbitCx = isPureBusinessUprize ? 48 : 48
   const orbitRx = isPureBusinessUprize ? 27.5 : 26.5
   const orbitRy = isPureBusinessUprize ? 34 : 31
-  const effectiveAccentHex = isAitherOsParticleMode ? '#38BDF8' : ACCENT_HEX
+  const [appearance, setAppearance] = useState<ThemePaletteId>(() => {
+    if (typeof window === 'undefined') return 'aither'
+    const sp = new URLSearchParams(window.location.search)
+    const qp = (sp.get('theme') || sp.get('appearance') || '').trim().toLowerCase()
+    if (qp) return normalizeThemePalette(qp)
+    try {
+      const saved = window.localStorage.getItem('uprizeos:appearance:v2')
+      if (saved) return normalizeThemePalette(saved)
+    } catch { /* ignore */ }
+    return 'aither'
+  })
+  const effectiveAccentHex =
+    appearance === 'platinum'
+      ? '#E4E8F0'
+      : appearance === 'frost'
+        ? '#7DD3FC'
+        : appearance === 'hearth'
+          ? '#F5A642'
+          : appearance === 'obsidian'
+            ? '#E8B04A'
+            : appearance === 'nixmas'
+              ? '#F0C65A'
+              : appearance === 'daylight'
+                ? '#0284C7'
+                : '#38BDF8'
   const [hydraOrg, setHydraOrg] = useState<string>('acme')
   const [hydraBriefCounts, setHydraBriefCounts] = useState<{ t1: number; t2: number }>(() => {
     const sb = getStaticHydraOpsBrief('acme')
@@ -605,6 +629,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     () => verbs.find((v) => v.id === activeVerbId) ?? verbs[0],
     [verbs, activeVerbId],
   )
+  const effectiveVerbAccent = activeVerb.id === 'hydra10' || activeVerb.accent === '#38BDF8' ? effectiveAccentHex : activeVerb.accent
 
   // Keep active verb aligned whenever switching between UprizeOS (10-Headed Hydra Business) and AitherOS (Personal+Work Hybrid)
   useEffect(() => {
@@ -750,17 +775,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   }, [])
   const [nativeHidden, setNativeHidden] = useState(false)
   const [themePickerOpen, setThemePickerOpen] = useState(false)
-  const [appearance, setAppearance] = useState<ThemePaletteId>(() => {
-    if (typeof window === 'undefined') return 'obsidian'
-    const sp = new URLSearchParams(window.location.search)
-    const qp = (sp.get('theme') || sp.get('appearance') || '').trim().toLowerCase()
-    if (qp) return normalizeThemePalette(qp)
-    try {
-      const saved = window.localStorage.getItem('uprizeos:appearance:v2')
-      if (saved) return normalizeThemePalette(saved)
-    } catch { /* ignore */ }
-    return 'obsidian'
-  })
+
 
   useEffect(() => {
     if (typeof document === 'undefined') return
@@ -1178,6 +1193,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         existingWindowId?: string
         surfaceId?: string
         previousHtml?: string
+        currentSpec?: string
         action?: { name: string; sourceComponentId?: string; context?: Record<string, unknown> }
       },
     ) => {
@@ -1248,6 +1264,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           verb,
           surfaceId: opts?.surfaceId,
           previousHtml: opts?.previousHtml,
+          currentSpec: opts?.currentSpec,
           action: opts?.action,
           contextEnvelope: contextEnvelopeRef.current,
         })
@@ -3167,7 +3184,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
       if (mcpUiOpen && mcpHotbarActions.length > 0) {
         const mcpSlots: AdaptiveSlot[] = mcpHotbarActions.slice(0, 6).map((act, idx) =>
-          mk(idx, `mcp_${idx}`, '⚙', String(act.label || act.actionName || `Action ${idx + 1}`).slice(0, 14), `MCP-UI: ${act.actionName || act.label}`, '#10B981', () => {
+          mk(idx, `mcp_${idx}`, '⚙', String(act.label || act.actionName || `Action ${idx + 1}`).slice(0, 14), `MCP-UI: ${act.actionName || act.label}`, '#38BDF8', () => {
             window.dispatchEvent(
               new CustomEvent('uprize-mcp-hotbar', {
                 detail: { index: idx, actionName: act.actionName, label: act.label },
@@ -3182,7 +3199,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         mcpSlots.push(
           mk(6, 'mcp_close', '✕', 'Hide MCP-UI', 'Close MCP-UI card', '#F43F5E', () => setMcpUiOpen(false)),
           mk(7, 'mcp_ag', '✦', 'Agents Work', 'Workspace 2', '#A78BFA', () => selectWorkspace(2)),
-          mk(8, 'mcp_ent', '🏛', 'Enterprise', 'AitherIdentity & CRM', '#10B981', () => setBarLane('enterprise')),
+          mk(8, 'mcp_ent', '🏛', 'Enterprise', 'AitherIdentity & CRM', '#38BDF8', () => setBarLane('enterprise')),
           mk(9, 'mcp_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice command (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
         )
         return { laneTitle: 'MCP-UI', subDeckLabel: 'PROJECTED', subDeckIndex: 0, subDeckCount: 2, slots: mcpSlots }
@@ -3225,7 +3242,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             mk(1, 'as_sb', '◎', 'Planet Earth', 'Enlarge 3D Globe', '#F97316', () => setEarthExpanded(true)),
             mk(2, 'as_sw', '✧', 'Swarm 1M', 'Workspace 1 — Swarm', ACCENT_HEX, () => selectWorkspace(1)),
             mk(3, 'as_br', '🌐', 'Browser', 'Open Browser', '#38BDF8', () => openBasicWindow('browser')),
-            mk(4, 'as_term', '>_', 'Terminal', 'Open Terminal', '#10B981', () => openBasicWindow('terminal')),
+            mk(4, 'as_term', '>_', 'Terminal', 'Open Terminal', '#38BDF8', () => openBasicWindow('terminal')),
             mk(5, 'as_files', '▤', 'Files', 'Open Files', '#FACC15', () => openBasicWindow('files')),
             mk(6, 'as_set', '⚙', 'Settings', 'System Settings', '#94A3B8', () => openBasicWindow('settings')),
             mk(7, 'as_cop', '◈', 'Copilot', 'Toggle Copilot (Alt+C)', '#38BDF8', () => toggleCopilot(), copilotOpen),
@@ -3266,25 +3283,25 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       const isAudit = enterpriseSubIdx === 1
       const slots: AdaptiveSlot[] = isAudit
         ? [
-            mk(0, 'ent_workos2', '🏛', 'AitherIdentity', 'Enterprise Identity & SSO', '#10B981', () => openBasicWindow('workos'), true),
-            mk(1, 'ent_zero2', '🛡', 'ZeroAuthy', 'OIDC / SAML / MFA', '#10B981', () => openBasicWindow('zeroauthy')),
+            mk(0, 'ent_workos2', '🏛', 'AitherIdentity', 'Enterprise Identity & SSO', '#38BDF8', () => openBasicWindow('workos'), true),
+            mk(1, 'ent_zero2', '🛡', 'ZeroAuthy', 'OIDC / SAML / MFA', '#38BDF8', () => openBasicWindow('zeroauthy')),
             mk(2, 'ent_proton2', '🔐', 'Proton', 'Proton Sovereign Suite', '#8B5CF6', () => openBasicWindow('proton')),
             mk(3, 'ent_crm2', '💼', 'SalesCompel', 'Open-Source CRM', '#38BDF8', () => openBasicWindow('salescompel')),
             mk(4, 'ent_sw100k', '⚡', 'Swarm100K', 'Edge WASM Triage (WS2)', '#38BDF8', () => selectWorkspace(2)),
-            mk(5, 'ent_quota', '📊', formatQuotaPillLabel(quotaSnap), 'AI Backends & Quota Telemetry', '#10B981', () => { setExtensionsTab('backends'); toggleExtensions(true) }),
+            mk(5, 'ent_quota', '📊', formatQuotaPillLabel(quotaSnap), 'AI Backends & Quota Telemetry', '#38BDF8', () => { setExtensionsTab('backends'); toggleExtensions(true) }),
             mk(6, 'ent_brain', '🔒', 'Brain', 'Two-Tier Personal ↔ Company', '#A78BFA', () => toggleBrain(true)),
             mk(7, 'ent_set', '⚙', 'OS Settings', 'Apply & Read-Back Controls', '#94A3B8', () => openBasicWindow('settings')),
             mk(8, 'ent_ctx', '◎', 'Context', 'Inspect Bounded Context', '#38BDF8', () => setBarLane('context')),
             mk(9, 'ent_v2', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
           ]
         : [
-            mk(0, 'ent_server', '▣', 'Server Mgr', 'Roles, Solutions, Blueprints & GPO', '#10B981', () => openBasicWindow('server_manager'), true),
-            mk(1, 'ent_workos', '🏛', 'AitherIdentity', 'SSO, IAM, RBAC & Audit', '#10B981', () => openBasicWindow('workos')),
+            mk(0, 'ent_server', '▣', 'Server Mgr', 'Roles, Solutions, Blueprints & GPO', '#38BDF8', () => openBasicWindow('server_manager'), true),
+            mk(1, 'ent_workos', '🏛', 'AitherIdentity', 'SSO, IAM, RBAC & Audit', '#38BDF8', () => openBasicWindow('workos')),
             mk(2, 'ent_crm', '💼', 'CRM', 'SalesCompel Pipeline', '#38BDF8', () => openBasicWindow('salescompel')),
-            mk(3, 'ent_back', '⚡', 'Backends', 'Model Routing & Quotas', '#10B981', () => { setExtensionsTab('backends'); toggleExtensions(true) }),
+            mk(3, 'ent_back', '⚡', 'Backends', 'Model Routing & Quotas', '#38BDF8', () => { setExtensionsTab('backends'); toggleExtensions(true) }),
             mk(4, 'ent_gen', '✦', 'Generate UI', 'Enterprise Command Board', ACCENT_HEX, () => void spawnOrUpdateDynamicUi('Build an interactive UprizeOS Enterprise Command Board with AitherIdentity posture, SalesCompel KPIs, and AI Quota status', { verb: 'finance' })),
             mk(5, 'ent_xr', '🥽', 'XR Toggle', 'Toggle Spatial XR Deck', '#38BDF8', () => { if (!xrOptics.enabled) updateXrOptics({ enabled: true }); setXrHudOpen((v) => !v) }),
-            mk(6, 'ent_zero', '🛡', 'ZeroAuthy', 'OIDC / Passkeys / MFA', '#10B981', () => openBasicWindow('zeroauthy')),
+            mk(6, 'ent_zero', '🛡', 'ZeroAuthy', 'OIDC / Passkeys / MFA', '#38BDF8', () => openBasicWindow('zeroauthy')),
             mk(7, 'ent_prot', '🔐', 'Proton', 'Proton Sovereign Suite', '#8B5CF6', () => openBasicWindow('proton')),
             mk(8, 'ent_oobe', '⚙', 'Server OOBE', '4-Step Server First-Boot Setup', '#38BDF8', () => setServerOobeOpen(true)),
             mk(9, 'ent_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
@@ -3324,14 +3341,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       const isQuotaDeck = contextSubIdx === 1
       const slots: AdaptiveSlot[] = isQuotaDeck
         ? [
-            mk(0, 'ctx_q1', '📊', formatQuotaPillLabel(quotaSnap), 'Open Backends & Quota Drawer', '#10B981', () => { setExtensionsTab('backends'); toggleExtensions(true) }, true),
-            mk(1, 'ctx_q2', '⚡', 'Local Only', 'Set routing_mode = local_only', '#10B981', () => executeUtteranceRef.current('local only mode', 'keyboard')),
+            mk(0, 'ctx_q1', '📊', formatQuotaPillLabel(quotaSnap), 'Open Backends & Quota Drawer', '#38BDF8', () => { setExtensionsTab('backends'); toggleExtensions(true) }, true),
+            mk(1, 'ctx_q2', '⚡', 'Local Only', 'Set routing_mode = local_only', '#38BDF8', () => executeUtteranceRef.current('local only mode', 'keyboard')),
             mk(2, 'ctx_q3', '⇄', 'Local First', 'Set routing_mode = local_first', '#38BDF8', () => executeUtteranceRef.current('local first mode', 'keyboard')),
             mk(3, 'ctx_q4', '☁', 'Hybrid', 'Set routing_mode = hybrid_fusion', '#A78BFA', () => executeUtteranceRef.current('hybrid fusion mode', 'keyboard')),
             mk(4, 'ctx_q5', '🐝', `Swarm (${quotaSnap.swarms.microswarm_runs})`, 'Open Microswarm & Edge Workers', '#38BDF8', () => selectWorkspace(2)),
             mk(5, 'ctx_q6', '🛡', contextEnvelope.privacy_tier.slice(0, 12), 'Privacy Tier', '#38BDF8', () => pushDispatch('PRIVACY', `${contextEnvelope.privacy_tier} · scrubbed=${String(contextEnvelope.scrubbed)}`)),
             mk(6, 'ctx_q7', '⚙', 'Settings', 'Voice & OS Controls', '#94A3B8', () => openBasicWindow('settings')),
-            mk(7, 'ctx_q8', '🏛', 'Enterprise', 'Enterprise Lane', '#10B981', () => setBarLane('enterprise')),
+            mk(7, 'ctx_q8', '🏛', 'Enterprise', 'Enterprise Lane', '#38BDF8', () => setBarLane('enterprise')),
             mk(8, 'ctx_q9', '✦', 'Generate', 'Generate UI with Context', ACCENT_HEX, () => { setStaged(true); setTimeout(() => promptRef.current?.focus(), 40) }),
             mk(9, 'ctx_qv', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
           ]
@@ -3341,7 +3358,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             mk(2, 'ctx_win', '◫', contextEnvelope.active_window.sensitive ? '[REDACTED]' : contextEnvelope.active_window.title.slice(0, 14), 'Active scrubbed window', contextEnvelope.active_window.sensitive ? '#F59E0B' : '#38BDF8', () => pushDispatch('CONTEXT', contextEnvelope.context_summary)),
             mk(3, 'ctx_steps', '☰', `${contextEnvelope.recent_steps.length}/6 Steps`, 'Bounded ring buffer depth', '#38BDF8', () => pushDispatch('CONTEXT', `${contextEnvelope.recent_steps.length}/6 steps · hash ${contextEnvelope.content_hash}`)),
             mk(4, 'ctx_tok', '◈', `${contextEnvelope.token_budget.used_tokens}/${contextEnvelope.token_budget.max_tokens}t`, 'Bounded token budget', '#38BDF8', () => pushDispatch('BUDGET', `${contextEnvelope.token_budget.used_tokens} / ${contextEnvelope.token_budget.max_tokens} tokens`)),
-            mk(5, 'ctx_drive', '◎', 'Drive w/ Ctx', 'Send context envelope to awdive', '#10B981', () => void dispatchDriveRef.current('toggle')),
+            mk(5, 'ctx_drive', '◎', 'Drive w/ Ctx', 'Send context envelope to awdive', '#38BDF8', () => void dispatchDriveRef.current('toggle')),
             mk(6, 'ctx_gen', '✦', 'AI w/ Ctx', 'Generate UI using bounded context', ACCENT_HEX, () => void spawnOrUpdateDynamicUi(`Build workspace dashboard for ${contextEnvelope.active_window.app_id} (${contextEnvelope.active_verb})`, { verb: contextEnvelope.active_verb })),
             mk(7, 'ctx_ws2', '●', 'Swarm Ctx', 'Inspect Agent Swarm & Edge Workers', '#A78BFA', () => selectWorkspace(2)),
             mk(8, 'ctx_set', '⚙', 'OS Ctrl', 'OS Configuration & Read-Back', '#94A3B8', () => openBasicWindow('settings')),
@@ -3403,7 +3420,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             mk(5, 'cp_earth', '◎', 'Planet Earth', 'Enlarge 3D Globe', '#F97316', () => setEarthExpanded(true)),
             mk(6, 'cp_sw', '✧', 'Swarm 1M', 'Workspace 1 — Swarm', ACCENT_HEX, () => selectWorkspace(1)),
             mk(7, 'cp_ro', '▤', 'Rolodex', '3D Rolodex (Alt+R)', '#FACC15', () => toggleRolodex(true)),
-            mk(8, 'cp_task', '+', 'Pin Task', 'Pin a quick task (Alt+T)', '#10B981', openTaskComposer),
+            mk(8, 'cp_task', '+', 'Pin Task', 'Pin a quick task (Alt+T)', '#38BDF8', openTaskComposer),
             mk(9, 'cp_v0', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
           ]
       return { laneTitle: 'COPILOT', subDeckLabel: isApps ? 'BASICS' : 'SESSION', subDeckIndex: copilotSubIdx, subDeckCount: 2, slots }
@@ -3417,7 +3434,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       }
       for (const n of walked.ringNodes.slice(0, 6)) {
         if (slots.length >= 6) break
-        slots.push(mk(slots.length, n.id, n.icon, n.label, n.hint, n.source === 'world' ? '#F97316' : activeVerb.accent, () => triggerNode(n)))
+        slots.push(mk(slots.length, n.id, n.icon, n.label, n.hint, n.source === 'world' ? '#F97316' : effectiveVerbAccent, () => triggerNode(n)))
       }
       for (const a of activeVerb.rolodexApps) {
         if (slots.length >= 7) break
@@ -3441,12 +3458,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       ]
       for (const t of ordered.slice(0, 6)) {
         slots.push(
-          mk(slots.length, t.id, '☑', t.title, `Generate workspace for "${t.title}"`, '#10B981', () => {
+          mk(slots.length, t.id, '☑', t.title, `Generate workspace for "${t.title}"`, '#38BDF8', () => {
             void spawnOrUpdateDynamicUi(t.title, { verb: t.verb })
           }),
         )
       }
-      slots.push(mk(slots.length, 'add_task', '+', 'Pin Task', `Add task to ${activeVerb.label}`, '#10B981', openTaskComposer, true))
+      slots.push(mk(slots.length, 'add_task', '+', 'Pin Task', `Add task to ${activeVerb.label}`, '#38BDF8', openTaskComposer, true))
       while (slots.length < 8) {
         const item = rolodexItems[slots.length % Math.max(1, rolodexItems.length)]
         slots.push(item ? mk(slots.length, `tp_${item.id}_${slots.length}`, '◈', item.title, item.deck, '#FACC15', () => launchRolodexItem(item)) : mk(slots.length, `tp_r_${slots.length}`, '▤', 'Rolodex', '3D Rolodex', '#FACC15', () => toggleRolodex(true)))
@@ -3472,7 +3489,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
     return { laneTitle: activeVerb.label.toUpperCase(), subDeckLabel: ACTIVITY_DECK_LABELS[mode], subDeckIndex: ringSubIdx, subDeckCount: 3, slots: slots.slice(0, 10) }
   }, [
-    activeVerb.accent,
+    effectiveVerbAccent,
     activeVerb.id,
     activeVerb.label,
     activeVerb.rolodexApps,
@@ -4493,7 +4510,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {/* LAYER 0: 1:1 WAYBAR TOP SYSTEM BAR (34px, hidden when embedded in openaw.org iframe) */}
       {!isEmbedded && (
       <WaybarTopBar
-        accentHex={ACCENT_HEX}
+        accentHex={effectiveAccentHex}
         workspace={workspace}
         shellMode={shellMode}
         dateTimeText={clockText}
@@ -4610,7 +4627,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {!isAitherOsParticleMode && (
         <div
           data-hydra-desk-backdrop="true"
-          className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(circle_at_53%_48%,rgba(16,185,129,0.08),transparent_48%),linear-gradient(180deg,#070A10_0%,#05070C_100%)]"
+          className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(circle_at_53%_48%,rgba(56,189,248,0.09),transparent_48%),linear-gradient(180deg,#07080B_0%,#050609_100%)]"
         />
       )}
 
@@ -4629,7 +4646,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           <div className="pointer-events-auto absolute inset-0 z-[5]">
             <AgentWorkBeadspace
               agentFilter={agentFilter}
-              accentHex={ACCENT_HEX}
+              accentHex={effectiveAccentHex}
               contextEnvelope={contextEnvelope}
               onAgentFilterChange={(ag) => setAgentFilter(ag)}
               onSummary={setWorkSummary}
@@ -4682,11 +4699,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             data-hydra-apps-toggle="true"
             onClick={() => setHydraRailOpen(true)}
             title="Open 10-Headed Hydra Apps & Agent Drawer"
-            className="pointer-events-auto absolute left-4 top-3 z-[19] hidden items-center gap-2 rounded-full border border-white/[0.12] bg-[#06090F]/86 px-3 py-1.5 font-sans text-[11.5px] font-medium text-slate-200 shadow-lg backdrop-blur-xl transition hover:border-emerald-400/45 hover:text-white md:flex"
+            className="pointer-events-auto absolute left-4 top-3 z-[19] hidden items-center gap-2 rounded-full border border-white/[0.12] bg-[#06090F]/86 px-3 py-1.5 font-sans text-[11.5px] font-medium text-slate-200 shadow-lg backdrop-blur-xl transition hover:border-sky-400/45 hover:text-white md:flex"
           >
-            <span className="font-mono text-emerald-400">☰</span>
+            <span className="font-mono text-sky-400">☰</span>
             <span>Hydra Apps</span>
-            <span className="rounded-full bg-emerald-500/18 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-emerald-300">
+            <span className="rounded-full bg-sky-500/18 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-sky-300">
               10
             </span>
           </button>
@@ -4891,13 +4908,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
             {/* ── DESKTOP FIRST-VISIT ORIENTATION / OCCUPYSAAS PILL (web demo only — never nag native desktop users to Download) ── */}
             {showWelcomePill && !onboardingOpen && !isNativeHost && shellMode !== 'hydra' && (
-              <div className="pointer-events-auto absolute left-1/2 top-3 z-30 hidden -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-400/35 bg-[#060B12]/88 px-3 py-1.5 font-mono text-[10px] backdrop-blur-xl shadow-2xl md:flex">
-                <Rocket className="h-3.5 w-3.5 text-emerald-400" />
+              <div className="pointer-events-auto absolute left-1/2 top-3 z-30 hidden -translate-x-1/2 items-center gap-2 rounded-full border border-sky-400/35 bg-[#060B12]/88 px-3 py-1.5 font-mono text-[10px] backdrop-blur-xl shadow-2xl md:flex">
+                <Rocket className="h-3.5 w-3.5 text-sky-400" />
                 <span className="text-slate-200">{isAitherOsParticleMode ? 'New to AitherOS?' : 'New to UprizeOS?'}</span>
                 <button
                   type="button"
                   onClick={() => openOnboarding('tour')}
-                  className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                  className="rounded-full bg-sky-500/20 px-2 py-0.5 font-semibold text-sky-200 hover:bg-sky-500/30"
                 >
                   Orientation
                 </button>
@@ -4954,7 +4971,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               {/* Mobile Full-Width Voice + Dynamic AI App Generator Capsule */}
               <div
                 className="shrink-0 rounded-2xl border bg-[#06090F]/86 shadow-2xl backdrop-blur-2xl"
-                style={{ borderColor: voiceListening ? '#34D399' : `${ACCENT_HEX}55` }}
+                style={{ borderColor: voiceListening ? '#38BDF8' : `${effectiveAccentHex}55` }}
               >
                 <div className="flex items-center justify-between gap-1.5 border-b border-white/[0.07] px-2.5 py-1.5 font-mono text-[10px]">
                   <div className="flex items-center gap-0.5 rounded-full border border-white/[0.09] bg-black/55 p-0.5">
@@ -4973,14 +4990,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                           onClick={() => setComposerMode(m.id)}
                           className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
                             isAct
-                              ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                              ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200'
                               : 'border border-transparent text-slate-400 hover:text-slate-100'
                           }`}
                         >
                           {m.id === 'drive' && (
                             <span
                               className={`h-1.5 w-1.5 rounded-full ${
-                                awdiveStatus.online ? 'bg-emerald-400 shadow-[0_0_6px_#10b981]' : 'bg-slate-600'
+                                awdiveStatus.online ? 'bg-sky-400 shadow-[0_0_6px_#38BDF8]' : 'bg-slate-600'
                               }`}
                             />
                           )}
@@ -4995,7 +5012,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     title={composerMode === 'spatial' || !awdiveStatus.online ? 'Voice command (Alt+V)' : 'Drive Voice barge-in (Ctrl+Alt+Space)'}
                     className={`flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] ${
                       awdiveStatus.listening || voiceListening
-                        ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100 animate-pulse'
+                        ? 'border-sky-400 bg-sky-500/25 text-sky-100 animate-pulse'
                         : 'border-white/[0.14] bg-white/[0.05] text-slate-200'
                     }`}
                   >
@@ -5004,12 +5021,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   </button>
                 </div>
                 {(driveBusy || driveWhisperText) && (
-                  <div className="flex items-center justify-between gap-2 border-b border-emerald-400/20 bg-emerald-500/[0.08] px-3 py-1 font-mono text-[10px] text-emerald-200">
+                  <div className="flex items-center justify-between gap-2 border-b border-sky-400/20 bg-sky-500/[0.08] px-3 py-1 font-mono text-[10px] text-sky-200">
                     <span className="truncate">{driveWhisperText}</span>
                     <button
                       type="button"
                       onClick={handleAwdiveStop}
-                      className="shrink-0 rounded-full border border-emerald-400/40 bg-black/50 px-2 py-0.5 text-[9px] font-semibold text-emerald-200 hover:border-rose-400/60 hover:text-rose-200"
+                      className="shrink-0 rounded-full border border-sky-400/40 bg-black/50 px-2 py-0.5 text-[9px] font-semibold text-sky-200 hover:border-rose-400/60 hover:text-rose-200"
                     >
                       Stop
                     </button>
@@ -5020,13 +5037,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     value={promptInput}
                     onChange={(e) => setPromptInput(e.target.value)}
                     placeholder={composerPlaceholder}
-                    className="flex-1 rounded-xl border border-white/[0.10] bg-black/50 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400/50 focus:outline-none"
+                    className="flex-1 rounded-xl border border-white/[0.10] bg-black/50 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={generatingUi}
                     className="flex items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-950 disabled:opacity-50"
-                    style={{ backgroundColor: ACCENT_HEX }}
+                    style={{ backgroundColor: effectiveAccentHex }}
                   >
                     <span>
                       {generatingUi ? '...' : composerMode === 'drive' ? 'Drive' : composerMode === 'guide' ? 'Guide' : 'Go'}
@@ -5041,7 +5058,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 <button
                   type="button"
                   onClick={() => openOnboarding('tour')}
-                  className="flex items-center justify-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/12 px-2 py-2 font-semibold text-emerald-200"
+                  className="flex items-center justify-center gap-1 rounded-xl border border-sky-400/35 bg-sky-500/12 px-2 py-2 font-semibold text-sky-200"
                 >
                   <Rocket className="h-3 w-3" />
                   <span>Tour</span>
@@ -5075,11 +5092,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       onClick={() => triggerNode(node)}
                       className="flex flex-col justify-between rounded-2xl border border-white/[0.11] bg-[#06090F]/82 p-3 text-left backdrop-blur-xl active:scale-[0.98]"
                       style={{
-                        borderColor: isApp ? 'rgba(250, 204, 21, 0.35)' : `${activeVerb.accent}44`,
+                        borderColor: isApp ? 'rgba(250, 204, 21, 0.35)' : `${effectiveVerbAccent}44`,
                       }}
                     >
                       <div className="flex items-center gap-1.5">
-                        <span className="text-sm" style={{ color: isApp ? '#FACC15' : activeVerb.accent }}>
+                        <span className="text-sm" style={{ color: isApp ? '#FACC15' : effectiveVerbAccent }}>
                           {node.icon}
                         </span>
                         <span className="truncate text-xs font-semibold text-white">{node.label}</span>
@@ -5100,7 +5117,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 preserveAspectRatio="none"
               >
                 <ellipse cx={orbitCx} cy="50" rx={orbitRx * 0.68} ry={orbitRy * 0.68} fill="none" stroke={effectiveAccentHex} strokeOpacity="0.18" strokeWidth="0.14" />
-                <ellipse cx={orbitCx} cy="50" rx={orbitRx} ry={orbitRy} fill="none" stroke={activeVerb.accent} strokeOpacity="0.15" strokeWidth="0.12" strokeDasharray="0.7 0.7" />
+                <ellipse cx={orbitCx} cy="50" rx={orbitRx} ry={orbitRy} fill="none" stroke={effectiveVerbAccent} strokeOpacity="0.15" strokeWidth="0.12" strokeDasharray="0.7 0.7" />
                 {orbitCoords.map((pt, i) => (
                   <line
                     key={orbitNodes[i]?.id || i}
@@ -5108,7 +5125,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     y1="50"
                     x2={pt.x}
                     y2={pt.y}
-                    stroke={orbitNodes[i]?.kind === 'app' || orbitNodes[i]?.kind === 'url' ? '#FACC15' : activeVerb.accent}
+                    stroke={orbitNodes[i]?.kind === 'app' || orbitNodes[i]?.kind === 'url' ? '#FACC15' : effectiveVerbAccent}
                     strokeOpacity={i === focusIdx ? '0.45' : '0.16'}
                     strokeWidth={i === focusIdx ? '0.22' : '0.11'}
                   />
@@ -5195,13 +5212,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               return (
                 <div
                   data-hydra-ops-pulse="true"
-                  className="pointer-events-auto absolute right-[2.2%] top-1/2 z-20 hidden w-[216px] -translate-y-1/2 flex-col gap-2.5 rounded-2xl border border-emerald-400/25 bg-[#06090F]/88 p-3.5 font-sans shadow-[0_14px_38px_rgba(0,0,0,0.55)] backdrop-blur-2xl lg:flex"
+                  className="pointer-events-auto absolute right-[2.2%] top-1/2 z-20 hidden w-[216px] -translate-y-1/2 flex-col gap-2.5 rounded-2xl border border-sky-400/25 bg-[#06090F]/88 p-3.5 font-sans shadow-[0_14px_38px_rgba(0,0,0,0.55)] backdrop-blur-2xl lg:flex"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-300">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-sky-300">
                       {ctx.kicker}
                     </span>
-                    <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-200">
+                    <span className="rounded-full border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-sky-200">
                       {ctx.badge}
                     </span>
                   </div>
@@ -5209,7 +5226,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     <button
                       type="button"
                       onClick={ctx.statA[2]}
-                      className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 transition hover:border-emerald-400/40 hover:bg-emerald-500/10"
+                      className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 transition hover:border-sky-400/40 hover:bg-sky-500/10"
                     >
                       <div className="font-mono text-[9px] uppercase text-slate-400">{ctx.statA[0]}</div>
                       <div className="mt-0.5 truncate text-xs font-bold text-white">{ctx.statA[1]}</div>
@@ -5217,7 +5234,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     <button
                       type="button"
                       onClick={ctx.statB[2]}
-                      className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 transition hover:border-emerald-400/40 hover:bg-emerald-500/10"
+                      className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 transition hover:border-sky-400/40 hover:bg-sky-500/10"
                     >
                       <div className="font-mono text-[9px] uppercase text-slate-400">{ctx.statB[0]}</div>
                       <div className="mt-0.5 truncate text-xs font-bold text-white">{ctx.statB[1]}</div>
@@ -5226,21 +5243,21 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   <button
                     type="button"
                     onClick={ctx.onPrimary}
-                    className="flex items-center justify-between rounded-xl border border-emerald-400/35 bg-emerald-500/14 px-2.5 py-2 text-left transition hover:bg-emerald-500/24"
+                    className="flex items-center justify-between rounded-xl border border-sky-400/35 bg-sky-500/14 px-2.5 py-2 text-left transition hover:bg-sky-500/24"
                   >
                     <div>
-                      <div className="text-[11px] font-semibold text-emerald-100">{ctx.primaryTitle}</div>
+                      <div className="text-[11px] font-semibold text-sky-100">{ctx.primaryTitle}</div>
                       <div className="font-mono text-[9.5px] text-slate-400">{ctx.primarySub}</div>
                     </div>
-                    <span className="font-mono text-xs text-emerald-300">→</span>
+                    <span className="font-mono text-xs text-sky-300">→</span>
                   </button>
                   <button
                     type="button"
                     onClick={ctx.onFoot}
-                    className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.02] px-2.5 py-1.5 text-left text-[11px] text-slate-300 transition hover:border-emerald-400/35 hover:text-white"
+                    className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.02] px-2.5 py-1.5 text-left text-[11px] text-slate-300 transition hover:border-sky-400/35 hover:text-white"
                   >
                     <span className="truncate">{ctx.footLabel}</span>
-                    <span className="font-mono text-[10px] text-emerald-300">{ctx.footTag}</span>
+                    <span className="font-mono text-[10px] text-sky-300">{ctx.footTag}</span>
                   </button>
                 </div>
               )
@@ -5277,7 +5294,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       left: `${pt.x}%`,
                       top: `${pt.y}%`,
                       borderColor: focused
-                        ? isApp ? '#FACC15' : activeVerb.accent
+                        ? isApp ? '#FACC15' : effectiveVerbAccent
                         : isApp
                           ? 'rgba(250, 204, 21, 0.36)'
                           : isWorld
@@ -5292,7 +5309,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     }`}
                   >
                     <div className="flex items-center gap-1.5">
-                      <span className="text-xs" style={{ color: isApp ? '#FACC15' : isWorld ? '#F97316' : activeVerb.accent }}>
+                      <span className="text-xs" style={{ color: isApp ? '#FACC15' : isWorld ? '#F97316' : effectiveVerbAccent }}>
                         {node.icon}
                       </span>
                       <span className="truncate text-xs font-medium text-white">{node.label}</span>
@@ -5336,7 +5353,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   <button
                     type="button"
                     onClick={() => openBasicWindow('server_manager')}
-                    className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
                   >
                     ▣ Server
                   </button>
@@ -5367,17 +5384,17 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   data-uprize-drive-whisper="true"
                   role="status"
                   aria-live="polite"
-                  className="mb-2 flex items-center justify-between gap-2 rounded-full border border-emerald-400/35 bg-[#060B0E]/92 px-3 py-1 font-mono text-[11px] text-emerald-200 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
+                  className="mb-2 flex items-center justify-between gap-2 rounded-full border border-sky-400/35 bg-[#060B0E]/92 px-3 py-1 font-mono text-[11px] text-sky-200 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
                 >
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981] animate-pulse" />
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-sky-400 shadow-[0_0_8px_#38BDF8] animate-pulse" />
                     <span className="truncate">{driveWhisperText}</span>
                   </div>
                   <button
                     type="button"
                     onClick={handleAwdiveStop}
                     title="Stop Drive immediately (Esc×2)"
-                    className="shrink-0 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-100 transition hover:border-rose-400/60 hover:bg-rose-500/20 hover:text-rose-100"
+                    className="shrink-0 rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-sky-100 transition hover:border-rose-400/60 hover:bg-rose-500/20 hover:text-rose-100"
                   >
                     Stop
                   </button>
@@ -5389,8 +5406,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 style={{
                   borderColor:
                     voiceListening || awdiveStatus.listening || driveBusy
-                      ? '#34D399'
-                      : `${ACCENT_HEX}55`,
+                      ? '#38BDF8'
+                      : `${effectiveAccentHex}55`,
                 }}
               >
                 <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] px-3 py-1.5 font-mono text-[10px]">
@@ -5406,9 +5423,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       </button>
                     )}
                     {generatingUi ? (
-                      <Loader2 className="h-3 w-3 shrink-0 animate-spin text-emerald-400" />
+                      <Loader2 className="h-3 w-3 shrink-0 animate-spin text-sky-400" />
                     ) : (
-                      <Sparkles className="h-3 w-3 shrink-0" style={{ color: ACCENT_HEX }} />
+                      <Sparkles className="h-3 w-3 shrink-0" style={{ color: effectiveAccentHex }} />
                     )}
                     <span className="truncate font-semibold text-white">
                       {walked.breadcrumb.map((b) => b.label.toUpperCase()).join(' › ')}
@@ -5430,7 +5447,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       title="Spatial — generate Dynamic AI Windows or run UprizeOS commands"
                       className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
                         composerMode === 'spatial'
-                          ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]'
+                          ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 shadow-[0_0_10px_rgba(56, 189, 248,0.22)]'
                           : 'border border-transparent text-slate-400 hover:text-slate-100'
                       }`}
                     >
@@ -5444,14 +5461,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       title="Drive — let Aither handle tasks on your screen hands-free (Ctrl+Space)"
                       className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
                         composerMode === 'drive'
-                          ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]'
+                          ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 shadow-[0_0_10px_rgba(56, 189, 248,0.22)]'
                           : 'border border-transparent text-slate-400 hover:text-slate-100'
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
                           awdiveStatus.online
-                            ? 'bg-emerald-400 shadow-[0_0_6px_#10b981]'
+                            ? 'bg-sky-400 shadow-[0_0_6px_#38BDF8]'
                             : 'bg-slate-600'
                         }`}
                       />
@@ -5465,7 +5482,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       title="Guide — highlight and walk you through steps without moving your mouse (Ctrl+Shift+Space)"
                       className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
                         composerMode === 'guide'
-                          ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]'
+                          ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 shadow-[0_0_10px_rgba(56, 189, 248,0.22)]'
                           : 'border border-transparent text-slate-400 hover:text-slate-100'
                       }`}
                     >
@@ -5479,11 +5496,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     <span className="truncate">
                       {voiceTranscript ? (
                         <>
-                          <span className="text-emerald-300">[VOICE]</span> {voiceTranscript}
+                          <span className="text-sky-300">[VOICE]</span> {voiceTranscript}
                         </>
                       ) : (
                         <>
-                          <span style={{ color: ACCENT_HEX }}>[{dispatches[0].scope}]</span>{' '}
+                          <span style={{ color: effectiveAccentHex }}>[{dispatches[0].scope}]</span>{' '}
                           {dispatches[0].text}
                         </>
                       )}
@@ -5500,7 +5517,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     value={promptInput}
                     onChange={(e) => setPromptInput(e.target.value)}
                     placeholder={composerPlaceholder}
-                    className="flex-1 rounded-xl border border-white/[0.08] bg-black/45 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400/45 focus:outline-none"
+                    className="flex-1 rounded-xl border border-white/[0.08] bg-black/45 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-sky-400/45 focus:outline-none"
                   />
                   <button
                     type="button"
@@ -5509,8 +5526,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     aria-label="Voice Command"
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition ${
                       awdiveStatus.listening || voiceListening
-                        ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.45)] animate-pulse'
-                        : 'border-white/[0.12] bg-black/50 text-slate-300 hover:border-emerald-400/50 hover:text-emerald-200'
+                        ? 'border-sky-400 bg-sky-500/25 text-sky-100 shadow-[0_0_12px_rgba(56, 189, 248,0.45)] animate-pulse'
+                        : 'border-white/[0.12] bg-black/50 text-slate-300 hover:border-sky-400/50 hover:text-sky-200'
                     }`}
                   >
                     <Mic className="h-3.5 w-3.5" />
@@ -5519,7 +5536,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     type="submit"
                     disabled={generatingUi}
                     className="flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
-                    style={{ backgroundColor: ACCENT_HEX }}
+                    style={{ backgroundColor: effectiveAccentHex }}
                   >
                     <span>
                       {generatingUi ? '...' : composerMode === 'drive' ? 'Drive' : composerMode === 'guide' ? 'Guide' : 'Go'}
@@ -5538,7 +5555,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           windows={basicWindows}
           focusedId={focusedBasicWindow?.id ?? null}
           swept={staged}
-          accentHex={ACCENT_HEX}
+          accentHex={effectiveAccentHex}
           shellMode={shellMode}
           density={density}
           sceneId={sceneId}
@@ -5660,6 +5677,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               existingWindowId: win.id,
               surfaceId: win.surfaceId,
               previousHtml: win.htmlSource,
+              currentSpec: win.a2uiSource || win.htmlSource,
             })
           }}
           onAction={handleDynamicWindowAction}
@@ -5671,6 +5689,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               existingWindowId: win.id,
               surfaceId: win.surfaceId,
               previousHtml: win.htmlSource,
+              currentSpec: win.a2uiSource || win.htmlSource,
             })
           }}
         />
@@ -5680,9 +5699,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {showTaskBar && (
         <form
           onSubmit={handleAddTask}
-          className="fixed left-1/2 top-[42px] z-[55] flex w-[min(480px,92vw)] -translate-x-1/2 items-center gap-2 rounded-2xl border border-emerald-400/40 bg-[#060C0A]/94 px-3.5 py-2 backdrop-blur-xl shadow-2xl"
+          className="fixed left-1/2 top-[42px] z-[55] flex w-[min(480px,92vw)] -translate-x-1/2 items-center gap-2 rounded-2xl border border-sky-400/40 bg-[#060C0A]/94 px-3.5 py-2 backdrop-blur-xl shadow-2xl"
         >
-          <span className="font-mono text-[10px] uppercase text-emerald-300">+ {activeVerb.label}</span>
+          <span className="font-mono text-[10px] uppercase text-sky-300">+ {activeVerb.label}</span>
           <input
             ref={taskRef}
             value={taskInput}
@@ -5692,7 +5711,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           />
           <button
             type="submit"
-            className="rounded-lg bg-emerald-500/20 px-2.5 py-1 font-mono text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/30"
+            className="rounded-lg bg-sky-500/20 px-2.5 py-1 font-mono text-[10px] font-semibold text-sky-200 hover:bg-sky-500/30"
           >
             Pin
           </button>
@@ -5706,7 +5725,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {earthExpanded && (
         <ShadowBrokerEarthGlobe
           headlines={headlines}
-          accentHex={ACCENT_HEX}
+          accentHex={effectiveAccentHex}
           expanded
           onExpandedChange={(open) => {
             setEarthExpanded(open)
@@ -5723,7 +5742,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         open={rolodexOpen}
         items={rolodexItems}
         syncState={rolodexSyncState}
-        accentHex={ACCENT_HEX}
+        accentHex={effectiveAccentHex}
         activeDeck={rolodexDeck}
         onDeckChange={(d) => {
           setRolodexDeck(d)
@@ -5741,7 +5760,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {/* 100% Native Zero-Aitherium UprizeOS Copilot Drawer (Alt+C) */}
       <SpatialCopilotDrawer
         open={copilotOpen}
-        accentHex={ACCENT_HEX}
+        accentHex={effectiveAccentHex}
         voiceListening={voiceListening}
         dynamicWindows={aiWindows}
         onOpenChange={(next) => toggleCopilot(next)}
@@ -5817,7 +5836,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       <ExtensionStoreDrawer
         open={extensionsOpen}
         initialTab={extensionsTab}
-        accentHex={ACCENT_HEX}
+        accentHex={effectiveAccentHex}
         onOpenChange={(next) => toggleExtensions(next)}
         onBackendChanged={(snap) => setBackendSnap(snap)}
       />
@@ -5826,7 +5845,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       <AitherBrainDrawer
         open={brainOpen}
         initialTab={brainTab}
-        accentHex={ACCENT_HEX}
+        accentHex={effectiveAccentHex}
         onOpenChange={(next) => toggleBrain(next)}
         onOpenInWorkspace={(prompt) => {
           setBrainOpen(false)
@@ -5852,7 +5871,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             <McpUiProjectorCard
               pack="salescompel"
               toolName="deals.list"
-              accentHex={ACCENT_HEX}
+              accentHex={effectiveAccentHex}
               autoProject
               onActionResult={(label) => pushDispatch('MCP-UI', label)}
               onHotbarActions={(acts) => {
@@ -5868,19 +5887,19 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       <RadialQuickMenu
         open={radialOpen}
         wedges={radialWedges}
-        accentHex={ACCENT_HEX}
+        accentHex={effectiveAccentHex}
         onClose={() => setRadialOpen(false)}
         onPulse={firePulse}
       />
 
       {/* Hold-Alt Super / Alt Chord HUD */}
-      <SuperAltChordHud visible={altHeld && !radialOpen} accentHex={ACCENT_HEX} />
+      <SuperAltChordHud visible={altHeld && !radialOpen} accentHex={effectiveAccentHex} />
 
       {/* Built-in Orientation, Enterprise Demo, Self-Service Download & OccupySaaS Dev Onboarding */}
       <UprizeOnboardingModal
         open={onboardingOpen}
         initialTab={onboardingTab}
-        accentHex={ACCENT_HEX}
+        accentHex={effectiveAccentHex}
         onClose={() => setOnboardingOpen(false)}
         onTryGenerateApp={(prompt, verb) => void spawnOrUpdateDynamicUi(prompt, { verb })}
         onTryOpenTerminal={() => openBasicWindow('terminal')}
@@ -5906,7 +5925,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {/* 4-Step UprizeOS Server First-Boot OOBE Modal */}
       <ServerOobeModal
         open={serverOobeOpen}
-        accentHex={ACCENT_HEX}
+        accentHex={effectiveAccentHex}
         onClose={() => setServerOobeOpen(false)}
         onOpenServerManager={(blueprintId) => {
           if (blueprintId) {
@@ -5919,13 +5938,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {/* Native Mobile 5-Button UprizeOS Touch Dock (< 768px, 100% live in-place actions) */}
       <nav
         aria-label="UprizeOS Mobile Dock"
-        className="pointer-events-auto fixed inset-x-0 bottom-0 z-[45] flex h-[62px] items-center justify-around border-t border-emerald-400/25 bg-[#06090F]/96 px-1.5 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-2xl md:hidden"
+        className="pointer-events-auto fixed inset-x-0 bottom-0 z-[45] flex h-[62px] items-center justify-around border-t border-sky-400/25 bg-[#06090F]/96 px-1.5 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-2xl md:hidden"
       >
         <button
           type="button"
           onClick={() => { setRolodexOpen(false); setEarthExpanded(false); setOnboardingOpen(false); setRadialOpen((v) => !v); firePulse() }}
           className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 font-mono text-[10px] ${
-            radialOpen ? 'text-emerald-300' : 'text-slate-300'
+            radialOpen ? 'text-sky-300' : 'text-slate-300'
           }`}
         >
           <Compass className="h-4 w-4" />
@@ -5935,7 +5954,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           type="button"
           onClick={triggerVoice}
           className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 font-mono text-[10px] ${
-            voiceListening ? 'text-emerald-300 animate-pulse' : 'text-slate-300'
+            voiceListening ? 'text-sky-300 animate-pulse' : 'text-slate-300'
           }`}
         >
           <Mic className="h-4 w-4" />
@@ -5965,7 +5984,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           type="button"
           onClick={() => openOnboarding('occupysaas')}
           className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 font-mono text-[10px] ${
-            onboardingOpen ? 'text-emerald-300' : 'text-emerald-200'
+            onboardingOpen ? 'text-sky-300' : 'text-sky-200'
           }`}
         >
           <Rocket className="h-4 w-4" />
@@ -5979,7 +5998,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         data-uprize-stage-pill="true"
         role="group"
         aria-label="4-Tier OS progression: HomeOS, AitherOS, UprizeOS, FAIRIES, Zen"
-        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] left-5 z-30 hidden items-center gap-0.5 rounded-full border border-emerald-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
+        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] left-5 z-30 hidden items-center gap-0.5 rounded-full border border-sky-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
       >
         <button
           type="button"
@@ -6023,8 +6042,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           title="Tier 3: UprizeOS — Pure Business 10-Headed Hydra + Aitherium (NO Particles)"
           className={`rounded-full px-3 py-1 transition ${
             activeOsTier === 'uprizeos' && shellMode !== 'zen'
-              ? 'border border-emerald-400/45 bg-emerald-500/18 font-semibold text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.22)]'
-              : 'border border-transparent font-medium text-slate-400 hover:bg-white/[0.05] hover:text-emerald-200'
+              ? 'border border-sky-400/45 bg-sky-500/18 font-semibold text-sky-200 shadow-[0_0_12px_rgba(56, 189, 248,0.22)]'
+              : 'border border-transparent font-medium text-slate-400 hover:bg-white/[0.05] hover:text-sky-200'
           }`}
         >
           ▲ UprizeOS
@@ -6103,7 +6122,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     onClick={() => void handleSelectTheme(pal.id)}
                     className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
                       isSel
-                        ? 'border border-emerald-400/55 bg-emerald-500/20 font-semibold text-emerald-200'
+                        ? 'border border-sky-400/55 bg-sky-500/20 font-semibold text-sky-200'
                         : 'border border-transparent text-slate-300 hover:bg-white/[0.08] hover:text-white'
                     }`}
                   >
@@ -6128,7 +6147,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         data-uprize-platform-pill="true"
         role="group"
         aria-label="Context-adaptive compute, apps, and control actions"
-        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] right-5 z-30 hidden items-center gap-1 rounded-full border border-emerald-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
+        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] right-5 z-30 hidden items-center gap-1 rounded-full border border-sky-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
       >
         <button
           type="button"
@@ -6145,12 +6164,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           data-uprize-backend-pill="true"
           className={`rounded-full px-3 py-1 font-mono text-[11px] font-medium transition ${
             extensionsOpen && extensionsTab === 'backends'
-              ? 'border border-emerald-400/55 bg-emerald-500/20 font-semibold text-emerald-200'
+              ? 'border border-sky-400/55 bg-sky-500/20 font-semibold text-sky-200'
               : backendSnap?.routing_mode === 'cloud_primary'
                 ? 'border border-sky-400/35 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20'
                 : backendSnap?.routing_mode === 'hybrid_fusion'
                   ? 'border border-violet-400/35 bg-violet-500/10 text-violet-200 hover:bg-violet-500/20'
-                  : 'border border-emerald-400/25 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
+                  : 'border border-sky-400/25 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20'
           }`}
         >
           {backendSnap?.routing_mode === 'cloud_primary'
@@ -6172,7 +6191,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               title="Toggle 10-Headed Hydra Apps overlay drawer"
               className={`rounded-full px-2.5 py-1 font-medium transition ${
                 hydraRailOpen
-                  ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
+                  ? 'border border-sky-400/50 bg-sky-500/20 font-semibold text-sky-200'
                   : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-white'
               }`}
             >
@@ -6186,7 +6205,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               }}
               data-uprize-a2a-pill="true"
               title="Autonomous Ops Morning Brief & A2A/MCP Studio"
-              className="rounded-full border border-transparent px-2.5 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-emerald-200"
+              className="rounded-full border border-transparent px-2.5 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-sky-200"
             >
               ✦ Brief
             </button>
@@ -6195,7 +6214,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               onClick={() => openBasicWindow('server_manager')}
               data-uprize-server-pill="true"
               title="UprizeOS Server Manager — Roles, awpatch, Blueprints & Ingress"
-              className="rounded-full border border-emerald-400/40 bg-emerald-500/14 px-3 py-1 font-semibold text-emerald-200 transition hover:bg-emerald-500/24"
+              className="rounded-full border border-sky-400/40 bg-sky-500/14 px-3 py-1 font-semibold text-sky-200 transition hover:bg-sky-500/24"
             >
               ▣ Server
             </button>
@@ -6223,7 +6242,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               title="Aither Brain — Personal & Company Memory (Alt+B)"
               className={`rounded-full px-2.5 py-1 font-medium transition ${
                 brainOpen
-                  ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
+                  ? 'border border-sky-400/50 bg-sky-500/20 font-semibold text-sky-200'
                   : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-white'
               }`}
             >
@@ -6280,7 +6299,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           subDeckLabel={adaptiveBar.subDeckLabel}
           subDeckIndex={adaptiveBar.subDeckIndex}
           subDeckCount={adaptiveBar.subDeckCount}
-          accentHex={ACCENT_HEX}
+          accentHex={effectiveAccentHex}
           slots={adaptiveBar.slots}
           openWindows={taskbarWindows}
           contextBadge={{

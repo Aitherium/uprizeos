@@ -6,8 +6,8 @@ const UPRIZE_FAVICON_SVG =
   encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
       '<rect width="64" height="64" rx="14" fill="#05080D"/>' +
-      '<path d="M32 10 L54 48 H10 Z" fill="none" stroke="#10B981" stroke-width="5" stroke-linejoin="round"/>' +
-      '<circle cx="32" cy="36" r="5" fill="#10B981"/>' +
+      '<path d="M32 10 L54 48 H10 Z" fill="none" stroke="#38BDF8" stroke-width="5" stroke-linejoin="round"/>' +
+      '<circle cx="32" cy="36" r="5" fill="#38BDF8"/>' +
     '</svg>',
   )
 

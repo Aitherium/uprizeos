@@ -250,7 +250,7 @@ export const DEAL_STAGES: readonly { id: string; label: string; color: string }[
   { id: 'qualification', label: 'Qualified', color: '#38BDF8' },
   { id: 'proposal', label: 'Proposal', color: '#A78BFA' },
   { id: 'negotiation', label: 'Negotiation', color: '#FACC15' },
-  { id: 'closed_won', label: 'Won', color: '#10B981' },
+  { id: 'closed_won', label: 'Won', color: '#38BDF8' },
   { id: 'closed_lost', label: 'Lost', color: '#F43F5E' },
 ]
 

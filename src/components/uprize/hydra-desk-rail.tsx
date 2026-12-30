@@ -75,7 +75,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         label: 'Server Manager',
         sub: 'Roles, GPO & awpatch',
         icon: '▣',
-        accent: '#10B981',
+        accent: '#38BDF8',
         target: { kind: 'basic', windowId: 'server_manager' },
         agentId: 'atlas',
         summonPrompt: 'Open a sovereign UprizeOS Server Manager capacity, roles & awpatch fleet console',
@@ -152,7 +152,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         label: 'Servidora',
         sub: 'ITSM & CMDB',
         icon: '⚙',
-        accent: '#34D399',
+        accent: '#38BDF8',
         target: { kind: 'occupysaas', tab: 'servidora' },
         agentId: 'servidora-agent',
         summonPrompt: 'Open a Servidora P1/P2 incident triage, SLA & CMDB console',
@@ -202,7 +202,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         label: 'ZeroAuthy',
         sub: 'SSO, OIDC & MFA',
         icon: '🛡',
-        accent: '#10B981',
+        accent: '#38BDF8',
         target: { kind: 'basic', windowId: 'zeroauthy' },
         agentId: 'zeroauthy-agent',
         summonPrompt: 'Open a ZeroAuthy OIDC/SAML tenant provisioning & MFA audit workspace',
@@ -219,7 +219,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         label: 'Company Brain',
         sub: 'Org Knowledge Memory',
         icon: '🔒',
-        accent: '#10B981',
+        accent: '#38BDF8',
         target: { kind: 'brain' },
       },
       {
@@ -235,7 +235,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         label: 'Terminal',
         sub: 'Sovereign Shell',
         icon: '>_',
-        accent: '#34D399',
+        accent: '#38BDF8',
         target: { kind: 'basic', windowId: 'terminal' },
       },
       {
@@ -263,14 +263,14 @@ export interface HydraDeskFkeySlotSpec {
 export const HYDRA_DESK_FKEY_SLOTS: readonly HydraDeskFkeySlotSpec[] = [
   { key: 'F1', id: 'hd_brief', icon: '☀', label: 'Morning Brief', hint: '60s Hydra Ops T0/T1/T2', accent: '#F59E0B', highlight: true },
   { key: 'F2', id: 'hd_a2a', icon: '✦', label: 'A2A/MCP', hint: '16 Agents & 38 MCP Tools', accent: '#38BDF8' },
-  { key: 'F3', id: 'hd_hydra', icon: '✨', label: 'Summon Hydra', hint: 'Spawn @hydra Dynamic UI', accent: '#10B981' },
+  { key: 'F3', id: 'hd_hydra', icon: '✨', label: 'Summon Hydra', hint: 'Spawn @hydra Dynamic UI', accent: '#38BDF8' },
   { key: 'F4', id: 'hd_crm', icon: '💼', label: 'SalesCompel', hint: 'Sovereign CRM & Pipeline', accent: '#38BDF8' },
   { key: 'F5', id: 'hd_sign', icon: '✍', label: 'SignXLine', hint: 'eSignature Envelopes', accent: '#F59E0B' },
   { key: 'F6', id: 'hd_gidora', icon: '⬡', label: 'Gidora', hint: 'Issues & Sprint Board', accent: '#6366F1' },
   { key: 'F7', id: 'hd_greet', icon: '💬', label: 'Greetwell', hint: 'Support & $0 Local AI', accent: '#38BDF8' },
   { key: 'F8', id: 'hd_chat', icon: '◈', label: 'Whisperwell', hint: 'Team & Agent Streams', accent: '#38BDF8' },
-  { key: 'F9', id: 'hd_server', icon: '▣', label: 'Server Mgr', hint: 'Roles, GPO & awpatch', accent: '#10B981' },
-  { key: 'F10', id: 'hd_voice', icon: '◉', label: 'Voice Ops', hint: 'Hands-Free Business Ops', accent: '#34D399' },
+  { key: 'F9', id: 'hd_server', icon: '▣', label: 'Server Mgr', hint: 'Roles, GPO & awpatch', accent: '#38BDF8' },
+  { key: 'F10', id: 'hd_voice', icon: '◉', label: 'Voice Ops', hint: 'Hands-Free Business Ops', accent: '#38BDF8' },
 ]
 
 export type AppCatalogTab = 'hydra' | 'projects' | 'apps' | 'solutions'
@@ -361,14 +361,14 @@ export function HydraDeskRail({
       <div className="border-b border-white/[0.08] px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <span className="flex h-6 w-6 items-center justify-center rounded-lg border border-emerald-400/40 bg-emerald-500/15 text-emerald-300">
+            <span className="flex h-6 w-6 items-center justify-center rounded-lg border border-sky-400/40 bg-sky-500/15 text-sky-300">
               <Briefcase className="h-3.5 w-3.5" />
             </span>
             <div>
               <div className="font-mono text-[11px] font-bold tracking-wide text-white">
                 Hydra Desk
               </div>
-              <div className="font-mono text-[9px] text-emerald-300/85">
+              <div className="font-mono text-[9px] text-sky-300/85">
                 UprizeOS · 10-Headed Business
               </div>
             </div>
@@ -380,7 +380,7 @@ export function HydraDeskRail({
 
         <div className="mt-2 flex items-center justify-between gap-1.5">
           <span className="flex items-center gap-1 font-mono text-[9px] text-slate-400">
-            <ShieldCheck className="h-3 w-3 text-emerald-400" />
+            <ShieldCheck className="h-3 w-3 text-sky-400" />
             <span>Pure Business · {themeLabel}</span>
           </span>
           <button
@@ -453,7 +453,7 @@ export function HydraDeskRail({
                       <button
                         type="button"
                         onClick={() => onPromoteProject(proj.id)}
-                        className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                        className="rounded-md border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-sky-200 hover:bg-sky-500/25"
                       >
                         Deploy to OS
                       </button>
@@ -491,12 +491,12 @@ export function HydraDeskRail({
                 key={`done_${proj.id}`}
                 type="button"
                 onClick={() => onLaunchProject?.(proj)}
-                className="flex w-full items-center gap-2 rounded-lg border border-emerald-400/25 bg-emerald-500/[0.06] px-2 py-1.5 text-left transition hover:border-emerald-400/50"
+                className="flex w-full items-center gap-2 rounded-lg border border-sky-400/25 bg-sky-500/[0.06] px-2 py-1.5 text-left transition hover:border-sky-400/50"
               >
-                <span className="text-xs text-emerald-300">✦</span>
+                <span className="text-xs text-sky-300">✦</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[11px] font-semibold text-white">{proj.title}</span>
-                  <span className="block truncate font-mono text-[9px] text-emerald-300/80">Deployed App</span>
+                  <span className="block truncate font-mono text-[9px] text-sky-300/80">Deployed App</span>
                 </span>
               </button>
             ))}
@@ -520,7 +520,7 @@ export function HydraDeskRail({
               <button
                 type="button"
                 onClick={() => onInstallSolution?.(sol.id)}
-                className="w-full rounded-lg border border-emerald-400/40 bg-emerald-500/15 py-1 font-mono text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                className="w-full rounded-lg border border-sky-400/40 bg-sky-500/15 py-1 font-mono text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25"
               >
                 Install &amp; Launch Solution
               </button>
@@ -549,7 +549,7 @@ export function HydraDeskRail({
                     data-hydra-desk-app={item.id}
                     className={`group flex items-center gap-1 rounded-lg border px-1.5 py-1 transition ${
                       isActive
-                        ? 'border-emerald-400/35 bg-emerald-500/12'
+                        ? 'border-sky-400/35 bg-sky-500/12'
                         : 'border-transparent hover:border-white/[0.08] hover:bg-white/[0.04]'
                     }`}
                   >
@@ -612,7 +612,7 @@ export function HydraDeskRail({
       {/* Footer Status */}
       <div className="border-t border-white/[0.08] px-3 py-2 font-mono text-[9.5px] text-slate-400">
         <div className="flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-emerald-300">
+          <span className="flex items-center gap-1.5 text-sky-300">
             <Activity className="h-3 w-3" />
             <span>10 Heads Ready</span>
           </span>

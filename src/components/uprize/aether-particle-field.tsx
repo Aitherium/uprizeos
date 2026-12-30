@@ -661,7 +661,7 @@ function draw2DFallback(
 export function AetherParticleField({
   scene,
   particleCount = 262144,
-  accentHex = '#10B981',
+  accentHex = '#38BDF8',
   secondaryHex = '#F97316',
   intensity = 1.0,
   interactive = true,

@@ -119,7 +119,7 @@ export function FairiesClusterSurface({
             <button
               type="button"
               onClick={() => onSwitchTier('uprizeos')}
-              className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+              className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
             >
               ▲ UprizeOS
             </button>
@@ -143,7 +143,7 @@ export function FairiesClusterSurface({
                 <span
                   className={`rounded-full border px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
                     w.online
-                      ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+                      ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
                       : 'border-amber-400/40 bg-amber-500/12 text-amber-200'
                   }`}
                 >
@@ -213,7 +213,7 @@ export function FairiesClusterSurface({
             </div>
             <div className="rounded-xl border border-white/[0.07] bg-black/30 p-3">
               <div className="font-mono text-[10px] text-slate-400">VRAM HEADROOM</div>
-              <div className="mt-1 font-mono text-sm font-bold text-emerald-300">{estHeadroomGb} GB free</div>
+              <div className="mt-1 font-mono text-sm font-bold text-sky-300">{estHeadroomGb} GB free</div>
             </div>
           </div>
         </div>

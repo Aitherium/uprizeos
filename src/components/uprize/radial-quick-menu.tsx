@@ -36,10 +36,10 @@ export interface RadialPrimaryWedge {
 }
 
 const SPIRIT_ORBS: readonly { name: string; color: string }[] = [
-  { name: 'Core', color: '#10B981' },
+  { name: 'Core', color: '#38BDF8' },
   { name: 'Research', color: '#38BDF8' },
   { name: 'Build', color: '#FACC15' },
-  { name: 'Ops', color: '#34D399' },
+  { name: 'Ops', color: '#38BDF8' },
   { name: 'Create', color: '#EC4899' },
   { name: 'Worlds', color: '#A78BFA' },
   { name: 'News', color: '#F97316' },

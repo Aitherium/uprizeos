@@ -41,6 +41,7 @@ import {
   ACTIVITY_DECK_LABELS,
   ACTIVITY_DECK_MODES,
   ACTIVITY_VERBS,
+  AITHEROS_DEV_VERBS,
   UPRIZE_BUSINESS_VERBS,
   walkActivityPath,
   type ActivityDeckMode,
@@ -355,12 +356,18 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   }, [storedRolodexItems])
 
   // Waybar & Workspace OS State (`1` Swarm, `2` Agents Working, `3` Earth, `4` Dynamic AI Apps)
-  // UprizeOS keeps the FULL Spatial UI + 10-Headed Hydra Desk MINUS particles; switching to AitherOS activates Spatial UI WITH living 1M particles.
+  // Tier architecture:
+  // - HomeOS (`hearth`): Warm Hearth Personal & Family Seed (Jan 1 Beta)
+  // - AitherOS (`aitheros`): Fast, zero-particle Obsidian + Electric Blue Developer OS (Available Now · Dev)
+  // - UprizeOS (`uprizeos`): Zero-particle Business OS — 10-Headed OccupySaaS Hydra + Server Manager
+  // - FAIRIES (`fairies`): THE Spatial OS — 1M WebGL2 particles + Planet Earth + living rings + GPU Cluster Fabric
   const [workspace, setWorkspace] = useState<UprizeWorkspaceId>(1)
   const [activeOsTier, setActiveOsTier] = useState<'hearth' | 'aitheros' | 'uprizeos' | 'fairies'>('uprizeos')
   const [shellMode, setShellMode] = useState<UprizeShellMode>('hydra')
   const [shellModeHydrated, setShellModeHydrated] = useState(false)
-  const isAitherOsParticleMode = activeOsTier === 'aitheros'
+  const [fairiesClusterView, setFairiesClusterView] = useState(false)
+  const isSpatialParticleMode = activeOsTier === 'fairies'
+  const isDevAitherOs = activeOsTier === 'aitheros'
   const isPureBusinessUprize = activeOsTier === 'uprizeos'
   const [hydraRailOpen, setHydraRailOpen] = useState(false)
   const [deployedProjects, setDeployedProjects] = useState<DeployedProjectEntry[]>([])
@@ -371,20 +378,31 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [appearance, setAppearance] = useState<ThemePaletteId>(() => {
     if (typeof window === 'undefined') return 'aither'
     const sp = new URLSearchParams(window.location.search)
+    const qTier = (sp.get('tier') || sp.get('mode') || '').trim().toLowerCase()
     const qpTheme = (sp.get('theme') || sp.get('appearance') || '').trim().toLowerCase()
     const qpSurface = (sp.get('surface') || '').trim().toLowerCase()
     const qpAccent = (sp.get('accent') || '').trim().toLowerCase()
     if (qpTheme.startsWith('light') || qpTheme === 'daylight' || qpSurface === 'papyrus' || qpSurface === 'white') {
       return 'daylight'
     }
-    if (qpAccent && (!qpTheme || qpTheme === 'dark' || qpTheme === 'dark-obsidian' || qpTheme === 'dark-grey')) {
-      return normalizeThemePalette(qpAccent)
+    if (qTier === 'hearth' || qTier === 'homeos') {
+      if (qpTheme) return normalizeThemePalette(qpTheme)
+      return 'hearth'
     }
-    if (qpTheme) return normalizeThemePalette(qpTheme)
-    if (qpAccent) return normalizeThemePalette(qpAccent)
+    const stripHearthOnWorkTiers = (p: ThemePaletteId): ThemePaletteId =>
+      p === 'hearth' && (qTier === 'aitheros' || qTier === 'uprizeos' || qTier === 'fairies') ? 'aither' : p
+    if (qpAccent && (!qpTheme || qpTheme === 'dark' || qpTheme === 'dark-obsidian' || qpTheme === 'dark-grey')) {
+      return stripHearthOnWorkTiers(normalizeThemePalette(qpAccent))
+    }
+    if (qpTheme) return stripHearthOnWorkTiers(normalizeThemePalette(qpTheme))
+    if (qpAccent) return stripHearthOnWorkTiers(normalizeThemePalette(qpAccent))
     try {
       const saved = window.localStorage.getItem('uprizeos:appearance:v2')
-      if (saved) return normalizeThemePalette(saved)
+      if (saved) {
+        const norm = normalizeThemePalette(saved)
+        if (norm === 'hearth' && qTier !== 'hearth' && qTier !== 'homeos') return 'aither'
+        return norm
+      }
     } catch { /* ignore */ }
     return 'aither'
   })
@@ -576,13 +594,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     void getQuotaUsage().then((q) => setQuotaSnap(q))
   }, [])
 
-  // Activity radial & live feeds (Tier-scoped: UprizeOS uses pure-business domains; AitherOS uses personal+work hybrid)
+  // Activity radial & live feeds (Tier-scoped: UprizeOS uses 10-Headed Hydra; AitherOS uses fast Dev Stack; FAIRIES uses Spatial OS rings)
   const [consumerVerbs, setVerbs] = useState<readonly ActivityVerb[]>(() =>
     ACTIVITY_VERBS.map(sanitizeVerbForUprize),
   )
   const verbs = useMemo(
-    () => (isPureBusinessUprize ? UPRIZE_BUSINESS_VERBS : consumerVerbs),
-    [isPureBusinessUprize, consumerVerbs],
+    () => (isPureBusinessUprize ? UPRIZE_BUSINESS_VERBS : isDevAitherOs ? AITHEROS_DEV_VERBS : consumerVerbs),
+    [isPureBusinessUprize, isDevAitherOs, consumerVerbs],
   )
   const [liveExtras, setLiveExtras] = useState<Record<string, ActivityNode[]>>({})
   const [headlines, setHeadlines] = useState<EarthOsintHeadline[]>([])
@@ -640,15 +658,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   )
   const effectiveVerbAccent = activeVerb.id === 'hydra10' || activeVerb.accent === '#38BDF8' ? effectiveAccentHex : activeVerb.accent
 
-  // Keep active verb aligned whenever switching between UprizeOS (10-Headed Hydra Business) and AitherOS (Personal+Work Hybrid)
+  // Keep active verb aligned whenever switching between UprizeOS (10-Headed Hydra), AitherOS (Dev Stack), and FAIRIES (Spatial OS)
   useEffect(() => {
     setActiveVerbId((cur) => {
       if (verbs.some((v) => v.id === cur)) return cur
-      return isPureBusinessUprize ? 'hydra10' : 'watch'
+      return isPureBusinessUprize ? 'hydra10' : isDevAitherOs ? 'devstack' : 'watch'
     })
     setPath([])
     setFocusIdx(0)
-  }, [isPureBusinessUprize, verbs])
+  }, [isPureBusinessUprize, isDevAitherOs, verbs])
 
   const visibleBasicWindows = useMemo(() => basicWindows.filter((w) => !w.minimized), [basicWindows])
   const visibleAiWindows = useMemo(() => aiWindows.filter((w) => !w.minimized), [aiWindows])
@@ -787,17 +805,29 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
 
   useEffect(() => {
+    if (activeOsTier !== 'hearth' && appearance === 'hearth') {
+      setAppearance('aither')
+      return
+    }
     if (typeof document === 'undefined') return
     document.documentElement.dataset.appearance = appearance
     document.documentElement.dataset.osTier = activeOsTier
     try { window.localStorage.setItem('uprizeos:appearance:v2', appearance) } catch { /* ignore */ }
   }, [appearance, activeOsTier])
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.self === window.top) return
+    try {
+      const emittedTier = shellMode === 'zen' ? 'zen' : activeOsTier === 'hearth' ? 'homeos' : activeOsTier
+      window.parent.postMessage({ type: 'uprize:tier_changed', tier: emittedTier }, '*')
+    } catch { /* ignore */ }
+  }, [activeOsTier, shellMode])
+
   // OpenAW parent iframe parity bridge (live theme, 5-mode tier & workspace context sync)
   useEffect(() => {
     if (typeof window === 'undefined') return
     const onMsg = (ev: MessageEvent) => {
-      if (!ev.origin || !/^https:\/\/([a-z0-9-]+\.)?(openaw\.org|aitherium\.com)$/i.test(ev.origin)) return
+      if (!ev.origin || !/^(https:\/\/([a-z0-9-]+\.)?(openaw\.org|aitherium\.com)|https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?)$/i.test(ev.origin)) return
       const d = ev.data as {
         type?: string
         theme?: string
@@ -830,18 +860,32 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setAppearance(norm)
       } else if (d.type === 'openaw:tier' && d.tier) {
         const t = String(d.tier).trim().toLowerCase()
+        const rawMode = String(d.mode || '').trim().toLowerCase()
+        const rawSurface = String(d.surface || '').trim().toLowerCase()
+        const rawTheme = String(d.theme || '').trim().toLowerCase()
+        const reqTheme: ThemePaletteId | null =
+          rawMode === 'light' || rawSurface === 'papyrus' || rawSurface === 'white' || rawTheme === 'daylight' || rawTheme.startsWith('light')
+            ? 'daylight'
+            : rawTheme
+              ? normalizeThemePalette(rawTheme)
+              : null
         if (t === 'hearth' || t === 'homeos') {
           setActiveOsTier('hearth')
           setShellMode('workspace')
+          setAppearance((cur) => (reqTheme === 'daylight' || cur === 'daylight' ? 'daylight' : 'hearth'))
         } else if (t === 'aitheros') {
           setActiveOsTier('aitheros')
           setShellMode('workspace')
+          setAppearance((cur) => (reqTheme && reqTheme !== 'hearth' ? reqTheme : cur === 'hearth' ? 'aither' : cur))
         } else if (t === 'uprizeos') {
           setActiveOsTier('uprizeos')
           setShellMode('hydra')
+          setAppearance((cur) => (reqTheme && reqTheme !== 'hearth' ? reqTheme : cur === 'hearth' ? 'aither' : cur))
         } else if (t === 'fairies') {
           setActiveOsTier('fairies')
+          setFairiesClusterView(false)
           setShellMode('workspace')
+          setAppearance((cur) => (reqTheme && reqTheme !== 'hearth' ? reqTheme : cur === 'hearth' ? 'aither' : cur))
         } else if (t === 'zen') {
           setShellMode('zen')
         }
@@ -1980,7 +2024,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setShellMode('hydra')
       } else if (qTier === 'aitheros') {
         const saved = (window.localStorage.getItem(SHELL_MODE_STORAGE_KEY) || '').trim().toLowerCase()
-        if (saved === 'zen' || saved === 'workspace' || saved === 'power') {
+        if (saved === 'workspace' || saved === 'power') {
           setShellMode(saved)
         }
       }
@@ -2305,9 +2349,32 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         openBasicWindow('zeroauthy')
         return
       }
-      if (node.id === 'biz_doc_brain') {
+      if (node.id === 'biz_doc_brain' || node.id === 'dev_a_brain') {
         setBrainTab('memory')
         toggleBrain(true)
+        return
+      }
+      if (node.id === 'dev_agents' || node.id === 'dev_a_studio') {
+        setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a', org: hydraOrg })
+        openBasicWindow('a2a_studio')
+        pushDispatch('DEV', 'Opened A2A · MCP Studio')
+        return
+      }
+      if (node.id === 'dev_swarms') {
+        selectWorkspace(2)
+        return
+      }
+      if (node.id === 'dev_a_router' || node.id === 'dev_a_packs') {
+        setExtensionsTab(node.id === 'dev_a_router' ? 'backends' : 'packs')
+        toggleExtensions(true)
+        return
+      }
+      if (node.id === 'dev_m_fairies') {
+        void handleSwitchStageRef.current?.('fairies')
+        return
+      }
+      if (node.id === 'dev_m_uprize') {
+        void handleSwitchStageRef.current?.('uprizeos')
         return
       }
       const hydraTabById: Record<string, 'signxline' | 'greetwell' | 'servidora' | 'gidora' | 'sophidora' | 'datawell' | 'serenehr' | 'whisperwell'> = {
@@ -4179,6 +4246,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (typeof window !== 'undefined' && window.self !== window.top && typeof window.parent?.postMessage === 'function') {
           try {
             window.parent.postMessage({ type: 'uprize:tier', tier: tierId }, '*')
+            window.parent.postMessage({ type: 'uprize:tier_changed', tier: tierId === 'hearth' ? 'homeos' : tierId }, '*')
           } catch { /* ignore */ }
         }
       }
@@ -4186,8 +4254,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         lastLocalTierSwitchRef.current = Date.now()
         setActiveOsTier('aitheros')
         setShellMode('workspace')
+        setAppearance((cur) => (cur === 'hearth' ? 'aither' : cur))
         notifyParentTier('aitheros')
-        pushDispatch('STAGE', 'Switched to ◈ AitherOS — Personal + Work Hybrid (Spatial UI + Living 1M Particles)')
+        pushDispatch('STAGE', 'Switched to ◈ AitherOS — Zero-Particle Developer OS (openaw.org + aitherium.com)')
         firePulse()
         if (isDesktopHostOrigin()) {
           void switchNativeStage('aitheros')
@@ -4198,8 +4267,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         lastLocalTierSwitchRef.current = Date.now()
         setActiveOsTier('uprizeos')
         setShellMode('hydra')
+        setAppearance((cur) => (cur === 'hearth' ? 'aither' : cur))
         notifyParentTier('uprizeos')
-        pushDispatch('STAGE', 'Switched to ▲ UprizeOS — Pure Business Spatial UI (Calm Obsidian · 10-Headed Hydra Desk)')
+        pushDispatch('STAGE', 'Switched to ▲ UprizeOS — Business & Enterprise OS (10-Headed Hydra · Server Manager)')
         firePulse()
         if (isDesktopHostOrigin()) {
           void switchNativeStage('uprizeos')
@@ -4210,19 +4280,22 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (target === 'hearth') {
         setActiveOsTier('hearth')
         setShellMode('workspace')
+        setAppearance((cur) => (cur === 'daylight' ? 'daylight' : 'hearth'))
         notifyParentTier('hearth')
         if (typeof document !== 'undefined') {
           document.documentElement.dataset.osTier = 'hearth'
         }
-        pushDispatch('STAGE', 'Switched to ✿ HomeOS — OpenAW Personal')
+        pushDispatch('STAGE', 'Switched to ✿ HomeOS — Jan 1 Beta · Warm Hearth Personal & Family Canvas')
       } else if (target === 'fairies') {
         setActiveOsTier('fairies')
+        setFairiesClusterView(false)
         setShellMode('workspace')
+        setAppearance((cur) => (cur === 'hearth' ? 'aither' : cur))
         notifyParentTier('fairies')
         if (typeof document !== 'undefined') {
           document.documentElement.dataset.osTier = 'fairies'
         }
-        pushDispatch('STAGE', 'Switched to ✦ FAIRIES — AI Supercomputer & GPU Cluster OS')
+        pushDispatch('STAGE', 'Switched to ✦ FAIRIES — Spatial OS (1M Particles + Planet Earth + GPU Cluster Fabric)')
       } else {
         setShellMode('zen')
         notifyParentTier('zen')
@@ -4622,24 +4695,24 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       />
       )}
 
-      {/* LAYER 0: FULL-BLEED 1M-PARTICLE LIVING SWARM WALLPAPER (Active on AitherOS switcher; OFF on UprizeOS so UprizeOS keeps full Spatial UI minus particles) */}
+      {/* LAYER 0: FULL-BLEED 1M-PARTICLE LIVING SWARM WALLPAPER (Active ONLY on FAIRIES Spatial OS; OFF on HomeOS, AitherOS Dev, and UprizeOS Work) */}
       <div
         data-uprize-fullbleed-canvas="true"
-        data-particles-active={isAitherOsParticleMode ? 'true' : 'false'}
+        data-particles-active={isSpatialParticleMode ? 'true' : 'false'}
         className={`pointer-events-auto absolute inset-0 z-0 transition-opacity duration-500 ${
-          workspace !== 2 && isAitherOsParticleMode && !(xrGlassMode && xrOptics.backdrop === 'void_focus')
+          workspace !== 2 && isSpatialParticleMode && !fairiesClusterView && !(xrGlassMode && xrOptics.backdrop === 'void_focus')
             ? 'opacity-100'
             : 'opacity-0 pointer-events-none'
         }`}
       >
-        {!nativeHidden && (
+        {!nativeHidden && isSpatialParticleMode && (
         <AetherParticleField
           scene={sceneId}
           particleCount={density}
           accentHex={xrGlassMode ? '#38BDF8' : effectiveAccentHex}
           secondaryHex={SECONDARY_HEX}
           intensity={
-            !isAitherOsParticleMode
+            !isSpatialParticleMode || fairiesClusterView
               ? 0
               : xrGlassMode && xrOptics.backdrop === 'prism_clear'
                 ? 0.34
@@ -4651,13 +4724,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       ? 0.85
                       : 1.0
           }
-          interactive={!hasActiveWindow && isAitherOsParticleMode}
-          hoverField={!hasActiveWindow && isAitherOsParticleMode}
+          interactive={!hasActiveWindow && isSpatialParticleMode && !fairiesClusterView}
+          hoverField={!hasActiveWindow && isSpatialParticleMode && !fairiesClusterView}
           dragMode="push"
           pulseNonce={pulseNonce}
           hubs={gpuHubs}
           swarmActivity={
-            !isAitherOsParticleMode
+            !isSpatialParticleMode || fairiesClusterView
               ? 0
               : voiceListening || generatingUi
                 ? 0.96
@@ -4668,8 +4741,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         )}
       </div>
 
-      {/* UprizeOS Calm Matte Obsidian Backdrop (Full Spatial UI stays active on top — minus the 1M particles!) */}
-      {!isAitherOsParticleMode && (
+      {/* Zero-Particle Matte Obsidian Backdrop (AitherOS Dev, UprizeOS Work, HomeOS, and FAIRIES Cluster Fabric view) */}
+      {(!isSpatialParticleMode || fairiesClusterView) && (
         <div
           data-hydra-desk-backdrop="true"
           className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(circle_at_53%_48%,rgba(56,189,248,0.09),transparent_48%),linear-gradient(180deg,#07080B_0%,#050609_100%)]"
@@ -4759,9 +4832,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               type="button"
               aria-label="Close App Catalog drawer"
               onClick={() => setHydraRailOpen(false)}
-              className="pointer-events-auto fixed inset-0 z-[27] bg-black/35 backdrop-blur-[1px]"
+              className="pointer-events-auto fixed inset-0 z-[38] bg-black/40 backdrop-blur-[1px]"
             />
-            <div className="pointer-events-auto absolute bottom-0 left-0 top-0 z-[28] flex shadow-[18px_0_48px_rgba(0,0,0,0.65)]">
+            <div className="pointer-events-auto fixed bottom-0 left-0 top-0 z-[40] flex shadow-[18px_0_48px_rgba(0,0,0,0.65)]">
               <HydraDeskRail
                 org={hydraOrg}
                 themeLabel={(CURATED_THEME_PALETTES.find((p) => p.id === appearance) ?? CURATED_THEME_PALETTES[0]).label}
@@ -4853,7 +4926,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 }}
                 onSwitchToSpatial={() => {
                   setHydraRailOpen(false)
-                  void handleSwitchStage('aitheros')
+                  void handleSwitchStage('fairies')
                 }}
               />
             </div>
@@ -4868,94 +4941,75 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               onExitZen={() => setShellMode(activeOsTier === 'uprizeos' ? 'hydra' : 'workspace')}
               onOpenFiles={() => openBasicWindow('files')}
               onOpenBrowser={(url) => openBasicWindow('browser', url)}
+              onOpenPrompt={(p) => void spawnOrUpdateDynamicUi(p, { verb: 'create' })}
               onSwitchTier={(t) => void handleSwitchStage(t)}
             />
           </div>
         )}
-        {workspace !== 2 && activeOsTier === 'fairies' && shellMode !== 'zen' && !hasActiveWindow && !fieldOnly && !rolodexOpen && (
+        {workspace !== 2 && activeOsTier === 'fairies' && fairiesClusterView && shellMode !== 'zen' && !hasActiveWindow && !fieldOnly && !rolodexOpen && (
           <div className="pointer-events-auto absolute inset-0 z-[9]">
             <FairiesClusterSurface
               onOpenSwarmBeadspace={() => selectWorkspace(2)}
               onOpenTerminal={() => openBasicWindow('terminal')}
+              onReturnSpatial={() => setFairiesClusterView(false)}
               onSwitchTier={(t) => void handleSwitchStage(t)}
             />
           </div>
         )}
-        {workspace !== 2 && (activeOsTier === 'aitheros' || activeOsTier === 'uprizeos') && shellMode !== 'zen' && (
+        {workspace !== 2 && (activeOsTier === 'aitheros' || activeOsTier === 'uprizeos' || (activeOsTier === 'fairies' && !fairiesClusterView)) && shellMode !== 'zen' && (
           <div
             className={`absolute inset-0 z-[8] transition-opacity duration-300 ${
               hasActiveWindow || fieldOnly || rolodexOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'
             }`}
           >
-            {/* Compact Top Spatial Verb Ribbon when HydraDeskRail is docked on the left (keeps FULL Spatial UI accessible!) */}
-            {showHydraRail && (
-              <div
-                data-spatial-verb-ribbon="true"
-                style={{ left: `${orbitCx}%` }}
-                className="pointer-events-auto absolute top-3 z-20 hidden max-w-[60vw] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full border border-white/[0.08] bg-[#06090F]/78 px-2 py-1 backdrop-blur-xl md:flex"
-              >
-                {verbs.map((v) => {
-                  const active = v.id === activeVerb.id
-                  return (
-                    <button
-                      key={v.id}
-                      type="button"
-                      onClick={() => selectVerb(v.id)}
-                      title={`${v.label} — ${v.sub} (Key ${v.keyHint})`}
-                      className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] transition ${
-                        active
-                          ? 'bg-white/[0.12] font-semibold text-white'
-                          : 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-100'
-                      }`}
-                      style={active ? { boxShadow: `inset 0 -2px 0 ${v.accent}` } : undefined}
-                    >
-                      <span className="text-[11px]" style={{ color: active ? v.accent : undefined }}>
-                        {v.icon}
-                      </span>
-                      <span>{v.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
+            {/* Compact Top Spatial Verb Ribbon across UprizeOS Work, AitherOS Dev, and FAIRIES Spatial OS (zero permanent left rail) */}
+            <div
+              data-spatial-verb-ribbon="true"
+              style={{ left: `${orbitCx}%` }}
+              className="pointer-events-auto absolute top-3 z-20 hidden max-w-[60vw] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full border border-white/[0.08] bg-[#06090F]/78 px-2 py-1 backdrop-blur-xl md:flex"
+            >
+              {verbs.map((v) => {
+                const active = v.id === activeVerb.id
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => selectVerb(v.id)}
+                    title={`${v.label} — ${v.sub} (Key ${v.keyHint})`}
+                    className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] transition ${
+                      active
+                        ? 'bg-white/[0.12] font-semibold text-white'
+                        : 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-100'
+                    }`}
+                    style={active ? { boxShadow: `inset 0 -2px 0 ${v.accent}` } : undefined}
+                  >
+                    <span className="text-[11px]" style={{ color: active ? v.accent : undefined }}>
+                      {v.icon}
+                    </span>
+                    <span>{v.label}</span>
+                  </button>
+                )
+              })}
+            </div>
 
-            {!showHydraRail && (
-              <aside className="pointer-events-auto absolute left-3 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-0.5 rounded-2xl border border-white/[0.08] bg-[#06090F]/64 p-1.5 backdrop-blur-xl md:flex">
-                {verbs.map((v) => {
-                  const active = v.id === activeVerb.id
-                  return (
-                    <button
-                      key={v.id}
-                      type="button"
-                      onClick={() => selectVerb(v.id)}
-                      title={`${v.label} — ${v.sub} (Key ${v.keyHint})`}
-                      className={`group flex items-center justify-between gap-3 rounded-xl px-2.5 py-1.5 text-left text-[11px] transition ${
-                        active
-                          ? 'bg-white/[0.11] font-semibold text-white'
-                          : 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-100'
-                      }`}
-                      style={active ? { boxShadow: `inset 2px 0 0 ${v.accent}` } : undefined}
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="text-xs" style={{ color: active ? v.accent : undefined }}>
-                          {v.icon}
-                        </span>
-                        <span>{v.label}</span>
-                      </span>
-                      <span className="font-mono text-[9px] text-slate-600 group-hover:text-slate-400">
-                        {v.keyHint}
-                      </span>
-                    </button>
-                  )
-                })}
-              </aside>
+            {isSpatialParticleMode && (
+              <button
+                type="button"
+                data-fairies-cluster-toggle="true"
+                onClick={() => setFairiesClusterView(true)}
+                title="Open FAIRIES GPU Cluster Fabric (awboot PXE · awzeal-3fs · MoLoRA · Swarm100K)"
+                className="pointer-events-auto absolute right-4 top-3 z-20 hidden items-center gap-1.5 rounded-full border border-amber-400/35 bg-[#06090F]/86 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-amber-200 shadow-lg backdrop-blur-xl transition hover:border-amber-400/60 hover:bg-amber-500/20 md:flex"
+              >
+                <span>⚡</span>
+                <span>GPU Cluster Fabric</span>
+              </button>
             )}
 
             {/* ── DESKTOP FIRST-VISIT ORIENTATION / OCCUPYSAAS PILL (web demo only — never nag native desktop users to Download) ── */}
-            {showWelcomePill && !onboardingOpen && !isNativeHost && shellMode !== 'hydra' && (
-              <div className="pointer-events-auto absolute left-1/2 top-3 z-30 hidden -translate-x-1/2 items-center gap-2 rounded-full border border-sky-400/35 bg-[#060B12]/88 px-3 py-1.5 font-mono text-[10px] backdrop-blur-xl shadow-2xl md:flex">
+            {!isEmbedded && showWelcomePill && !onboardingOpen && !isNativeHost && shellMode !== 'hydra' && (
+              <div className="pointer-events-auto absolute left-1/2 top-14 z-30 hidden -translate-x-1/2 items-center gap-2 rounded-full border border-sky-400/35 bg-[#060B12]/88 px-3 py-1.5 font-mono text-[10px] backdrop-blur-xl shadow-2xl md:flex">
                 <Rocket className="h-3.5 w-3.5 text-sky-400" />
-                <span className="text-slate-200">{isAitherOsParticleMode ? 'New to AitherOS?' : 'New to UprizeOS?'}</span>
+                <span className="text-slate-200">{isSpatialParticleMode ? 'FAIRIES Spatial OS' : isDevAitherOs ? 'AitherOS Dev' : 'UprizeOS'}</span>
                 <button
                   type="button"
                   onClick={() => openOnboarding('tour')}
@@ -4968,15 +5022,17 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   onClick={() => openOnboarding('download')}
                   className="rounded-full bg-white/[0.08] px-2 py-0.5 text-slate-200 hover:bg-white/[0.15]"
                 >
-                  Download
+                  Install
                 </button>
-                <button
-                  type="button"
-                  onClick={() => openOnboarding('occupysaas')}
-                  className="rounded-full bg-sky-500/20 px-2 py-0.5 text-sky-200 hover:bg-sky-500/30"
-                >
-                  OccupySaaS Devs
-                </button>
+                {isPureBusinessUprize && (
+                  <button
+                    type="button"
+                    onClick={() => openOnboarding('occupysaas')}
+                    className="rounded-full bg-sky-500/20 px-2 py-0.5 text-sky-200 hover:bg-sky-500/30"
+                  >
+                    Hydra Connect
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={dismissWelcomePill}
@@ -5307,7 +5363,59 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 </div>
               )
             })()}
-            {!copilotOpen && !isPureBusinessUprize && (
+            {!copilotOpen && isDevAitherOs && (
+              <div
+                data-aitheros-dev-pulse="true"
+                className="pointer-events-auto absolute right-[2.2%] top-1/2 z-20 hidden w-[216px] -translate-y-1/2 flex-col gap-2.5 rounded-2xl border border-sky-400/25 bg-[#06090F]/88 p-3.5 font-sans shadow-[0_14px_38px_rgba(0,0,0,0.55)] backdrop-blur-2xl lg:flex"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-sky-300">
+                    ◈ AITHEROS DEV
+                  </span>
+                  <span className="rounded-full border border-sky-400/35 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-sky-200">
+                    0 VRAM
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-left">
+                  <button
+                    type="button"
+                    onClick={() => openBasicWindow('terminal')}
+                    className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 transition hover:border-sky-400/40 hover:bg-sky-500/10"
+                  >
+                    <div className="font-mono text-[9px] uppercase text-slate-400">Shell</div>
+                    <div className="mt-0.5 truncate text-xs font-bold text-white">&gt;_ awnix</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openBasicWindow('files')}
+                    className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 transition hover:border-sky-400/40 hover:bg-sky-500/10"
+                  >
+                    <div className="font-mono text-[9px] uppercase text-slate-400">Vault</div>
+                    <div className="mt-0.5 truncate text-xs font-bold text-white">Strata</div>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a', org: hydraOrg }); openBasicWindow('a2a_studio') }}
+                  className="flex items-center justify-between rounded-xl border border-sky-400/35 bg-sky-500/14 px-2.5 py-2 text-left transition hover:bg-sky-500/24"
+                >
+                  <div>
+                    <div className="text-[11px] font-semibold text-sky-100">Agents &amp; MCP</div>
+                    <div className="font-mono text-[9.5px] text-slate-400">awsh · awgit · toolpacks</div>
+                  </div>
+                  <span className="font-mono text-xs text-sky-300">→</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSwitchStage('fairies')}
+                  className="flex items-center justify-between rounded-xl border border-amber-400/25 bg-amber-500/10 px-2.5 py-1.5 text-left text-[11px] text-amber-200 transition hover:border-amber-400/45 hover:bg-amber-500/18"
+                >
+                  <span className="truncate">✦ FAIRIES Spatial OS</span>
+                  <span className="font-mono text-[10px] text-amber-300">1M</span>
+                </button>
+              </div>
+            )}
+            {!copilotOpen && isSpatialParticleMode && (
               <div className="pointer-events-none absolute right-[2.5%] top-1/2 z-20 hidden -translate-y-1/2 lg:block">
                 <ShadowBrokerEarthGlobe
                   headlines={headlines}
@@ -5367,41 +5475,65 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 )
               })}
 
-            {/* Center Capsule: When embedded inside openaw.org, show compact non-clipping OS Action Hub (avoiding duplicate Ask input); standalone renders full Voice + Dynamic AI App Composer */}
+            {/* Center Capsule: When embedded inside openaw.org, show compact non-clipping OS Action Hub on >=768px (hidden on narrow split panes so 2-col card grid stays 100% unoccluded); standalone renders full Voice + Dynamic AI App Composer */}
             {isEmbedded ? (
               <div
                 data-embedded-os-hub="true"
-                className="pointer-events-auto absolute top-1/2 z-20 flex w-[min(360px,84vw)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2 rounded-2xl border border-white/[0.10] bg-[#07080B]/88 p-3 text-center shadow-2xl backdrop-blur-2xl"
+                className="pointer-events-auto absolute top-1/2 z-20 hidden w-[min(360px,84vw)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2 rounded-2xl border border-white/[0.10] bg-[#07080B]/88 p-3 text-center shadow-2xl backdrop-blur-2xl md:flex"
                 style={{ left: `${orbitCx}%` }}
               >
                 <div className="flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.14em] text-sky-300">
                   <span>{activeVerb.icon}</span>
                   <span>{activeVerb.label}</span>
                   <span className="text-slate-500">·</span>
-                  <span className="text-slate-300">{isPureBusinessUprize ? 'UprizeOS' : 'AitherOS'}</span>
+                  <span className="text-slate-300">{isPureBusinessUprize ? 'UprizeOS' : isSpatialParticleMode ? 'FAIRIES' : 'AitherOS'}</span>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setHydraRailOpen((v) => !v)}
-                    className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-white hover:border-sky-400/50"
-                  >
-                    ☰ Apps
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setA2aLaunchCmd({ nonce: Date.now(), tab: 'hydra', org: hydraOrg }); openBasicWindow('a2a_studio') }}
-                    className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
-                  >
-                    ✦ Brief
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openBasicWindow('server_manager')}
-                    className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
-                  >
-                    ▣ Server
-                  </button>
+                  {isPureBusinessUprize && (
+                    <button
+                      type="button"
+                      onClick={() => setHydraRailOpen((v) => !v)}
+                      className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-white hover:border-sky-400/50"
+                    >
+                      ☰ Apps
+                    </button>
+                  )}
+                  {isPureBusinessUprize && (
+                    <button
+                      type="button"
+                      onClick={() => { setA2aLaunchCmd({ nonce: Date.now(), tab: 'hydra', org: hydraOrg }); openBasicWindow('a2a_studio') }}
+                      className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                    >
+                      ✦ Brief
+                    </button>
+                  )}
+                  {isPureBusinessUprize && (
+                    <button
+                      type="button"
+                      onClick={() => openBasicWindow('server_manager')}
+                      className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                    >
+                      ▣ Server
+                    </button>
+                  )}
+                  {isDevAitherOs && (
+                    <button
+                      type="button"
+                      onClick={() => { setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a', org: hydraOrg }); openBasicWindow('a2a_studio') }}
+                      className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                    >
+                      ◎ Agents &amp; MCP
+                    </button>
+                  )}
+                  {isSpatialParticleMode && (
+                    <button
+                      type="button"
+                      onClick={() => setFairiesClusterView(true)}
+                      className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                    >
+                      ⚡ GPU Cluster
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => selectWorkspace(2)}
@@ -5943,6 +6075,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {/* Built-in Orientation, Enterprise Demo, Self-Service Download & OccupySaaS Dev Onboarding */}
       <UprizeOnboardingModal
         open={onboardingOpen}
+        activeOsTier={activeOsTier}
         initialTab={onboardingTab}
         accentHex={effectiveAccentHex}
         onClose={() => setOnboardingOpen(false)}
@@ -5980,7 +6113,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }}
       />
 
-      {/* Native Mobile 5-Button UprizeOS Touch Dock (< 768px, 100% live in-place actions) */}
+      {/* Native Mobile 5-Button UprizeOS Touch Dock (< 768px standalone ONLY — suppressed when embedded in openaw.org!) */}
+      {!isEmbedded && (
       <nav
         aria-label="UprizeOS Mobile Dock"
         className="pointer-events-auto fixed inset-x-0 bottom-0 z-[45] flex h-[62px] items-center justify-around border-t border-sky-400/25 bg-[#06090F]/96 px-1.5 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-2xl md:hidden"
@@ -6036,6 +6170,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           <span>Setup</span>
         </button>
       </nav>
+      )}
 
       {/* Bottom-Left Symmetric 4-Tier OS Progression Pill (hidden when embedded in openaw.org which renders its own switcher) */}
       {!isEmbedded && (
@@ -6051,7 +6186,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           aria-pressed={activeOsTier === 'hearth' && shellMode !== 'zen'}
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('hearth')}
-          title="Tier 1: HomeOS — OpenAW Personal Capabilities in Hearth Theme"
+          title="Tier 1: HomeOS (Jan 1 Beta) — Warm Hearth Personal & Family Canvas"
           className={`rounded-full px-3 py-1 transition ${
             activeOsTier === 'hearth' && shellMode !== 'zen'
               ? 'border border-amber-400/55 bg-amber-500/20 font-semibold text-amber-200'
@@ -6068,7 +6203,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           aria-pressed={activeOsTier === 'aitheros' && shellMode !== 'zen'}
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('aitheros')}
-          title="Tier 2: AitherOS — OpenAW + Aitherium Dev Platform (Spatial UI + Living 1M Particles)"
+          title="Tier 2: AitherOS (Available Now · Dev) — Fast Zero-Particle Developer OS (openaw.org + aitherium.com)"
           className={`rounded-full px-3 py-1 transition ${
             activeOsTier === 'aitheros' && shellMode !== 'zen'
               ? 'border border-sky-400/55 bg-sky-500/20 font-semibold text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.28)]'
@@ -6084,7 +6219,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           data-uprize-stage-btn="uprizeos"
           aria-pressed={activeOsTier === 'uprizeos' && shellMode !== 'zen'}
           onClick={() => void handleSwitchStage('uprizeos')}
-          title="Tier 3: UprizeOS — Pure Business 10-Headed Hydra + Aitherium (NO Particles)"
+          title="Tier 3: UprizeOS (Business & Enterprise) — 10-Headed OccupySaaS Hydra + Autonomous AI Ops + Server Manager"
           className={`rounded-full px-3 py-1 transition ${
             activeOsTier === 'uprizeos' && shellMode !== 'zen'
               ? 'border border-sky-400/45 bg-sky-500/18 font-semibold text-sky-200 shadow-[0_0_12px_rgba(56, 189, 248,0.22)]'
@@ -6099,7 +6234,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           aria-pressed={activeOsTier === 'fairies' && shellMode !== 'zen'}
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('fairies')}
-          title="Tier 4: FAIRIES — AI Supercomputer & GPU Cluster OS (awboot PXE, awzeal-3fs, MoLoRA, Swarm100K)"
+          title="Tier 4: FAIRIES — The Spatial OS (1M WebGL2 Particles + Planet Earth + AI Supercomputer GPU Cluster)"
           className={`rounded-full px-3 py-1 transition ${
             activeOsTier === 'fairies' && shellMode !== 'zen'
               ? 'border border-amber-400/55 bg-amber-500/20 font-semibold text-amber-200'

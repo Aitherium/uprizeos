@@ -166,7 +166,7 @@ const ORG_OPTIONS: readonly ('acme' | 'aitherium' | 'occupysaas')[] = ['acme', '
 function trustBadgeClass(tier: A2aTrustTier | string): string {
   if (tier === 'T2') return 'border-rose-400/50 bg-rose-500/15 text-rose-200'
   if (tier === 'T1') return 'border-amber-400/45 bg-amber-500/15 text-amber-200'
-  return 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+  return 'border-sky-400/45 bg-sky-500/15 text-sky-200'
 }
 
 export function A2aMcpStudioWindow({
@@ -934,7 +934,7 @@ export function A2aMcpStudioWindow({
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#080D18] px-4 py-2.5">
         <div className="flex items-center gap-2.5">
           <div
-            className="flex h-8 w-8 items-center justify-center rounded-xl border bg-emerald-500/15 text-emerald-300"
+            className="flex h-8 w-8 items-center justify-center rounded-xl border bg-sky-500/15 text-sky-300"
             style={{ borderColor: `${accentHex}55` }}
           >
             <Bot className="h-4 w-4" />
@@ -948,7 +948,7 @@ export function A2aMcpStudioWindow({
                 className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase ${
                   bridgeOffline
                     ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
-                    : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                    : 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                 }`}
               >
                 {bridgeOffline ? 'Static Preview' : 'Live Bridge :47940'}
@@ -976,7 +976,7 @@ export function A2aMcpStudioWindow({
                 onClick={() => setOrg(o)}
                 className={`rounded-md px-2 py-0.5 text-[10px] transition ${
                   org === o
-                    ? 'bg-emerald-500/25 font-semibold text-emerald-200'
+                    ? 'bg-sky-500/25 font-semibold text-sky-200'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -1010,7 +1010,7 @@ export function A2aMcpStudioWindow({
         <div
           className={`flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 font-mono text-[10.5px] ${
             banner.kind === 'ok'
-              ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200'
+              ? 'border-sky-400/25 bg-sky-500/10 text-sky-200'
               : banner.kind === 'err'
                 ? 'border-rose-400/30 bg-rose-500/12 text-rose-200'
                 : 'border-sky-400/25 bg-sky-500/10 text-sky-200'
@@ -1042,7 +1042,7 @@ export function A2aMcpStudioWindow({
               onClick={() => setTab(t.id)}
               className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 transition ${
                 active
-                  ? 'border-emerald-400/50 bg-emerald-500/15 font-semibold text-white'
+                  ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-white'
                   : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
               }`}
             >
@@ -1089,7 +1089,7 @@ export function A2aMcpStudioWindow({
                     onClick={() => setAgentCategory(cat.id)}
                     className={`rounded-full border px-2.5 py-1 transition ${
                       agentCategory === cat.id
-                        ? 'border-emerald-400/55 bg-emerald-500/20 font-semibold text-emerald-100'
+                        ? 'border-sky-400/55 bg-sky-500/20 font-semibold text-sky-100'
                         : 'border-white/[0.09] bg-white/[0.03] text-slate-400 hover:text-white'
                     }`}
                   >
@@ -1103,7 +1103,7 @@ export function A2aMcpStudioWindow({
                   value={agentSearch}
                   onChange={(e) => setAgentSearch(e.target.value)}
                   placeholder="Filter agents or MCP tools…"
-                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 py-1.5 pl-8 pr-2.5 font-mono text-[11px] text-white outline-none focus:border-emerald-400/50"
+                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 py-1.5 pl-8 pr-2.5 font-mono text-[11px] text-white outline-none focus:border-sky-400/50"
                 />
               </div>
             </div>
@@ -1157,7 +1157,7 @@ export function A2aMcpStudioWindow({
                               setMcpPackFilter(p)
                               if (match) void projectToolSchema(match)
                             }}
-                            className="rounded border border-white/[0.1] bg-black/45 px-1.5 py-0.5 text-slate-300 transition hover:border-emerald-400/45 hover:text-emerald-200"
+                            className="rounded border border-white/[0.1] bg-black/45 px-1.5 py-0.5 text-slate-300 transition hover:border-sky-400/45 hover:text-sky-200"
                             title={`Open ${toolFull} in MCP-to-UI Studio`}
                           >
                             ⚙ {toolFull}
@@ -1171,7 +1171,7 @@ export function A2aMcpStudioWindow({
                       value={agentPrompts[agent.id] ?? ''}
                       onChange={(e) => setAgentPrompts((prev) => ({ ...prev, [agent.id]: e.target.value }))}
                       placeholder={agent.suggested_prompts[0] || `Directive for ${agent.handle}…`}
-                      className="mt-2.5 w-full rounded-lg border border-white/[0.09] bg-black/45 px-2.5 py-1.5 font-mono text-[10.5px] text-white placeholder:text-slate-500 outline-none focus:border-emerald-400/50"
+                      className="mt-2.5 w-full rounded-lg border border-white/[0.09] bg-black/45 px-2.5 py-1.5 font-mono text-[10.5px] text-white placeholder:text-slate-500 outline-none focus:border-sky-400/50"
                     />
                   </div>
 
@@ -1323,7 +1323,7 @@ export function A2aMcpStudioWindow({
                     {tasks.slice(0, 8).map((t) => (
                       <div key={t.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/45 px-2.5 py-1.5">
                         <div className="min-w-0">
-                          <span className="font-semibold text-emerald-300">@{t.agent}</span>
+                          <span className="font-semibold text-sky-300">@{t.agent}</span>
                           {t.handoff_from && <span className="ml-1.5 text-sky-300">← @{t.handoff_from}</span>}
                           <div className="truncate text-[10px] text-slate-300">{t.prompt}</div>
                         </div>
@@ -1347,7 +1347,7 @@ export function A2aMcpStudioWindow({
             {/* Left Rail: Filterable Pack & Tool Catalog */}
             <aside className="flex flex-col gap-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-emerald-300">
+                <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-sky-300">
                   MCP Tool Catalog ({filteredTools.length}/{allTools.length})
                 </span>
                 <span className="font-mono text-[9.5px] text-slate-400">{allPacks.length} packs</span>
@@ -1358,7 +1358,7 @@ export function A2aMcpStudioWindow({
                   value={mcpSearch}
                   onChange={(e) => setMcpSearch(e.target.value)}
                   placeholder="Search pack or tool…"
-                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 py-1.5 pl-8 pr-2.5 font-mono text-[11px] text-white outline-none focus:border-emerald-400/50"
+                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 py-1.5 pl-8 pr-2.5 font-mono text-[11px] text-white outline-none focus:border-sky-400/50"
                 />
               </div>
 
@@ -1369,7 +1369,7 @@ export function A2aMcpStudioWindow({
                   onClick={() => setMcpPackFilter('all')}
                   className={`rounded-full border px-2 py-0.5 ${
                     mcpPackFilter === 'all'
-                      ? 'border-emerald-400/55 bg-emerald-500/20 font-semibold text-emerald-100'
+                      ? 'border-sky-400/55 bg-sky-500/20 font-semibold text-sky-100'
                       : 'border-white/[0.08] bg-black/35 text-slate-400 hover:text-white'
                   }`}
                 >
@@ -1404,7 +1404,7 @@ export function A2aMcpStudioWindow({
                       onClick={() => void projectToolSchema(t)}
                       className={`w-full rounded-xl border p-2.5 text-left transition ${
                         isSel
-                          ? 'border-emerald-400/55 bg-emerald-500/15'
+                          ? 'border-sky-400/55 bg-sky-500/15'
                           : 'border-white/[0.07] bg-black/40 hover:border-white/[0.18]'
                       }`}
                     >
@@ -1433,7 +1433,7 @@ export function A2aMcpStudioWindow({
                         key={name}
                         className={`rounded border px-1.5 py-0.5 ${
                           info?.reachable
-                            ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200'
+                            ? 'border-sky-400/40 bg-sky-500/12 text-sky-200'
                             : 'border-white/[0.09] bg-black/40 text-slate-400'
                         }`}
                       >
@@ -1460,7 +1460,7 @@ export function A2aMcpStudioWindow({
                       <span className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-bold ${trustBadgeClass(selectedTool.trust_tier)}`}>
                         {selectedTool.trust_tier}
                       </span>
-                      <span className="rounded border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] text-emerald-200">
+                      <span className="rounded border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[9.5px] text-sky-200">
                         {projectedVia}
                       </span>
                     </div>
@@ -1502,7 +1502,7 @@ export function A2aMcpStudioWindow({
                           `Inspect and orchestrate ${selectedTool.pack}.${selectedTool.tool} for org ${org}`,
                         )
                       }
-                      className="flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                      className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25"
                     >
                       <Send className="h-3 w-3" />
                       <span>Hand Off to Agent</span>
@@ -1532,7 +1532,7 @@ export function A2aMcpStudioWindow({
                             { dryRun: act.actionName === 'mcp_dry_run' },
                           )
                         }
-                        className="rounded border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-emerald-200 hover:bg-emerald-500/22 disabled:opacity-45"
+                        className="rounded border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200 hover:bg-sky-500/22 disabled:opacity-45"
                       >
                         {act.key || `F${i + 1}`} · {act.label || act.actionName}
                       </button>
@@ -1545,18 +1545,18 @@ export function A2aMcpStudioWindow({
               {lastInvoke && (
                 <section
                   data-mcp-invoke-result="true"
-                  className="space-y-2.5 rounded-2xl border border-emerald-400/35 bg-[#08101A] p-4"
+                  className="space-y-2.5 rounded-2xl border border-sky-400/35 bg-[#08101A] p-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px]">
                     <div className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                      <CheckCircle2 className="h-4 w-4 text-sky-400" />
                       <span className="font-bold text-white">
                         Invocation Receipt · {lastInvoke.pack}.{lastInvoke.tool}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-[9.5px]">
                       {lastInvoke.receipt_id && (
-                        <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-200">
+                        <span className="rounded bg-sky-500/15 px-2 py-0.5 text-sky-200">
                           receipt: {lastInvoke.receipt_id}
                         </span>
                       )}
@@ -1624,7 +1624,7 @@ export function A2aMcpStudioWindow({
                     data-hydra-approve-all-t1="true"
                     disabled={pendingT1Count === 0 || busy === 't1_all'}
                     onClick={() => void handleApproveAllT1()}
-                    className="flex items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 font-mono text-[10.5px] font-bold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-40"
+                    className="flex items-center gap-1.5 rounded-xl border border-sky-400/50 bg-sky-500/20 px-3 py-1.5 font-mono text-[10.5px] font-bold text-sky-100 hover:bg-sky-500/30 disabled:opacity-40"
                   >
                     {busy === 't1_all' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
                     <span>1-Click Approve All ({pendingT1Count})</span>
@@ -1642,7 +1642,7 @@ export function A2aMcpStudioWindow({
                           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
                             <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-bold text-amber-200">T1</span>
                             <span className="text-sky-300">{card.hydra_head}</span>
-                            {card.confidence && <span className="text-emerald-300">{card.confidence}% conf</span>}
+                            {card.confidence && <span className="text-sky-300">{card.confidence}% conf</span>}
                           </div>
                           <div className="mt-1 text-xs font-semibold text-white">{card.title}</div>
                           <p className="mt-0.5 text-[11px] text-slate-400">{card.summary}</p>
@@ -1650,7 +1650,7 @@ export function A2aMcpStudioWindow({
                         <span
                           className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[9px] uppercase ${
                             card.status === 'approved'
-                              ? 'bg-emerald-500/20 text-emerald-200'
+                              ? 'bg-sky-500/20 text-sky-200'
                               : 'bg-amber-500/15 text-amber-200'
                           }`}
                         >
@@ -1717,7 +1717,7 @@ export function A2aMcpStudioWindow({
                               type="button"
                               disabled={busy === `t2:${card.id}` || !cardVal.trim()}
                               onClick={() => void handleDecideT2(card.id, 'approve', card.approval_card_id)}
-                              className="rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-40"
+                              className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-40"
                             >
                               Approve T2
                             </button>
@@ -1745,7 +1745,7 @@ export function A2aMcpStudioWindow({
             >
               <div>
                 <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                  <Cpu className="h-3.5 w-3.5 text-emerald-400" />
+                  <Cpu className="h-3.5 w-3.5 text-sky-400" />
                   <span>{(brief.playbooks || []).length} Cross-App Occupy Hydra Playbooks</span>
                 </h3>
                 <p className="mt-0.5 font-mono text-[10px] text-slate-400">
@@ -1795,7 +1795,7 @@ export function A2aMcpStudioWindow({
                         className={`flex-1 rounded-lg border px-2.5 py-1.5 font-semibold disabled:opacity-45 ${
                           pb.hard_t2
                             ? 'border-rose-400/50 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30'
-                            : 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
+                            : 'border-sky-400/50 bg-sky-500/20 text-sky-100 hover:bg-sky-500/30'
                         }`}
                       >
                         {pb.hard_t2 ? 'Gate & Apply' : 'Apply'}
@@ -1808,12 +1808,12 @@ export function A2aMcpStudioWindow({
               {playbookResult && (
                 <div
                   data-hydra-playbook-result="true"
-                  className="rounded-xl border border-emerald-400/30 bg-[#07111A] p-3 font-mono text-[10.5px]"
+                  className="rounded-xl border border-sky-400/30 bg-[#07111A] p-3 font-mono text-[10.5px]"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-emerald-200">{playbookResult.summary}</span>
+                    <span className="font-bold text-sky-200">{playbookResult.summary}</span>
                     {playbookResult.receipt_id && (
-                      <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[9.5px] text-emerald-300">
+                      <span className="rounded bg-sky-500/15 px-2 py-0.5 text-[9.5px] text-sky-300">
                         {playbookResult.receipt_id}
                       </span>
                     )}
@@ -1825,7 +1825,7 @@ export function A2aMcpStudioWindow({
                           <span>
                             <span className="text-sky-300">[{st.head}]</span> {st.action}
                           </span>
-                          <span className="shrink-0 uppercase text-emerald-300">{st.status}</span>
+                          <span className="shrink-0 uppercase text-sky-300">{st.status}</span>
                         </div>
                       ))}
                     </div>
@@ -1841,7 +1841,7 @@ export function A2aMcpStudioWindow({
                 className="space-y-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
               >
                 <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                  <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
                   <span>T0 Silent Autonomous Receipts &amp; 1-Click Rollback</span>
                 </h3>
                 <div className="space-y-2 font-mono text-[10.5px]">
@@ -1852,7 +1852,7 @@ export function A2aMcpStudioWindow({
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 text-[9.5px]">
-                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-200">T0</span>
+                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-bold text-sky-200">T0</span>
                           <span className="font-semibold text-white">{rc.action}</span>
                           {rc.sha256 && <span className="text-slate-500">sha256:{rc.sha256.slice(0, 12)}…</span>}
                         </div>
@@ -1895,7 +1895,7 @@ export function A2aMcpStudioWindow({
                           <span className="font-semibold text-white">{ea.label}</span>
                           <div className="flex items-center gap-1.5 text-[9.5px]">
                             <span className="text-slate-300">{ea.runs}/{ea.target_runs} runs</span>
-                            <span className="text-emerald-300">{ea.approval_pct}% ok</span>
+                            <span className="text-sky-300">{ea.approval_pct}% ok</span>
                             <span className={`rounded-full border px-1.5 py-0.5 text-[8.5px] font-bold ${trustBadgeClass(ea.current_tier)}`}>
                               {ea.current_tier}
                             </span>
@@ -1939,9 +1939,9 @@ export function A2aMcpStudioWindow({
                         )}
                       </div>
                       <p className="mt-1 text-[10px] text-slate-400">{role.summary}</p>
-                      <div className="mt-1.5 flex flex-wrap gap-1 font-mono text-[8.5px] text-emerald-300">
+                      <div className="mt-1.5 flex flex-wrap gap-1 font-mono text-[8.5px] text-sky-300">
                         {role.aw_bricks.map((b) => (
-                          <span key={b} className="rounded bg-emerald-500/12 px-1 py-0.5">{b}</span>
+                          <span key={b} className="rounded bg-sky-500/12 px-1 py-0.5">{b}</span>
                         ))}
                       </div>
                     </div>

@@ -1036,7 +1036,7 @@ export function OccupySaasSuiteWindow({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/20 bg-sky-500/[0.06] px-3 py-2 font-mono text-[10.5px]">
         <span className="text-slate-300">
           <span className="font-semibold text-sky-200">@{meta.agentId}</span> · {label} MCP tool:{' '}
-          <span className="text-emerald-300">
+          <span className="text-sky-300">
             {meta.pack}.{meta.tool}
           </span>
         </span>
@@ -1054,7 +1054,7 @@ export function OccupySaasSuiteWindow({
             type="button"
             data-head-tab-mcp={headId}
             onClick={() => openHeadMcpUi(headId)}
-            className="flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+            className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25"
           >
             <Wrench className="h-3 w-3" />
             <span>MCP-to-UI</span>
@@ -1089,7 +1089,7 @@ export function OccupySaasSuiteWindow({
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#080D18] px-4 py-2.5">
         <div className="flex items-center gap-2.5">
           <div
-            className="flex h-8 w-8 items-center justify-center rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-300"
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-sky-400/35 bg-sky-500/15 text-sky-300"
             style={{ borderColor: `${accentHex}55` }}
           >
             <Layers className="h-4 w-4" />
@@ -1106,7 +1106,7 @@ export function OccupySaasSuiteWindow({
                 className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase ${
                   statusOffline
                     ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
-                    : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                    : 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                 }`}
               >
                 {statusOffline
@@ -1125,7 +1125,7 @@ export function OccupySaasSuiteWindow({
             aria-label="Organization slug"
             value={org}
             onChange={(e) => setOrg(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-            className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[11px] text-white outline-none focus:border-emerald-400/60"
+            className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[11px] text-white outline-none focus:border-sky-400/60"
             placeholder="acme"
           />
           <button
@@ -1153,7 +1153,7 @@ export function OccupySaasSuiteWindow({
         <div
           className={`flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 font-mono text-[10.5px] ${
             banner.kind === 'ok'
-              ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200'
+              ? 'border-sky-400/25 bg-sky-500/10 text-sky-200'
               : banner.kind === 'err'
                 ? 'border-rose-400/25 bg-rose-500/10 text-rose-200'
                 : 'border-sky-400/25 bg-sky-500/10 text-sky-200'
@@ -1179,7 +1179,7 @@ export function OccupySaasSuiteWindow({
               onClick={() => setTab(t.id)}
               className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 transition ${
                 active
-                  ? 'border-emerald-400/50 bg-emerald-500/15 font-semibold text-white'
+                  ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-white'
                   : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
               }`}
             >
@@ -1215,14 +1215,14 @@ export function OccupySaasSuiteWindow({
                             :{app.host_port}
                           </span>
                         </div>
-                        <p className="mt-0.5 font-mono text-[10px] text-emerald-300/90">
+                        <p className="mt-0.5 font-mono text-[10px] text-sky-300/90">
                           Replaces {app.replaces} · {app.category}
                         </p>
                       </div>
                       <span
                         className={`rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase ${
                           app.healthy
-                            ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                            ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                             : app.quadlet_staged
                               ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
                               : 'border-white/[0.12] bg-white/[0.04] text-slate-400'
@@ -1236,7 +1236,7 @@ export function OccupySaasSuiteWindow({
                       <span className="rounded bg-black/40 px-1.5 py-0.5">{app.release}</span>
                       <span className="rounded bg-black/40 px-1.5 py-0.5">{app.license}</span>
                       {app.mesh_routed && (
-                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-200">AitherMesh</span>
+                        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200">AitherMesh</span>
                       )}
                     </div>
                   </div>
@@ -1246,7 +1246,7 @@ export function OccupySaasSuiteWindow({
                       <button
                         type="button"
                         onClick={() => onOpenWindow('zeroauthy')}
-                        className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-1 text-emerald-200 hover:bg-emerald-500/25"
+                        className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-sky-200 hover:bg-sky-500/25"
                       >
                         Open Console
                       </button>
@@ -1271,7 +1271,7 @@ export function OccupySaasSuiteWindow({
                       <button
                         type="button"
                         onClick={() => setTab(app.id as OccupySaasTab)}
-                        className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-1 text-emerald-200 hover:bg-emerald-500/25"
+                        className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-sky-200 hover:bg-sky-500/25"
                       >
                         Open Workspace
                       </button>
@@ -1324,7 +1324,7 @@ export function OccupySaasSuiteWindow({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                    <Link2 className="h-3.5 w-3.5 text-emerald-400" />
+                    <Link2 className="h-3.5 w-3.5 text-sky-400" />
                     <span>Aitherium Business Integrations Fabric</span>
                   </h3>
                   <p className="mt-0.5 font-mono text-[10px] text-slate-400">
@@ -1336,7 +1336,7 @@ export function OccupySaasSuiteWindow({
                     type="button"
                     disabled={busy === 'wire' || statusOffline}
                     onClick={() => void runWireIntegrations()}
-                    className="flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-45"
+                    className="flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
                   >
                     <Wrench className="h-3.5 w-3.5" />
                     <span>Wire Business Integrations</span>
@@ -1382,9 +1382,9 @@ export function OccupySaasSuiteWindow({
                   <div key={item.label} className="rounded-xl border border-white/[0.08] bg-black/40 p-2.5">
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-semibold text-slate-200">{item.label}</span>
-                      <span className={`h-2 w-2 rounded-full ${item.live ? 'bg-emerald-400' : 'bg-slate-500'}`} />
+                      <span className={`h-2 w-2 rounded-full ${item.live ? 'bg-sky-400' : 'bg-slate-500'}`} />
                     </div>
-                    <div className="mt-1 truncate text-[10px] text-emerald-300">{item.val}</div>
+                    <div className="mt-1 truncate text-[10px] text-sky-300">{item.val}</div>
                     <div className="mt-1 text-[9.5px] text-slate-400">{item.sub}</div>
                   </div>
                 ))}
@@ -1438,18 +1438,18 @@ export function OccupySaasSuiteWindow({
                     onClick={() => setEngine(engCard.id)}
                     className={`rounded-xl border p-3 text-left transition ${
                       active
-                        ? 'border-emerald-400/60 bg-emerald-500/15'
+                        ? 'border-sky-400/60 bg-sky-500/15'
                         : 'border-white/[0.09] bg-[#090F1B] hover:border-white/[0.2]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 font-semibold text-white">
-                        <Icon className="h-3.5 w-3.5 text-emerald-400" />
+                        <Icon className="h-3.5 w-3.5 text-sky-400" />
                         {engCard.label}
                       </span>
                       <span
                         className={`rounded-full px-1.5 py-0.5 text-[9px] uppercase ${
-                          engCard.ready ? 'bg-emerald-500/20 text-emerald-200' : 'bg-white/[0.06] text-slate-400'
+                          engCard.ready ? 'bg-sky-500/20 text-sky-200' : 'bg-white/[0.06] text-slate-400'
                         }`}
                       >
                         {engCard.ready ? 'Ready' : 'Offline'}
@@ -1494,7 +1494,7 @@ export function OccupySaasSuiteWindow({
                     onClick={() => selectBundle(b.id)}
                     className={`rounded-full border px-3 py-1 transition ${
                       bundle === b.id
-                        ? 'border-emerald-400/55 bg-emerald-500/20 font-semibold text-white'
+                        ? 'border-sky-400/55 bg-sky-500/20 font-semibold text-white'
                         : 'border-white/[0.1] bg-black/35 text-slate-300 hover:bg-white/[0.07]'
                     }`}
                   >
@@ -1567,7 +1567,7 @@ export function OccupySaasSuiteWindow({
                   data-deploy-action="apply"
                   disabled={busy !== null || statusOffline}
                   onClick={() => void runDeploy(false)}
-                  className="flex items-center gap-1.5 rounded-xl border border-emerald-400/55 bg-emerald-500/20 px-4 py-2 font-bold text-white hover:bg-emerald-500/30 disabled:opacity-45"
+                  className="flex items-center gap-1.5 rounded-xl border border-sky-400/55 bg-sky-500/20 px-4 py-2 font-bold text-white hover:bg-sky-500/30 disabled:opacity-45"
                 >
                   {busy === 'deploy' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Rocket className="h-3.5 w-3.5" />}
                   <span>Deploy Selected ({selectedApps.length} Apps)</span>
@@ -1577,7 +1577,7 @@ export function OccupySaasSuiteWindow({
               {lastDeploy && (
                 <div className="rounded-xl border border-white/[0.1] bg-black/50 p-3 font-mono text-[10.5px]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-emerald-300">
+                    <span className="font-semibold text-sky-300">
                       {lastDeploy.summary}
                     </span>
                     <span className="rounded bg-white/[0.08] px-2 py-0.5 text-[9.5px] uppercase text-slate-200">
@@ -1616,7 +1616,7 @@ export function OccupySaasSuiteWindow({
                         {run.awrun_job_id && <span className="ml-2 text-sky-300">awrun:{run.awrun_job_id}</span>}
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[9.5px] uppercase text-emerald-200">
+                        <span className="rounded bg-sky-500/15 px-2 py-0.5 text-[9.5px] uppercase text-sky-200">
                           {run.status}
                         </span>
                         <span className="text-[9.5px] text-slate-500">{run.created_at}</span>
@@ -1661,7 +1661,7 @@ export function OccupySaasSuiteWindow({
                 type="button"
                 disabled={busy === 'gidora:create' || statusOffline}
                 onClick={() => void handleCreateIssue()}
-                className="flex items-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500/30 disabled:opacity-45"
+                className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-white hover:bg-sky-500/30 disabled:opacity-45"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Create Issue</span>
@@ -1695,7 +1695,7 @@ export function OccupySaasSuiteWindow({
                                     col === 'todo' ? 'in_progress' : col === 'in_progress' ? 'in_review' : 'done',
                                   )
                                 }
-                                className="flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-200 hover:bg-emerald-500/25"
+                                className="flex items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200 hover:bg-sky-500/25"
                               >
                                 <ArrowRight className="h-2.5 w-2.5" />
                                 Advance
@@ -1781,7 +1781,7 @@ export function OccupySaasSuiteWindow({
                     type="button"
                     disabled={!selectedDealId || busy === 'signx:deal' || statusOffline}
                     onClick={() => void handleEnvelopeFromDeal()}
-                    className="rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-3 py-1.5 font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-45"
+                    className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
                   >
                     Draft Contract
                   </button>
@@ -1801,7 +1801,7 @@ export function OccupySaasSuiteWindow({
                       <span
                         className={`rounded-full px-2 py-0.5 font-mono text-[9.5px] uppercase ${
                           env.status === 'signed'
-                            ? 'bg-emerald-500/20 text-emerald-200'
+                            ? 'bg-sky-500/20 text-sky-200'
                             : 'bg-amber-500/20 text-amber-200'
                         }`}
                       >
@@ -1819,7 +1819,7 @@ export function OccupySaasSuiteWindow({
                       <button
                         type="button"
                         onClick={() => void handleSignEnvelope(env)}
-                        className="rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-100 hover:bg-emerald-500/30"
+                        className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 hover:bg-sky-500/30"
                       >
                         Mark Signed + Seal
                       </button>
@@ -1920,7 +1920,7 @@ export function OccupySaasSuiteWindow({
                     <button
                       type="button"
                       onClick={() => void handleSyncNexus('sophidora', pg.id)}
-                      className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-200 hover:bg-emerald-500/25"
+                      className="rounded bg-sky-500/15 px-2 py-0.5 text-sky-200 hover:bg-sky-500/25"
                     >
                       Index to Company Brain
                     </button>
@@ -1964,7 +1964,7 @@ export function OccupySaasSuiteWindow({
                 type="button"
                 disabled={busy === 'serv:create' || statusOffline}
                 onClick={() => void handleCreateIncident()}
-                className="flex items-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500/30 disabled:opacity-45"
+                className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-white hover:bg-sky-500/30 disabled:opacity-45"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>File Incident</span>
@@ -1979,7 +1979,7 @@ export function OccupySaasSuiteWindow({
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]">
-                      <span className="font-bold text-emerald-300">{inc.number}</span>
+                      <span className="font-bold text-sky-300">{inc.number}</span>
                       <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
                         {inc.priority}
                       </span>
@@ -2009,7 +2009,7 @@ export function OccupySaasSuiteWindow({
                       <button
                         type="button"
                         onClick={() => void updateServidoraIncident(inc.id, { state: 'resolved' }).then(() => refreshAll())}
-                        className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-emerald-200 hover:bg-emerald-500/25"
+                        className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-sky-200 hover:bg-sky-500/25"
                       >
                         Resolve
                       </button>
@@ -2148,7 +2148,7 @@ export function OccupySaasSuiteWindow({
                       type="button"
                       disabled={busy === 'hr:pto' || statusOffline}
                       onClick={() => void handleCreatePto()}
-                      className="rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-100 disabled:opacity-45"
+                      className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 disabled:opacity-45"
                     >
                       Request PTO
                     </button>
@@ -2172,7 +2172,7 @@ export function OccupySaasSuiteWindow({
                                 type="button"
                                 disabled={statusOffline || busy === `pto:${pto.id}`}
                                 onClick={() => void handleUpdatePto(pto.id, 'approved')}
-                                className="rounded bg-emerald-500/20 px-2 py-0.5 text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-45"
+                                className="rounded bg-sky-500/20 px-2 py-0.5 text-sky-200 hover:bg-sky-500/30 disabled:opacity-45"
                               >
                                 Approve
                               </button>
@@ -2186,7 +2186,7 @@ export function OccupySaasSuiteWindow({
                               </button>
                             </>
                           ) : (
-                            <span className="rounded bg-emerald-500/15 px-2 py-0.5 uppercase text-emerald-200">
+                            <span className="rounded bg-sky-500/15 px-2 py-0.5 uppercase text-sky-200">
                               {pto.status}
                             </span>
                           )}
@@ -2407,7 +2407,7 @@ export function OccupySaasSuiteWindow({
                               {conv.priority}
                             </span>
                             {conv.ai_resolved && (
-                              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-200">
+                              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-bold text-sky-200">
                                 $0.00 AI Resolved
                               </span>
                             )}
@@ -2576,9 +2576,9 @@ export function OccupySaasSuiteWindow({
                         <span className="text-xs font-semibold text-white">{m.name}</span>
                         <div className="flex items-center gap-1.5 font-mono text-[9.5px]">
                           {typeof m.slo_pct === 'number' && (
-                            <span className="text-emerald-300">{m.slo_pct}% SLO</span>
+                            <span className="text-sky-300">{m.slo_pct}% SLO</span>
                           )}
-                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 uppercase text-emerald-200">
+                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 uppercase text-sky-200">
                             {m.status || 'ok'}
                           </span>
                         </div>
@@ -2598,7 +2598,7 @@ export function OccupySaasSuiteWindow({
                   <h3 className="text-xs font-bold text-white">
                     Live Events &amp; Chronicle .anb Sealed Replay Receipts ({dwEvents.length})
                   </h3>
-                  <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 font-mono text-[9px] text-emerald-200">
+                  <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9px] text-sky-200">
                     awseal + .anb
                   </span>
                 </div>
@@ -2625,7 +2625,7 @@ export function OccupySaasSuiteWindow({
                     type="button"
                     disabled={busy === 'dw:ev' || statusOffline}
                     onClick={() => void handleIngestEvent()}
-                    className="rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-100 disabled:opacity-45"
+                    className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 disabled:opacity-45"
                   >
                     Ingest
                   </button>
@@ -2641,14 +2641,14 @@ export function OccupySaasSuiteWindow({
                         <span className="font-semibold text-white">
                           <span className="text-violet-300">[{ev.source_head}]</span> {ev.metric_or_event}
                         </span>
-                        <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-emerald-200">
+                        <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-sky-200">
                           {String(ev.value)}
                         </span>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-2 text-[9.5px] text-slate-400">
                         {ev.receipt_id && <span className="text-sky-300">receipt: {ev.receipt_id}</span>}
                         {ev.chronicle_anb && (
-                          <span className="truncate text-emerald-300">Chronicle: {ev.chronicle_anb}</span>
+                          <span className="truncate text-sky-300">Chronicle: {ev.chronicle_anb}</span>
                         )}
                       </div>
                     </div>
@@ -2662,10 +2662,10 @@ export function OccupySaasSuiteWindow({
         {/* TAB 11: HYDRA OPS QUICK BRIEF */}
         {tab === 'hydra_ops' && (
           <div className="space-y-4" data-occupysaas-panel="hydra_ops">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/30 bg-[#090F1B] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/30 bg-[#090F1B] p-4">
               <div>
                 <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                  <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                  <ShieldCheck className="h-4 w-4 text-sky-400" />
                   <span>Hydra Ops · 60-Second Morning Brief Quick Deck</span>
                 </h3>
                 <p className="mt-0.5 font-mono text-[10px] text-slate-400">
@@ -2677,7 +2677,7 @@ export function OccupySaasSuiteWindow({
                   type="button"
                   disabled={pendingT1 === 0 || busy === 'hydra:t1'}
                   onClick={() => void handleQuickApproveT1()}
-                  className="rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-40"
+                  className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-40"
                 >
                   1-Click Approve T1 ({pendingT1})
                 </button>

@@ -292,7 +292,7 @@ export function SpatialRolodex({
             title={`Rolodex sync: ${syncState}`}
           >
             {syncState === 'synced' ? (
-              <Cloud className="h-3 w-3 text-emerald-400" />
+              <Cloud className="h-3 w-3 text-sky-400" />
             ) : (
               <CloudOff className="h-3 w-3 text-slate-500" />
             )}
@@ -301,7 +301,7 @@ export function SpatialRolodex({
           <button
             type="button"
             onClick={() => setAdding((v) => !v)}
-            className="flex items-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+            className="flex items-center gap-1 rounded-xl border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25"
           >
             <Plus className="h-3 w-3" />
             <span>Pin</span>
@@ -321,7 +321,7 @@ export function SpatialRolodex({
       {adding && (
         <form
           onSubmit={handleAddSubmit}
-          className="mb-5 flex w-full max-w-[920px] flex-wrap items-center gap-2 rounded-2xl border border-emerald-400/35 bg-[#060D0B]/92 p-3 backdrop-blur-2xl shadow-2xl"
+          className="mb-5 flex w-full max-w-[920px] flex-wrap items-center gap-2 rounded-2xl border border-sky-400/35 bg-[#060D0B]/92 p-3 backdrop-blur-2xl shadow-2xl"
         >
           <input
             value={title}
@@ -378,7 +378,7 @@ export function SpatialRolodex({
       >
         {filtered.length === 0 ? (
           <div className="rounded-2xl border border-white/[0.10] bg-[#06090F]/80 px-6 py-8 text-center font-mono text-xs text-slate-400 backdrop-blur-xl">
-            No cards in this Rolodex deck. Click <strong className="text-emerald-300">+ Pin</strong> to add one.
+            No cards in this Rolodex deck. Click <strong className="text-sky-300">+ Pin</strong> to add one.
           </div>
         ) : (
           <>

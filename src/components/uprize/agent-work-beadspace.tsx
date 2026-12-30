@@ -436,7 +436,7 @@ export function AgentWorkBeadspace({
       {/* Top filter bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#07080B]/90 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-emerald-300">
+          <span className="mr-1 inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-sky-300">
             <Activity className="h-3.5 w-3.5" />
             Live Agent Swarm
           </span>
@@ -445,7 +445,7 @@ export function AgentWorkBeadspace({
             onClick={() => onAgentFilterChange(null)}
             className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] transition ${
               !agentFilter
-                ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/50'
+                ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/50'
                 : 'bg-white/5 text-slate-400 hover:text-white'
             }`}
           >
@@ -484,7 +484,7 @@ export function AgentWorkBeadspace({
             </button>
           )}
           {enterpriseMeta.companyBrainItems > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-200">
+            <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] text-sky-200">
               <Building2 className="h-3 w-3" />
               <span>{enterpriseMeta.companyBrainItems} Brain</span>
             </span>
@@ -517,7 +517,7 @@ export function AgentWorkBeadspace({
               onClick={() => setA2aAgent(sp)}
               className={`rounded-full px-2 py-0.5 font-mono text-[10px] transition ${
                 a2aAgent === sp
-                  ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
+                  ? 'border border-sky-400/50 bg-sky-500/20 font-semibold text-sky-200'
                   : 'border border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
               }`}
             >
@@ -536,7 +536,7 @@ export function AgentWorkBeadspace({
             value={a2aPrompt}
             onChange={(e) => setA2aPrompt(e.target.value)}
             placeholder={`Ask @${a2aAgent} or run ${cuTarget === 'skydive' ? 'AitherSkyDive' : 'awdive'} task…`}
-            className="flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1 font-mono text-[11px] text-white placeholder:text-slate-600 focus:border-emerald-400/50 focus:outline-none"
+            className="flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1 font-mono text-[11px] text-white placeholder:text-slate-600 focus:border-sky-400/50 focus:outline-none"
           />
           <button
             type="submit"
@@ -564,7 +564,7 @@ export function AgentWorkBeadspace({
             aria-pressed={cuTarget === 'awdive'}
             onClick={() => switchCuTarget('awdive')}
             className={`rounded-full px-2 py-0.5 transition ${
-              cuTarget === 'awdive' ? 'bg-emerald-500/25 font-semibold text-emerald-200' : 'text-slate-400 hover:text-white'
+              cuTarget === 'awdive' ? 'bg-sky-500/25 font-semibold text-sky-200' : 'text-slate-400 hover:text-white'
             }`}
             title="awdive — Local Wayland screen (:9452)"
           >
@@ -590,7 +590,7 @@ export function AgentWorkBeadspace({
             Run
           </button>
         </div>
-        {a2aNote && <span className="font-mono text-[10px] text-emerald-300">{a2aNote}</span>}
+        {a2aNote && <span className="font-mono text-[10px] text-sky-300">{a2aNote}</span>}
       </div>
 
       {/* F8.1–F8.3 Microagent Swarms & Cloudflare Edge Workers Telemetry Strip */}
@@ -619,7 +619,7 @@ export function AgentWorkBeadspace({
             type="button"
             disabled={swarmBusy}
             onClick={() => void runMicroswarmTriage()}
-            className="ml-1 rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-0.5 font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-45"
+            className="ml-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-0.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
           >
             {swarmBusy ? 'Triaging…' : 'Run Triage'}
           </button>
@@ -632,7 +632,7 @@ export function AgentWorkBeadspace({
               title={w.detail}
               className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
                 w.online
-                  ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200'
+                  ? 'border-sky-400/40 bg-sky-500/12 text-sky-200'
                   : 'border-white/10 bg-black/40 text-slate-400'
               }`}
             >
@@ -643,7 +643,7 @@ export function AgentWorkBeadspace({
           {quotaSnap && (
             <span
               data-uprize-beadspace-quota="true"
-              className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[9.5px] text-emerald-200"
+              className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[9.5px] text-sky-200"
             >
               {quotaSnap.cloud.used_usd === 0 ? '$0 Sovereign' : `$${quotaSnap.cloud.used_usd.toFixed(2)}`} ·{' '}
               {quotaSnap.swarms.microswarm_runs} runs · {quotaSnap.swarms.worker_offloads} offloads
@@ -663,7 +663,7 @@ export function AgentWorkBeadspace({
             data-uprize-swarm-receipt="true"
             className={`w-full truncate rounded-lg border px-2.5 py-1 text-[9.5px] ${
               lastReceipt.ok
-                ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
+                ? 'border-sky-400/30 bg-sky-500/10 text-sky-200'
                 : 'border-amber-400/30 bg-amber-500/10 text-amber-200'
             }`}
           >
@@ -756,7 +756,7 @@ export function AgentWorkBeadspace({
               key={n.id}
               type="button"
               onClick={() => setSelected(n)}
-              className="flex shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-[#0C0E13]/90 px-3 py-2 text-left backdrop-blur-md transition hover:border-emerald-400/40"
+              className="flex shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-[#0C0E13]/90 px-3 py-2 text-left backdrop-blur-md transition hover:border-sky-400/40"
             >
               <span className="h-2 w-2 rounded-full" style={{ background: statusColor(n.status) }} />
               <div className="max-w-[200px]">
@@ -780,9 +780,9 @@ export function AgentWorkBeadspace({
                 {cleanAgentRole(selected.cluster) === 'salescompel' || selected.kind === 'deal' ? (
                   <Briefcase className="h-4 w-4 text-sky-400" />
                 ) : (
-                  <Bot className="h-4 w-4 text-emerald-400" />
+                  <Bot className="h-4 w-4 text-sky-400" />
                 )}
-                <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-emerald-300">
+                <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-sky-300">
                   {cleanAgentRole(selected.cluster)}
                 </span>
               </div>
@@ -824,7 +824,7 @@ export function AgentWorkBeadspace({
                       `Inspect and continue work on "${selected.title}"`,
                     )
                   }
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   Open in AI Workspace

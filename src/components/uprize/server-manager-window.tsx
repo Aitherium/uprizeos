@@ -1715,6 +1715,54 @@ export function ServerManagerWindow({
 
             {renderBrickHealthStrip('roles')}
 
+            {/* 4 UprizeOS Sovereign Foundation Roles */}
+            {Array.isArray(catalog.sovereign_foundation_roles) && catalog.sovereign_foundation_roles.length > 0 && (
+              <section
+                data-server-sovereign-foundation="true"
+                className="rounded-2xl border border-emerald-400/25 bg-[#080F1B] p-3.5"
+              >
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-emerald-200">
+                      4 UprizeOS Sovereign Foundation Roles
+                    </h4>
+                    <p className="font-mono text-[9.5px] text-slate-400">
+                      AI Governance · Secure Networking · Secure Storage · Secure Secrets (Plane-2 Isolated)
+                    </p>
+                  </div>
+                  <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 font-mono text-[9px] text-emerald-200">
+                    Sovereign Baseline
+                  </span>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                  {catalog.sovereign_foundation_roles.map((pillar) => (
+                    <div
+                      key={pillar.id}
+                      data-sovereign-role={pillar.id}
+                      className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[11px] font-bold text-white">{pillar.name}</span>
+                        {pillar.plane2_isolated && (
+                          <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[8.5px] font-bold text-rose-200">
+                            PLANE-2
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-slate-400">{pillar.summary}</p>
+                      <div className="mt-1.5 flex flex-wrap gap-1 font-mono text-[8.5px] text-emerald-300">
+                        {pillar.aw_bricks.map((b) => (
+                          <span key={b} className="rounded bg-emerald-500/12 px-1.5 py-0.5">
+                            {b}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {filteredCoreRoles.length === 0 ? (
               <div className="rounded-2xl border border-white/[0.08] bg-[#090F1B] p-4 font-mono text-xs text-slate-400">
                 No Core Server Roles match brick <span className="text-emerald-300">{selectedBrick}</span>.{' '}

@@ -1,0 +1,1985 @@
+'use client'
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   A2A · MCP-TO-UI · HYDRA OPS STUDIO — Flagship UprizeOS Agentic Command Deck
+
+   Three unified workspaces with 100% contract parity against `:47940` and
+   honest interactive static previews when running outside loopback:
+     1. A2A Agents & Dynamic UIs — All 14 A2A/1.0 Agent Cards (5 Core Spirits,
+        8 Occupy Hydra Heads, 1 Hydra Ops Autopilot), 1-click "Summon Agent UI",
+        multi-agent Handoff Studio + preset chains + live Task/Handoff DAG Trace.
+     2. MCP-to-UI Studio — Filterable catalog of 31 real MCP tools across 10
+        packs, live JSON-Schema -> A2UI v0.9 compiler, REAL tool invocation with
+        inline Hard-T2 Decision Card gate, live result A2UI + awdit receipts,
+        "Pop Out as Dynamic Window", and "Hand Off to Agent".
+     3. Hydra Ops · Morning Brief — 60-Second Morning Brief: T1 Batch 1-click
+        Approve All, Fail-Closed T2 Decision Cards, T0 Receipts + 1-click
+        Rollback, Earned Autonomy meters (runs/30), 5 Cross-App Playbooks
+        (Dry-Run -> Apply), and 4 Sovereign Foundation Roles.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  Bot,
+  CheckCircle2,
+  Cpu,
+  ExternalLink,
+  GitBranch,
+  Layers,
+  Loader2,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Send,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Wrench,
+  X,
+} from 'lucide-react'
+import { A2uiBlock } from '../a2ui/a2ui-block'
+import type { ActionMessage, ErrorMessage } from '@/lib/a2ui/protocol'
+import { agUiBus } from './ag-ui-bus'
+import {
+  approveHydraT1Batch,
+  decideHydraT2Card,
+  delegateA2aTask,
+  getHydraOpsBrief,
+  getMcpUiCatalog,
+  handoffA2aTask,
+  invokeMcpUiTool,
+  isPlatformBridgeAvailable,
+  listA2aAgents,
+  listA2aEvents,
+  listA2aTasks,
+  projectMcpUi,
+  rollbackHydraReceipt,
+  runHydraPlaybook,
+  seedHydraDemo,
+  type A2aAgentCard,
+  type A2aAgUiEventRecord,
+  type A2aHandoffEdge,
+  type A2aHotbarAction,
+  type A2aSpawnWindowSpec,
+  type A2aTaskRecord,
+  type A2aTrustTier,
+  type HydraOpsBriefResponse,
+  type HydraOpsPlaybookResult,
+  type McpUiCatalogResponse,
+  type McpUiInvokeResponse,
+  type McpUiToolDef,
+} from './platform-bridge'
+import {
+  buildClientA2aDelegatePreview,
+  buildClientMcpUiInvokePreview,
+  buildClientMcpUiProjection,
+  buildStaticPlaybookPreview,
+  getStaticA2aAgents,
+  getStaticHydraOpsBrief,
+  getStaticMcpUiCatalog,
+} from './static-client-fallback'
+
+export type A2aStudioTab = 'a2a' | 'mcp' | 'hydra'
+
+export interface A2aMcpStudioLaunchCommand {
+  nonce: number
+  tab?: A2aStudioTab
+  org?: 'acme' | 'aitherium' | 'occupysaas'
+  summonAgentId?: string
+  summonPrompt?: string
+  mcpPack?: string
+  mcpTool?: string
+  playbookId?: string
+  dryRunOnly?: boolean
+}
+
+export interface A2aMcpStudioWindowProps {
+  accentHex?: string
+  initialTab?: A2aStudioTab
+  initialOrg?: 'acme' | 'aitherium' | 'occupysaas'
+  launchCommand?: A2aMcpStudioLaunchCommand | null
+  onSpawnAgentWindow?: (spec: A2aSpawnWindowSpec) => void
+  onOpenWindow?: (id: 'occupysaas' | 'server_manager' | 'workos' | 'zeroauthy' | 'salescompel') => void
+}
+
+interface HandoffPresetChain {
+  id: string
+  label: string
+  from: string
+  to: string
+  prompt: string
+  badge: string
+}
+
+const HANDOFF_PRESET_CHAINS: readonly HandoffPresetChain[] = [
+  {
+    id: 'deal_sign_kickoff',
+    label: 'Deal → Sign → Kickoff',
+    from: 'salescompel-agent',
+    to: 'signxline-agent',
+    prompt: 'Convert closed-won enterprise opportunity into sealed SignXLine MSA and prepare Gidora kickoff tickets.',
+    badge: 'Revenue',
+  },
+  {
+    id: 'hire_sso_it_chat',
+    label: 'Hire → SSO → IT → Chat',
+    from: 'serenehr-agent',
+    to: 'zeroauthy-agent',
+    prompt: 'Provision ZeroAuthy OIDC passkey invite, Servidora laptop ticket & Whisperwell welcome for newly hired engineer.',
+    badge: 'People Ops',
+  },
+  {
+    id: 'incident_to_kb',
+    label: 'Incident → KB',
+    from: 'servidora-agent',
+    to: 'sophidora-agent',
+    prompt: 'Escalate resolved P1 incident into a reusable Sophidora postmortem runbook and index to Company Brain.',
+    badge: 'ITSM',
+  },
+  {
+    id: 'cve_p1_awpatch',
+    label: 'CVE → P1 → awpatch',
+    from: 'servidora-agent',
+    to: 'hydra-ops-agent',
+    prompt: 'Verify Ed25519 awpatch bundle with RED->PATCH->GREEN proof and stage Hard-T2 Decision Card for prod rollout.',
+    badge: 'Hard T2',
+  },
+  {
+    id: 'ticket_kb_ai_gidora_datawell',
+    label: 'Customer Ticket → KB & $0 AI → Gidora Bug → DataWell Receipt',
+    from: 'greetwell-agent',
+    to: 'datawell-agent',
+    prompt: 'Resolve customer ticket using SalesCompel + Sophidora KB at $0.00 local AI, escalate bug to Gidora if needed & record Chronicle .anb receipt in DataWell.',
+    badge: 'Support · .anb',
+  },
+]
+
+const ORG_OPTIONS: readonly ('acme' | 'aitherium' | 'occupysaas')[] = ['acme', 'aitherium', 'occupysaas']
+
+function trustBadgeClass(tier: A2aTrustTier | string): string {
+  if (tier === 'T2') return 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+  if (tier === 'T1') return 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+  return 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+}
+
+export function A2aMcpStudioWindow({
+  accentHex = '#10B981',
+  initialTab = 'a2a',
+  initialOrg = 'acme',
+  launchCommand,
+  onSpawnAgentWindow,
+  onOpenWindow,
+}: A2aMcpStudioWindowProps) {
+  const bridgeAvailable = isPlatformBridgeAvailable()
+
+  const [tab, setTab] = useState<A2aStudioTab>(initialTab)
+  const [org, setOrg] = useState<'acme' | 'aitherium' | 'occupysaas'>(initialOrg)
+  const [bridgeOffline, setBridgeOffline] = useState(!bridgeAvailable)
+  const [loading, setLoading] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [banner, setBanner] = useState<{ kind: 'ok' | 'err' | 'info'; text: string } | null>(null)
+  const [aguiPulseCount, setAguiPulseCount] = useState(() => agUiBus.recent(40).length)
+
+  // Tab 1: A2A Agents & Handoffs
+  const [agents, setAgents] = useState<A2aAgentCard[]>(() => getStaticA2aAgents(initialOrg).agents || [])
+  const [agentCategory, setAgentCategory] = useState<'all' | 'spirit' | 'hydra_head' | 'autopilot'>('all')
+  const [agentSearch, setAgentSearch] = useState('')
+  const [agentPrompts, setAgentPrompts] = useState<Record<string, string>>({})
+  const [handoffFrom, setHandoffFrom] = useState('salescompel-agent')
+  const [handoffTo, setHandoffTo] = useState('signxline-agent')
+  const [handoffPrompt, setHandoffPrompt] = useState(HANDOFF_PRESET_CHAINS[0].prompt)
+  const [tasks, setTasks] = useState<A2aTaskRecord[]>([])
+  const [handoffEdges, setHandoffEdges] = useState<A2aHandoffEdge[]>([])
+  const [recentEvents, setRecentEvents] = useState<A2aAgUiEventRecord[]>([])
+
+  // Tab 2: MCP-to-UI Studio
+  const [mcpCatalog, setMcpCatalog] = useState<McpUiCatalogResponse>(() => getStaticMcpUiCatalog(initialOrg))
+  const [mcpPackFilter, setMcpPackFilter] = useState<string>('all')
+  const [mcpSearch, setMcpSearch] = useState('')
+  const [selectedTool, setSelectedTool] = useState<McpUiToolDef>(
+    () => getStaticMcpUiCatalog(initialOrg).tools?.[2] || getStaticMcpUiCatalog(initialOrg).tools![0],
+  )
+  const [projectedSource, setProjectedSource] = useState<string>(() => {
+    const first = getStaticMcpUiCatalog(initialOrg).tools?.[2] || getStaticMcpUiCatalog(initialOrg).tools![0]
+    return buildClientMcpUiProjection(first.pack, first.tool, first.schema, { org: initialOrg, trustTier: first.trust_tier }).a2uiSource
+  })
+  const [projectedSurfaceId, setProjectedSurfaceId] = useState<string>('mcp_salescompel_deals_list')
+  const [projectedVia, setProjectedVia] = useState<string>('client-preview')
+  const [projectedHotbar, setProjectedHotbar] = useState<A2aHotbarAction[]>([
+    { key: 'F1', id: 'btn_run', label: 'Run deals.list', actionName: 'mcp_invoke' },
+    { key: 'F2', id: 'btn_reset', label: 'Dry-Run', actionName: 'mcp_dry_run' },
+  ])
+  const [lastInvoke, setLastInvoke] = useState<McpUiInvokeResponse | null>(null)
+  const [pendingT2Gate, setPendingT2Gate] = useState<{
+    kind: 'mcp' | 'playbook'
+    pack?: string
+    tool?: string
+    arguments?: Record<string, unknown>
+    playbookId?: string
+    suggestedCardId: string
+    reason: string
+  } | null>(null)
+  const [t2ConfirmChecked, setT2ConfirmChecked] = useState(false)
+  const [t2CardIdInput, setT2CardIdInput] = useState('')
+
+  // Tab 3: Hydra Ops · Morning Brief
+  const [brief, setBrief] = useState<HydraOpsBriefResponse>(() => getStaticHydraOpsBrief(initialOrg))
+  const [t2DecisionCardIds, setT2DecisionCardIds] = useState<Record<string, string>>({})
+  const [playbookResult, setPlaybookResult] = useState<HydraOpsPlaybookResult | null>(null)
+
+  useEffect(() => {
+    return agUiBus.subscribe(() => {
+      setAguiPulseCount((c) => c + 1)
+    })
+  }, [])
+
+  const projectToolSchema = useCallback(
+    async (toolDef: McpUiToolDef, activeOrg = org) => {
+      setSelectedTool(toolDef)
+      setLastInvoke(null)
+      setPendingT2Gate(null)
+      setBusy(`proj:${toolDef.pack}.${toolDef.tool}`)
+      try {
+        const res = await projectMcpUi({
+          pack: toolDef.pack,
+          tool: toolDef.tool,
+          schema: toolDef.schema as Record<string, unknown>,
+          org: activeOrg,
+        })
+        if (res.ok && res.data?.a2uiSource) {
+          setProjectedSource(res.data.a2uiSource)
+          setProjectedSurfaceId(res.data.surfaceId || `mcp_${toolDef.pack}_${toolDef.tool}`)
+          setProjectedVia(res.data.via || 'a2ui-host')
+          setProjectedHotbar(Array.isArray(res.data.hotbar_actions) ? res.data.hotbar_actions : [])
+        } else {
+          const fallback = buildClientMcpUiProjection(toolDef.pack, toolDef.tool, toolDef.schema, {
+            org: activeOrg,
+            trustTier: toolDef.trust_tier,
+          })
+          setProjectedSource(fallback.a2uiSource)
+          setProjectedSurfaceId(fallback.surfaceId)
+          setProjectedVia(fallback.via)
+          setProjectedHotbar(fallback.hotbar_actions)
+        }
+      } finally {
+        setBusy(null)
+      }
+    },
+    [org],
+  )
+
+  const refreshAll = useCallback(
+    async (targetOrg = org) => {
+      if (!isPlatformBridgeAvailable()) {
+        setBridgeOffline(true)
+        setAgents(getStaticA2aAgents(targetOrg).agents || [])
+        setMcpCatalog(getStaticMcpUiCatalog(targetOrg))
+        setBrief(getStaticHydraOpsBrief(targetOrg))
+        return
+      }
+      setLoading(true)
+      try {
+        const [agRes, tRes, evRes, catRes, brRes] = await Promise.all([
+          listA2aAgents(targetOrg),
+          listA2aTasks(30),
+          listA2aEvents(40),
+          getMcpUiCatalog(targetOrg),
+          getHydraOpsBrief(targetOrg),
+        ])
+        let anyLive = false
+        if (agRes.ok && Array.isArray(agRes.data?.agents) && agRes.data.agents.length > 0) {
+          setAgents(agRes.data.agents)
+          anyLive = true
+        } else {
+          setAgents(getStaticA2aAgents(targetOrg).agents || [])
+        }
+        if (tRes.ok && tRes.data) {
+          setTasks(Array.isArray(tRes.data.tasks) ? tRes.data.tasks : [])
+          setHandoffEdges(Array.isArray(tRes.data.edges) ? tRes.data.edges : [])
+          anyLive = true
+        }
+        if (evRes.ok && Array.isArray(evRes.data?.events)) {
+          setRecentEvents(evRes.data.events)
+          anyLive = true
+        }
+        if (catRes.ok && Array.isArray(catRes.data?.tools) && catRes.data.tools.length > 0) {
+          setMcpCatalog(catRes.data)
+          anyLive = true
+        } else {
+          setMcpCatalog(getStaticMcpUiCatalog(targetOrg))
+        }
+        if (brRes.ok && brRes.data) {
+          setBrief(brRes.data)
+          anyLive = true
+        } else {
+          setBrief(getStaticHydraOpsBrief(targetOrg))
+        }
+        setBridgeOffline(!anyLive)
+      } finally {
+        setLoading(false)
+      }
+    },
+    [org],
+  )
+
+  useEffect(() => {
+    void refreshAll(org)
+  }, [org, refreshAll])
+
+  const summonAgentUi = useCallback(
+    async (agent: A2aAgentCard, promptOverride?: string) => {
+      const prompt = (promptOverride ?? agentPrompts[agent.id] ?? agent.suggested_prompts[0] ?? `Build workspace for ${agent.name}`).trim()
+      const runId = `a2a_${Date.now().toString(36)}`
+      setBusy(`summon:${agent.id}`)
+      agUiBus.emit({
+        type: 'RUN_STARTED',
+        runId,
+        agentId: agent.id,
+        trustTier: agent.trust_tier_floor,
+        label: `Summon ${agent.handle} UI`,
+      })
+      try {
+        const res = await delegateA2aTask(agent.id, prompt, {
+          org,
+          generate_ui: true,
+        })
+        const data =
+          res.ok && res.data?.a2uiSource
+            ? res.data
+            : buildClientA2aDelegatePreview(agent.id, prompt, { org })
+        const isLive = Boolean(res.ok && res.data?.a2uiSource)
+
+        if (data.task) {
+          setTasks((prev) => [data.task!, ...prev.filter((t) => t.id !== data.task!.id)].slice(0, 30))
+        }
+        if (Array.isArray(data.agui_events)) {
+          setRecentEvents((prev) => [...data.agui_events!, ...prev].slice(0, 40))
+        }
+
+        const primaryTool = agent.mcp_tools[0] || ''
+        const dotIdx = primaryTool.indexOf('.')
+        const fallbackBinding =
+          dotIdx > 0
+            ? { pack: primaryTool.slice(0, dotIdx), tool: primaryTool.slice(dotIdx + 1) }
+            : undefined
+
+        const spawnSpec: A2aSpawnWindowSpec = {
+          title: data.title || agent.name,
+          subtitle: isLive ? `${agent.handle} · Live A2A/1.0` : `${agent.handle} · Static Preview`,
+          prompt,
+          accent: data.accent || agent.accent,
+          agentId: agent.id,
+          agentName: agent.name,
+          a2aTaskId: data.task?.id || data.task_id,
+          surfaceId: data.surfaceId || `a2a_${agent.id}`,
+          a2uiSource: data.a2uiSource,
+          a2ui_messages: data.a2ui_messages,
+          hotbar_actions: data.hotbar_actions,
+          mcpBinding: data.mcp_binding || fallbackBinding,
+          trustTier: data.trust_tier || agent.trust_tier_floor,
+          handoffTargets: data.handoff_targets || agent.handoff_targets,
+          receiptId: data.receipt_id || data.audit_event_id,
+        }
+
+        agUiBus.emit({
+          type: 'A2UI_SURFACE',
+          runId,
+          agentId: agent.id,
+          taskId: spawnSpec.a2aTaskId,
+          surfaceId: spawnSpec.surfaceId,
+          trustTier: spawnSpec.trustTier,
+          label: `${agent.handle} UI spawned`,
+        })
+        agUiBus.emit({
+          type: 'RUN_FINISHED',
+          runId,
+          agentId: agent.id,
+          taskId: spawnSpec.a2aTaskId,
+          label: `${agent.handle} ready`,
+        })
+
+        onSpawnAgentWindow?.(spawnSpec)
+        setBanner({
+          kind: isLive ? 'ok' : 'info',
+          text: isLive
+            ? `Summoned live ${agent.handle} A2UI window (${spawnSpec.a2aTaskId || 'ready'}) · awdit recorded.`
+            : `Summoned ${agent.handle} interactive preview window (connect :47940 for live ledger).`,
+        })
+      } finally {
+        setBusy(null)
+      }
+    },
+    [agentPrompts, onSpawnAgentWindow, org],
+  )
+
+  const executeHandoff = useCallback(
+    async (fromId = handoffFrom, toId = handoffTo, directive = handoffPrompt) => {
+      const cleanPrompt = directive.trim() || `Handoff from @${fromId} to @${toId}`
+      const parentId = tasks[0]?.id || `task_root_${Date.now().toString(36)}`
+      const runId = `ho_${Date.now().toString(36)}`
+      setBusy('handoff')
+      agUiBus.emit({
+        type: 'A2A_HANDOFF',
+        runId,
+        agentId: toId,
+        taskId: parentId,
+        label: `@${fromId} → @${toId}`,
+        detail: cleanPrompt.slice(0, 120),
+      })
+      try {
+        const res = await handoffA2aTask({
+          from_agent: fromId,
+          to_agent: toId,
+          parent_task_id: parentId,
+          prompt: cleanPrompt,
+          org,
+          generate_ui: true,
+        })
+        const isLive = Boolean(res.ok && res.data?.a2uiSource)
+        const data = isLive
+          ? res.data
+          : buildClientA2aDelegatePreview(toId, cleanPrompt, {
+              org,
+              parent_task_id: parentId,
+              handoff_from: fromId,
+            })
+
+        const targetCard = agents.find((a) => a.id === toId)
+        const edge: A2aHandoffEdge = data.handoff_edge || {
+          id: `edge_${Date.now().toString(36)}`,
+          from_agent: fromId,
+          to_agent: toId,
+          parent_task_id: parentId,
+          child_task_id: data.task?.id || data.task_id,
+          prompt: cleanPrompt,
+          created_at: new Date().toISOString(),
+        }
+        setHandoffEdges((prev) => [edge, ...prev].slice(0, 30))
+        if (data.task) {
+          setTasks((prev) => [data.task!, ...prev.filter((t) => t.id !== data.task!.id)].slice(0, 30))
+        }
+
+        onSpawnAgentWindow?.({
+          title: data.title || targetCard?.name || `@${toId}`,
+          subtitle: `Handoff from @${fromId} · ${isLive ? 'Live A2A/1.0' : 'Static Preview'}`,
+          prompt: cleanPrompt,
+          accent: data.accent || targetCard?.accent || '#10B981',
+          agentId: toId,
+          agentName: targetCard?.name || toId,
+          a2aTaskId: data.task?.id || data.task_id,
+          surfaceId: data.surfaceId || `a2a_ho_${toId}`,
+          a2uiSource: data.a2uiSource,
+          a2ui_messages: data.a2ui_messages,
+          hotbar_actions: data.hotbar_actions,
+          mcpBinding: data.mcp_binding || undefined,
+          trustTier: data.trust_tier || targetCard?.trust_tier_floor || 'T1',
+          handoffTargets: data.handoff_targets || targetCard?.handoff_targets,
+          receiptId: data.receipt_id || data.audit_event_id,
+        })
+        setBanner({
+          kind: isLive ? 'ok' : 'info',
+          text: `Handoff @${fromId} → @${toId} dispatched & target A2UI window spawned${isLive ? ' (live)' : ' (preview)'}.`,
+        })
+      } finally {
+        setBusy(null)
+      }
+    },
+    [agents, handoffFrom, handoffPrompt, handoffTo, onSpawnAgentWindow, org, tasks],
+  )
+
+  const executeMcpTool = useCallback(
+    async (
+      pack: string,
+      tool: string,
+      args: Record<string, unknown>,
+      opts: { dryRun?: boolean; confirmT2?: boolean; approvalCardId?: string } = {},
+    ) => {
+      const runId = `mcp_${Date.now().toString(36)}`
+      setBusy(`invoke:${pack}.${tool}`)
+      agUiBus.emit({
+        type: 'TOOL_CALL_START',
+        runId,
+        label: `${pack}.${tool}`,
+        trustTier: selectedTool.trust_tier,
+      })
+      try {
+        const res = await invokeMcpUiTool({
+          pack,
+          tool,
+          arguments: args,
+          org,
+          dry_run: opts.dryRun,
+          confirm_t2: opts.confirmT2,
+          approval_card_id: opts.approvalCardId,
+        })
+        const isLive = !res.offline
+        const data = isLive
+          ? res.data
+          : buildClientMcpUiInvokePreview({
+              pack,
+              tool,
+              arguments: args,
+              org,
+              dry_run: opts.dryRun,
+              confirm_t2: opts.confirmT2,
+              approval_card_id: opts.approvalCardId,
+            })
+
+        if (res.status === 403 || data?.approval_required || data?.error === 'approval_required') {
+          const suggestedId = data?.approval_card_id || `DC-${pack.toUpperCase().slice(0, 6)}-${Date.now().toString(36).slice(-4).toUpperCase()}`
+          setPendingT2Gate({
+            kind: 'mcp',
+            pack,
+            tool,
+            arguments: args,
+            suggestedCardId: suggestedId,
+            reason: data?.detail || `Fail-closed T2 gate: ${pack}.${tool} requires confirm_t2 + Decision Card ID.`,
+          })
+          setT2CardIdInput(suggestedId)
+          setT2ConfirmChecked(false)
+          agUiBus.emit({
+            type: 'APPROVAL_REQUIRED',
+            runId,
+            trustTier: 'T2',
+            label: `T2 Gate: ${pack}.${tool}`,
+            detail: suggestedId,
+          })
+          setBanner({
+            kind: 'err',
+            text: `T2 Approval Gate (HTTP 403 fail-closed): confirm Decision Card ${suggestedId} to proceed.`,
+          })
+          return
+        }
+
+        setPendingT2Gate(null)
+        setLastInvoke(data)
+        agUiBus.emit({
+          type: 'A2UI_SURFACE',
+          runId,
+          surfaceId: data.result_surface_id,
+          trustTier: data.trust_tier,
+          label: `${pack}.${tool} result ready`,
+        })
+        agUiBus.emit({
+          type: 'RUN_FINISHED',
+          runId,
+          label: `${pack}.${tool} (${data.receipt_id || 'ok'})`,
+        })
+        setBanner({
+          kind: isLive && res.ok ? 'ok' : res.offline ? 'info' : 'err',
+          text: isLive
+            ? res.ok
+              ? `Executed ${pack}.${tool} · receipt ${data.receipt_id || data.audit_event_id || 'recorded'}.`
+              : res.error || `Invocation failed for ${pack}.${tool}`
+            : `Interactive Static Preview for ${pack}.${tool} (${data.receipt_id}) — connect :47940 for live ledger write.`,
+        })
+      } finally {
+        setBusy(null)
+      }
+    },
+    [org, selectedTool.trust_tier],
+  )
+
+  const handleMcpA2uiEvent = useCallback(
+    (_txt: string, msg: ActionMessage | ErrorMessage) => {
+      if (!('action' in msg)) return
+      const { name, context } = msg.action
+      if (name === 'a2a_handoff') {
+        const toAgent = String(context?.to_agent || selectedTool.agent_id || 'hydra-ops-agent')
+        const directive = String(context?.prompt || `Follow up on ${selectedTool.pack}.${selectedTool.tool}`)
+        void executeHandoff(selectedTool.agent_id || 'hydra', toAgent, directive)
+        return
+      }
+      const isDry = name === 'mcp_dry_run' || context?.dry_run === true
+      const cleanArgs: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(context || {})) {
+        if (k !== 'pack' && k !== 'tool' && k !== 'trust_tier') cleanArgs[k] = v
+      }
+      void executeMcpTool(selectedTool.pack, selectedTool.tool, cleanArgs, { dryRun: isDry })
+    },
+    [executeHandoff, executeMcpTool, selectedTool],
+  )
+
+  const handleRunPlaybook = useCallback(
+    async (
+      playbookId: string,
+      opts: { dryRun: boolean; confirmT2?: boolean; approvalCardId?: string },
+    ) => {
+      const runId = `pb_${Date.now().toString(36)}`
+      setBusy(`pb:${playbookId}`)
+      agUiBus.emit({
+        type: 'TOOL_CALL_START',
+        runId,
+        agentId: 'hydra-ops-agent',
+        label: `Playbook ${playbookId} (${opts.dryRun ? 'dry-run' : 'apply'})`,
+      })
+      try {
+        const res = await runHydraPlaybook({
+          org,
+          playbook_id: playbookId,
+          dry_run: opts.dryRun,
+          confirm_t2: opts.confirmT2,
+          approval_card_id: opts.approvalCardId,
+        })
+        const isLive = !res.offline
+        const data = isLive
+          ? res.data
+          : buildStaticPlaybookPreview(playbookId, {
+              org,
+              dry_run: opts.dryRun,
+              confirm_t2: opts.confirmT2,
+              approval_card_id: opts.approvalCardId,
+            })
+
+        if (res.status === 403 || data?.approval_required || data?.error === 'approval_required') {
+          const suggestedId = data?.approval_card_id || `DC-${playbookId.toUpperCase().slice(0, 8)}-001`
+          setPendingT2Gate({
+            kind: 'playbook',
+            playbookId,
+            suggestedCardId: suggestedId,
+            reason: data?.detail || `Fail-closed Hard T2 floor: ${playbookId} requires confirm_t2 + Decision Card ID.`,
+          })
+          setT2CardIdInput(suggestedId)
+          setT2ConfirmChecked(false)
+          agUiBus.emit({
+            type: 'APPROVAL_REQUIRED',
+            runId,
+            trustTier: 'T2',
+            agentId: 'hydra-ops-agent',
+            label: `Hard T2 Gate: ${playbookId}`,
+            detail: suggestedId,
+          })
+          setBanner({
+            kind: 'err',
+            text: `Hard T2 Safety Gate: ${playbookId} blocked until Decision Card ${suggestedId} is explicitly confirmed.`,
+          })
+          return
+        }
+
+        setPendingT2Gate(null)
+        setPlaybookResult(data)
+        setBanner({
+          kind: isLive && res.ok ? 'ok' : res.offline ? 'info' : 'err',
+          text: data.summary || data.error || `Playbook ${playbookId} complete.`,
+        })
+        if (isLive && res.ok && !opts.dryRun) {
+          void refreshAll(org)
+        }
+      } finally {
+        setBusy(null)
+      }
+    },
+    [org, refreshAll],
+  )
+
+  // Handle programmatic launch commands (from voice intents, ?scene=, Occupy Hydra cards)
+  useEffect(() => {
+    if (!launchCommand) return
+    if (launchCommand.org) setOrg(launchCommand.org)
+    if (launchCommand.tab) setTab(launchCommand.tab)
+    if (launchCommand.summonAgentId) {
+      const target =
+        agents.find((a) => a.id === launchCommand.summonAgentId) ||
+        getStaticA2aAgents(org).agents?.find((a) => a.id === launchCommand.summonAgentId)
+      if (target) {
+        void summonAgentUi(target, launchCommand.summonPrompt)
+      }
+    }
+    if (launchCommand.mcpPack && launchCommand.mcpTool) {
+      const allTools = mcpCatalog.tools || getStaticMcpUiCatalog(org).tools || []
+      const match =
+        allTools.find((t) => t.pack === launchCommand.mcpPack && t.tool === launchCommand.mcpTool) ||
+        allTools.find((t) => t.pack === launchCommand.mcpPack)
+      if (match) {
+        setTab('mcp')
+        setMcpPackFilter(match.pack)
+        void projectToolSchema(match, launchCommand.org || org)
+      }
+    }
+    if (launchCommand.playbookId) {
+      setTab('hydra')
+      void handleRunPlaybook(launchCommand.playbookId, { dryRun: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launchCommand?.nonce])
+
+  const handleSeedDemo = async () => {
+    setBusy('seed')
+    try {
+      const r = await seedHydraDemo(org)
+      if (r.ok && r.data?.ok) {
+        setBanner({ kind: 'ok', text: r.data.summary || `Seeded all 8 Occupy Hydra heads + Morning Brief for '${org}'.` })
+        await refreshAll(org)
+      } else {
+        setBrief(getStaticHydraOpsBrief(org))
+        setBanner({
+          kind: 'info',
+          text: r.offline
+            ? `Refreshed 8-Head Occupy Hydra + Morning Brief preview for '${org}' (connect :47940 for live SQLite seed).`
+            : r.error || 'Seed failed.',
+        })
+      }
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleApproveAllT1 = async () => {
+    const pendingIds = (brief.t1_brief_cards || []).filter((c) => c.status === 'pending').map((c) => c.id)
+    if (pendingIds.length === 0) return
+    setBusy('t1_all')
+    try {
+      const r = await approveHydraT1Batch({ org, card_ids: pendingIds })
+      if (r.ok && r.data?.ok) {
+        setBanner({
+          kind: 'ok',
+          text: `Approved ${r.data.approved_count ?? pendingIds.length} T1 card(s) · Receipt ${r.data.receipt_id || 'recorded'}.`,
+        })
+        await refreshAll(org)
+      } else if (r.offline) {
+        setBrief((prev) => ({
+          ...prev,
+          t1_brief_cards: (prev.t1_brief_cards || []).map((c) =>
+            pendingIds.includes(c.id) ? { ...c, status: 'approved' } : c,
+          ),
+          earned_autonomy: (prev.earned_autonomy || []).map((ea) =>
+            ea.current_tier === 'T1' ? { ...ea, runs: Math.min(ea.target_runs, ea.runs + 1) } : ea,
+          ),
+        }))
+        setBanner({
+          kind: 'info',
+          text: `Preview approved ${pendingIds.length} T1 card(s) locally (connect :47940 for live awdit receipt).`,
+        })
+      } else {
+        setBanner({ kind: 'err', text: r.error || 'Failed to approve T1 batch.' })
+      }
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleDecideT2 = async (cardId: string, decision: 'approve' | 'reject', defaultCardId: string) => {
+    const approvalId = (t2DecisionCardIds[cardId] ?? defaultCardId).trim()
+    if (decision === 'approve' && !approvalId) {
+      setBanner({ kind: 'err', text: 'Fail-closed T2 check: non-empty Decision Card ID is required to approve.' })
+      return
+    }
+    setBusy(`t2:${cardId}`)
+    try {
+      const r = await decideHydraT2Card({
+        org,
+        card_id: cardId,
+        decision,
+        approval_card_id: approvalId,
+      })
+      if (r.ok && r.data?.ok) {
+        setBanner({
+          kind: 'ok',
+          text: `Decision Card ${approvalId} ${decision === 'approve' ? 'approved' : 'rejected'} · awdit ${r.data.audit_event_id || 'logged'}.`,
+        })
+        await refreshAll(org)
+      } else if (r.offline) {
+        setBrief((prev) => ({
+          ...prev,
+          t2_decision_cards: (prev.t2_decision_cards || []).map((c) =>
+            c.id === cardId ? { ...c, status: decision === 'approve' ? 'approved' : 'rejected' } : c,
+          ),
+        }))
+        setBanner({
+          kind: 'info',
+          text: `Preview ${decision} recorded for ${approvalId} (connect :47940 for live enforcement).`,
+        })
+      } else {
+        setBanner({ kind: 'err', text: r.data?.detail || r.error || 'T2 decision rejected.' })
+      }
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleRollbackReceipt = async (receiptId: string) => {
+    setBusy(`rb:${receiptId}`)
+    try {
+      const r = await rollbackHydraReceipt({ org, receipt_id: receiptId })
+      if (r.ok && r.data?.ok) {
+        setBanner({ kind: 'ok', text: r.data.summary || `Rolled back ${receiptId} · awdit rollback logged.` })
+        await refreshAll(org)
+      } else if (r.offline) {
+        setBrief((prev) => ({
+          ...prev,
+          t0_receipts: (prev.t0_receipts || []).map((rc) =>
+            rc.id === receiptId || rc.receipt_id === receiptId ? { ...rc, rolled_back: true } : rc,
+          ),
+        }))
+        setBanner({
+          kind: 'info',
+          text: `Preview rollback marked for ${receiptId} (connect :47940 to revert live SQLite ledger).`,
+        })
+      } else {
+        setBanner({ kind: 'err', text: r.error || 'Rollback failed.' })
+      }
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const filteredAgents = useMemo(() => {
+    const q = agentSearch.trim().toLowerCase()
+    return agents.filter((a) => {
+      if (agentCategory !== 'all' && a.category !== agentCategory) return false
+      if (!q) return true
+      return (
+        a.id.toLowerCase().includes(q) ||
+        a.name.toLowerCase().includes(q) ||
+        a.role.toLowerCase().includes(q) ||
+        a.mcp_tools.some((t) => t.toLowerCase().includes(q))
+      )
+    })
+  }, [agentCategory, agentSearch, agents])
+
+  const allTools = mcpCatalog.tools || []
+  const allPacks = mcpCatalog.packs || Array.from(new Set(allTools.map((t) => t.pack)))
+  const filteredTools = useMemo(() => {
+    const q = mcpSearch.trim().toLowerCase()
+    return allTools.filter((t) => {
+      if (mcpPackFilter !== 'all' && t.pack !== mcpPackFilter) return false
+      if (!q) return true
+      return (
+        t.pack.toLowerCase().includes(q) ||
+        t.tool.toLowerCase().includes(q) ||
+        t.title.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q)
+      )
+    })
+  }, [allTools, mcpPackFilter, mcpSearch])
+
+  const pendingT1Count = (brief.t1_brief_cards || []).filter((c) => c.status === 'pending').length
+  const pendingT2Count = (brief.t2_decision_cards || []).filter((c) => c.status === 'pending').length
+
+  return (
+    <div
+      data-a2a-mcp-studio="true"
+      className="relative flex h-full min-h-0 flex-col bg-[#060911] text-slate-100"
+    >
+      {/* ── Flagship Obsidian/DarkGlass Header ── */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#080D18] px-4 py-2.5">
+        <div className="flex items-center gap-2.5">
+          <div
+            className="flex h-8 w-8 items-center justify-center rounded-xl border bg-emerald-500/15 text-emerald-300"
+            style={{ borderColor: `${accentHex}55` }}
+          >
+            <Bot className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xs font-bold tracking-wide text-white">
+                A2A/1.0 · A2UI v0.9 · MCP-to-UI · 10-Headed Occupy Hydra
+              </h2>
+              <span
+                className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase ${
+                  bridgeOffline
+                    ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                    : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                }`}
+              >
+                {bridgeOffline ? 'Static Preview' : 'Live Bridge :47940'}
+              </span>
+              <span
+                data-agui-pulse-counter="true"
+                className="inline-flex items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-500/12 px-2 py-0.5 font-mono text-[9.5px] text-cyan-200"
+              >
+                <Activity className="h-2.5 w-2.5 text-cyan-300" />
+                <span>AG-UI · {aguiPulseCount}</span>
+              </span>
+            </div>
+            <p className="font-mono text-[10px] text-slate-400">
+              {agents.length} A2A Agents · {allTools.length} MCP Tools · 60-Second Morning Brief (T0/T1/T2) · Earned Autonomy
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
+          <div className="flex items-center rounded-lg border border-white/[0.12] bg-black/45 p-0.5" role="group" aria-label="Organization switcher">
+            {ORG_OPTIONS.map((o) => (
+              <button
+                key={o}
+                type="button"
+                onClick={() => setOrg(o)}
+                className={`rounded-md px-2 py-0.5 text-[10px] transition ${
+                  org === o
+                    ? 'bg-emerald-500/25 font-semibold text-emerald-200'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {o}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            data-seed-hydra-demo="true"
+            disabled={busy === 'seed'}
+            onClick={() => void handleSeedDemo()}
+            className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-45"
+          >
+            {busy === 'seed' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+            <span>Seed Hydra Demo</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void refreshAll(org)}
+            className="flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 text-slate-200 transition hover:bg-white/[0.1]"
+          >
+            {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+            <span>Refresh</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ── Feedback Banner ── */}
+      {banner && (
+        <div
+          className={`flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 font-mono text-[10.5px] ${
+            banner.kind === 'ok'
+              ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200'
+              : banner.kind === 'err'
+                ? 'border-rose-400/30 bg-rose-500/12 text-rose-200'
+                : 'border-sky-400/25 bg-sky-500/10 text-sky-200'
+          }`}
+        >
+          <span className="truncate">{banner.text}</span>
+          <button type="button" onClick={() => setBanner(null)} className="text-slate-400 hover:text-white">
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* ── 3 Flagship Studio Tabs ── */}
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-white/[0.08] bg-[#070B14] px-3 py-1.5 font-mono text-[11px]">
+        {(
+          [
+            { id: 'a2a' as A2aStudioTab, label: `A2A Agents & Dynamic UIs (${agents.length})`, icon: Bot },
+            { id: 'mcp' as A2aStudioTab, label: `MCP-to-UI Studio (${allTools.length})`, icon: Wrench },
+            { id: 'hydra' as A2aStudioTab, label: `Hydra Ops · Morning Brief (${pendingT1Count} T1 · ${pendingT2Count} T2)`, icon: ShieldCheck },
+          ] as const
+        ).map((t) => {
+          const Icon = t.icon
+          const active = tab === t.id
+          return (
+            <button
+              key={t.id}
+              type="button"
+              data-a2a-studio-tab={t.id}
+              onClick={() => setTab(t.id)}
+              className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 transition ${
+                active
+                  ? 'border-emerald-400/50 bg-emerald-500/15 font-semibold text-white'
+                  : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" style={{ color: active ? accentHex : undefined }} />
+              <span>{t.label}</span>
+            </button>
+          )
+        })}
+        {onOpenWindow && (
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onOpenWindow('occupysaas')}
+              className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/22"
+            >
+              <Layers className="h-3 w-3" />
+              <span>10-Headed Hydra →</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* ── Tab Body ── */}
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        {/* ════════════════════════════════════════════════════════════════
+            TAB 1: A2A AGENTS & DYNAMIC UIs (14 Agent Cards + Handoff Studio)
+           ════════════════════════════════════════════════════════════════ */}
+        {tab === 'a2a' && (
+          <div className="space-y-4" data-a2a-panel="a2a">
+            {/* Filter & Category Controls */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1 font-mono text-[10.5px]">
+                {(
+                  [
+                    { id: 'all', label: `All (${agents.length})` },
+                    { id: 'spirit', label: `Core Spirits (${agents.filter((a) => a.category === 'spirit').length})` },
+                    { id: 'hydra_head', label: `10 Hydra Heads (${agents.filter((a) => a.category === 'hydra_head').length})` },
+                    { id: 'autopilot', label: `Autopilot (${agents.filter((a) => a.category === 'autopilot').length})` },
+                  ] as const
+                ).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setAgentCategory(cat.id)}
+                    className={`rounded-full border px-2.5 py-1 transition ${
+                      agentCategory === cat.id
+                        ? 'border-emerald-400/55 bg-emerald-500/20 font-semibold text-emerald-100'
+                        : 'border-white/[0.09] bg-white/[0.03] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative w-64">
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+                <input
+                  value={agentSearch}
+                  onChange={(e) => setAgentSearch(e.target.value)}
+                  placeholder="Filter agents or MCP tools…"
+                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 py-1.5 pl-8 pr-2.5 font-mono text-[11px] text-white outline-none focus:border-emerald-400/50"
+                />
+              </div>
+            </div>
+
+            {/* 14 A2A Agent Cards Grid */}
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {filteredAgents.map((agent) => (
+                <div
+                  key={agent.id}
+                  data-a2a-agent-card={agent.id}
+                  className="flex flex-col justify-between rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 transition hover:border-white/[0.2]"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className="inline-block h-2 w-2 rounded-full"
+                            style={{ backgroundColor: agent.accent }}
+                          />
+                          <h3 className="truncate text-xs font-bold text-white">{agent.name}</h3>
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                          <span style={{ color: agent.accent }}>{agent.handle}</span>
+                          <span className="text-slate-500">·</span>
+                          <span className="text-slate-300">{agent.role}</span>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${trustBadgeClass(agent.trust_tier_floor)}`}
+                      >
+                        {agent.trust_tier_floor}
+                      </span>
+                    </div>
+
+                    <p className="mt-2 text-[11px] leading-relaxed text-slate-300">{agent.description}</p>
+
+                    {/* MCP Tool Badges */}
+                    <div className="mt-2 flex flex-wrap gap-1 font-mono text-[9.5px]">
+                      {agent.mcp_tools.map((toolFull) => {
+                        const dot = toolFull.indexOf('.')
+                        const p = dot > 0 ? toolFull.slice(0, dot) : 'hydra-ops'
+                        const t = dot > 0 ? toolFull.slice(dot + 1) : toolFull
+                        return (
+                          <button
+                            key={toolFull}
+                            type="button"
+                            onClick={() => {
+                              const match = allTools.find((x) => x.pack === p && x.tool === t)
+                              setTab('mcp')
+                              setMcpPackFilter(p)
+                              if (match) void projectToolSchema(match)
+                            }}
+                            className="rounded border border-white/[0.1] bg-black/45 px-1.5 py-0.5 text-slate-300 transition hover:border-emerald-400/45 hover:text-emerald-200"
+                            title={`Open ${toolFull} in MCP-to-UI Studio`}
+                          >
+                            ⚙ {toolFull}
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    {/* Custom directive input */}
+                    <input
+                      value={agentPrompts[agent.id] ?? ''}
+                      onChange={(e) => setAgentPrompts((prev) => ({ ...prev, [agent.id]: e.target.value }))}
+                      placeholder={agent.suggested_prompts[0] || `Directive for ${agent.handle}…`}
+                      className="mt-2.5 w-full rounded-lg border border-white/[0.09] bg-black/45 px-2.5 py-1.5 font-mono text-[10.5px] text-white placeholder:text-slate-500 outline-none focus:border-emerald-400/50"
+                    />
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] pt-2.5 font-mono text-[10px]">
+                    <button
+                      type="button"
+                      data-summon-agent={agent.id}
+                      disabled={busy === `summon:${agent.id}`}
+                      onClick={() => void summonAgentUi(agent)}
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+                      style={{ backgroundColor: agent.accent }}
+                    >
+                      {busy === `summon:${agent.id}` ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3 w-3" />
+                      )}
+                      <span>Summon Agent UI</span>
+                    </button>
+                    {agent.handoff_targets[0] && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHandoffFrom(agent.id)
+                          setHandoffTo(agent.handoff_targets[0])
+                          setHandoffPrompt(`Hand off context from ${agent.handle} to @${agent.handoff_targets[0]}`)
+                        }}
+                        className="rounded-lg border border-white/[0.12] bg-white/[0.04] px-2 py-1.5 text-slate-300 hover:border-sky-400/45 hover:text-sky-200"
+                        title={`Stage handoff to @${agent.handoff_targets[0]}`}
+                      >
+                        → @{agent.handoff_targets[0].replace(/-agent$/, '')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* A2A Handoff Studio + Live Task & Handoff Trace */}
+            <div className="grid gap-4 lg:grid-cols-2">
+              <section
+                data-a2a-handoff-studio="true"
+                className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+              >
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                    <GitBranch className="h-3.5 w-3.5 text-cyan-400" />
+                    <span>A2A Handoff Studio</span>
+                  </h3>
+                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                    Dispatch a verified parent→child A2A handoff edge, emit A2A_HANDOFF on AG-UI, and spawn the target agent&apos;s dynamic UI window.
+                  </p>
+                </div>
+
+                {/* 1-Click Preset Chains */}
+                <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+                  {HANDOFF_PRESET_CHAINS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-handoff-preset={preset.id}
+                      onClick={() => {
+                        setHandoffFrom(preset.from)
+                        setHandoffTo(preset.to)
+                        setHandoffPrompt(preset.prompt)
+                        void executeHandoff(preset.from, preset.to, preset.prompt)
+                      }}
+                      className="flex items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-500/12 px-2.5 py-1 text-cyan-200 transition hover:bg-cyan-500/22"
+                    >
+                      <Play className="h-2.5 w-2.5" />
+                      <span>{preset.label}</span>
+                      <span className="rounded bg-black/40 px-1 text-[8.5px] text-slate-300">{preset.badge}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-[1fr_auto_1fr] items-center font-mono text-[11px]">
+                  <select
+                    aria-label="From agent"
+                    value={handoffFrom}
+                    onChange={(e) => setHandoffFrom(e.target.value)}
+                    className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-white"
+                  >
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>{a.handle} ({a.role.split('·')[0].trim()})</option>
+                    ))}
+                  </select>
+                  <ArrowRight className="mx-auto h-4 w-4 text-cyan-400" />
+                  <select
+                    aria-label="To agent"
+                    value={handoffTo}
+                    onChange={(e) => setHandoffTo(e.target.value)}
+                    className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-white"
+                  >
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>{a.handle} ({a.role.split('·')[0].trim()})</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex gap-2 font-mono text-[11px]">
+                  <input
+                    value={handoffPrompt}
+                    onChange={(e) => setHandoffPrompt(e.target.value)}
+                    placeholder="Handoff directive & context envelope summary…"
+                    className="flex-1 rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-white outline-none focus:border-cyan-400/50"
+                  />
+                  <button
+                    type="button"
+                    data-execute-handoff="true"
+                    disabled={busy === 'handoff'}
+                    onClick={() => void executeHandoff()}
+                    className="flex items-center gap-1.5 rounded-lg border border-cyan-400/50 bg-cyan-500/20 px-3 py-1.5 font-semibold text-cyan-100 hover:bg-cyan-500/30 disabled:opacity-45"
+                  >
+                    {busy === 'handoff' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                    <span>Execute Handoff</span>
+                  </button>
+                </div>
+              </section>
+
+              <section
+                data-a2a-trace="true"
+                className="space-y-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4 font-mono text-[10.5px]"
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-white">
+                    Live A2A Task &amp; Handoff Trace ({tasks.length} tasks · {handoffEdges.length} edges)
+                  </h3>
+                  <span className="text-[9.5px] text-slate-400">{recentEvents.length} AG-UI events</span>
+                </div>
+                {handoffEdges.length > 0 && (
+                  <div className="space-y-1">
+                    {handoffEdges.slice(0, 4).map((e, i) => (
+                      <div key={e.id || i} className="flex items-center justify-between rounded-lg border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1.5 text-[10px]">
+                        <span className="text-cyan-200">
+                          @{e.from_agent} → @{e.to_agent}
+                        </span>
+                        <span className="truncate pl-2 text-slate-300">{e.prompt || e.child_task_id}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {tasks.length === 0 ? (
+                  <p className="rounded-xl border border-white/[0.07] bg-black/40 p-3 text-slate-400">
+                    Click &ldquo;Summon Agent UI&rdquo; on any of the 14 A2A Agent Cards or trigger a preset chain to stream live A2A tasks and handoff edges here.
+                  </p>
+                ) : (
+                  <div className="max-h-48 space-y-1.5 overflow-y-auto">
+                    {tasks.slice(0, 8).map((t) => (
+                      <div key={t.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/45 px-2.5 py-1.5">
+                        <div className="min-w-0">
+                          <span className="font-semibold text-emerald-300">@{t.agent}</span>
+                          {t.handoff_from && <span className="ml-1.5 text-cyan-300">← @{t.handoff_from}</span>}
+                          <div className="truncate text-[10px] text-slate-300">{t.prompt}</div>
+                        </div>
+                        <span className="shrink-0 rounded bg-white/[0.07] px-1.5 py-0.5 text-[9px] uppercase text-slate-200">
+                          {t.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            TAB 2: MCP-TO-UI STUDIO (31 Real MCP Tools -> A2UI v0.9 + Real Invoke)
+           ════════════════════════════════════════════════════════════════ */}
+        {tab === 'mcp' && (
+          <div className="grid gap-4 lg:grid-cols-[320px_1fr]" data-a2a-panel="mcp">
+            {/* Left Rail: Filterable Pack & Tool Catalog */}
+            <aside className="flex flex-col gap-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-emerald-300">
+                  MCP Tool Catalog ({filteredTools.length}/{allTools.length})
+                </span>
+                <span className="font-mono text-[9.5px] text-slate-400">{allPacks.length} packs</span>
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+                <input
+                  value={mcpSearch}
+                  onChange={(e) => setMcpSearch(e.target.value)}
+                  placeholder="Search pack or tool…"
+                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 py-1.5 pl-8 pr-2.5 font-mono text-[11px] text-white outline-none focus:border-emerald-400/50"
+                />
+              </div>
+
+              {/* Pack Filter Pills */}
+              <div className="flex flex-wrap gap-1 font-mono text-[9.5px]">
+                <button
+                  type="button"
+                  onClick={() => setMcpPackFilter('all')}
+                  className={`rounded-full border px-2 py-0.5 ${
+                    mcpPackFilter === 'all'
+                      ? 'border-emerald-400/55 bg-emerald-500/20 font-semibold text-emerald-100'
+                      : 'border-white/[0.08] bg-black/35 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  all
+                </button>
+                {allPacks.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    data-mcp-pack-filter={p}
+                    onClick={() => setMcpPackFilter(p)}
+                    className={`rounded-full border px-2 py-0.5 ${
+                      mcpPackFilter === p
+                        ? 'border-sky-400/55 bg-sky-500/20 font-semibold text-sky-100'
+                        : 'border-white/[0.08] bg-black/35 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+
+              {/* Tool List */}
+              <div className="max-h-[430px] space-y-1.5 overflow-y-auto pr-0.5">
+                {filteredTools.map((t) => {
+                  const isSel = selectedTool.pack === t.pack && selectedTool.tool === t.tool
+                  return (
+                    <button
+                      key={`${t.pack}.${t.tool}`}
+                      type="button"
+                      data-mcp-tool-item={`${t.pack}.${t.tool}`}
+                      onClick={() => void projectToolSchema(t)}
+                      className={`w-full rounded-xl border p-2.5 text-left transition ${
+                        isSel
+                          ? 'border-emerald-400/55 bg-emerald-500/15'
+                          : 'border-white/[0.07] bg-black/40 hover:border-white/[0.18]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-mono text-[10px]">
+                        <span className="truncate font-bold text-white">
+                          {t.pack}.{t.tool}
+                        </span>
+                        <span className={`rounded-full border px-1.5 py-0.5 text-[8.5px] font-bold ${trustBadgeClass(t.trust_tier)}`}>
+                          {t.trust_tier}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 truncate text-[11px] font-medium text-slate-200">{t.title}</div>
+                      <div className="mt-0.5 line-clamp-2 text-[10px] text-slate-400">{t.description}</div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* Honest Local MCP Server Probes */}
+              {mcpCatalog.live_servers && (
+                <div className="border-t border-white/[0.07] pt-2 font-mono text-[9.5px]">
+                  <div className="mb-1 uppercase tracking-wider text-slate-500">Local MCP Daemons</div>
+                  <div className="flex flex-wrap gap-1">
+                    {Object.entries(mcpCatalog.live_servers).map(([name, info]) => (
+                      <span
+                        key={name}
+                        className={`rounded border px-1.5 py-0.5 ${
+                          info?.reachable
+                            ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200'
+                            : 'border-white/[0.09] bg-black/40 text-slate-400'
+                        }`}
+                      >
+                        {info?.reachable ? '●' : '○'} {name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </aside>
+
+            {/* Right Workspace: Live Schema -> A2UI Form + Invocation + Result Surface */}
+            <div className="space-y-3">
+              <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-white/[0.07] pb-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-bold text-white">
+                        {selectedTool.title}
+                      </h3>
+                      <span className="rounded bg-white/[0.07] px-2 py-0.5 font-mono text-[10px] text-sky-300">
+                        {selectedTool.pack}.{selectedTool.tool}
+                      </span>
+                      <span className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-bold ${trustBadgeClass(selectedTool.trust_tier)}`}>
+                        {selectedTool.trust_tier}
+                      </span>
+                      <span className="rounded border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] text-emerald-200">
+                        {projectedVia}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">{selectedTool.description}</p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                    <button
+                      type="button"
+                      data-mcp-popout-window="true"
+                      onClick={() =>
+                        onSpawnAgentWindow?.({
+                          title: `MCP · ${selectedTool.title}`,
+                          subtitle: `${selectedTool.pack}.${selectedTool.tool} · ${projectedVia}`,
+                          prompt: `MCP Tool ${selectedTool.pack}.${selectedTool.tool}`,
+                          accent: '#38BDF8',
+                          agentId: selectedTool.agent_id || 'hydra',
+                          agentName: selectedTool.agent_id ? `@${selectedTool.agent_id}` : 'MCP-to-UI',
+                          surfaceId: projectedSurfaceId,
+                          a2uiSource: projectedSource,
+                          hotbar_actions: projectedHotbar,
+                          mcpBinding: { pack: selectedTool.pack, tool: selectedTool.tool },
+                          trustTier: selectedTool.trust_tier,
+                          handoffTargets: ['hydra-ops-agent', 'whisperwell-agent'],
+                        })
+                      }
+                      className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      <span>Pop Out as Dynamic Window</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-mcp-handoff-agent="true"
+                      onClick={() =>
+                        void executeHandoff(
+                          selectedTool.agent_id || 'hydra',
+                          'hydra-ops-agent',
+                          `Inspect and orchestrate ${selectedTool.pack}.${selectedTool.tool} for org ${org}`,
+                        )
+                      }
+                      className="flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    >
+                      <Send className="h-3 w-3" />
+                      <span>Hand Off to Agent</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Compiled A2UI v0.9 Form */}
+                <div className="mt-3" data-mcp-projected-surface="true">
+                  <A2uiBlock source={projectedSource} onEvent={handleMcpA2uiEvent} />
+                </div>
+
+                {/* F1–F10 Hotbar Actions */}
+                {projectedHotbar.length > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] pt-2.5 font-mono text-[10px]">
+                    <span className="text-slate-500">Hotbar:</span>
+                    {projectedHotbar.map((act, i) => (
+                      <button
+                        key={act.id || i}
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() =>
+                          void executeMcpTool(
+                            selectedTool.pack,
+                            selectedTool.tool,
+                            { org },
+                            { dryRun: act.actionName === 'mcp_dry_run' },
+                          )
+                        }
+                        className="rounded border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-emerald-200 hover:bg-emerald-500/22 disabled:opacity-45"
+                      >
+                        {act.key || `F${i + 1}`} · {act.label || act.actionName}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* Live Result A2UI Surface + awdit Receipt */}
+              {lastInvoke && (
+                <section
+                  data-mcp-invoke-result="true"
+                  className="space-y-2.5 rounded-2xl border border-emerald-400/35 bg-[#08101A] p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px]">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                      <span className="font-bold text-white">
+                        Invocation Receipt · {lastInvoke.pack}.{lastInvoke.tool}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[9.5px]">
+                      {lastInvoke.receipt_id && (
+                        <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-200">
+                          receipt: {lastInvoke.receipt_id}
+                        </span>
+                      )}
+                      {lastInvoke.audit_event_id && (
+                        <span className="rounded bg-sky-500/15 px-2 py-0.5 text-sky-200">
+                          awdit: {lastInvoke.audit_event_id}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {lastInvoke.result_a2uiSource && (
+                    <A2uiBlock source={lastInvoke.result_a2uiSource} onEvent={handleMcpA2uiEvent} />
+                  )}
+                  {Array.isArray(lastInvoke.suggested_handoffs) && lastInvoke.suggested_handoffs.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 font-mono text-[10px]">
+                      <span className="text-slate-400">Suggested A2A Handoffs:</span>
+                      {lastInvoke.suggested_handoffs.map((h) => (
+                        <button
+                          key={`${h.agent}_${h.label}`}
+                          type="button"
+                          onClick={() => void executeHandoff(selectedTool.agent_id || 'hydra', h.agent, h.prompt)}
+                          className="rounded-full border border-cyan-400/35 bg-cyan-500/12 px-2.5 py-0.5 text-cyan-200 hover:bg-cyan-500/22"
+                        >
+                          → @{h.agent} · {h.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <details className="font-mono text-[10px] text-slate-400">
+                    <summary className="cursor-pointer hover:text-slate-200">Inspect raw JSON payload</summary>
+                    <pre className="mt-1.5 max-h-40 overflow-auto rounded-lg border border-white/[0.08] bg-black/55 p-2.5 text-[10px] text-slate-300">
+                      {JSON.stringify(lastInvoke.result ?? lastInvoke, null, 2)}
+                    </pre>
+                  </details>
+                </section>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            TAB 3: HYDRA OPS · 60-SECOND MORNING BRIEF (T0/T1/T2 + 5 PLAYBOOKS)
+           ════════════════════════════════════════════════════════════════ */}
+        {tab === 'hydra' && (
+          <div className="space-y-4" data-a2a-panel="hydra">
+            {/* Top Row: T1 Pending Batch + T2 Fail-Closed Decision Cards */}
+            <div className="grid gap-4 lg:grid-cols-2">
+              {/* T1 Morning Brief Batch */}
+              <section
+                data-hydra-t1-batch="true"
+                className="space-y-3 rounded-2xl border border-amber-400/25 bg-[#090F1B] p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                      <span>T1 Pending Batch · 60-Second Morning Brief ({pendingT1Count})</span>
+                    </h3>
+                    <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                      High-confidence autonomous proposals queued for 1-click morning batch approval.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-hydra-approve-all-t1="true"
+                    disabled={pendingT1Count === 0 || busy === 't1_all'}
+                    onClick={() => void handleApproveAllT1()}
+                    className="flex items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 font-mono text-[10.5px] font-bold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-40"
+                  >
+                    {busy === 't1_all' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                    <span>1-Click Approve All ({pendingT1Count})</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {(brief.t1_brief_cards || []).map((card) => (
+                    <div
+                      key={card.id}
+                      className="rounded-xl border border-white/[0.08] bg-black/45 p-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
+                            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-bold text-amber-200">T1</span>
+                            <span className="text-sky-300">{card.hydra_head}</span>
+                            {card.confidence && <span className="text-emerald-300">{card.confidence}% conf</span>}
+                          </div>
+                          <div className="mt-1 text-xs font-semibold text-white">{card.title}</div>
+                          <p className="mt-0.5 text-[11px] text-slate-400">{card.summary}</p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[9px] uppercase ${
+                            card.status === 'approved'
+                              ? 'bg-emerald-500/20 text-emerald-200'
+                              : 'bg-amber-500/15 text-amber-200'
+                          }`}
+                        >
+                          {card.status}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* T2 Fail-Closed Decision Cards */}
+              <section
+                data-hydra-t2-cards="true"
+                className="space-y-3 rounded-2xl border border-rose-400/30 bg-[#090F1B] p-4"
+              >
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                    <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
+                    <span>T2 Fail-Closed Decision Cards ({pendingT2Count})</span>
+                  </h3>
+                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                    Hard safety floors — never auto-approved. Explicit Decision Card ID required for approval.
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  {(brief.t2_decision_cards || []).map((card) => {
+                    const cardVal = t2DecisionCardIds[card.id] ?? card.approval_card_id
+                    return (
+                      <div
+                        key={card.id}
+                        data-hydra-t2-card={card.id}
+                        className="rounded-xl border border-rose-400/25 bg-black/50 p-3 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
+                              <span className="rounded bg-rose-500/25 px-1.5 py-0.5 font-bold text-rose-200">HARD T2</span>
+                              <span className="text-rose-300">{card.approval_card_id}</span>
+                              <span className="text-slate-400">· {card.hydra_head}</span>
+                            </div>
+                            <div className="mt-1 text-xs font-semibold text-white">{card.title}</div>
+                            <p className="mt-0.5 text-[11px] text-slate-300">{card.summary}</p>
+                            <p className="mt-1 font-mono text-[9.5px] text-rose-300/90">{card.risk_reason}</p>
+                          </div>
+                          <span className="shrink-0 rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[9px] uppercase text-slate-200">
+                            {card.status}
+                          </span>
+                        </div>
+
+                        {card.status === 'pending' && (
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                            <input
+                              aria-label={`Decision Card ID for ${card.id}`}
+                              value={cardVal}
+                              onChange={(e) =>
+                                setT2DecisionCardIds((prev) => ({ ...prev, [card.id]: e.target.value }))
+                              }
+                              placeholder="DC-2026-..."
+                              className="w-40 rounded-lg border border-rose-400/35 bg-[#060911] px-2 py-1 text-white outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy === `t2:${card.id}` || !cardVal.trim()}
+                              onClick={() => void handleDecideT2(card.id, 'approve', card.approval_card_id)}
+                              className="rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-40"
+                            >
+                              Approve T2
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy === `t2:${card.id}`}
+                              onClick={() => void handleDecideT2(card.id, 'reject', card.approval_card_id)}
+                              className="rounded-lg border border-rose-400/45 bg-rose-500/15 px-2.5 py-1 font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-40"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            </div>
+
+            {/* 5 Cross-App Playbooks (Dry-Run Preview -> Apply) */}
+            <section
+              data-hydra-playbooks="true"
+              className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+            >
+              <div>
+                <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <Cpu className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>{(brief.playbooks || []).length} Cross-App Occupy Hydra Playbooks</span>
+                </h3>
+                <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                  Dry-run preview first, then apply with SHA-256 awdit receipt. Hard T2 playbooks enforce fail-closed Decision Card sign-off.
+                </p>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {(brief.playbooks || []).map((pb) => (
+                  <div
+                    key={pb.id}
+                    data-hydra-playbook-card={pb.id}
+                    className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-black/45 p-3"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-white">{pb.name}</span>
+                        <span className={`rounded-full border px-2 py-0.5 font-mono text-[9px] font-bold ${trustBadgeClass(pb.trust_tier)}`}>
+                          {pb.hard_t2 ? 'HARD T2' : pb.trust_tier}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-300">{pb.description}</p>
+                      <div className="mt-2 flex flex-wrap gap-1 font-mono text-[9px] text-slate-400">
+                        {pb.heads.map((h) => (
+                          <span key={h} className="rounded bg-white/[0.06] px-1.5 py-0.5 text-sky-200">
+                            {h}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex items-center gap-1.5 border-t border-white/[0.07] pt-2.5 font-mono text-[10px]">
+                      <button
+                        type="button"
+                        data-playbook-dryrun={pb.id}
+                        disabled={busy === `pb:${pb.id}`}
+                        onClick={() => void handleRunPlaybook(pb.id, { dryRun: true })}
+                        className="flex-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                      >
+                        Dry-Run Preview
+                      </button>
+                      <button
+                        type="button"
+                        data-playbook-apply={pb.id}
+                        disabled={busy === `pb:${pb.id}`}
+                        onClick={() => void handleRunPlaybook(pb.id, { dryRun: false })}
+                        className={`flex-1 rounded-lg border px-2.5 py-1.5 font-semibold disabled:opacity-45 ${
+                          pb.hard_t2
+                            ? 'border-rose-400/50 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30'
+                            : 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
+                        }`}
+                      >
+                        {pb.hard_t2 ? 'Gate & Apply' : 'Apply'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {playbookResult && (
+                <div
+                  data-hydra-playbook-result="true"
+                  className="rounded-xl border border-emerald-400/30 bg-[#07111A] p-3 font-mono text-[10.5px]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-emerald-200">{playbookResult.summary}</span>
+                    {playbookResult.receipt_id && (
+                      <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[9.5px] text-emerald-300">
+                        {playbookResult.receipt_id}
+                      </span>
+                    )}
+                  </div>
+                  {Array.isArray(playbookResult.steps) && playbookResult.steps.length > 0 && (
+                    <div className="mt-2 space-y-1">
+                      {playbookResult.steps.map((st, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-2 rounded bg-black/45 px-2.5 py-1 text-[10px]">
+                          <span>
+                            <span className="text-sky-300">[{st.head}]</span> {st.action}
+                          </span>
+                          <span className="shrink-0 uppercase text-emerald-300">{st.status}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* Bottom Row: T0 Receipts + Rollback AND Earned Autonomy */}
+            <div className="grid gap-4 lg:grid-cols-2">
+              <section
+                data-hydra-t0-receipts="true"
+                className="space-y-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+              >
+                <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>T0 Silent Autonomous Receipts &amp; 1-Click Rollback</span>
+                </h3>
+                <div className="space-y-2 font-mono text-[10.5px]">
+                  {(brief.t0_receipts || []).map((rc) => (
+                    <div
+                      key={rc.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/45 p-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 text-[9.5px]">
+                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-200">T0</span>
+                          <span className="font-semibold text-white">{rc.action}</span>
+                          {rc.sha256 && <span className="text-slate-500">sha256:{rc.sha256.slice(0, 12)}…</span>}
+                        </div>
+                        <div className="mt-0.5 text-[10.5px] text-slate-300">{rc.summary}</div>
+                      </div>
+                      {rc.rolled_back ? (
+                        <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] uppercase text-amber-200">
+                          Rolled Back
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy === `rb:${rc.id}`}
+                          onClick={() => void handleRollbackReceipt(rc.receipt_id || rc.id)}
+                          className="flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/12 px-2.5 py-1 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/22"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>Rollback</span>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section
+                data-hydra-earned-autonomy="true"
+                className="space-y-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+              >
+                <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <Shield className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Earned Autonomy Progress (30 Approved Runs → T0 Eligibility)</span>
+                </h3>
+                <div className="space-y-2.5 font-mono text-[10.5px]">
+                  {(brief.earned_autonomy || []).map((ea) => {
+                    const pct = Math.min(100, Math.round((ea.runs / Math.max(1, ea.target_runs)) * 100))
+                    return (
+                      <div key={ea.workflow} className="rounded-xl border border-white/[0.07] bg-black/40 p-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-white">{ea.label}</span>
+                          <div className="flex items-center gap-1.5 text-[9.5px]">
+                            <span className="text-slate-300">{ea.runs}/{ea.target_runs} runs</span>
+                            <span className="text-emerald-300">{ea.approval_pct}% ok</span>
+                            <span className={`rounded-full border px-1.5 py-0.5 text-[8.5px] font-bold ${trustBadgeClass(ea.current_tier)}`}>
+                              {ea.current_tier}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{
+                              width: `${pct}%`,
+                              backgroundColor: ea.current_tier === 'T2' ? '#F43F5E' : accentHex,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            </div>
+
+            {/* 4 Sovereign Foundation Roles Strip */}
+            {Array.isArray(brief.sovereign_roles) && brief.sovereign_roles.length > 0 && (
+              <section
+                data-sovereign-foundation-roles="true"
+                className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+              >
+                <div className="mb-2.5 flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-white">4 UprizeOS Sovereign Foundation Roles</h3>
+                  <span className="font-mono text-[9.5px] text-slate-400">Shared with Server Manager &amp; openaw.org</span>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                  {brief.sovereign_roles.map((role) => (
+                    <div key={role.id} className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-bold text-white">{role.name}</span>
+                        {role.plane2_isolated && (
+                          <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[8.5px] font-bold text-rose-200">
+                            PLANE-2
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-[10px] text-slate-400">{role.summary}</p>
+                      <div className="mt-1.5 flex flex-wrap gap-1 font-mono text-[8.5px] text-emerald-300">
+                        {role.aw_bricks.map((b) => (
+                          <span key={b} className="rounded bg-emerald-500/12 px-1 py-0.5">{b}</span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* ── Fail-Closed T2 Decision Card Approval Modal (HTTP 403 approval_required) ── */}
+      {pendingT2Gate && (
+        <div
+          data-t2-approval-modal="true"
+          className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md space-y-3 rounded-2xl border border-rose-400/50 bg-[#0B0F1A] p-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-rose-400" />
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-rose-200">
+                    Fail-Closed T2 Decision Card Gate
+                  </h3>
+                  <p className="font-mono text-[10px] text-slate-400">
+                    HTTP 403 approval_required · Explicit operator confirmation required
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingT2Gate(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="rounded-xl border border-rose-400/25 bg-rose-500/10 p-2.5 font-mono text-[10.5px] text-rose-100">
+              {pendingT2Gate.reason}
+            </p>
+
+            <label className="block space-y-1 font-mono text-[10.5px] text-slate-300">
+              <span>Decision Card ID (required)</span>
+              <input
+                value={t2CardIdInput}
+                onChange={(e) => setT2CardIdInput(e.target.value)}
+                placeholder={pendingT2Gate.suggestedCardId}
+                className="w-full rounded-lg border border-white/[0.15] bg-black/55 px-2.5 py-1.5 text-white outline-none focus:border-rose-400"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-center gap-2 font-mono text-[10.5px] text-slate-200">
+              <input
+                type="checkbox"
+                checked={t2ConfirmChecked}
+                onChange={(e) => setT2ConfirmChecked(e.target.checked)}
+              />
+              <span>I explicitly confirm this Hard T2 action (`confirm_t2: true`) and awdit receipt.</span>
+            </label>
+
+            <div className="flex items-center justify-end gap-2 pt-1 font-mono text-[10.5px]">
+              <button
+                type="button"
+                onClick={() => setPendingT2Gate(null)}
+                className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300 hover:bg-white/[0.06]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-t2-confirm-submit="true"
+                disabled={!t2ConfirmChecked || !t2CardIdInput.trim()}
+                onClick={() => {
+                  const gate = pendingT2Gate
+                  const cardId = t2CardIdInput.trim()
+                  setPendingT2Gate(null)
+                  if (gate.kind === 'mcp' && gate.pack && gate.tool) {
+                    void executeMcpTool(gate.pack, gate.tool, gate.arguments || {}, {
+                      dryRun: false,
+                      confirmT2: true,
+                      approvalCardId: cardId,
+                    })
+                  } else if (gate.kind === 'playbook' && gate.playbookId) {
+                    void handleRunPlaybook(gate.playbookId, {
+                      dryRun: false,
+                      confirmT2: true,
+                      approvalCardId: cardId,
+                    })
+                  }
+                }}
+                className="rounded-lg border border-rose-400/60 bg-rose-500/25 px-3 py-1.5 font-bold text-rose-100 hover:bg-rose-500/35 disabled:opacity-40"
+              >
+                Confirm &amp; Execute T2
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default A2aMcpStudioWindow

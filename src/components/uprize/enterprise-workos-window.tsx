@@ -140,7 +140,7 @@ const SOVEREIGN_BRICKS = ['awiam', 'awbac', 'awpermit', 'awseal', 'awshare', 'aw
 export interface EnterpriseWorkOsWindowProps {
   accentHex?: string
   initialTab?: WorkOsTab
-  onOpenWindow?: (id: 'zeroauthy' | 'salescompel' | 'workos' | 'browser') => void
+  onOpenWindow?: (id: 'zeroauthy' | 'salescompel' | 'workos' | 'browser' | 'a2a_studio') => void
   onGenerateFromText?: (prompt: string) => void
 }
 

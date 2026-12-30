@@ -120,8 +120,8 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
   },
   {
     id: 'basic_occupysaas',
-    label: 'OccupySaaS',
-    hint: '6-App Business Suite (CRM, Jira, eSign, Wiki, ITSM)',
+    label: 'Occupy Hydra',
+    hint: '10-Headed Hydra Suite (SSO, CRM, Jira, eSign, Wiki, ITSM, HR, Chat, Support, Obs)',
     icon: '⬡',
     accent: '#38BDF8',
     basicWindowId: 'occupysaas',
@@ -133,6 +133,14 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     icon: '▣',
     accent: '#10B981',
     basicWindowId: 'server_manager',
+  },
+  {
+    id: 'basic_a2a_studio',
+    label: 'A2A · MCP Studio',
+    hint: '16 A2A Agents, 38 MCP-to-UI Tools & 60s Hydra Morning Brief',
+    icon: '✦',
+    accent: '#22D3EE',
+    basicWindowId: 'a2a_studio',
   },
 ]
 
@@ -300,6 +308,16 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     deck: 'Ops',
     favorite: true,
     order: 13,
+  },
+  {
+    id: 'up_basic_a2a_studio',
+    title: 'A2A · MCP-to-UI Studio',
+    subtitle: '14 A2A Agents, Live MCP-to-UI Projector & 60s Hydra Morning Brief',
+    kind: 'app',
+    target: 'a2a_studio',
+    deck: 'Ops',
+    favorite: true,
+    order: 14,
   },
 ]
 

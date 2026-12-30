@@ -108,6 +108,7 @@ export interface WaybarTopBarProps {
   onOpenBackends?: () => void
   onOpenServerManager?: () => void
   onOpenServerOobe?: () => void
+  onOpenA2aStudio?: () => void
 }
 
 const WORKSPACES: readonly { id: UprizeWorkspaceId; title: string }[] = [
@@ -169,6 +170,7 @@ export function WaybarTopBar({
   onOpenBackends,
   onOpenServerManager,
   onOpenServerOobe,
+  onOpenA2aStudio,
 }: WaybarTopBarProps) {
   const [sysOpen, setSysOpen] = useState(false)
   const [modeOpen, setModeOpen] = useState(false)
@@ -263,6 +265,22 @@ export function WaybarTopBar({
                     <span>Server Manager</span>
                   </span>
                   <span className="text-[9px] text-emerald-300/80">Roles</span>
+                </button>
+              )}
+              {onOpenA2aStudio && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSysOpen(false)
+                    onOpenA2aStudio()
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/15"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Bot className="h-3 w-3 text-cyan-300" />
+                    <span>A2A · MCP Studio</span>
+                  </span>
+                  <span className="text-[9px] text-cyan-300/80">Hydra</span>
                 </button>
               )}
               {onOpenServerOobe && (
@@ -414,6 +432,18 @@ export function WaybarTopBar({
             >
               <Server className="h-3 w-3 text-emerald-300" />
               <span className="hidden xl:inline">Server</span>
+            </button>
+          )}
+          {onOpenA2aStudio && (
+            <button
+              type="button"
+              data-waybar-a2a-studio="true"
+              onClick={onOpenA2aStudio}
+              title="A2A/1.0 · MCP-to-UI Studio · 8-Head Occupy Hydra & 60s Morning Brief"
+              className="mr-0.5 flex h-[24px] items-center gap-1 rounded-md border border-cyan-400/40 bg-cyan-500/14 px-2 text-[10px] font-semibold text-cyan-200 transition hover:border-cyan-300/65 hover:bg-cyan-500/24"
+            >
+              <Bot className="h-3 w-3 text-cyan-300" />
+              <span className="hidden lg:inline">A2A · MCP</span>
             </button>
           )}
           <button

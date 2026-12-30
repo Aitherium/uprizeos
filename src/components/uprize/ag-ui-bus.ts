@@ -16,6 +16,8 @@ export type AgUiEventType =
   | 'TOOL_CALL_START'
   | 'STATE_DELTA'
   | 'A2UI_SURFACE'
+  | 'A2A_HANDOFF'
+  | 'APPROVAL_REQUIRED'
   | 'RUN_FINISHED'
   | 'RUN_ERROR'
 
@@ -27,6 +29,9 @@ export interface AgUiEvent {
   label: string
   surfaceId?: string
   detail?: string
+  agentId?: string
+  trustTier?: 'T0' | 'T1' | 'T2'
+  taskId?: string
 }
 
 type Listener = (event: AgUiEvent) => void

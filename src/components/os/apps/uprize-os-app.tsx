@@ -88,11 +88,16 @@ import { ExtensionStoreDrawer, type StoreTab } from '../../uprize/extension-stor
 import { AitherBrainDrawer, type BrainDrawerTab } from '../../uprize/aither-cortana-brain-drawer'
 import { McpUiProjectorCard } from '../../a2ui/a2ui-block'
 import {
+  delegateA2aTask,
   getEdgeWorkerTelemetry,
   getQuotaUsage,
+  handoffA2aTask,
+  invokeMcpUiTool,
   isPlatformBridgeAvailable,
   listBackends,
   platformFetch,
+  sendA2aTaskEvent,
+  type A2aSpawnWindowSpec,
   type BackendsSnapshot,
 } from '../../uprize/platform-bridge'
 import {
@@ -160,6 +165,8 @@ import {
 } from '../../uprize/uprize-onboarding'
 import { ServerOobeModal } from '../../uprize/server-oobe-modal'
 import type { ServerManagerLaunchCommand } from '../../uprize/server-manager-window'
+import type { A2aMcpStudioLaunchCommand } from '../../uprize/a2a-mcp-studio-window'
+import type { OccupySaasLaunchCommand } from '../../uprize/occupysaas-suite-window'
 import { agUiBus } from '../../uprize/ag-ui-bus'
 import {
   AitherVoiceFallbackController,
@@ -177,6 +184,9 @@ import {
   stripVendorCopy,
 } from '../../uprize/uprize-basics'
 import {
+  buildClientA2aDelegatePreview,
+  buildClientA2aTaskEventPreview,
+  buildClientMcpUiInvokePreview,
   isStaticOnlyHost,
   requestUprizeGenerateUi,
 } from '../../uprize/static-client-fallback'
@@ -199,8 +209,9 @@ const BASIC_TITLES: Record<BasicWindowId, string> = {
   salescompel: 'SalesCompel CRM',
   proton: 'Proton Sovereign Suite',
   workos: 'WorkOS · Enterprise Identity & Deploy',
-  occupysaas: 'OccupySaaS 6-App Business Suite',
+  occupysaas: 'Occupy Hydra 10-Headed Business Suite',
   server_manager: 'Server Manager · UprizeOS Business Server',
+  a2a_studio: 'A2A · MCP-to-UI · Hydra Ops Studio',
 }
 
 const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
@@ -214,6 +225,7 @@ const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
   workos: { w: 1180, h: 700 },
   occupysaas: { w: 1200, h: 700 },
   server_manager: { w: 1240, h: 740 },
+  a2a_studio: { w: 1240, h: 740 },
 }
 
 const NATIVE_BASIC_APPS: ReadonlySet<BasicWindowId> = new Set([
@@ -353,6 +365,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [onboardingTab, setOnboardingTab] = useState<OnboardingTab>('tour')
   const [serverOobeOpen, setServerOobeOpen] = useState(false)
   const [serverLaunchCmd, setServerLaunchCmd] = useState<ServerManagerLaunchCommand | null>(null)
+  const [a2aLaunchCmd, setA2aLaunchCmd] = useState<A2aMcpStudioLaunchCommand | null>(null)
+  const [occupySaasLaunchCmd, setOccupySaasLaunchCmd] = useState<OccupySaasLaunchCommand | null>(null)
   const [showWelcomePill, setShowWelcomePill] = useState(false)
 
   const applyXrDomAttrs = useCallback((cfg: XrOpticsConfig) => {
@@ -1031,6 +1045,172 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     [activeVerb.id, pushDispatch],
   )
 
+  // Spawn a floating DynamicAiWindow owned by an A2A Agent or MCP tool surface
+  const spawnAgentDynamicWindow = useCallback(
+    (spec: A2aSpawnWindowSpec) => {
+      const id = `a2aw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`
+      const z = ++nextZRef.current
+      const src =
+        spec.a2uiSource ||
+        (Array.isArray(spec.a2ui_messages) && spec.a2ui_messages.length > 0
+          ? spec.a2ui_messages.map((m) => JSON.stringify(m)).join('\n')
+          : '')
+      const actions: DynamicAiAction[] = (spec.hotbar_actions || []).map((h, i) => ({
+        id: h.id || `act_${i}`,
+        label: h.label || h.actionName || `Action ${i + 1}`,
+        actionName: h.actionName || h.label || 'mcp_invoke',
+        hint: h.hint || `${h.key || `F${i + 1}`} · ${h.label || h.actionName || 'Run'}`,
+      }))
+      const offset = (aiWindows.length % 5) * 28
+      const compact = typeof window !== 'undefined' && window.innerWidth < 640
+      setStaged(false)
+      setRolodexOpen(false)
+      setRadialOpen(false)
+      setEarthExpanded(false)
+      setFieldOnly(false)
+      setAiWindows((prev) => [
+        ...prev,
+        {
+          id,
+          surfaceId: spec.surfaceId || `a2a_${spec.agentId || 'agent'}_${Date.now().toString(36)}`,
+          title: spec.title || (spec.agentId ? `@${spec.agentId}` : 'Agent Workspace'),
+          subtitle: spec.subtitle || (spec.agentId ? `@${spec.agentId} · A2UI v0.9` : 'A2UI v0.9'),
+          prompt: spec.prompt || spec.title || 'Agent workspace',
+          verb: activeVerb.id,
+          accent: spec.accent || ACCENT_HEX,
+          engine: 'a2ui-compiler',
+          a2uiSource: src,
+          actions,
+          history: [],
+          loading: false,
+          minimized: false,
+          maximized: false,
+          x: compact ? 8 : Math.min(280, 140 + offset),
+          y: compact ? 16 + (aiWindows.length % 3) * 18 : Math.min(130, 44 + offset),
+          w: 700,
+          h: 540,
+          z,
+          agentId: spec.agentId,
+          agentName: spec.agentName,
+          a2aTaskId: spec.a2aTaskId,
+          mcpBinding: spec.mcpBinding,
+          trustTier: spec.trustTier,
+          handoffTargets: spec.handoffTargets,
+          receiptId: spec.receiptId,
+        },
+      ])
+      setActiveWinRef({ kind: 'ai', id })
+      setBarLane('window')
+      dispatchContextEvent({
+        type: 'window_focus',
+        window: {
+          id,
+          title: spec.title || spec.agentId || 'Agent UI',
+          app_id: spec.agentId || 'a2a',
+          backend: 'a2ui',
+        },
+      })
+      firePulse()
+      pushDispatch('A2A UI', `Spawned ${spec.agentId ? `@${spec.agentId}` : spec.title}`)
+    },
+    [activeVerb.id, aiWindows.length, dispatchContextEvent, firePulse, pushDispatch],
+  )
+
+  const summonAgentUiDirectly = useCallback(
+    async (agentId: string, prompt: string) => {
+      const runId = `sum_${Date.now().toString(36)}`
+      agUiBus.emit({ type: 'RUN_STARTED', runId, agentId, label: `Summon @${agentId}` })
+      const res = await delegateA2aTask(agentId, prompt, {
+        generate_ui: true,
+        context_envelope: contextEnvelopeRef.current,
+      })
+      const isLive = Boolean(res.ok && res.data?.a2uiSource)
+      const data = isLive ? res.data : buildClientA2aDelegatePreview(agentId, prompt)
+      spawnAgentDynamicWindow({
+        title: data.title || `@${agentId}`,
+        subtitle: isLive ? `@${agentId} · Live A2A/1.0` : `@${agentId} · Static Preview`,
+        prompt,
+        accent: data.accent || '#22D3EE',
+        agentId,
+        agentName: data.title || agentId,
+        a2aTaskId: data.task?.id || data.task_id,
+        surfaceId: data.surfaceId,
+        a2uiSource: data.a2uiSource,
+        a2ui_messages: data.a2ui_messages,
+        hotbar_actions: data.hotbar_actions,
+        mcpBinding: data.mcp_binding || undefined,
+        trustTier: data.trust_tier,
+        handoffTargets: data.handoff_targets,
+        receiptId: data.receipt_id || data.audit_event_id,
+      })
+      agUiBus.emit({
+        type: 'RUN_FINISHED',
+        runId,
+        agentId,
+        surfaceId: data.surfaceId,
+        label: `@${agentId} ready`,
+      })
+    },
+    [spawnAgentDynamicWindow],
+  )
+
+  const openMcpToolInStudio = useCallback(
+    (pack: string, tool: string) => {
+      setA2aLaunchCmd({ nonce: Date.now(), tab: 'mcp', mcpPack: pack, mcpTool: tool })
+      openBasicWindow('a2a_studio')
+      pushDispatch('MCP-UI', `Projected ${pack}.${tool} in MCP-to-UI Studio`)
+    },
+    [openBasicWindow, pushDispatch],
+  )
+
+  const handleDynamicWindowHandoff = useCallback(
+    async (win: DynamicAiWindow, toAgent: string) => {
+      const fromAgent = win.agentId || 'hydra'
+      const prompt = `Handoff from @${fromAgent} (${win.title}): continue workflow`
+      const runId = `ho_${Date.now().toString(36)}`
+      agUiBus.emit({
+        type: 'A2A_HANDOFF',
+        runId,
+        agentId: toAgent,
+        taskId: win.a2aTaskId,
+        label: `@${fromAgent} → @${toAgent}`,
+      })
+      const res = await handoffA2aTask({
+        from_agent: fromAgent,
+        to_agent: toAgent,
+        parent_task_id: win.a2aTaskId || win.id,
+        prompt,
+        generate_ui: true,
+      })
+      const isLive = Boolean(res.ok && res.data?.a2uiSource)
+      const data = isLive
+        ? res.data
+        : buildClientA2aDelegatePreview(toAgent, prompt, {
+            parent_task_id: win.a2aTaskId || win.id,
+            handoff_from: fromAgent,
+          })
+      spawnAgentDynamicWindow({
+        title: data.title || `@${toAgent}`,
+        subtitle: `Handoff from @${fromAgent} · ${isLive ? 'Live A2A' : 'Preview'}`,
+        prompt,
+        accent: data.accent || '#22D3EE',
+        agentId: toAgent,
+        agentName: data.title || toAgent,
+        a2aTaskId: data.task?.id || data.task_id,
+        surfaceId: data.surfaceId,
+        a2uiSource: data.a2uiSource,
+        a2ui_messages: data.a2ui_messages,
+        hotbar_actions: data.hotbar_actions,
+        mcpBinding: data.mcp_binding || undefined,
+        trustTier: data.trust_tier,
+        handoffTargets: data.handoff_targets,
+        receiptId: data.receipt_id || data.audit_event_id,
+      })
+      pushDispatch('A2A HANDOFF', `@${fromAgent} → @${toAgent}`)
+    },
+    [pushDispatch, spawnAgentDynamicWindow],
+  )
+
   const selectWorkspace = useCallback(
     (next: UprizeWorkspaceId) => {
       if (isNativeSpatialDesktop()) {
@@ -1402,7 +1582,28 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setRolodexOpen(false)
         setRadialOpen(false)
         setEarthExpanded(false)
-      } else if (k === 'mcp-ui' || k === 'mcp' || k === 'skydive') {
+      } else if (k === 'a2a' || k === 'a2a-studio' || k === 'a2a_studio') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setMcpUiOpen(false)
+        setOnboardingOpen(false)
+        setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a' })
+        openBasicWindow('a2a_studio')
+      } else if (k === 'mcp-ui' || k === 'mcp' || k === 'mcp-studio') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setMcpUiOpen(false)
+        setOnboardingOpen(false)
+        setA2aLaunchCmd({ nonce: Date.now(), tab: 'mcp' })
+        openBasicWindow('a2a_studio')
+      } else if (k === 'hydra' || k === 'hydra-ops' || k === 'morning-brief') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setMcpUiOpen(false)
+        setOnboardingOpen(false)
+        setA2aLaunchCmd({ nonce: Date.now(), tab: 'hydra' })
+        openBasicWindow('a2a_studio')
+      } else if (k === 'skydive') {
         setWorkspace(2)
         setMcpUiOpen(true)
         setBrainOpen(false)
@@ -1411,6 +1612,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setRolodexOpen(false)
         setRadialOpen(false)
         setEarthExpanded(false)
+      } else if (k === 'serenehr' || k === 'whisperwell' || k === 'greetwell' || k === 'datawell') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setMcpUiOpen(false)
+        setOnboardingOpen(false)
+        setOccupySaasLaunchCmd({ nonce: Date.now(), tab: k })
+        openBasicWindow('occupysaas')
       } else if (k === 'extensions' || k === 'shop') {
         setExtensionsTab('packs')
         setExtensionsOpen(true)
@@ -1518,7 +1726,18 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (t === 'salescompel' || t === 'crm') { openBasicWindow('salescompel'); return }
         if (t === 'proton' || t === 'proton-suite') { openBasicWindow('proton'); return }
         if (t === 'workos' || t === 'enterprise' || t === 'enterprise-identity' || t === 'trust') { openBasicWindow('workos'); return }
-        if (t === 'occupysaas' || t === 'suite' || t === 'gidora' || t === 'signxline' || t === 'sophidora' || t === 'servidora') { openBasicWindow('occupysaas'); return }
+        if (t === 'occupysaas' || t === 'suite' || t === 'gidora' || t === 'signxline' || t === 'sophidora' || t === 'servidora' || t === 'serenehr' || t === 'whisperwell' || t === 'greetwell' || t === 'datawell') {
+          if (t === 'serenehr' || t === 'whisperwell' || t === 'greetwell' || t === 'datawell' || t === 'gidora' || t === 'signxline' || t === 'sophidora' || t === 'servidora') {
+            setOccupySaasLaunchCmd({ nonce: Date.now(), tab: t })
+          }
+          openBasicWindow('occupysaas')
+          return
+        }
+        if (t === 'a2a_studio' || t === 'a2a' || t === 'mcp-ui' || t === 'hydra') {
+          setA2aLaunchCmd({ nonce: Date.now(), tab: t === 'mcp-ui' ? 'mcp' : t === 'hydra' ? 'hydra' : 'a2a' })
+          openBasicWindow('a2a_studio')
+          return
+        }
         if (t === 'server_manager' || t === 'server-manager' || t === 'server') { openBasicWindow('server_manager'); return }
         if (t === 'settings') { openBasicWindow('settings'); return }
         void spawnOrUpdateDynamicUi(`Generate an interactive workspace for ${item.title}`, { verb: 'create' })
@@ -1883,6 +2102,32 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           speakShortReply(intent.label, ttsEnabled)
           return
         }
+        case 'hydra_copilot': {
+          if (intent.action === 'summon_agent' && intent.agentId) {
+            void summonAgentUiDirectly(
+              intent.agentId,
+              `Summon interactive workspace for @${intent.agentId} (${q})`,
+            )
+            pushDispatch('A2A', intent.label)
+            speakShortReply(intent.label, ttsEnabled)
+            return
+          }
+          setA2aLaunchCmd({
+            nonce: Date.now(),
+            tab: intent.tab,
+            ...(intent.pack && intent.tool ? { mcpPack: intent.pack, mcpTool: intent.tool } : {}),
+            ...(intent.playbookId ? { playbookId: intent.playbookId, dryRunOnly: true } : {}),
+          })
+          openBasicWindow('a2a_studio')
+          pushDispatch(
+            'HYDRA',
+            intent.action === 'run_playbook_preview'
+              ? `${intent.label} (dry-run preview — confirm to apply)`
+              : intent.label,
+          )
+          speakShortReply(intent.label, ttsEnabled)
+          return
+        }
         case 'generate_ui':
         default:
           void spawnOrUpdateDynamicUi(intent.prompt, {
@@ -1907,6 +2152,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       showDesktop,
       spawnMcpUiWindow,
       spawnOrUpdateDynamicUi,
+      summonAgentUiDirectly,
       toggleBrain,
       toggleCopilot,
       toggleExtensions,
@@ -2013,6 +2259,175 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           )
           return
         }
+        const actName = msg.action.name
+        const ctx = (msg.action.context || {}) as Record<string, unknown>
+
+        // Bidirectional A2A / MCP-to-UI event handling on agent-owned DynamicAiWindows
+        if (actName === 'a2a_handoff') {
+          const toAgent = String(ctx.to_agent || win.handoffTargets?.[0] || 'hydra-ops-agent')
+          void handleDynamicWindowHandoff(win, toAgent)
+          return
+        }
+
+        if (win.a2aTaskId) {
+          const runId = `ev_${Date.now().toString(36)}`
+          setAiWindows((p) => p.map((w) => (w.id === win.id ? { ...w, loading: true, error: undefined } : w)))
+          void sendA2aTaskEvent(win.a2aTaskId, {
+            action_name: actName,
+            source_component_id: msg.action.sourceComponentId,
+            context: ctx,
+          }).then((res) => {
+            const data = res.offline
+              ? buildClientA2aTaskEventPreview(win.a2aTaskId!, actName, ctx, win.agentId || 'hydra')
+              : res.data
+            if (res.status === 403 || data?.approval_required) {
+              agUiBus.emit({
+                type: 'APPROVAL_REQUIRED',
+                runId,
+                agentId: win.agentId,
+                taskId: win.a2aTaskId,
+                trustTier: 'T2',
+                label: `T2 Approval Required: ${actName}`,
+              })
+              setAiWindows((p) =>
+                p.map((w) =>
+                  w.id === win.id
+                    ? { ...w, loading: false, error: data?.detail || 'Fail-closed T2 gate: open A2A Studio to approve Decision Card.' }
+                    : w,
+                ),
+              )
+              return
+            }
+            const nextSrc =
+              data?.a2uiSource ||
+              (Array.isArray(data?.a2ui_messages) && data.a2ui_messages.length > 0
+                ? data.a2ui_messages.map((m) => JSON.stringify(m)).join('\n')
+                : undefined)
+            setAiWindows((p) =>
+              p.map((w) =>
+                w.id === win.id
+                  ? {
+                      ...w,
+                      loading: false,
+                      a2uiSource: nextSrc || w.a2uiSource,
+                      surfaceId: data?.surfaceId || w.surfaceId,
+                      receiptId: data?.receipt_id || data?.audit_event_id || w.receiptId,
+                      lastEvent: `${actName} ✓`,
+                      history: w.a2uiSource
+                        ? [
+                            ...(w.history || []).slice(-6),
+                            {
+                              title: w.title,
+                              subtitle: w.subtitle,
+                              prompt: w.prompt,
+                              engine: w.engine,
+                              a2uiSource: w.a2uiSource,
+                              actions: w.actions,
+                            },
+                          ]
+                        : w.history,
+                    }
+                  : w,
+              ),
+            )
+            agUiBus.emit({
+              type: 'STATE_DELTA',
+              runId,
+              agentId: win.agentId,
+              taskId: win.a2aTaskId,
+              surfaceId: data?.surfaceId || win.surfaceId,
+              label: `${win.agentId ? `@${win.agentId}` : 'A2A'} handled ${actName}`,
+            })
+            if (nextSrc) {
+              agUiBus.emit({
+                type: 'A2UI_SURFACE',
+                runId,
+                agentId: win.agentId,
+                surfaceId: data?.surfaceId || win.surfaceId,
+                label: `Updated ${win.title}`,
+              })
+            }
+            if (data?.spawn_window) {
+              spawnAgentDynamicWindow(data.spawn_window)
+            }
+            pushDispatch('A2A EVENT', `${actName} on ${win.title}`)
+          })
+          return
+        }
+
+        if (win.mcpBinding || actName === 'mcp_invoke' || actName === 'mcp_dry_run') {
+          const pack = String(ctx.pack || win.mcpBinding?.pack || 'hydra-ops')
+          const tool = String(ctx.tool || win.mcpBinding?.tool || 'brief.get')
+          const cleanArgs: Record<string, unknown> = {}
+          for (const [k, v] of Object.entries(ctx)) {
+            if (k !== 'pack' && k !== 'tool' && k !== 'trust_tier') cleanArgs[k] = v
+          }
+          const runId = `mcpw_${Date.now().toString(36)}`
+          setAiWindows((p) => p.map((w) => (w.id === win.id ? { ...w, loading: true, error: undefined } : w)))
+          void invokeMcpUiTool({
+            pack,
+            tool,
+            arguments: cleanArgs,
+            dry_run: actName === 'mcp_dry_run',
+          }).then((res) => {
+            const data = res.offline
+              ? buildClientMcpUiInvokePreview({
+                  pack,
+                  tool,
+                  arguments: cleanArgs,
+                  dry_run: actName === 'mcp_dry_run',
+                })
+              : res.data
+            if (res.status === 403 || data?.approval_required) {
+              agUiBus.emit({
+                type: 'APPROVAL_REQUIRED',
+                runId,
+                trustTier: 'T2',
+                label: `T2 Gate: ${pack}.${tool}`,
+              })
+              setAiWindows((p) =>
+                p.map((w) =>
+                  w.id === win.id
+                    ? { ...w, loading: false, error: data?.detail || `Fail-closed T2 gate on ${pack}.${tool}: confirm in MCP-to-UI Studio.` }
+                    : w,
+                ),
+              )
+              return
+            }
+            setAiWindows((p) =>
+              p.map((w) =>
+                w.id === win.id
+                  ? {
+                      ...w,
+                      loading: false,
+                      a2uiSource: data?.result_a2uiSource || w.a2uiSource,
+                      surfaceId: data?.result_surface_id || w.surfaceId,
+                      receiptId: data?.receipt_id || data?.audit_event_id || w.receiptId,
+                      lastEvent: `${pack}.${tool} ✓`,
+                    }
+                  : w,
+              ),
+            )
+            agUiBus.emit({
+              type: 'STATE_DELTA',
+              runId,
+              surfaceId: data?.result_surface_id || win.surfaceId,
+              trustTier: data?.trust_tier,
+              label: `Invoked ${pack}.${tool}`,
+            })
+            if (data?.result_a2uiSource) {
+              agUiBus.emit({
+                type: 'A2UI_SURFACE',
+                runId,
+                surfaceId: data.result_surface_id,
+                label: `Result ${pack}.${tool}`,
+              })
+            }
+            pushDispatch('MCP-UI', `${pack}.${tool} · ${data?.receipt_id || 'ok'}`)
+          })
+          return
+        }
+
         void spawnOrUpdateDynamicUi(win.prompt, {
           verb: win.verb,
           existingWindowId: win.id,
@@ -2032,7 +2447,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         })
       }
     },
-    [spawnOrUpdateDynamicUi],
+    [handleDynamicWindowHandoff, pushDispatch, spawnAgentDynamicWindow, spawnOrUpdateDynamicUi],
   )
 
   const flipBarHorizontal = useCallback(
@@ -3527,6 +3942,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }}
         onOpenServerManager={() => openBasicWindow('server_manager')}
         onOpenServerOobe={() => setServerOobeOpen(true)}
+        onOpenA2aStudio={() => {
+          setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a' })
+          openBasicWindow('a2a_studio')
+        }}
       />
 
       {/* LAYER 0: FULL-BLEED 1M-PARTICLE LIVING SWARM WALLPAPER (0..1920 x 0..1200, ZERO HOLES) */}
@@ -3584,6 +4003,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               onAskAgent={(ag, prompt) => {
                 void spawnOrUpdateDynamicUi(`Agent @${ag} workspace: ${prompt}`, { verb: 'research' })
               }}
+              onSpawnAgentWindow={spawnAgentDynamicWindow}
               onOpenSalesCompel={() => openBasicWindow('salescompel')}
               onSwarmReceipt={(rcpt) => {
                 refreshQuotaState()
@@ -4173,8 +4593,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           onChangeScene={(s) => { setSceneId(s); firePulse() }}
           onToggleTts={() => setTtsEnabled((v) => !v)}
           serverLaunchCommand={serverLaunchCmd}
+          a2aLaunchCommand={a2aLaunchCmd}
+          occupySaasLaunchCommand={occupySaasLaunchCmd}
           onOpenServerOobe={() => setServerOobeOpen(true)}
           onOpenBasicWindow={(id, url) => openBasicWindow(id, url)}
+          onSpawnAgentWindow={spawnAgentDynamicWindow}
+          onSummonAgentUi={(agentId, prompt) => void summonAgentUiDirectly(agentId, prompt)}
+          onOpenMcpTool={openMcpToolInStudio}
         />
 
         {/* 1E. Dynamically AI-Generated Floating OS Windows (A2UI v0.9 + MCP-to-UI) */}
@@ -4248,6 +4673,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             })
           }}
           onAction={handleDynamicWindowAction}
+          onHandoff={(win, toAgent) => void handleDynamicWindowHandoff(win, toAgent)}
           onFollowUp={(win, text) => {
             void spawnOrUpdateDynamicUi(`${win.prompt} — ${text}`, {
               verb: win.verb,
@@ -4742,10 +5168,22 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           type="button"
           onClick={() => openBasicWindow('occupysaas')}
           data-uprize-suite-pill="true"
-          title="OccupySaaS 6-App Business Suite — ZeroAuthy, SalesCompel, Gidora, SignXLine, Sophidora, Servidora + awrun/Comet/AitherZero Deploy"
+          title="Occupy Hydra 8-Head Business Suite — ZeroAuthy, SalesCompel, Gidora, SignXLine, Sophidora, Servidora, SereneHR, Whisperwell + Hydra Ops"
           className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-3 py-1 font-medium text-emerald-200 transition hover:bg-emerald-500/22"
         >
           ⬡ Suite
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a' })
+            openBasicWindow('a2a_studio')
+          }}
+          data-uprize-a2a-pill="true"
+          title="A2A/1.0 · MCP-to-UI Studio · 14 Agents, 31 Tools & 60s Hydra Morning Brief"
+          className="rounded-full border border-cyan-400/45 bg-cyan-500/16 px-3 py-1 font-semibold text-cyan-100 transition hover:bg-cyan-500/28"
+        >
+          ✦ A2A · MCP
         </button>
         <button
           type="button"

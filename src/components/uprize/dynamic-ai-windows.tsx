@@ -15,6 +15,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import {
+  ArrowRight,
+  Bot,
   CornerDownLeft,
   ExternalLink,
   Loader2,
@@ -23,6 +25,7 @@ import {
   Minus,
   RotateCcw,
   Sparkles,
+  Wrench,
   X,
 } from 'lucide-react'
 import { A2uiBlock } from '../a2ui/a2ui-block'
@@ -79,6 +82,13 @@ export interface DynamicAiWindow {
   h: number
   z: number
   lastEvent?: string
+  agentId?: string
+  agentName?: string
+  a2aTaskId?: string
+  mcpBinding?: { pack: string; tool: string }
+  trustTier?: 'T0' | 'T1' | 'T2'
+  handoffTargets?: string[]
+  receiptId?: string
 }
 
 export interface DynamicAiWindowHostProps {
@@ -95,6 +105,7 @@ export interface DynamicAiWindowHostProps {
   onRetry: (win: DynamicAiWindow) => void
   onAction: (win: DynamicAiWindow, msg: ActionMessage | ErrorMessage) => void
   onFollowUp: (win: DynamicAiWindow, followUpPrompt: string) => void
+  onHandoff?: (win: DynamicAiWindow, toAgent: string) => void
 }
 
 function DynamicWindowCard({
@@ -110,6 +121,7 @@ function DynamicWindowCard({
   onRetry,
   onAction,
   onFollowUp,
+  onHandoff,
 }: {
   win: DynamicAiWindow
   focused: boolean
@@ -123,11 +135,13 @@ function DynamicWindowCard({
   onRetry: () => void
   onAction: (msg: ActionMessage | ErrorMessage) => void
   onFollowUp: (text: string) => void
+  onHandoff?: (toAgent: string) => void
 }) {
   const [followUp, setFollowUp] = useState('')
   const [dragging, setDragging] = useState(false)
   const [resizing, setResizing] = useState(false)
   const [elapsedSec, setElapsedSec] = useState(0)
+  const [handoffOpen, setHandoffOpen] = useState(false)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const sectionRef = useRef<HTMLElement | null>(null)
   const dragRef = useRef<{
@@ -286,9 +300,44 @@ function DynamicWindowCard({
         style={{ touchAction: 'none' }}
         className="flex h-10 shrink-0 cursor-grab select-none touch-none items-center justify-between border-b border-white/[0.08] bg-[#0A0F1A]/95 px-3 active:cursor-grabbing"
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
           <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: win.accent }} />
           <span className="truncate text-xs font-semibold text-white">{win.title}</span>
+          {win.agentId && (
+            <span
+              data-dynamic-agent-pill={win.agentId}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-cyan-200"
+              title={win.agentName || `@${win.agentId}`}
+            >
+              <Bot className="h-2.5 w-2.5" />
+              <span>@{win.agentId}</span>
+            </span>
+          )}
+          {win.trustTier && (
+            <span
+              data-dynamic-trust-tier={win.trustTier}
+              className={`shrink-0 rounded-full border px-1.5 py-0.5 font-mono text-[8.5px] font-bold uppercase ${
+                win.trustTier === 'T2'
+                  ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+                  : win.trustTier === 'T1'
+                    ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                    : 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+              }`}
+            >
+              {win.trustTier}
+            </span>
+          )}
+          {win.mcpBinding && (
+            <span
+              data-dynamic-mcp-badge={`${win.mcpBinding.pack}.${win.mcpBinding.tool}`}
+              className="hidden shrink-0 items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/12 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 md:inline-flex"
+            >
+              <Wrench className="h-2.5 w-2.5" />
+              <span>
+                {win.mcpBinding.pack}.{win.mcpBinding.tool}
+              </span>
+            </span>
+          )}
           <span
             className="hidden rounded-full border px-1.5 py-0.5 font-mono text-[9px] uppercase sm:inline"
             style={{
@@ -308,6 +357,68 @@ function DynamicWindowCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {(win.agentId || (win.handoffTargets && win.handoffTargets.length > 0)) && (
+            <div className="relative">
+              <button
+                type="button"
+                data-dynamic-handoff-trigger={win.id}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setHandoffOpen((v) => !v)
+                }}
+                title="Hand off this dynamic workspace to another A2A agent"
+                className="flex items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
+              >
+                <span>Hand Off</span>
+                <ArrowRight className="h-2.5 w-2.5" />
+              </button>
+              {handoffOpen && (
+                <div
+                  data-dynamic-handoff-menu={win.id}
+                  className="absolute right-0 top-[28px] z-30 w-48 rounded-xl border border-white/[0.14] bg-[#080D18]/98 p-1 shadow-2xl backdrop-blur-xl"
+                >
+                  <div className="px-2 py-1 font-mono text-[9px] uppercase tracking-wider text-slate-400">
+                    A2A Handoff Target
+                  </div>
+                  {(win.handoffTargets && win.handoffTargets.length > 0
+                    ? win.handoffTargets
+                    : ['hydra-ops-agent', 'hydra', 'whisperwell-agent', 'atlas']
+                  ).map((target) => (
+                    <button
+                      key={target}
+                      type="button"
+                      data-dynamic-handoff-target={target}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setHandoffOpen(false)
+                        if (onHandoff) {
+                          onHandoff(target)
+                        } else {
+                          onAction({
+                            action: {
+                              name: 'a2a_handoff',
+                              surfaceId: win.surfaceId,
+                              sourceComponentId: 'window_handoff_menu',
+                              timestamp: new Date().toISOString(),
+                              context: {
+                                from_agent: win.agentId || 'hydra',
+                                to_agent: target,
+                                prompt: win.prompt,
+                              },
+                            },
+                          })
+                        }
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left font-mono text-[10px] text-cyan-100 hover:bg-cyan-500/20"
+                    >
+                      <span>@{target}</span>
+                      <ArrowRight className="h-2.5 w-2.5 text-cyan-400" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {win.loading && (
             <span className="mr-1 inline-flex items-center gap-1 font-mono text-[10px] text-emerald-300">
               <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
@@ -403,6 +514,16 @@ function DynamicWindowCard({
           </div>
         )}
       </div>
+
+      {win.receiptId && (
+        <div className="flex items-center justify-between border-t border-white/[0.06] bg-emerald-500/[0.06] px-3 py-1 font-mono text-[9.5px] text-emerald-300">
+          <span className="truncate">
+            awdit receipt: {win.receiptId}
+            {win.a2aTaskId ? ` · task: ${win.a2aTaskId}` : ''}
+          </span>
+          {win.lastEvent && <span className="truncate pl-2 text-slate-400">{win.lastEvent}</span>}
+        </div>
+      )}
 
       {win.error && (
         <div className="flex items-center justify-between border-t border-rose-400/25 bg-rose-500/10 px-3 py-1 font-mono text-[10px] text-rose-200">
@@ -548,6 +669,7 @@ export function DynamicAiWindowHost({
   onRetry,
   onAction,
   onFollowUp,
+  onHandoff,
 }: DynamicAiWindowHostProps) {
   const visible = windows.filter((w) => !w.minimized)
   if (visible.length === 0) return null
@@ -574,6 +696,7 @@ export function DynamicAiWindowHost({
           onRetry={() => onRetry(win)}
           onAction={(msg) => onAction(win, msg)}
           onFollowUp={(text) => onFollowUp(win, text)}
+          onHandoff={onHandoff ? (toAgent) => onHandoff(win, toAgent) : undefined}
         />
       ))}
     </div>

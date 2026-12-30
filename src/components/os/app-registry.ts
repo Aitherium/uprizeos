@@ -60,6 +60,13 @@ export const UPRIZE_OS_APP_REGISTRY: readonly OSAppRegistryEntry[] = [
     edition: 'uprizeos',
   },
   {
+    id: 'a2a_studio',
+    title: 'A2A · MCP-to-UI Studio',
+    subtitle: '14 A2A/1.0 Agents, Live MCP-to-UI Schema Compiler & Hydra Ops 60s Morning Brief',
+    category: 'enterprise',
+    edition: 'uprizeos',
+  },
+  {
     id: 'browser',
     title: 'Browser',
     subtitle: 'Sovereign web browser window',

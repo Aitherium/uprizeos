@@ -18,75 +18,138 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  Activity,
   ArrowRight,
   BookOpen,
+  Bot,
   Briefcase,
   CheckCircle2,
   Cpu,
   ExternalLink,
   FileSignature,
   GitBranch,
+  Headphones,
   Layers,
   Link2,
   Loader2,
+  Lock,
+  MessageSquare,
   Play,
   Plus,
   RefreshCw,
   Rocket,
+  Send,
   Server,
   Shield,
+  ShieldCheck,
   Sparkles,
   Square,
   Terminal,
   Ticket,
+  Users,
   Wrench,
 } from 'lucide-react'
 import {
+  approveHydraT1Batch,
   controlOccupySaasApp,
+  createDataWellMonitor,
   createGidoraIssue,
+  createGreetwellConversation,
+  createSereneHrEmployee,
+  createSereneHrPto,
   createServidoraIncident,
   createSignXLineEnvelope,
   createSignXLineFromDeal,
   createSophidoraPage,
+  createWhisperwellStream,
   deployOccupySaasSuite,
   escalateServidoraToGidora,
+  getHydraOpsBrief,
   getOccupySaasStatus,
+  ingestDataWellEvent,
   isPlatformBridgeAvailable,
+  listDataWellEvents,
+  listDataWellMonitors,
   listDeals,
   listGidoraIssues,
+  listGreetwellConversations,
   listOccupySaasDeployJobs,
+  listSereneHrEmployees,
+  listSereneHrOnboarding,
+  listSereneHrPto,
   listServidoraIncidents,
   listSignXLineEnvelopes,
   listSophidoraPages,
+  listWhisperwellMessages,
+  listWhisperwellStreams,
+  postWhisperwellMessage,
+  replyGreetwellConversation,
+  seedHydraDemo,
   seedOccupySaasDemo,
   syncOccupySaasToNexus,
   updateGidoraIssue,
+  updateSereneHrPto,
   updateServidoraIncident,
   updateSignXLineEnvelope,
   updateSophidoraPage,
   wireOccupySaasIntegrations,
+  type DataWellEvent,
+  type DataWellMonitor,
   type Deal,
   type GidoraIssue,
+  type GreetwellConversation,
+  type HydraOpsBriefResponse,
   type OccupySaasAppId,
   type OccupySaasAppStatus,
   type OccupySaasDeployEngine,
   type OccupySaasDeployResult,
   type OccupySaasDeployRun,
   type OccupySaasStatusResponse,
+  type SereneHrEmployee,
+  type SereneHrOnboardingItem,
+  type SereneHrPtoRequest,
   type ServidoraIncident,
   type SignXLineEnvelope,
   type SophidoraPage,
+  type WhisperwellMessage,
+  type WhisperwellStream,
 } from './platform-bridge'
-import { getOccupySaasStaticPreview } from './static-client-fallback'
+import {
+  getOccupySaasStaticPreview,
+  getStaticDataWellPreview,
+  getStaticGreetwellPreview,
+  getStaticHydraOpsBrief,
+  getStaticSereneHrPreview,
+  getStaticWhisperwellPreview,
+} from './static-client-fallback'
 
-export type OccupySaasTab = 'suite' | 'deploy' | 'gidora' | 'signxline' | 'sophidora' | 'servidora'
+export type OccupySaasTab =
+  | 'suite'
+  | 'deploy'
+  | 'gidora'
+  | 'signxline'
+  | 'sophidora'
+  | 'servidora'
+  | 'serenehr'
+  | 'whisperwell'
+  | 'greetwell'
+  | 'datawell'
+  | 'hydra_ops'
+
+export interface OccupySaasLaunchCommand {
+  nonce: number
+  tab?: OccupySaasTab
+}
 
 export interface OccupySaasSuiteWindowProps {
   accentHex?: string
   initialTab?: OccupySaasTab
+  launchCommand?: OccupySaasLaunchCommand | null
   embedded?: boolean
-  onOpenWindow?: (id: 'zeroauthy' | 'salescompel' | 'workos' | 'browser') => void
+  onOpenWindow?: (id: 'zeroauthy' | 'salescompel' | 'workos' | 'browser' | 'a2a_studio') => void
   onGenerateFromText?: (prompt: string) => void
+  onSummonAgentUi?: (agentId: string, prompt: string) => void
+  onOpenMcpTool?: (pack: string, tool: string) => void
 }
 
 const ALL_APPS: readonly OccupySaasAppId[] = [
@@ -96,13 +159,87 @@ const ALL_APPS: readonly OccupySaasAppId[] = [
   'signxline',
   'sophidora',
   'servidora',
+  'serenehr',
+  'whisperwell',
+  'greetwell',
+  'datawell',
 ]
+
+const HEAD_AGENT_META: Record<
+  OccupySaasAppId,
+  { agentId: string; pack: string; tool: string; prompt: string }
+> = {
+  zeroauthy: {
+    agentId: 'zeroauthy-agent',
+    pack: 'zeroauthy',
+    tool: 'session.inspect',
+    prompt: 'Open an interactive ZeroAuthy OIDC session, MFA & client wiring cockpit',
+  },
+  salescompel: {
+    agentId: 'salescompel-agent',
+    pack: 'salescompel',
+    tool: 'deals.list',
+    prompt: 'Open a live SalesCompel CRM deal pipeline & SignXLine contract handoff view',
+  },
+  gidora: {
+    agentId: 'gidora-agent',
+    pack: 'gidora',
+    tool: 'issues.list',
+    prompt: 'Open a Gidora engineering sprint triage & issue creation surface',
+  },
+  signxline: {
+    agentId: 'signxline-agent',
+    pack: 'signxline',
+    tool: 'envelopes.list',
+    prompt: 'Open a SignXLine eSignature envelope queue & cryptographic seal studio',
+  },
+  sophidora: {
+    agentId: 'sophidora-agent',
+    pack: 'sophidora',
+    tool: 'pages.list',
+    prompt: 'Open a Sophidora team wiki runbook & Company Brain publishing workspace',
+  },
+  servidora: {
+    agentId: 'servidora-agent',
+    pack: 'servidora',
+    tool: 'incidents.list',
+    prompt: 'Open a Servidora ITSM incident triage & Gidora escalation desk',
+  },
+  serenehr: {
+    agentId: 'serenehr-agent',
+    pack: 'serenehr',
+    tool: 'employees.list',
+    prompt: 'Open a SereneHR directory, PTO & ADA-vault-isolated onboarding workspace',
+  },
+  whisperwell: {
+    agentId: 'whisperwell-agent',
+    pack: 'whisperwell',
+    tool: 'streams.list',
+    prompt: 'Open a Whisperwell Zulip stream broadcast & Morning Brief room composer',
+  },
+  greetwell: {
+    agentId: 'greetwell-agent',
+    pack: 'greetwell',
+    tool: 'conversations.list',
+    prompt: 'Open a Greetwell customer inbox with $0.00 local AI replies & Gidora bug escalation',
+  },
+  datawell: {
+    agentId: 'datawell-agent',
+    pack: 'datawell',
+    tool: 'monitors.list',
+    prompt: 'Open a DataWell 10-head SLO monitor & Chronicle .anb replay receipt cockpit',
+  },
+}
 
 export function OccupySaasSuiteWindow({
   accentHex = '#10B981',
   initialTab = 'suite',
+  launchCommand,
   embedded = false,
   onOpenWindow,
+  onGenerateFromText,
+  onSummonAgentUi,
+  onOpenMcpTool,
 }: OccupySaasSuiteWindowProps) {
   const bridgeAvailable = isPlatformBridgeAvailable()
   const preview = useMemo(() => getOccupySaasStaticPreview(), [])
@@ -117,7 +254,7 @@ export function OccupySaasSuiteWindow({
   const [statusOffline, setStatusOffline] = useState(!bridgeAvailable)
 
   // Deploy Studio state
-  const [bundle, setBundle] = useState<string>('full-suite')
+  const [bundle, setBundle] = useState<string>('occupy-hydra-10')
   const [selectedApps, setSelectedApps] = useState<OccupySaasAppId[]>([...ALL_APPS])
   const [engine, setEngine] = useState<OccupySaasDeployEngine>('auto')
   const [enableOidc, setEnableOidc] = useState(true)
@@ -156,18 +293,121 @@ export function OccupySaasSuiteWindow({
   const [newIncPrio, setNewIncPrio] = useState<ServidoraIncident['priority']>('P2')
   const [newIncCat, setNewIncCat] = useState('infrastructure')
 
+  // SereneHR state (Head #7)
+  const [employees, setEmployees] = useState<SereneHrEmployee[]>(() => getStaticSereneHrPreview('acme').employees)
+  const [ptoRequests, setPtoRequests] = useState<SereneHrPtoRequest[]>(() => getStaticSereneHrPreview('acme').pto)
+  const [onboardingItems, setOnboardingItems] = useState<SereneHrOnboardingItem[]>(() => getStaticSereneHrPreview('acme').onboarding)
+  const [newEmpName, setNewEmpName] = useState('')
+  const [newEmpEmail, setNewEmpEmail] = useState('')
+  const [newEmpRole, setNewEmpRole] = useState('Software Engineer')
+  const [newEmpDept, setNewEmpDept] = useState('Engineering')
+  const [newPtoEmpId, setNewPtoEmpId] = useState('EMP-1001')
+  const [newPtoStart, setNewPtoStart] = useState('2027-01-22')
+  const [newPtoEnd, setNewPtoEnd] = useState('2027-01-24')
+  const [newPtoReason, setNewPtoReason] = useState('Personal PTO')
+
+  // Whisperwell state (Head #8)
+  const [streams, setStreams] = useState<WhisperwellStream[]>(() => getStaticWhisperwellPreview('acme').streams)
+  const [wwMessages, setWwMessages] = useState<WhisperwellMessage[]>(() => getStaticWhisperwellPreview('acme').messages)
+  const [activeStream, setActiveStream] = useState('#ops-events')
+  const [newStreamName, setNewStreamName] = useState('')
+  const [newMsgTopic, setNewMsgTopic] = useState('status')
+  const [newMsgBody, setNewMsgBody] = useState('')
+
+  // Greetwell state (Head #9)
+  const [conversations, setConversations] = useState<GreetwellConversation[]>(
+    () => getStaticGreetwellPreview('acme').conversations,
+  )
+  const [gwCustomerName, setGwCustomerName] = useState('')
+  const [gwCustomerEmail, setGwCustomerEmail] = useState('')
+  const [gwSubject, setGwSubject] = useState('')
+  const [gwMessage, setGwMessage] = useState('')
+  const [gwReplyDrafts, setGwReplyDrafts] = useState<Record<string, string>>({})
+
+  // DataWell state (Head #10)
+  const [dwMonitors, setDwMonitors] = useState<DataWellMonitor[]>(
+    () => getStaticDataWellPreview('acme').monitors,
+  )
+  const [dwEvents, setDwEvents] = useState<DataWellEvent[]>(
+    () => getStaticDataWellPreview('acme').events,
+  )
+  const [dwMonName, setDwMonName] = useState('')
+  const [dwMonQuery, setDwMonQuery] = useState('p99(greetwell.ai_resolve.ms) < 250')
+  const [dwMonThreshold, setDwMonThreshold] = useState('250')
+  const [dwEvHead, setDwEvHead] = useState('greetwell')
+  const [dwEvMetric, setDwEvMetric] = useState('ticket.ai_resolved.cost_usd')
+  const [dwEvValue, setDwEvValue] = useState('0')
+
+  // Hydra Ops Morning Brief quick state
+  const [hydraBrief, setHydraBrief] = useState<HydraOpsBriefResponse>(() => getStaticHydraOpsBrief('acme'))
+
   useEffect(() => {
     setTab(initialTab)
   }, [initialTab])
 
+  useEffect(() => {
+    if (launchCommand?.tab) setTab(launchCommand.tab)
+  }, [launchCommand?.nonce, launchCommand?.tab])
+
+  const summonHeadAgent = (headId: OccupySaasAppId) => {
+    const meta = HEAD_AGENT_META[headId]
+    if (onSummonAgentUi) {
+      onSummonAgentUi(meta.agentId, meta.prompt)
+      setBanner({ kind: 'ok', text: `Summoning @${meta.agentId} floating A2UI workspace…` })
+    } else if (onGenerateFromText) {
+      onGenerateFromText(meta.prompt)
+    } else {
+      onOpenWindow?.('a2a_studio')
+    }
+  }
+
+  const openHeadMcpUi = (headId: OccupySaasAppId) => {
+    const meta = HEAD_AGENT_META[headId]
+    if (onOpenMcpTool) {
+      onOpenMcpTool(meta.pack, meta.tool)
+    } else {
+      onOpenWindow?.('a2a_studio')
+    }
+  }
+
   const refreshAll = useCallback(async () => {
     if (!bridgeAvailable) {
       setStatusOffline(true)
+      const hrPrev = getStaticSereneHrPreview(org)
+      const wwPrev = getStaticWhisperwellPreview(org)
+      const gwPrev = getStaticGreetwellPreview(org)
+      const dwPrev = getStaticDataWellPreview(org)
+      setEmployees(hrPrev.employees)
+      setPtoRequests(hrPrev.pto)
+      setOnboardingItems(hrPrev.onboarding)
+      setStreams(wwPrev.streams)
+      setWwMessages(wwPrev.messages)
+      setConversations(gwPrev.conversations)
+      setDwMonitors(dwPrev.monitors)
+      setDwEvents(dwPrev.events)
+      setHydraBrief(getStaticHydraOpsBrief(org))
       return
     }
     setLoading(true)
     try {
-      const [stRes, jobsRes, gRes, sRes, wRes, vRes, dRes] = await Promise.all([
+      const [
+        stRes,
+        jobsRes,
+        gRes,
+        sRes,
+        wRes,
+        vRes,
+        dRes,
+        hrEmpRes,
+        hrPtoRes,
+        hrOnbRes,
+        wwStrRes,
+        wwMsgRes,
+        gwConvRes,
+        dwMonRes,
+        dwEvRes,
+        hyRes,
+      ] = await Promise.all([
         getOccupySaasStatus(org),
         listOccupySaasDeployJobs(15),
         listGidoraIssues(),
@@ -175,6 +415,15 @@ export function OccupySaasSuiteWindow({
         listSophidoraPages(),
         listServidoraIncidents(),
         listDeals(),
+        listSereneHrEmployees(org),
+        listSereneHrPto(org),
+        listSereneHrOnboarding(org),
+        listWhisperwellStreams(org),
+        listWhisperwellMessages(org),
+        listGreetwellConversations(org),
+        listDataWellMonitors(org),
+        listDataWellEvents(org),
+        getHydraOpsBrief(org),
       ])
       if (stRes.ok && stRes.data) {
         setStatus(stRes.data)
@@ -191,6 +440,17 @@ export function OccupySaasSuiteWindow({
       if (wRes.ok && wRes.data?.pages) setPages(wRes.data.pages)
       if (vRes.ok && vRes.data?.incidents) setIncidents(vRes.data.incidents)
       if (dRes.ok && dRes.data?.deals) setDeals(dRes.data.deals)
+      if (hrEmpRes.ok && Array.isArray(hrEmpRes.data?.employees)) setEmployees(hrEmpRes.data.employees)
+      const nextPto = hrPtoRes.data?.pto_requests || hrPtoRes.data?.requests || hrPtoRes.data?.items
+      if (hrPtoRes.ok && Array.isArray(nextPto)) setPtoRequests(nextPto)
+      const nextOnb = hrOnbRes.data?.checklist || hrOnbRes.data?.onboarding || hrOnbRes.data?.items
+      if (hrOnbRes.ok && Array.isArray(nextOnb)) setOnboardingItems(nextOnb)
+      if (wwStrRes.ok && Array.isArray(wwStrRes.data?.streams)) setStreams(wwStrRes.data.streams)
+      if (wwMsgRes.ok && Array.isArray(wwMsgRes.data?.messages)) setWwMessages(wwMsgRes.data.messages)
+      if (gwConvRes.ok && Array.isArray(gwConvRes.data?.conversations)) setConversations(gwConvRes.data.conversations)
+      if (dwMonRes.ok && Array.isArray(dwMonRes.data?.monitors)) setDwMonitors(dwMonRes.data.monitors)
+      if (dwEvRes.ok && Array.isArray(dwEvRes.data?.events)) setDwEvents(dwEvRes.data.events)
+      if (hyRes.ok && hyRes.data) setHydraBrief(hyRes.data)
     } finally {
       setLoading(false)
     }
@@ -244,10 +504,13 @@ export function OccupySaasSuiteWindow({
 
   const runSeedDemo = async () => {
     setBusy('seed')
-    const r = await seedOccupySaasDemo(org)
+    const [r, hy] = await Promise.all([seedOccupySaasDemo(org), seedHydraDemo(org)])
     setBusy(null)
-    if (r.ok && r.data?.ok) {
-      setBanner({ kind: 'ok', text: `Seeded WorkOS demo records for '${org}' across Gidora, SignXLine, Sophidora & Servidora.` })
+    if ((r.ok && r.data?.ok) || (hy.ok && hy.data?.ok)) {
+      setBanner({
+        kind: 'ok',
+        text: `Seeded 8-Head Occupy Hydra demo records for '${org}' across Gidora, SignXLine, Sophidora, Servidora, SereneHR, Whisperwell & Hydra Ops.`,
+      })
       await refreshAll()
     } else {
       setBanner({ kind: 'err', text: r.error || 'Could not seed demo data (loopback bridge offline).' })
@@ -451,13 +714,274 @@ export function OccupySaasSuiteWindow({
     }
   }
 
+  const handleCreateEmployee = async () => {
+    if (!newEmpName.trim() || !newEmpEmail.trim()) return
+    setBusy('hr:emp')
+    const r = await createSereneHrEmployee({
+      org,
+      name: newEmpName.trim(),
+      email: newEmpEmail.trim(),
+      role: newEmpRole.trim() || 'Engineer',
+      department: newEmpDept.trim() || 'Engineering',
+      start_date: new Date().toISOString().slice(0, 10),
+      ada_vault_isolated: true,
+    })
+    setBusy(null)
+    if (r.ok && r.data?.employee) {
+      setNewEmpName('')
+      setNewEmpEmail('')
+      setBanner({ kind: 'ok', text: `Enrolled ${r.data.employee.name} in SereneHR (ADA vault isolated).` })
+      await refreshAll()
+    } else {
+      setBanner({ kind: 'err', text: r.error || 'Could not enroll employee (loopback bridge offline).' })
+    }
+  }
+
+  const handleCreatePto = async () => {
+    if (!newPtoEmpId.trim()) return
+    setBusy('hr:pto')
+    const r = await createSereneHrPto({
+      org,
+      employee_id: newPtoEmpId.trim(),
+      start_date: newPtoStart,
+      end_date: newPtoEnd,
+      reason: newPtoReason.trim() || 'PTO',
+    })
+    setBusy(null)
+    if (r.ok) {
+      setBanner({ kind: 'ok', text: `Submitted PTO request for ${newPtoEmpId}.` })
+      await refreshAll()
+    } else {
+      setBanner({ kind: 'err', text: r.error || 'Could not submit PTO request (loopback bridge offline).' })
+    }
+  }
+
+  const handleUpdatePto = async (ptoId: string, nextStatus: 'approved' | 'denied') => {
+    setBusy(`pto:${ptoId}`)
+    const r = await updateSereneHrPto(ptoId, { org, status: nextStatus })
+    setBusy(null)
+    if (r.ok) {
+      setBanner({ kind: 'ok', text: `PTO ${ptoId} marked ${nextStatus}.` })
+      await refreshAll()
+    } else {
+      setBanner({ kind: 'err', text: r.error || 'Could not update PTO status.' })
+    }
+  }
+
+  const handleCreateStream = async () => {
+    if (!newStreamName.trim()) return
+    const clean = newStreamName.trim().startsWith('#') ? newStreamName.trim() : `#${newStreamName.trim()}`
+    setBusy('ww:stream')
+    const r = await createWhisperwellStream({ org, name: clean, description: `Team stream ${clean}` })
+    setBusy(null)
+    if (r.ok) {
+      setNewStreamName('')
+      setActiveStream(clean)
+      setBanner({ kind: 'ok', text: `Created Whisperwell stream ${clean}.` })
+      await refreshAll()
+    } else {
+      setBanner({ kind: 'err', text: r.error || 'Could not create stream (loopback bridge offline).' })
+    }
+  }
+
+  const handlePostWhisperwell = async () => {
+    if (!newMsgBody.trim()) return
+    setBusy('ww:msg')
+    const r = await postWhisperwellMessage({
+      org,
+      stream: activeStream,
+      topic: newMsgTopic.trim() || 'general',
+      content: newMsgBody.trim(),
+    })
+    setBusy(null)
+    if (r.ok) {
+      setNewMsgBody('')
+      setBanner({
+        kind: 'ok',
+        text: `Posted to ${activeStream}${r.data?.relayed ? ' (relayed via AitherRelay)' : ' (sovereign ledger)'}.`,
+      })
+      await refreshAll()
+    } else {
+      setBanner({ kind: 'err', text: r.error || 'Could not post message (loopback bridge offline).' })
+    }
+  }
+
+  const handleCreateConversation = async () => {
+    if (!gwCustomerName.trim() || !gwSubject.trim()) return
+    setBusy('gw:create')
+    const r = await createGreetwellConversation({
+      org,
+      customer_name: gwCustomerName.trim(),
+      customer_email: gwCustomerEmail.trim() || `${gwCustomerName.trim().toLowerCase().replace(/\s+/g, '.')}@customer.example`,
+      subject: gwSubject.trim(),
+      channel: 'widget',
+      priority: 'normal',
+      message: gwMessage.trim() || gwSubject.trim(),
+    })
+    setBusy(null)
+    if (r.ok && r.data?.conversation) {
+      setGwCustomerName('')
+      setGwCustomerEmail('')
+      setGwSubject('')
+      setGwMessage('')
+      setBanner({ kind: 'ok', text: `Opened Greetwell conversation ${r.data.conversation.id}.` })
+      await refreshAll()
+    } else {
+      setBanner({ kind: 'err', text: r.error || 'Could not create conversation (loopback bridge offline).' })
+    }
+  }
+
+  const handleReplyConversation = async (
+    conv: GreetwellConversation,
+    opts: { aiResolved?: boolean; escalateGidora?: boolean; body?: string },
+  ) => {
+    const body =
+      opts.body?.trim() ||
+      gwReplyDrafts[conv.id]?.trim() ||
+      (opts.aiResolved
+        ? `Local AI ($0.00/resolution) grounded in SalesCompel & Sophidora KB: verified fix for "${conv.subject}".`
+        : opts.escalateGidora
+          ? `Escalated customer bug "${conv.subject}" to Gidora engineering board.`
+          : 'Operator reply sent.')
+    setBusy(`gw:${conv.id}`)
+    const r = await replyGreetwellConversation({
+      org,
+      conversation_id: conv.id,
+      sender: opts.aiResolved ? '@greetwell-agent (Local AI · $0.00)' : 'operator@uprizeos',
+      body,
+      ai_resolved: Boolean(opts.aiResolved),
+      escalate_gidora: Boolean(opts.escalateGidora),
+    })
+    setBusy(null)
+    if (r.ok) {
+      setGwReplyDrafts((prev) => ({ ...prev, [conv.id]: '' }))
+      setBanner({
+        kind: 'ok',
+        text: opts.escalateGidora
+          ? `Escalated ${conv.id} → Gidora ${r.data?.gidora_issue?.issue_key || 'bug created'} & logged DataWell receipt.`
+          : opts.aiResolved
+            ? `Resolved ${conv.id} via $0.00 Local AI & recorded DataWell Chronicle receipt.`
+            : `Replied to ${conv.id}.`,
+      })
+      await refreshAll()
+    } else {
+      setBanner({ kind: 'err', text: r.error || 'Could not send Greetwell reply (loopback bridge offline).' })
+    }
+  }
+
+  const handleCreateMonitor = async () => {
+    if (!dwMonName.trim() || !dwMonQuery.trim()) return
+    setBusy('dw:mon')
+    const r = await createDataWellMonitor({
+      org,
+      name: dwMonName.trim(),
+      query: dwMonQuery.trim(),
+      threshold: Number(dwMonThreshold) || dwMonThreshold,
+      severity: 'warning',
+      target_head: 'all',
+    })
+    setBusy(null)
+    if (r.ok) {
+      setDwMonName('')
+      setBanner({ kind: 'ok', text: `Created DataWell SLO monitor "${dwMonName.trim()}".` })
+      await refreshAll()
+    } else {
+      setBanner({ kind: 'err', text: r.error || 'Could not create monitor (loopback bridge offline).' })
+    }
+  }
+
+  const handleIngestEvent = async () => {
+    if (!dwEvMetric.trim()) return
+    setBusy('dw:ev')
+    const r = await ingestDataWellEvent({
+      org,
+      source_head: dwEvHead,
+      metric_or_event: dwEvMetric.trim(),
+      value: Number.isNaN(Number(dwEvValue)) ? dwEvValue : Number(dwEvValue),
+      severity: 'info',
+    })
+    setBusy(null)
+    if (r.ok) {
+      setBanner({
+        kind: 'ok',
+        text: `Ingested DataWell event${r.data?.chronicle_anb ? ` · sealed ${r.data.chronicle_anb}` : ''}.`,
+      })
+      await refreshAll()
+    } else {
+      setBanner({ kind: 'err', text: r.error || 'Could not ingest DataWell event (loopback bridge offline).' })
+    }
+  }
+
+  const handleQuickApproveT1 = async () => {
+    const pendingIds = (hydraBrief.t1_brief_cards || []).filter((c) => c.status === 'pending').map((c) => c.id)
+    if (pendingIds.length === 0) return
+    setBusy('hydra:t1')
+    const r = await approveHydraT1Batch({ org, card_ids: pendingIds })
+    setBusy(null)
+    if (r.ok) {
+      setBanner({ kind: 'ok', text: `Approved ${r.data?.approved_count ?? pendingIds.length} T1 Morning Brief card(s).` })
+      await refreshAll()
+    } else if (r.offline) {
+      setHydraBrief((prev) => ({
+        ...prev,
+        t1_brief_cards: (prev.t1_brief_cards || []).map((c) =>
+          pendingIds.includes(c.id) ? { ...c, status: 'approved' } : c,
+        ),
+      }))
+      setBanner({ kind: 'info', text: `Preview approved ${pendingIds.length} T1 cards (connect :47940 for live awdit receipt).` })
+    } else {
+      setBanner({ kind: 'err', text: r.error || 'Failed to approve T1 batch.' })
+    }
+  }
+
+  const renderHeadAgentBar = (headId: OccupySaasAppId, label: string) => {
+    const meta = HEAD_AGENT_META[headId]
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-400/20 bg-cyan-500/[0.06] px-3 py-2 font-mono text-[10.5px]">
+        <span className="text-slate-300">
+          <span className="font-semibold text-cyan-200">@{meta.agentId}</span> · {label} MCP tool:{' '}
+          <span className="text-emerald-300">
+            {meta.pack}.{meta.tool}
+          </span>
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            data-head-tab-summon={headId}
+            onClick={() => summonHeadAgent(headId)}
+            className="flex items-center gap-1 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-2.5 py-1 text-[10px] font-semibold text-cyan-100 hover:bg-cyan-500/25"
+          >
+            <Bot className="h-3 w-3" />
+            <span>Summon Agent UI</span>
+          </button>
+          <button
+            type="button"
+            data-head-tab-mcp={headId}
+            onClick={() => openHeadMcpUi(headId)}
+            className="flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+          >
+            <Wrench className="h-3 w-3" />
+            <span>MCP-to-UI</span>
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const pendingT1 = (hydraBrief.t1_brief_cards || []).filter((c) => c.status === 'pending').length
+
   const tabs: ReadonlyArray<{ id: OccupySaasTab; label: string; icon: typeof Layers }> = [
-    { id: 'suite', label: 'Suite (6 Apps)', icon: Layers },
+    { id: 'suite', label: `Suite (${apps.length} Heads)`, icon: Layers },
     { id: 'deploy', label: 'Deploy · awrun / Comet / AZ', icon: Rocket },
     { id: 'gidora', label: `Gidora (${issues.length})`, icon: GitBranch },
     { id: 'signxline', label: `SignXLine (${envelopes.length})`, icon: FileSignature },
     { id: 'sophidora', label: `Sophidora (${pages.length})`, icon: BookOpen },
     { id: 'servidora', label: `Servidora (${incidents.length})`, icon: Ticket },
+    { id: 'serenehr', label: `SereneHR (${employees.length})`, icon: Users },
+    { id: 'whisperwell', label: `Whisperwell (${streams.length})`, icon: MessageSquare },
+    { id: 'greetwell', label: `Greetwell (${conversations.length})`, icon: Headphones },
+    { id: 'datawell', label: `DataWell (${dwMonitors.length})`, icon: Activity },
+    { id: 'hydra_ops', label: `Hydra Ops (${pendingT1} T1)`, icon: ShieldCheck },
   ]
 
   return (
@@ -477,8 +1001,11 @@ export function OccupySaasSuiteWindow({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-xs font-bold tracking-wide text-white">
-                UPRIZE WORKOS · OCCUPYSAAS BUSINESS SUITE
+                UPRIZE WORKOS · OCCUPY HYDRA 10-HEADED SUITE
               </h2>
+              <span className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-cyan-200">
+                10-Headed Hydra
+              </span>
               <span
                 className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase ${
                   statusOffline
@@ -488,11 +1015,11 @@ export function OccupySaasSuiteWindow({
               >
                 {statusOffline
                   ? 'Static Preview'
-                  : `${status?.summary?.live_apps ?? 0}/6 Live · ${status?.summary?.staged_apps ?? 0} Staged`}
+                  : `${status?.summary?.live_apps ?? 0}/${apps.length} Live · ${status?.summary?.staged_apps ?? 0} Staged`}
               </span>
             </div>
             <p className="font-mono text-[10px] text-slate-400">
-              Apache-2.0 clean-room SaaS replacements on Aitherium infra — ZeroAuthy · SalesCompel · Gidora · SignXLine · Sophidora · Servidora
+              Apache-2.0 10-Headed Occupy Hydra — ZeroAuthy · SalesCompel · Gidora · SignXLine · Sophidora · Servidora · SereneHR · Whisperwell · Greetwell · DataWell
             </p>
           </div>
         </div>
@@ -637,7 +1164,14 @@ export function OccupySaasSuiteWindow({
                         Open CRM
                       </button>
                     )}
-                    {(app.id === 'gidora' || app.id === 'signxline' || app.id === 'sophidora' || app.id === 'servidora') && (
+                    {(app.id === 'gidora' ||
+                      app.id === 'signxline' ||
+                      app.id === 'sophidora' ||
+                      app.id === 'servidora' ||
+                      app.id === 'serenehr' ||
+                      app.id === 'whisperwell' ||
+                      app.id === 'greetwell' ||
+                      app.id === 'datawell') && (
                       <button
                         type="button"
                         onClick={() => setTab(app.id as OccupySaasTab)}
@@ -646,6 +1180,26 @@ export function OccupySaasSuiteWindow({
                         Open Workspace
                       </button>
                     )}
+                    <button
+                      type="button"
+                      data-hydra-summon-agent={app.id}
+                      onClick={() => summonHeadAgent(app.id)}
+                      className="flex items-center gap-1 rounded-lg border border-cyan-400/35 bg-cyan-500/12 px-2 py-1 text-cyan-200 hover:bg-cyan-500/22"
+                      title={`Summon @${HEAD_AGENT_META[app.id].agentId} floating A2UI window`}
+                    >
+                      <Bot className="h-2.5 w-2.5" />
+                      <span>Summon Agent UI</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-hydra-mcp-ui={app.id}
+                      onClick={() => openHeadMcpUi(app.id)}
+                      className="flex items-center gap-1 rounded-lg border border-violet-400/35 bg-violet-500/12 px-2 py-1 text-violet-200 hover:bg-violet-500/22"
+                      title={`Project ${HEAD_AGENT_META[app.id].pack}.${HEAD_AGENT_META[app.id].tool} in MCP-to-UI Studio`}
+                    >
+                      <Wrench className="h-2.5 w-2.5" />
+                      <span>MCP-to-UI</span>
+                    </button>
                     <button
                       type="button"
                       disabled={statusOffline || busy === `ctrl:${app.id}`}
@@ -982,6 +1536,7 @@ export function OccupySaasSuiteWindow({
         {/* TAB 3: GIDORA (JIRA CLOUD ISSUE TRACKER) */}
         {tab === 'gidora' && (
           <div className="space-y-4">
+            {renderHeadAgentBar('gidora', 'Gidora')}
             <div className="flex flex-wrap gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3 font-mono text-[11px]">
               <input
                 value={newIssueProj}
@@ -1071,6 +1626,7 @@ export function OccupySaasSuiteWindow({
         {/* TAB 4: SIGNXLINE (DOCUSIGN ESIGNATURE) */}
         {tab === 'signxline' && (
           <div className="space-y-4">
+            {renderHeadAgentBar('signxline', 'SignXLine')}
             <div className="grid gap-3 lg:grid-cols-2">
               <div className="space-y-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 font-mono text-[11px]">
                 <div className="font-bold text-white">Send New eSignature Envelope</div>
@@ -1188,7 +1744,9 @@ export function OccupySaasSuiteWindow({
 
         {/* TAB 5: SOPHIDORA (CONFLUENCE TEAM WIKI) */}
         {tab === 'sophidora' && (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="space-y-4">
+            {renderHeadAgentBar('sophidora', 'Sophidora')}
+            <div className="grid gap-4 lg:grid-cols-2">
             <div className="space-y-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 font-mono text-[11px]">
               <div className="font-bold text-white">
                 {editingPageId ? 'Edit Wiki Page (New Revision)' : 'New Sophidora Wiki Page'}
@@ -1274,12 +1832,14 @@ export function OccupySaasSuiteWindow({
                 </div>
               ))}
             </div>
+            </div>
           </div>
         )}
 
         {/* TAB 6: SERVIDORA (SERVICENOW IT SERVICE DESK) */}
         {tab === 'servidora' && (
           <div className="space-y-4">
+            {renderHeadAgentBar('servidora', 'Servidora')}
             <div className="flex flex-wrap gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3 font-mono text-[11px]">
               <input
                 value={newIncDesc}
@@ -1366,6 +1926,688 @@ export function OccupySaasSuiteWindow({
                       Brain
                     </button>
                   </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 7: SERENEHR (BAMBOOHR PEOPLE OPS + ADA VAULT ISOLATION) */}
+        {tab === 'serenehr' && (
+          <div className="space-y-4" data-occupysaas-panel="serenehr">
+            {renderHeadAgentBar('serenehr', 'SereneHR')}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-pink-400/30 bg-pink-500/[0.07] px-4 py-2.5 font-mono text-[10.5px]">
+              <div className="flex items-center gap-2 text-pink-100">
+                <Lock className="h-3.5 w-3.5 text-pink-300" />
+                <span className="font-bold">ADA Medical Vault Isolation Active</span>
+                <span className="text-pink-200/80">
+                  — Segregated medical records are strictly excluded from HR directory APIs &amp; LLM prompts.
+                </span>
+              </div>
+              <span className="rounded-full border border-pink-400/45 bg-pink-500/20 px-2 py-0.5 text-[9px] font-bold uppercase text-pink-100">
+                ADA Vault Isolated
+              </span>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              {/* Employees Directory + Enroll Form */}
+              <section className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+                <h3 className="text-xs font-bold text-white">Employee Directory ({employees.length})</h3>
+                <div className="grid gap-2 sm:grid-cols-2 font-mono text-[11px]">
+                  <input
+                    value={newEmpName}
+                    onChange={(e) => setNewEmpName(e.target.value)}
+                    placeholder="Full name…"
+                    className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
+                  />
+                  <input
+                    value={newEmpEmail}
+                    onChange={(e) => setNewEmpEmail(e.target.value)}
+                    placeholder={`email@${org}.internal`}
+                    className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
+                  />
+                  <input
+                    value={newEmpRole}
+                    onChange={(e) => setNewEmpRole(e.target.value)}
+                    placeholder="Role / Title"
+                    className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none"
+                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      value={newEmpDept}
+                      onChange={(e) => setNewEmpDept(e.target.value)}
+                      placeholder="Department"
+                      className="flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy === 'hr:emp' || statusOffline}
+                      onClick={() => void handleCreateEmployee()}
+                      className="flex items-center gap-1 rounded-lg border border-pink-400/45 bg-pink-500/20 px-2.5 py-1.5 font-semibold text-pink-100 hover:bg-pink-500/30 disabled:opacity-45"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  {employees.map((emp) => (
+                    <div
+                      key={emp.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/45 px-3 py-2"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-white">{emp.name}</span>
+                          <span className="font-mono text-[9.5px] text-pink-300">{emp.employee_code || emp.id}</span>
+                        </div>
+                        <div className="font-mono text-[10px] text-slate-400">
+                          {emp.role} · {emp.department} · {emp.email}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 font-mono text-[9px]">
+                        {emp.ada_vault_isolated !== false && (
+                          <span className="rounded-full border border-pink-400/40 bg-pink-500/15 px-2 py-0.5 text-pink-200">
+                            ADA Isolated
+                          </span>
+                        )}
+                        <span className="rounded bg-white/[0.07] px-1.5 py-0.5 uppercase text-slate-200">
+                          {emp.status || 'active'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* PTO Requests & Onboarding Checklist */}
+              <div className="space-y-4">
+                <section className="space-y-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+                  <h3 className="text-xs font-bold text-white">PTO Requests &amp; Approvals ({ptoRequests.length})</h3>
+                  <div className="flex flex-wrap gap-1.5 font-mono text-[10.5px]">
+                    <input
+                      value={newPtoEmpId}
+                      onChange={(e) => setNewPtoEmpId(e.target.value)}
+                      className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-white"
+                      placeholder="EMP-1001"
+                    />
+                    <input
+                      value={newPtoStart}
+                      onChange={(e) => setNewPtoStart(e.target.value)}
+                      className="w-28 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-slate-200"
+                    />
+                    <input
+                      value={newPtoEnd}
+                      onChange={(e) => setNewPtoEnd(e.target.value)}
+                      className="w-28 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-slate-200"
+                    />
+                    <input
+                      value={newPtoReason}
+                      onChange={(e) => setNewPtoReason(e.target.value)}
+                      className="min-w-[110px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-slate-200"
+                      placeholder="Reason"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy === 'hr:pto' || statusOffline}
+                      onClick={() => void handleCreatePto()}
+                      className="rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-100 disabled:opacity-45"
+                    >
+                      Request PTO
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {ptoRequests.map((pto) => (
+                      <div
+                        key={pto.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/45 px-3 py-2 font-mono text-[10px]"
+                      >
+                        <div>
+                          <span className="font-semibold text-white">{pto.employee_name || pto.employee_id}</span>
+                          <span className="ml-2 text-slate-400">
+                            {pto.start_date} → {pto.end_date} · {pto.reason}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {pto.status === 'pending' ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={statusOffline || busy === `pto:${pto.id}`}
+                                onClick={() => void handleUpdatePto(pto.id, 'approved')}
+                                className="rounded bg-emerald-500/20 px-2 py-0.5 text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-45"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                disabled={statusOffline || busy === `pto:${pto.id}`}
+                                onClick={() => void handleUpdatePto(pto.id, 'denied')}
+                                className="rounded bg-rose-500/20 px-2 py-0.5 text-rose-200 hover:bg-rose-500/30 disabled:opacity-45"
+                              >
+                                Deny
+                              </button>
+                            </>
+                          ) : (
+                            <span className="rounded bg-emerald-500/15 px-2 py-0.5 uppercase text-emerald-200">
+                              {pto.status}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="space-y-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+                  <h3 className="text-xs font-bold text-white">Cross-Head Onboarding Checklist ({onboardingItems.length})</h3>
+                  <div className="space-y-1.5 font-mono text-[10px]">
+                    {onboardingItems.map((it) => (
+                      <div
+                        key={it.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/40 px-2.5 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <span className="text-sky-300">[{it.owner_head}]</span>{' '}
+                          <span className="text-slate-200">{it.step}</span>
+                        </div>
+                        <span className="shrink-0 rounded bg-white/[0.07] px-1.5 py-0.5 uppercase text-slate-300">
+                          {it.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 8: WHISPERWELL (ZULIP /API/V1/* STREAMS & COMPOSER) */}
+        {tab === 'whisperwell' && (
+          <div className="space-y-4" data-occupysaas-panel="whisperwell">
+            {renderHeadAgentBar('whisperwell', 'Whisperwell')}
+
+            <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
+              {/* Streams Sidebar */}
+              <aside className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-white">Zulip /api/v1/* Streams</h3>
+                  <span className="font-mono text-[9.5px] text-cyan-300">{streams.length}</span>
+                </div>
+                <div className="flex gap-1.5 font-mono text-[10.5px]">
+                  <input
+                    value={newStreamName}
+                    onChange={(e) => setNewStreamName(e.target.value)}
+                    placeholder="#new-room"
+                    className="flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-white outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy === 'ww:stream' || statusOffline}
+                    onClick={() => void handleCreateStream()}
+                    className="rounded-lg border border-cyan-400/45 bg-cyan-500/20 px-2 py-1 text-cyan-100 disabled:opacity-45"
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="space-y-1.5 font-mono text-[10.5px]">
+                  {streams.map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setActiveStream(st.name)}
+                      className={`w-full rounded-xl border p-2.5 text-left transition ${
+                        activeStream === st.name
+                          ? 'border-cyan-400/55 bg-cyan-500/15 text-white'
+                          : 'border-white/[0.07] bg-black/40 text-slate-300 hover:border-white/[0.18]'
+                      }`}
+                    >
+                      <div className="font-bold text-cyan-200">{st.name}</div>
+                      <div className="mt-0.5 line-clamp-2 text-[9.5px] text-slate-400">{st.description}</div>
+                    </button>
+                  ))}
+                </div>
+              </aside>
+
+              {/* Stream Feed + Composer */}
+              <section className="flex flex-col justify-between gap-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-white/[0.07] pb-2">
+                    <div>
+                      <h3 className="text-xs font-bold text-white">{activeStream}</h3>
+                      <p className="font-mono text-[10px] text-slate-400">
+                        Whisperwell · Hosted AitherRelay + AitherMesh team &amp; agent rooms
+                      </p>
+                    </div>
+                    <span className="rounded-full border border-cyan-400/35 bg-cyan-500/12 px-2 py-0.5 font-mono text-[9.5px] text-cyan-200">
+                      Zulip /api/v1/*
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {wwMessages
+                      .filter((m) => !activeStream || m.stream === activeStream)
+                      .map((msg) => (
+                        <div
+                          key={msg.id}
+                          className="rounded-xl border border-white/[0.08] bg-black/45 p-3"
+                        >
+                          <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-cyan-300">{msg.sender}</span>
+                              <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-[9px] text-slate-300">
+                                {msg.topic}
+                              </span>
+                            </div>
+                            <span className="text-[9px] text-slate-500">
+                              {msg.relayed ? 'AitherRelay' : 'Sovereign Ledger'}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-xs text-slate-200">{msg.content}</p>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2 border-t border-white/[0.07] pt-3 font-mono text-[11px]">
+                  <input
+                    value={newMsgTopic}
+                    onChange={(e) => setNewMsgTopic(e.target.value)}
+                    placeholder="topic"
+                    className="w-28 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none"
+                  />
+                  <input
+                    value={newMsgBody}
+                    onChange={(e) => setNewMsgBody(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && void handlePostWhisperwell()}
+                    placeholder={`Message ${activeStream}…`}
+                    className="min-w-[180px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy === 'ww:msg' || statusOffline}
+                    onClick={() => void handlePostWhisperwell()}
+                    className="flex items-center gap-1 rounded-lg border border-cyan-400/45 bg-cyan-500/20 px-3 py-1.5 font-semibold text-cyan-100 hover:bg-cyan-500/30 disabled:opacity-45"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Send</span>
+                  </button>
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 9: GREETWELL (INTERCOM / FIN + $0.00 LOCAL AI SUPPORT) */}
+        {tab === 'greetwell' && (
+          <div className="space-y-4" data-occupysaas-panel="greetwell">
+            {renderHeadAgentBar('greetwell', 'Greetwell')}
+
+            <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
+              <div className="space-y-3">
+                {/* New Inbound Conversation Form */}
+                <section className="space-y-2 rounded-2xl border border-teal-400/25 bg-[#090F1B] p-3.5 font-mono text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-white">Greetwell Shared Inbox ({conversations.length})</span>
+                    <span className="rounded-full border border-teal-400/40 bg-teal-500/15 px-2 py-0.5 text-[9.5px] font-bold text-teal-200">
+                      $0.00 / resolution Local AI
+                    </span>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <input
+                      value={gwCustomerName}
+                      onChange={(e) => setGwCustomerName(e.target.value)}
+                      placeholder="Customer name…"
+                      className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
+                    />
+                    <input
+                      value={gwCustomerEmail}
+                      onChange={(e) => setGwCustomerEmail(e.target.value)}
+                      placeholder="customer@company.com"
+                      className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      value={gwSubject}
+                      onChange={(e) => setGwSubject(e.target.value)}
+                      placeholder="Subject / customer question…"
+                      className="min-w-[180px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
+                    />
+                    <input
+                      value={gwMessage}
+                      onChange={(e) => setGwMessage(e.target.value)}
+                      placeholder="Message body…"
+                      className="min-w-[180px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy === 'gw:create' || statusOffline}
+                      onClick={() => void handleCreateConversation()}
+                      className="rounded-lg border border-teal-400/45 bg-teal-500/20 px-3 py-1.5 font-semibold text-teal-100 hover:bg-teal-500/30 disabled:opacity-45"
+                    >
+                      + New Thread
+                    </button>
+                  </div>
+                </section>
+
+                {/* Conversation Cards */}
+                <div className="space-y-2.5">
+                  {conversations.map((conv) => (
+                    <div
+                      key={conv.id}
+                      data-greetwell-conv={conv.id}
+                      className="space-y-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
+                            <span className="font-bold text-teal-300">{conv.id}</span>
+                            <span className="rounded bg-white/[0.07] px-1.5 py-0.5 uppercase text-slate-300">
+                              {conv.channel}
+                            </span>
+                            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 uppercase text-amber-200">
+                              {conv.priority}
+                            </span>
+                            {conv.ai_resolved && (
+                              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 font-bold text-emerald-200">
+                                $0.00 AI Resolved
+                              </span>
+                            )}
+                            {conv.linked_gidora_key && (
+                              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-sky-200">
+                                Gidora: {conv.linked_gidora_key}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 text-xs font-semibold text-white">{conv.subject}</div>
+                          <div className="font-mono text-[10px] text-slate-400">
+                            {conv.customer_name} &lt;{conv.customer_email}&gt;
+                            {conv.linked_kb_page ? ` · KB: ${conv.linked_kb_page}` : ''}
+                          </div>
+                        </div>
+                        <span className="rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[9px] uppercase text-slate-200">
+                          {conv.status}
+                        </span>
+                      </div>
+
+                      <p className="rounded-xl border border-white/[0.07] bg-black/45 p-2.5 text-xs text-slate-200">
+                        {conv.message}
+                      </p>
+
+                      {Array.isArray(conv.replies) && conv.replies.length > 0 && (
+                        <div className="space-y-1.5 pl-2">
+                          {conv.replies.map((rep, idx) => (
+                            <div
+                              key={rep.id || idx}
+                              className="rounded-lg border border-teal-400/25 bg-teal-500/[0.08] px-2.5 py-1.5 text-[11px]"
+                            >
+                              <div className="font-mono text-[9.5px] font-semibold text-teal-200">{rep.sender}</div>
+                              <div className="mt-0.5 text-slate-200">{rep.body}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 font-mono text-[10px]">
+                        <input
+                          value={gwReplyDrafts[conv.id] ?? ''}
+                          onChange={(e) =>
+                            setGwReplyDrafts((prev) => ({ ...prev, [conv.id]: e.target.value }))
+                          }
+                          placeholder="Reply to customer…"
+                          className="min-w-[160px] flex-1 rounded-lg border border-white/[0.12] bg-black/50 px-2 py-1 text-white outline-none"
+                        />
+                        <button
+                          type="button"
+                          data-greetwell-ai-reply={conv.id}
+                          disabled={busy === `gw:${conv.id}` || statusOffline}
+                          onClick={() => void handleReplyConversation(conv, { aiResolved: true })}
+                          className="rounded-lg border border-teal-400/50 bg-teal-500/20 px-2.5 py-1 font-semibold text-teal-100 hover:bg-teal-500/30 disabled:opacity-45"
+                        >
+                          $0.00/resolution Local AI Reply
+                        </button>
+                        <button
+                          type="button"
+                          data-greetwell-escalate-gidora={conv.id}
+                          disabled={busy === `gw:${conv.id}` || statusOffline}
+                          onClick={() => void handleReplyConversation(conv, { escalateGidora: true })}
+                          className="rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                        >
+                          Escalate Bug → Gidora
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Website Chat Widget Preview */}
+              <aside
+                data-greetwell-widget-preview="true"
+                className="flex flex-col justify-between rounded-2xl border border-teal-400/30 bg-[#08121A] p-4"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-teal-300">
+                      Website Chat Widget Preview
+                    </span>
+                    <span className="rounded bg-teal-500/20 px-1.5 py-0.5 font-mono text-[8.5px] text-teal-100">
+                      :8093 · Embed
+                    </span>
+                  </div>
+                  <div className="rounded-2xl border border-white/[0.1] bg-[#050911] p-3 space-y-2">
+                    <div className="flex items-center gap-2 border-b border-white/[0.08] pb-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-teal-500/25 text-xs text-teal-200">
+                        ✦
+                      </span>
+                      <div>
+                        <div className="text-xs font-bold text-white">{org.toUpperCase()} Help Center</div>
+                        <div className="font-mono text-[9px] text-teal-300">
+                          Powered by Greetwell · $0.00 Local AI
+                        </div>
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-white/[0.05] p-2 text-[11px] text-slate-200">
+                      Hi! Ask anything about your account, SSO setup, or open orders — grounded live in Sophidora KB + SalesCompel.
+                    </div>
+                    <div className="rounded-xl border border-teal-400/25 bg-teal-500/10 p-2 font-mono text-[9.5px] text-teal-100">
+                      Zero per-resolution Fin fees · Escalates confirmed bugs straight to Gidora + DataWell .anb audit receipt.
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-3 rounded-lg border border-white/[0.08] bg-black/50 p-2 font-mono text-[9px] text-slate-400">
+                  &lt;script src=&quot;https://support.{org}.internal/widget.js&quot; async&gt;&lt;/script&gt;
+                </div>
+              </aside>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 10: DATAWELL (DATADOG METRICS, SLO MONITORS & CHRONICLE .ANB RECEIPTS) */}
+        {tab === 'datawell' && (
+          <div className="space-y-4" data-occupysaas-panel="datawell">
+            {renderHeadAgentBar('datawell', 'DataWell')}
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              {/* SLO Monitors */}
+              <section className="space-y-3 rounded-2xl border border-violet-400/25 bg-[#090F1B] p-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-white">SLO Monitors ({dwMonitors.length})</h3>
+                  <span className="rounded-full border border-violet-400/40 bg-violet-500/15 px-2 py-0.5 font-mono text-[9px] text-violet-200">
+                    OTLP · Datadog API
+                  </span>
+                </div>
+                <div className="space-y-1.5 font-mono text-[10.5px]">
+                  <input
+                    value={dwMonName}
+                    onChange={(e) => setDwMonName(e.target.value)}
+                    placeholder="Monitor name (e.g. Hydra P99 Latency)…"
+                    className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
+                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      value={dwMonQuery}
+                      onChange={(e) => setDwMonQuery(e.target.value)}
+                      placeholder="query"
+                      className="flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none"
+                    />
+                    <input
+                      value={dwMonThreshold}
+                      onChange={(e) => setDwMonThreshold(e.target.value)}
+                      placeholder="threshold"
+                      className="w-20 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1.5 text-slate-200 outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy === 'dw:mon' || statusOffline}
+                      onClick={() => void handleCreateMonitor()}
+                      className="rounded-lg border border-violet-400/45 bg-violet-500/20 px-2.5 py-1.5 font-semibold text-violet-100 disabled:opacity-45"
+                    >
+                      + Monitor
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  {dwMonitors.map((m) => (
+                    <div
+                      key={m.id}
+                      data-datawell-monitor={m.id}
+                      className="rounded-xl border border-white/[0.08] bg-black/45 p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-white">{m.name}</span>
+                        <div className="flex items-center gap-1.5 font-mono text-[9.5px]">
+                          {typeof m.slo_pct === 'number' && (
+                            <span className="text-emerald-300">{m.slo_pct}% SLO</span>
+                          )}
+                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 uppercase text-emerald-200">
+                            {m.status || 'ok'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="mt-1 font-mono text-[10px] text-violet-300">{m.query}</div>
+                      <div className="mt-1 font-mono text-[9.5px] text-slate-400">
+                        target: {m.target_head} · threshold: {String(m.threshold)} · severity: {m.severity}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* Live Events/Metrics Stream + Chronicle .anb Sealed Replay Receipts */}
+              <section className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-white">
+                    Live Events &amp; Chronicle .anb Sealed Replay Receipts ({dwEvents.length})
+                  </h3>
+                  <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 font-mono text-[9px] text-emerald-200">
+                    awseal + .anb
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 font-mono text-[10.5px]">
+                  <input
+                    value={dwEvHead}
+                    onChange={(e) => setDwEvHead(e.target.value)}
+                    placeholder="head"
+                    className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-slate-200"
+                  />
+                  <input
+                    value={dwEvMetric}
+                    onChange={(e) => setDwEvMetric(e.target.value)}
+                    placeholder="metric_or_event"
+                    className="min-w-[140px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-white"
+                  />
+                  <input
+                    value={dwEvValue}
+                    onChange={(e) => setDwEvValue(e.target.value)}
+                    placeholder="val"
+                    className="w-16 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-slate-200"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy === 'dw:ev' || statusOffline}
+                    onClick={() => void handleIngestEvent()}
+                    className="rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-100 disabled:opacity-45"
+                  >
+                    Ingest
+                  </button>
+                </div>
+                <div className="space-y-2 font-mono text-[10px]">
+                  {dwEvents.map((ev) => (
+                    <div
+                      key={ev.id}
+                      data-datawell-event={ev.id}
+                      className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-white">
+                          <span className="text-violet-300">[{ev.source_head}]</span> {ev.metric_or_event}
+                        </span>
+                        <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-emerald-200">
+                          {String(ev.value)}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[9.5px] text-slate-400">
+                        {ev.receipt_id && <span className="text-sky-300">receipt: {ev.receipt_id}</span>}
+                        {ev.chronicle_anb && (
+                          <span className="truncate text-emerald-300">Chronicle: {ev.chronicle_anb}</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 11: HYDRA OPS QUICK BRIEF */}
+        {tab === 'hydra_ops' && (
+          <div className="space-y-4" data-occupysaas-panel="hydra_ops">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/30 bg-[#090F1B] p-4">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                  <span>Hydra Ops · 60-Second Morning Brief Quick Deck</span>
+                </h3>
+                <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                  {pendingT1} T1 pending · {(hydraBrief.t2_decision_cards || []).filter((c) => c.status === 'pending').length} Hard T2 Decision Cards · {(hydraBrief.playbooks || []).length} Cross-App Playbooks
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]">
+                <button
+                  type="button"
+                  disabled={pendingT1 === 0 || busy === 'hydra:t1'}
+                  onClick={() => void handleQuickApproveT1()}
+                  className="rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-40"
+                >
+                  1-Click Approve T1 ({pendingT1})
+                </button>
+                {onOpenWindow && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenWindow('a2a_studio')}
+                    className="rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-3 py-1.5 font-semibold text-cyan-100 hover:bg-cyan-500/25"
+                  >
+                    Open Full A2A · MCP Studio →
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              {(hydraBrief.t1_brief_cards || []).map((c) => (
+                <div key={c.id} className="rounded-xl border border-white/[0.08] bg-[#090F1B] p-3">
+                  <div className="flex items-center justify-between font-mono text-[9.5px]">
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-bold text-amber-200">
+                      T1 · {c.hydra_head}
+                    </span>
+                    <span className="uppercase text-slate-300">{c.status}</span>
+                  </div>
+                  <div className="mt-1 text-xs font-semibold text-white">{c.title}</div>
+                  <p className="mt-0.5 text-[11px] text-slate-400">{c.summary}</p>
                 </div>
               ))}
             </div>

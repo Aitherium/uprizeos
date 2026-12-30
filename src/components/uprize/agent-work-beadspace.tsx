@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Activity, Bot, Briefcase, Building2, ChevronRight, RefreshCw, Send, Sparkles, X } from 'lucide-react'
 import { stripVendorCopy } from './uprize-basics'
-import { isStaticOnlyHost } from './static-client-fallback'
+import { buildClientA2aDelegatePreview, isStaticOnlyHost } from './static-client-fallback'
 import {
   delegateA2aTask,
   dispatchSwarmTriage,
@@ -21,6 +21,7 @@ import {
   getQuotaUsage,
   isPlatformBridgeAvailable,
   platformFetch,
+  type A2aSpawnWindowSpec,
 } from './platform-bridge'
 import type { AitherContextEnvelopeV1 } from '@/lib/context-envelope'
 import type { EdgeTriageResult, SwarmEngineTarget, TelemetrySummaryResponse } from '@/lib/edge-triage'
@@ -68,6 +69,7 @@ export interface AgentWorkBeadspaceProps {
   onAgentFilterChange: (agent: string | null) => void
   onSummary?: (summary: AgentWorkSummary) => void
   onAskAgent?: (agent: string, prompt: string) => void
+  onSpawnAgentWindow?: (spec: A2aSpawnWindowSpec) => void
   onOpenSalesCompel?: (dealId?: string) => void
   onSwarmReceipt?: (receipt: EdgeTriageResult) => void
 }
@@ -93,10 +95,28 @@ const ROLE_COLORS: Record<string, string> = {
   demi: '#F472B6',
   lyra: '#A78BFA',
   iris: '#F59E0B',
+  hydra: '#10B981',
   'salescompel-agent': '#38BDF8',
+  'serenehr-agent': '#EC4899',
+  'whisperwell-agent': '#22D3EE',
+  'greetwell-agent': '#14B8A6',
+  'datawell-agent': '#8B5CF6',
+  'hydra-ops-agent': '#10B981',
 }
 
-const A2A_SPECIALISTS = ['atlas', 'demi', 'lyra', 'iris', 'salescompel-agent'] as const
+const A2A_SPECIALISTS = [
+  'atlas',
+  'demi',
+  'lyra',
+  'iris',
+  'hydra',
+  'salescompel-agent',
+  'serenehr-agent',
+  'whisperwell-agent',
+  'greetwell-agent',
+  'datawell-agent',
+  'hydra-ops-agent',
+] as const
 
 const SWARM_ENGINES: readonly { id: SwarmEngineTarget; label: string; hint: string }[] = [
   { id: 'swarm100k', label: 'Swarm100K (CF WASM)', hint: 'Cloudflare Workers WASM batch triage' },
@@ -124,6 +144,7 @@ export function AgentWorkBeadspace({
   onAgentFilterChange,
   onSummary,
   onAskAgent,
+  onSpawnAgentWindow,
   onOpenSalesCompel,
   onSwarmReceipt,
 }: AgentWorkBeadspaceProps) {
@@ -226,6 +247,47 @@ export function AgentWorkBeadspace({
       setA2aNote(`Local A2A bridge offline — routed to @${a2aAgent} workspace ✓`)
     } else {
       setA2aNote(`Delegate failed: ${r.error || 'offline'}`)
+    }
+  }
+
+  const runSpawnAgentUi = async () => {
+    const p = a2aPrompt.trim() || `Open interactive workspace for @${a2aAgent}`
+    setA2aBusy(true)
+    setA2aNote('')
+    const res = await delegateA2aTask(a2aAgent, p, {
+      generate_ui: true,
+      context_envelope: contextEnvelope,
+    })
+    setA2aBusy(false)
+    const data =
+      res.ok && res.data?.a2uiSource
+        ? res.data
+        : buildClientA2aDelegatePreview(a2aAgent, p)
+    if (onSpawnAgentWindow) {
+      onSpawnAgentWindow({
+        title: data.title || `@${a2aAgent}`,
+        subtitle: res.ok ? `@${a2aAgent} · Live A2A` : `@${a2aAgent} · Static Preview`,
+        prompt: p,
+        accent: data.accent || ROLE_COLORS[a2aAgent] || accentHex,
+        agentId: a2aAgent,
+        agentName: data.title || a2aAgent,
+        a2aTaskId: data.task?.id || data.task_id,
+        surfaceId: data.surfaceId,
+        a2uiSource: data.a2uiSource,
+        a2ui_messages: data.a2ui_messages,
+        hotbar_actions: data.hotbar_actions,
+        mcpBinding: data.mcp_binding || undefined,
+        trustTier: data.trust_tier,
+        handoffTargets: data.handoff_targets,
+        receiptId: data.receipt_id || data.audit_event_id,
+      })
+      setA2aPrompt('')
+      setA2aNote(`Spawned @${a2aAgent} floating A2UI window ✓`)
+      if (res.ok) void refresh()
+    } else if (onAskAgent) {
+      onAskAgent(a2aAgent, p)
+      setA2aPrompt('')
+      setA2aNote(`Opened @${a2aAgent} workspace ✓`)
     }
   }
 
@@ -484,6 +546,16 @@ export function AgentWorkBeadspace({
           >
             <Send className="h-3 w-3" />
             Delegate
+          </button>
+          <button
+            type="button"
+            data-beadspace-spawn-agent-ui="true"
+            disabled={a2aBusy}
+            onClick={() => void runSpawnAgentUi()}
+            className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-cyan-100 hover:bg-cyan-500/25 disabled:opacity-40"
+          >
+            <Sparkles className="h-3 w-3" />
+            Spawn Agent UI
           </button>
         </form>
         <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/40 p-0.5 font-mono text-[10px]" role="group" aria-label="Computer use engine">

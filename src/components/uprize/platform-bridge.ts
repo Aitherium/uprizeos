@@ -513,12 +513,269 @@ export const sendAitherMail = (payload: { to: string; subject: string; body: str
     { body: payload, timeoutMs: 12000 },
   )
 
-// ── M5: A2A Workforce Delegation · Dynamic MCP-to-UI · SkyDive ──
-export const delegateA2aTask = (agent: string, prompt: string, workspace = 'default') =>
-  platformFetch<{ ok?: boolean; task_id?: string; agent?: string; bead?: Record<string, unknown> }>('/api/a2a/delegate', {
-    body: { agent, prompt, workspace },
-    timeoutMs: 10000,
+// ── M5: A2A/1.0 Workforce Delegation · Dynamic MCP-to-UI · Hydra Ops · SkyDive ──
+export type A2aTrustTier = 'T0' | 'T1' | 'T2'
+
+export interface A2aHotbarAction {
+  key?: string
+  id?: string
+  label?: string
+  actionName?: string
+  hint?: string
+}
+
+export interface A2aAgentCard {
+  id: string
+  handle: string
+  name: string
+  role: string
+  category: 'spirit' | 'hydra_head' | 'autopilot' | string
+  hydra_head?: string | null
+  accent: string
+  description: string
+  capabilities: string[]
+  mcp_tools: string[]
+  a2ui_catalogs: string[]
+  trust_tier_floor: A2aTrustTier
+  suggested_prompts: string[]
+  handoff_targets: string[]
+  status: 'ready' | 'live' | string
+}
+
+export interface A2aAgentsResponse {
+  ok?: boolean
+  protocol?: string
+  a2ui_version?: string
+  catalog_id?: string
+  org?: string
+  agents?: A2aAgentCard[]
+  error?: string
+}
+
+export interface A2aTaskRecord {
+  id: string
+  task_id?: string
+  agent: string
+  agent_name?: string
+  prompt: string
+  workspace?: string
+  org?: string
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'approval_required' | string
+  parent_task_id?: string | null
+  handoff_from?: string | null
+  surface_id?: string
+  title?: string
+  subtitle?: string
+  accent?: string
+  trust_tier?: A2aTrustTier
+  summary?: string
+  audit_event_id?: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface A2aHandoffEdge {
+  id?: string
+  from_agent: string
+  to_agent: string
+  parent_task_id: string
+  child_task_id?: string
+  prompt?: string
+  created_at?: string
+}
+
+export interface A2aAgUiEventRecord {
+  id: string
+  type: string
+  run_id?: string
+  task_id?: string
+  agent_id?: string
+  surface_id?: string
+  trust_tier?: A2aTrustTier
+  label: string
+  detail?: string
+  timestamp?: string | number
+}
+
+export interface A2aSpawnWindowSpec {
+  title: string
+  subtitle?: string
+  prompt?: string
+  accent?: string
+  agentId?: string
+  agentName?: string
+  a2aTaskId?: string
+  surfaceId?: string
+  a2uiSource?: string
+  a2ui_messages?: Array<Record<string, unknown>>
+  hotbar_actions?: A2aHotbarAction[]
+  mcpBinding?: { pack: string; tool: string }
+  trustTier?: A2aTrustTier
+  handoffTargets?: string[]
+  receiptId?: string
+}
+
+export interface A2aDelegateOptions {
+  workspace?: string
+  org?: string
+  generate_ui?: boolean
+  parent_task_id?: string
+  handoff_from?: string
+  context_envelope?: AitherContextEnvelopeV1 | Record<string, unknown>
+  payload?: Record<string, unknown>
+}
+
+export interface A2aDelegateResponse {
+  ok?: boolean
+  task_id?: string
+  agent?: string
+  task?: A2aTaskRecord
+  title?: string
+  subtitle?: string
+  accent?: string
+  a2uiSource?: string
+  a2ui_messages?: Array<Record<string, unknown>>
+  surfaceId?: string
+  hotbar_actions?: A2aHotbarAction[]
+  mcp_binding?: { pack: string; tool: string } | null
+  handoff_targets?: string[]
+  trust_tier?: A2aTrustTier
+  handoff_edge?: A2aHandoffEdge
+  agui_events?: A2aAgUiEventRecord[]
+  bead?: Record<string, unknown>
+  audit_event_id?: string
+  receipt_id?: string
+  error?: string
+  detail?: string
+}
+
+export interface A2aTaskEventResponse {
+  ok?: boolean
+  task_id?: string
+  action_name?: string
+  result?: Record<string, unknown>
+  a2uiSource?: string
+  a2ui_messages?: Array<Record<string, unknown>>
+  surfaceId?: string
+  hotbar_actions?: A2aHotbarAction[]
+  spawn_window?: A2aSpawnWindowSpec | null
+  agui_events?: A2aAgUiEventRecord[]
+  audit_event_id?: string
+  receipt_id?: string
+  approval_required?: boolean
+  trust_tier?: A2aTrustTier
+  error?: string
+  detail?: string
+}
+
+export const listA2aAgents = (org = 'acme') =>
+  platformFetch<A2aAgentsResponse>(`/api/a2a/agents?org=${enc(org)}`, { timeoutMs: 8000 })
+
+export const delegateA2aTask = (
+  agent: string,
+  prompt: string,
+  workspaceOrOpts: string | A2aDelegateOptions = 'default',
+) => {
+  const opts: A2aDelegateOptions =
+    typeof workspaceOrOpts === 'string'
+      ? { workspace: workspaceOrOpts }
+      : workspaceOrOpts
+  return platformFetch<A2aDelegateResponse>('/api/a2a/delegate', {
+    body: {
+      agent,
+      prompt,
+      workspace: opts.workspace || 'default',
+      org: opts.org || 'acme',
+      generate_ui: opts.generate_ui ?? true,
+      ...(opts.parent_task_id ? { parent_task_id: opts.parent_task_id } : {}),
+      ...(opts.handoff_from ? { handoff_from: opts.handoff_from } : {}),
+      ...(opts.context_envelope ? { context_envelope: opts.context_envelope } : {}),
+      ...(opts.payload ? { payload: opts.payload } : {}),
+    },
+    timeoutMs: 18000,
   })
+}
+
+export const handoffA2aTask = (payload: {
+  from_agent: string
+  to_agent: string
+  parent_task_id: string
+  prompt: string
+  org?: string
+  payload?: Record<string, unknown>
+  generate_ui?: boolean
+}) =>
+  platformFetch<A2aDelegateResponse>('/api/a2a/handoff', {
+    body: { generate_ui: true, org: 'acme', ...payload },
+    timeoutMs: 18000,
+  })
+
+export const listA2aTasks = (limit = 30, agent = '') => {
+  const qs = new URLSearchParams({ limit: String(limit) })
+  if (agent.trim()) qs.set('agent', agent.trim())
+  return platformFetch<{ ok?: boolean; tasks?: A2aTaskRecord[]; edges?: A2aHandoffEdge[] }>(
+    `/api/a2a/tasks?${qs}`,
+    { timeoutMs: 8000 },
+  )
+}
+
+export const listA2aEvents = (limit = 40) =>
+  platformFetch<{ ok?: boolean; events?: A2aAgUiEventRecord[] }>(
+    `/api/a2a/events?limit=${limit}`,
+    { timeoutMs: 8000 },
+  )
+
+export const sendA2aTaskEvent = (
+  taskId: string,
+  payload: {
+    action_name: string
+    source_component_id?: string
+    context?: Record<string, unknown>
+    data_model?: Record<string, unknown>
+    org?: string
+  },
+) =>
+  platformFetch<A2aTaskEventResponse>(`/api/a2a/tasks/${enc(taskId)}/event`, {
+    body: { org: 'acme', ...payload },
+    timeoutMs: 18000,
+  })
+
+export interface McpUiSchemaProperty {
+  type?: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object' | string
+  title?: string
+  description?: string
+  default?: unknown
+  enum?: string[]
+  minimum?: number
+  maximum?: number
+}
+
+export interface McpUiToolSchema {
+  type?: string
+  properties?: Record<string, McpUiSchemaProperty>
+  required?: string[]
+}
+
+export interface McpUiToolDef {
+  pack: string
+  tool: string
+  title: string
+  description: string
+  hydra_head?: string
+  trust_tier: A2aTrustTier
+  requires_approval?: boolean
+  schema: McpUiToolSchema
+  agent_id?: string
+}
+
+export interface McpUiCatalogResponse {
+  ok?: boolean
+  org?: string
+  tools?: McpUiToolDef[]
+  packs?: string[]
+  live_servers?: Record<string, { reachable?: boolean; url?: string; status?: string; detail?: string }>
+  error?: string
+}
 
 export interface McpUiProjection {
   ok?: boolean
@@ -528,11 +785,245 @@ export interface McpUiProjection {
   surfaceId?: string
   a2uiSource?: string
   a2ui_messages?: Array<Record<string, unknown>>
-  hotbar_actions?: Array<{ key?: string; id?: string; label?: string; actionName?: string }>
+  hotbar_actions?: A2aHotbarAction[]
+  tool_meta?: McpUiToolDef
+  error?: string
 }
 
-export const projectMcpUi = (payload: { pack?: string; tool_name?: string; schema?: Record<string, unknown>; skin?: string }) =>
-  platformFetch<McpUiProjection>('/api/mcp-ui/project', { body: { skin: 'uprizeos', ...payload }, timeoutMs: 12000 })
+export interface McpUiInvokeRequest {
+  pack: string
+  tool: string
+  arguments: Record<string, unknown>
+  org?: string
+  confirm_t2?: boolean
+  approval_card_id?: string
+  dry_run?: boolean
+}
+
+export interface McpUiInvokeResponse {
+  ok?: boolean
+  pack?: string
+  tool?: string
+  result?: Record<string, unknown>
+  trust_tier?: A2aTrustTier
+  receipt_id?: string
+  audit_event_id?: string
+  result_a2uiSource?: string
+  result_a2ui_messages?: Array<Record<string, unknown>>
+  result_surface_id?: string
+  hotbar_actions?: A2aHotbarAction[]
+  suggested_handoffs?: Array<{ agent: string; label: string; prompt: string }>
+  approval_required?: boolean
+  approval_card_id?: string
+  error?: string
+  detail?: string
+}
+
+export const getMcpUiCatalog = (org = 'acme') =>
+  platformFetch<McpUiCatalogResponse>(`/api/mcp-ui/catalog?org=${enc(org)}`, { timeoutMs: 8000 })
+
+export const projectMcpUi = (payload: {
+  pack?: string
+  tool?: string
+  tool_name?: string
+  prompt?: string
+  schema?: Record<string, unknown>
+  org?: string
+  spawn_os_window?: boolean
+  skin?: string
+}) =>
+  platformFetch<McpUiProjection>('/api/mcp-ui/project', {
+    body: {
+      skin: 'uprizeos',
+      ...payload,
+      ...(payload.tool && !payload.tool_name ? { tool_name: payload.tool } : {}),
+      ...(payload.tool_name && !payload.tool ? { tool: payload.tool_name } : {}),
+    },
+    timeoutMs: 12000,
+  })
+
+export const invokeMcpUiTool = (payload: McpUiInvokeRequest) =>
+  platformFetch<McpUiInvokeResponse>('/api/mcp-ui/invoke', {
+    body: { org: 'acme', ...payload },
+    timeoutMs: 20000,
+  })
+
+// ── Hydra Ops Autopilot (60-Second Morning Brief · T0/T1/T2 · Earned Autonomy · 5 Playbooks) ──
+export interface HydraOpsT0Receipt {
+  id: string
+  receipt_id?: string
+  action: string
+  hydra_head?: string
+  summary: string
+  sha256?: string
+  reversible?: boolean
+  rolled_back?: boolean
+  created_at: string
+}
+
+export interface HydraOpsT1Card {
+  id: string
+  title: string
+  summary: string
+  hydra_head: string
+  agent?: string
+  action_type?: string
+  confidence?: number
+  status: 'pending' | 'approved' | 'rejected' | string
+  created_at?: string
+}
+
+export interface HydraOpsT2DecisionCard {
+  id: string
+  approval_card_id: string
+  title: string
+  summary: string
+  hydra_head: string
+  agent?: string
+  risk_reason: string
+  playbook_id?: string
+  status: 'pending' | 'approved' | 'rejected' | string
+  created_at?: string
+}
+
+export interface HydraOpsEarnedAutonomy {
+  workflow: string
+  label: string
+  hydra_head?: string
+  runs: number
+  target_runs: number
+  approval_pct: number
+  current_tier: A2aTrustTier
+  eligible_for_t0?: boolean
+}
+
+export interface HydraOpsPlaybookDef {
+  id:
+    | 'hire_to_onboard'
+    | 'terminate_kill_switch'
+    | 'deal_to_delivery'
+    | 'incident_to_kb'
+    | 'cve_to_patch'
+    | 'ticket_to_resolution'
+    | string
+  name: string
+  description: string
+  trust_tier: A2aTrustTier
+  hard_t2?: boolean
+  heads: string[]
+  steps: string[]
+}
+
+export interface HydraOpsBriefResponse {
+  ok?: boolean
+  org?: string
+  mode?: 'live' | 'static_preview' | string
+  t0_receipts?: HydraOpsT0Receipt[]
+  t1_brief_cards?: HydraOpsT1Card[]
+  t2_decision_cards?: HydraOpsT2DecisionCard[]
+  earned_autonomy?: HydraOpsEarnedAutonomy[]
+  playbooks?: HydraOpsPlaybookDef[]
+  sovereign_roles?: SovereignFoundationRole[]
+  remote_sync?: { checked?: boolean; reachable?: boolean; url?: string; detail?: string }
+  error?: string
+}
+
+export interface HydraOpsPlaybookResult {
+  ok?: boolean
+  org?: string
+  playbook_id?: string
+  dry_run?: boolean
+  applied?: boolean
+  trust_tier?: A2aTrustTier
+  approval_required?: boolean
+  approval_card_id?: string
+  receipt_id?: string
+  receipt_sha256?: string
+  audit_event_id?: string
+  steps?: Array<{ head: string; action: string; status: string; detail?: string; record_id?: string }>
+  summary?: string
+  error?: string
+  detail?: string
+}
+
+export const getHydraOpsBrief = (org = 'acme', remoteUrl = '') => {
+  const qs = new URLSearchParams({ org })
+  if (remoteUrl.trim()) qs.set('remote_url', remoteUrl.trim())
+  return platformFetch<HydraOpsBriefResponse>(`/api/hydra/ops/brief?${qs}`, { timeoutMs: 10000 })
+}
+
+export const approveHydraT1Batch = (payload: { org?: string; card_ids?: string[] } = {}) =>
+  platformFetch<{
+    ok?: boolean
+    approved_count?: number
+    approved_ids?: string[]
+    receipt_id?: string
+    receipt_sha256?: string
+    audit_event_id?: string
+    error?: string
+  }>('/api/hydra/ops/approve-t1', {
+    body: { org: 'acme', ...payload },
+    timeoutMs: 12000,
+  })
+
+export const decideHydraT2Card = (payload: {
+  org?: string
+  card_id: string
+  decision: 'approve' | 'reject'
+  approval_card_id?: string
+}) =>
+  platformFetch<{
+    ok?: boolean
+    card_id?: string
+    decision?: string
+    receipt_id?: string
+    audit_event_id?: string
+    approval_required?: boolean
+    error?: string
+    detail?: string
+  }>('/api/hydra/ops/decide-t2', {
+    body: { org: 'acme', ...payload },
+    timeoutMs: 12000,
+  })
+
+export const runHydraPlaybook = (payload: {
+  org?: string
+  playbook_id: string
+  payload?: Record<string, unknown>
+  dry_run?: boolean
+  confirm_t2?: boolean
+  approval_card_id?: string
+}) =>
+  platformFetch<HydraOpsPlaybookResult>('/api/hydra/ops/playbook', {
+    body: { org: 'acme', dry_run: true, ...payload },
+    timeoutMs: 20000,
+  })
+
+export const rollbackHydraReceipt = (payload: { org?: string; receipt_id: string }) =>
+  platformFetch<{
+    ok?: boolean
+    rolled_back?: boolean
+    receipt_id?: string
+    reverted_count?: number
+    audit_event_id?: string
+    summary?: string
+    error?: string
+  }>('/api/hydra/ops/rollback', {
+    body: { org: 'acme', ...payload },
+    timeoutMs: 12000,
+  })
+
+export const seedHydraDemo = (org = 'acme') =>
+  platformFetch<{
+    ok?: boolean
+    org?: string
+    seeded?: Record<string, number>
+    summary?: string
+    error?: string
+  }>('/api/hydra/ops/seed-demo', {
+    body: { org },
+    timeoutMs: 15000,
+  })
 
 export const getSkyDiveStatus = () =>
   platformFetch<{ ok?: boolean; targets?: string[]; awdive?: Record<string, unknown>; skydive?: { model?: string; obscura_online?: boolean } }>(
@@ -1868,6 +2359,10 @@ export type OccupySaasAppId =
   | 'signxline'
   | 'sophidora'
   | 'servidora'
+  | 'serenehr'
+  | 'whisperwell'
+  | 'greetwell'
+  | 'datawell'
 
 export type OccupySaasDeployEngine = 'auto' | 'quadlet' | 'aitherzero' | 'awrun' | 'aithercomet'
 
@@ -1919,6 +2414,13 @@ export interface OccupySaasStatusResponse {
       signxline_envelopes: number
       sophidora_pages: number
       servidora_incidents: number
+      serenehr_employees?: number
+      serenehr_pto?: number
+      whisperwell_streams?: number
+      whisperwell_messages?: number
+      greetwell_conversations?: number
+      datawell_monitors?: number
+      datawell_events?: number
       deploy_runs: number
     }
   }
@@ -2204,6 +2706,292 @@ export const escalateServidoraToGidora = (incidentId: string, project = 'ITSM') 
     { body: { project }, timeoutMs: 8000 },
   )
 
+// ── Occupy Hydra Head #7: SereneHR (BambooHR-compatible + ADA Vault Isolation) ──
+export interface SereneHrEmployee {
+  id: string
+  org?: string
+  employee_code?: string
+  name: string
+  email: string
+  role: string
+  department: string
+  start_date: string
+  status?: 'active' | 'onboarding' | 'offboarding' | 'terminated' | string
+  ada_vault_isolated?: boolean
+  created_at?: string
+}
+
+export interface SereneHrPtoRequest {
+  id: string
+  org?: string
+  employee_id: string
+  employee_name?: string
+  start_date: string
+  end_date: string
+  reason: string
+  status: 'pending' | 'approved' | 'denied' | string
+  created_at?: string
+}
+
+export interface SereneHrOnboardingItem {
+  id: string
+  employee_id: string
+  employee_name?: string
+  step: string
+  owner_head: string
+  status: 'pending' | 'in_progress' | 'done' | string
+  ada_vault_isolated?: boolean
+}
+
+export const listSereneHrEmployees = (org = 'acme') =>
+  platformFetch<{ ok?: boolean; org?: string; employees?: SereneHrEmployee[]; count?: number }>(
+    `/api/occupysaas/serenehr/employees?org=${enc(org)}`,
+    { timeoutMs: 8000 },
+  )
+
+export const createSereneHrEmployee = (payload: {
+  org?: string
+  name: string
+  email: string
+  role: string
+  department: string
+  start_date: string
+  ada_vault_isolated?: boolean
+}) =>
+  platformFetch<{ ok?: boolean; employee?: SereneHrEmployee; audit_event_id?: string }>(
+    '/api/occupysaas/serenehr/employees',
+    { body: { org: 'acme', ada_vault_isolated: true, ...payload }, timeoutMs: 8000 },
+  )
+
+export const listSereneHrPto = (org = 'acme') =>
+  platformFetch<{ ok?: boolean; org?: string; pto_requests?: SereneHrPtoRequest[]; requests?: SereneHrPtoRequest[]; items?: SereneHrPtoRequest[] }>(
+    `/api/occupysaas/serenehr/pto?org=${enc(org)}`,
+    { timeoutMs: 8000 },
+  )
+
+export const createSereneHrPto = (payload: {
+  org?: string
+  employee_id: string
+  start_date: string
+  end_date: string
+  reason: string
+  status?: string
+}) =>
+  platformFetch<{ ok?: boolean; pto?: SereneHrPtoRequest; request?: SereneHrPtoRequest }>(
+    '/api/occupysaas/serenehr/pto',
+    { body: { org: 'acme', status: 'pending', ...payload }, timeoutMs: 8000 },
+  )
+
+export const updateSereneHrPto = (
+  ptoId: string,
+  patch: { org?: string; status: 'approved' | 'denied' | 'pending' | string },
+) =>
+  platformFetch<{ ok?: boolean; pto?: SereneHrPtoRequest; request?: SereneHrPtoRequest }>(
+    '/api/occupysaas/serenehr/pto',
+    { method: 'PATCH', body: { org: 'acme', pto_id: ptoId, id: ptoId, ...patch }, timeoutMs: 8000 },
+  )
+
+export const listSereneHrOnboarding = (org = 'acme') =>
+  platformFetch<{ ok?: boolean; org?: string; checklist?: SereneHrOnboardingItem[]; items?: SereneHrOnboardingItem[]; onboarding?: SereneHrOnboardingItem[] }>(
+    `/api/occupysaas/serenehr/onboarding?org=${enc(org)}`,
+    { timeoutMs: 8000 },
+  )
+
+// ── Occupy Hydra Head #8: Whisperwell (Zulip /api/v1/* Team & Agent Rooms) ──
+export interface WhisperwellStream {
+  id: string
+  org?: string
+  name: string
+  description: string
+  is_private?: boolean
+  member_count?: number
+  message_count?: number
+  created_at?: string
+}
+
+export interface WhisperwellMessage {
+  id: string
+  org?: string
+  stream: string
+  topic: string
+  sender: string
+  content: string
+  relayed?: boolean
+  created_at: string
+}
+
+export const listWhisperwellStreams = (org = 'acme') =>
+  platformFetch<{ ok?: boolean; org?: string; streams?: WhisperwellStream[]; count?: number }>(
+    `/api/occupysaas/whisperwell/streams?org=${enc(org)}`,
+    { timeoutMs: 8000 },
+  )
+
+export const createWhisperwellStream = (payload: {
+  org?: string
+  name: string
+  description?: string
+  is_private?: boolean
+}) =>
+  platformFetch<{ ok?: boolean; stream?: WhisperwellStream }>(
+    '/api/occupysaas/whisperwell/streams',
+    { body: { org: 'acme', is_private: false, ...payload }, timeoutMs: 8000 },
+  )
+
+export const listWhisperwellMessages = (org = 'acme', stream = '') => {
+  const qs = new URLSearchParams({ org })
+  if (stream.trim()) qs.set('stream', stream.trim())
+  return platformFetch<{ ok?: boolean; org?: string; messages?: WhisperwellMessage[]; count?: number }>(
+    `/api/occupysaas/whisperwell/messages?${qs}`,
+    { timeoutMs: 8000 },
+  )
+}
+
+export const postWhisperwellMessage = (payload: {
+  org?: string
+  stream: string
+  topic?: string
+  sender?: string
+  content: string
+}) =>
+  platformFetch<{ ok?: boolean; message?: WhisperwellMessage; relayed?: boolean }>(
+    '/api/occupysaas/whisperwell/messages',
+    { body: { org: 'acme', topic: 'general', sender: 'operator@uprizeos', ...payload }, timeoutMs: 8000 },
+  )
+
+// ── Occupy Hydra Head #9: Greetwell (Intercom / Fin + $0.00 Local AI Support) ──
+export interface GreetwellReply {
+  id?: string
+  sender: string
+  body: string
+  ai_resolved?: boolean
+  cost_usd?: number
+  created_at?: string
+}
+
+export interface GreetwellConversation {
+  id: string
+  org?: string
+  customer_name: string
+  customer_email: string
+  subject: string
+  channel: 'widget' | 'email' | 'in_app' | string
+  priority: 'low' | 'normal' | 'high' | 'urgent' | string
+  status: 'open' | 'ai_resolved' | 'escalated' | 'closed' | string
+  message: string
+  ai_resolved?: boolean
+  resolution_cost_usd?: number
+  linked_deal_id?: string
+  linked_gidora_key?: string
+  linked_kb_page?: string
+  replies?: GreetwellReply[]
+  created_at?: string
+  updated_at?: string
+}
+
+export const listGreetwellConversations = (org = 'acme') =>
+  platformFetch<{ ok?: boolean; org?: string; conversations?: GreetwellConversation[]; count?: number }>(
+    `/api/occupysaas/greetwell/conversations?org=${enc(org)}`,
+    { timeoutMs: 8000 },
+  )
+
+export const createGreetwellConversation = (payload: {
+  org?: string
+  customer_name: string
+  customer_email: string
+  subject: string
+  channel?: string
+  priority?: string
+  message?: string
+}) =>
+  platformFetch<{ ok?: boolean; conversation?: GreetwellConversation; audit_event_id?: string }>(
+    '/api/occupysaas/greetwell/conversations',
+    { body: { org: 'acme', channel: 'widget', priority: 'normal', ...payload }, timeoutMs: 8000 },
+  )
+
+export const replyGreetwellConversation = (payload: {
+  org?: string
+  conversation_id: string
+  sender: string
+  body: string
+  ai_resolved?: boolean
+  escalate_gidora?: boolean
+}) =>
+  platformFetch<{
+    ok?: boolean
+    conversation?: GreetwellConversation
+    reply?: GreetwellReply
+    gidora_issue?: GidoraIssue
+    datawell_receipt?: string
+    audit_event_id?: string
+  }>('/api/occupysaas/greetwell/conversations/reply', {
+    body: { org: 'acme', ai_resolved: false, escalate_gidora: false, ...payload },
+    timeoutMs: 12000,
+  })
+
+// ── Occupy Hydra Head #10: DataWell (Datadog Metrics, Logs, OTLP & Chronicle .anb Receipts) ──
+export interface DataWellMonitor {
+  id: string
+  org?: string
+  name: string
+  query: string
+  threshold: number | string
+  severity: 'info' | 'warning' | 'critical' | string
+  target_head: string
+  status?: 'ok' | 'alert' | 'muted' | string
+  slo_pct?: number
+  created_at?: string
+}
+
+export interface DataWellEvent {
+  id: string
+  org?: string
+  source_head: string
+  metric_or_event: string
+  value: number | string
+  severity: 'info' | 'warning' | 'critical' | string
+  receipt_id?: string
+  chronicle_anb?: string
+  created_at: string
+}
+
+export const listDataWellMonitors = (org = 'acme') =>
+  platformFetch<{ ok?: boolean; org?: string; monitors?: DataWellMonitor[]; count?: number }>(
+    `/api/occupysaas/datawell/monitors?org=${enc(org)}`,
+    { timeoutMs: 8000 },
+  )
+
+export const createDataWellMonitor = (payload: {
+  org?: string
+  name: string
+  query: string
+  threshold: number | string
+  severity?: string
+  target_head?: string
+}) =>
+  platformFetch<{ ok?: boolean; monitor?: DataWellMonitor; audit_event_id?: string }>(
+    '/api/occupysaas/datawell/monitors',
+    { body: { org: 'acme', severity: 'warning', target_head: 'all', ...payload }, timeoutMs: 8000 },
+  )
+
+export const listDataWellEvents = (org = 'acme') =>
+  platformFetch<{ ok?: boolean; org?: string; events?: DataWellEvent[]; count?: number }>(
+    `/api/occupysaas/datawell/events?org=${enc(org)}`,
+    { timeoutMs: 8000 },
+  )
+
+export const ingestDataWellEvent = (payload: {
+  org?: string
+  source_head: string
+  metric_or_event: string
+  value: number | string
+  severity?: string
+  receipt_id?: string
+}) =>
+  platformFetch<{ ok?: boolean; event?: DataWellEvent; chronicle_anb?: string; audit_event_id?: string }>(
+    '/api/occupysaas/datawell/events',
+    { body: { org: 'acme', severity: 'info', ...payload }, timeoutMs: 8000 },
+  )
+
 // ═══════════════════════════════════════════════════════════════════════════
 // UPRIZEOS SERVER MANAGER — Roles · Business Solutions · Blueprints · Domain Join · Ingress
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2305,6 +3093,15 @@ export interface ServerOobeState {
   completed_at?: string
 }
 
+export interface SovereignFoundationRole {
+  id: 'ai-governance' | 'secure-networking' | 'secure-storage' | 'secure-secrets' | string
+  name: string
+  summary: string
+  plane2_isolated?: boolean
+  aw_bricks: string[]
+  status?: string
+}
+
 export interface ServerCatalogResponse {
   ok?: boolean
   mode?: 'live' | 'static_preview' | string
@@ -2317,6 +3114,7 @@ export interface ServerCatalogResponse {
   core_roles: ServerCoreRole[]
   solutions: ServerBusinessSolution[]
   blueprints: ServerBlueprint[]
+  sovereign_foundation_roles?: SovereignFoundationRole[]
   oobe?: ServerOobeState
   error?: string
   detail?: string

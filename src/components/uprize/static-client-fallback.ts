@@ -2337,7 +2337,7 @@ export function getStaticA2aAgents(orgInput = 'acme'): A2aAgentsResponse {
       a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
       trust_tier_floor: 'T1',
       suggested_prompts: [
-        'Build an executive control tower across all 8 Occupy Hydra heads',
+        'Build an executive control tower across all 10 Occupy Hydra heads',
         'Plan a Small Business in a Box deployment for our org',
       ],
       handoff_targets: ['hydra', 'hydra-ops-agent', 'salescompel-agent', 'serenehr-agent'],
@@ -2439,7 +2439,7 @@ export function getStaticA2aAgents(orgInput = 'acme'): A2aAgentsResponse {
       trust_tier_floor: 'T2',
       suggested_prompts: [
         'Inspect active ZeroAuthy OIDC sessions and issuer posture',
-        'Wire OIDC SSO across all 8 Occupy Hydra heads',
+        'Wire OIDC SSO across all 10 Occupy Hydra heads',
       ],
       handoff_targets: ['serenehr-agent', 'servidora-agent', 'hydra-ops-agent'],
       status: 'ready',

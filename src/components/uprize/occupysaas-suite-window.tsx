@@ -1003,7 +1003,7 @@ export function OccupySaasSuiteWindow({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-xs font-bold tracking-wide text-white">
-                UPRIZE WORKOS · OCCUPY HYDRA 10-HEADED SUITE
+                UPRIZE HYDRA DESK · OCCUPY HYDRA 10-HEADED SUITE
               </h2>
               <span className="rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-cyan-200">
                 10-Headed Hydra

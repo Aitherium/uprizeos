@@ -753,6 +753,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         const offset = (prev.length % 5) * 28
         const sz = BASIC_SIZES[targetId]
         const compact = typeof window !== 'undefined' && window.innerWidth < 640
+        const railOffset =
+          !compact && shellMode === 'hydra' && workspace !== 2 && typeof window !== 'undefined' && window.innerWidth >= 768
+            ? 264
+            : 0
+        const maxW =
+          typeof window !== 'undefined'
+            ? Math.max(560, window.innerWidth - railOffset - 36)
+            : sz.w
         return [
           ...prev,
           {
@@ -761,9 +769,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             ...(url ? { initialUrl: url } : {}),
             minimized: false,
             maximized: false,
-            x: compact ? 8 : Math.min(220, 90 + offset),
+            x: compact ? 8 : railOffset > 0 ? railOffset + Math.min(44, offset) : Math.min(220, 90 + offset),
             y: compact ? 12 + (prev.length % 3) * 18 : Math.min(110, 26 + offset),
-            w: sz.w,
+            w: Math.min(sz.w, maxW),
             h: sz.h,
             z,
           },
@@ -777,7 +785,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       })
       firePulse()
     },
-    [dispatchContextEvent, firePulse, pushDispatch],
+    [dispatchContextEvent, firePulse, pushDispatch, shellMode, workspace],
   )
 
   // Customize ANY Basic OS Window live via prompt -> renders evolved interactive HTML5 right inside the window with Undo + Native toggle
@@ -4227,9 +4235,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           </div>
         )}
 
-        {/* 1B3. Dedicated Hydra Desk · 10-Headed Business App Rail (docked left whenever shellMode === 'hydra') */}
+        {/* 1B3. Dedicated Hydra Desk · 10-Headed Business App Rail (docked left whenever shellMode === 'hydra', cleared above bottom tier switcher) */}
         {shellMode === 'hydra' && workspace !== 2 && (
-          <div className="pointer-events-auto absolute inset-y-0 left-0 z-[18] hidden md:flex">
+          <div className="pointer-events-auto absolute bottom-[64px] left-0 top-0 z-[18] hidden md:flex">
             <HydraDeskRail
               org={hydraOrg}
               t1PendingCount={hydraBriefCounts.t1}

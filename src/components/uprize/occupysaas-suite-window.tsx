@@ -50,6 +50,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import {
+  AGENT_CAPABILITY_ENVELOPES,
   approveHydraT1Batch,
   controlOccupySaasApp,
   createDataWellMonitor,
@@ -64,10 +65,13 @@ import {
   createWhisperwellStream,
   deployOccupySaasSuite,
   escalateServidoraToGidora,
+  fetchPlatformSummary,
   getHydraOpsBrief,
   getOccupySaasStatus,
+  getStaticPlatformSummary,
   ingestDataWellEvent,
   isPlatformBridgeAvailable,
+  launchNativeApp,
   listDataWellEvents,
   listDataWellMonitors,
   listDeals,
@@ -84,6 +88,7 @@ import {
   listWhisperwellStreams,
   postWhisperwellMessage,
   replyGreetwellConversation,
+  runPacksSkillsAction,
   seedHydraDemo,
   seedOccupySaasDemo,
   syncOccupySaasToNexus,
@@ -105,6 +110,7 @@ import {
   type OccupySaasDeployResult,
   type OccupySaasDeployRun,
   type OccupySaasStatusResponse,
+  type OccupySaasUnitStatus,
   type SereneHrEmployee,
   type SereneHrOnboardingItem,
   type SereneHrPtoRequest,
@@ -151,7 +157,7 @@ export interface OccupySaasSuiteWindowProps {
   embedded?: boolean
   onOpenWindow?: (id: 'zeroauthy' | 'salescompel' | 'workos' | 'browser' | 'a2a_studio') => void
   onSpawnChildWindow?: (target: {
-    basicId?: 'salescompel' | 'zeroauthy' | 'server_manager' | 'terminal' | 'browser' | 'a2a_studio'
+    basicId?: 'salescompel' | 'zeroauthy' | 'server_manager' | 'terminal' | 'browser' | 'a2a_studio' | 'proton' | 'files'
     hydraTab?: OccupySaasTab
     title?: string
   }) => void
@@ -175,69 +181,151 @@ const ALL_APPS: readonly OccupySaasAppId[] = [
 
 const HEAD_AGENT_META: Record<
   OccupySaasAppId,
-  { agentId: string; pack: string; tool: string; prompt: string }
+  {
+    agentId: string
+    ownerPersona: 'prospero' | 'demiurge' | 'atlas' | 'athena'
+    namespace: string
+    unitName: string
+    pack: string
+    tool: string
+    prompt: string
+  }
 > = {
   zeroauthy: {
     agentId: 'zeroauthy-agent',
+    ownerPersona: 'athena',
+    namespace: 'zeroauthy.*',
+    unitName: 'aither-zeroauthy',
     pack: 'zeroauthy',
     tool: 'session.inspect',
     prompt: 'Open an interactive ZeroAuthy OIDC session, MFA & client wiring cockpit',
   },
   salescompel: {
     agentId: 'salescompel-agent',
+    ownerPersona: 'prospero',
+    namespace: 'salescompel.*',
+    unitName: 'aither-salescompel',
     pack: 'salescompel',
     tool: 'deals.list',
     prompt: 'Open a live SalesCompel CRM deal pipeline & SignXLine contract handoff view',
   },
   gidora: {
     agentId: 'gidora-agent',
+    ownerPersona: 'demiurge',
+    namespace: 'gidora.*',
+    unitName: 'aither-gidora',
     pack: 'gidora',
     tool: 'issues.list',
     prompt: 'Open a Gidora engineering sprint triage & issue creation surface',
   },
   signxline: {
     agentId: 'signxline-agent',
+    ownerPersona: 'prospero',
+    namespace: 'signxline.*',
+    unitName: 'aither-signxline',
     pack: 'signxline',
     tool: 'envelopes.list',
     prompt: 'Open a SignXLine eSignature envelope queue & cryptographic seal studio',
   },
   sophidora: {
     agentId: 'sophidora-agent',
+    ownerPersona: 'demiurge',
+    namespace: 'sophidora.*',
+    unitName: 'aither-sophidora',
     pack: 'sophidora',
     tool: 'pages.list',
     prompt: 'Open a Sophidora team wiki runbook & Company Brain publishing workspace',
   },
   servidora: {
     agentId: 'servidora-agent',
+    ownerPersona: 'atlas',
+    namespace: 'servidora.*',
+    unitName: 'aither-servidora',
     pack: 'servidora',
     tool: 'incidents.list',
     prompt: 'Open a Servidora ITSM incident triage & Gidora escalation desk',
   },
   serenehr: {
     agentId: 'serenehr-agent',
+    ownerPersona: 'atlas',
+    namespace: 'serenehr.*',
+    unitName: 'aither-serenehr',
     pack: 'serenehr',
     tool: 'employees.list',
     prompt: 'Open a SereneHR directory, PTO & ADA-vault-isolated onboarding workspace',
   },
   whisperwell: {
     agentId: 'whisperwell-agent',
+    ownerPersona: 'atlas',
+    namespace: 'whisperwell.*',
+    unitName: 'aither-whisperwell',
     pack: 'whisperwell',
     tool: 'streams.list',
     prompt: 'Open a Whisperwell Zulip stream broadcast & Morning Brief room composer',
   },
   greetwell: {
     agentId: 'greetwell-agent',
+    ownerPersona: 'prospero',
+    namespace: 'greetwell.*',
+    unitName: 'aither-greetwell',
     pack: 'greetwell',
     tool: 'conversations.list',
     prompt: 'Open a Greetwell customer inbox with $0.00 local AI replies & Gidora bug escalation',
   },
   datawell: {
     agentId: 'datawell-agent',
+    ownerPersona: 'atlas',
+    namespace: 'fleet.*',
+    unitName: 'aither-datawell',
     pack: 'datawell',
     tool: 'monitors.list',
     prompt: 'Open a DataWell 10-head SLO monitor & Chronicle .anb replay receipt cockpit',
   },
 }
+
+const SMB_FIELD_KIT_PACKS: ReadonlyArray<{
+  id: 'smb-ops-desk' | 'smb-lead-response' | 'smb-order-intake' | 'smb-invoicing' | 'smb-customer-followup'
+  label: string
+  sub: string
+  ownerPersona: 'prospero' | 'atlas'
+  prompt: string
+}> = [
+  {
+    id: 'smb-ops-desk',
+    label: 'SMB Ops Desk',
+    sub: 'Daily business triage, morning brief & cross-app queue',
+    ownerPersona: 'atlas',
+    prompt: 'Launch the SMB Ops Desk pack workspace for daily operations triage and customer status',
+  },
+  {
+    id: 'smb-lead-response',
+    label: 'SMB Lead Response',
+    sub: 'Instant SalesCompel lead qualification & Decision-Card reply',
+    ownerPersona: 'prospero',
+    prompt: 'Launch the SMB Lead Response pack wired to SalesCompel CRM and Decision-Card outbound approvals',
+  },
+  {
+    id: 'smb-order-intake',
+    label: 'SMB Order Intake',
+    sub: 'Extract structured line items from emails, PDFs & forms',
+    ownerPersona: 'prospero',
+    prompt: 'Launch the SMB Order Intake pack to parse incoming customer orders and sync line items',
+  },
+  {
+    id: 'smb-invoicing',
+    label: 'SMB Invoicing',
+    sub: 'Quote-to-invoice drafting, SignXLine seals & payment reminders',
+    ownerPersona: 'prospero',
+    prompt: 'Launch the SMB Invoicing pack for sovereign invoice generation and payment follow-up',
+  },
+  {
+    id: 'smb-customer-followup',
+    label: 'SMB Customer Follow-Up',
+    sub: 'Post-delivery check-ins, Greetwell tickets & retention cadence',
+    ownerPersona: 'prospero',
+    prompt: 'Launch the SMB Customer Follow-Up pack wired to Greetwell and SalesCompel CRM',
+  },
+]
 
 type HydraDrillSelection =
   | { kind: 'gidora'; id: string }
@@ -290,6 +378,10 @@ export function OccupySaasSuiteWindow({
 
   const [status, setStatus] = useState<OccupySaasStatusResponse | null>(null)
   const [statusOffline, setStatusOffline] = useState(!bridgeAvailable)
+  const [systemdUnits, setSystemdUnits] = useState<OccupySaasUnitStatus[]>(
+    () => getStaticPlatformSummary().occupysaas_units || [],
+  )
+  const [unitsLive, setUnitsLive] = useState(false)
 
   // Deploy Studio state
   const [bundle, setBundle] = useState<string>('occupy-hydra-10')
@@ -417,6 +509,72 @@ export function OccupySaasSuiteWindow({
     }
   }
 
+  const launchSmbPack = async (pack: (typeof SMB_FIELD_KIT_PACKS)[number]) => {
+    setBusy(`pack:${pack.id}`)
+    try {
+      if (bridgeAvailable) {
+        const res = await runPacksSkillsAction('packs', pack.id, 'enable')
+        if (res.ok) {
+          setBanner({
+            kind: 'ok',
+            text: res.data?.detail || `Enabled ${pack.label} (${pack.id}) via awnix0 bridge ✓`,
+          })
+          return
+        }
+      }
+      if (onSummonAgentUi) {
+        onSummonAgentUi(pack.ownerPersona, pack.prompt)
+        setBanner({
+          kind: 'info',
+          text: `Opened ${pack.label} (${pack.id}) via @${pack.ownerPersona} — connect awnix0 to install live pack.`,
+        })
+      } else if (onGenerateFromText) {
+        onGenerateFromText(pack.prompt)
+      }
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const launchNativeBusinessSuite = async (suite: 'aitherone' | 'proton') => {
+    setBusy(`suite:${suite}`)
+    try {
+      if (bridgeAvailable) {
+        const appId = suite === 'aitherone' ? 'aitherone' : 'aither-mail'
+        const res = await launchNativeApp(appId, 'uprizeos')
+        if (res.ok && (res.data?.launched || res.data?.focused)) {
+          setBanner({
+            kind: 'ok',
+            text: `Launched ${suite === 'aitherone' ? 'AitherOne Office Suite' : 'Proton Suite'} (${res.data.method || 'native'}) ✓`,
+          })
+          return
+        }
+      }
+      if (suite === 'proton') {
+        if (onSpawnChildWindow) onSpawnChildWindow({ basicId: 'proton', title: 'Proton Sovereign Suite' })
+        else if (onGenerateFromText) onGenerateFromText('Open the Proton Sovereign Suite workspace')
+        setBanner({ kind: 'info', text: 'Opened Proton Sovereign Suite in-OS workspace.' })
+      } else {
+        if (onSpawnChildWindow) onSpawnChildWindow({ basicId: 'files', title: 'AitherOne Office & Files' })
+        else if (onGenerateFromText) onGenerateFromText('Open AitherOne Office Suite & Workspace Files')
+        setBanner({ kind: 'info', text: 'Opened AitherOne Office & Workspace Files (connect awnix0 for native desktop app).' })
+      }
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const findSystemdUnit = (appId: OccupySaasAppId): OccupySaasUnitStatus | undefined => {
+    const unitHint = HEAD_AGENT_META[appId].unitName
+    return systemdUnits.find(
+      (u) =>
+        u.id === appId ||
+        u.id === unitHint ||
+        u.unit.replace(/\.service$/i, '') === unitHint ||
+        u.unit.toLowerCase().includes(appId),
+    )
+  }
+
   const refreshAll = useCallback(async () => {
     if (!bridgeAvailable) {
       const hrPrev = getStaticSereneHrPreview(org)
@@ -465,6 +623,7 @@ export function OccupySaasSuiteWindow({
         dwMonRes,
         dwEvRes,
         hyRes,
+        platSummaryRes,
       ] = await Promise.all([
         getOccupySaasStatus(org),
         listOccupySaasDeployJobs(15),
@@ -482,7 +641,14 @@ export function OccupySaasSuiteWindow({
         listDataWellMonitors(org),
         listDataWellEvents(org),
         getHydraOpsBrief(org),
+        fetchPlatformSummary(),
       ])
+      if (platSummaryRes.ok && Array.isArray(platSummaryRes.data?.occupysaas_units)) {
+        setSystemdUnits(platSummaryRes.data.occupysaas_units)
+        setUnitsLive(true)
+      } else {
+        setUnitsLive(false)
+      }
       if (stRes.ok && stRes.data) {
         setStatus(stRes.data)
         setStatusOffline(false)
@@ -1481,14 +1647,37 @@ export function OccupySaasSuiteWindow({
 
   const renderHeadAgentBar = (headId: OccupySaasAppId, label: string) => {
     const meta = HEAD_AGENT_META[headId]
+    const env = AGENT_CAPABILITY_ENVELOPES[meta.ownerPersona]
+    const unit = findSystemdUnit(headId)
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/20 bg-sky-500/[0.06] px-3 py-2 font-mono text-[10.5px]">
-        <span className="text-slate-300">
-          <span className="font-semibold text-sky-200">@{meta.agentId}</span> · {label} MCP tool:{' '}
-          <span className="text-sky-300">
-            {meta.pack}.{meta.tool}
+        <div className="flex flex-wrap items-center gap-2 text-slate-300">
+          <span>
+            <span className="font-semibold text-sky-200">@{meta.agentId}</span> · {label} MCP:{' '}
+            <span className="text-sky-300">
+              {meta.pack}.{meta.tool}
+            </span>
           </span>
-        </span>
+          <span
+            data-hydra-envelope={meta.ownerPersona}
+            title={`workforce/v1 envelope: ${(env?.allowed_namespaces || [meta.namespace]).join(', ')} (out-of-domain delegates via A2A)`}
+            className="rounded-full border border-amber-400/35 bg-amber-500/12 px-2 py-0.5 text-[9px] font-semibold text-amber-200"
+          >
+            @{meta.ownerPersona} · {meta.namespace}
+          </span>
+          {unit && (
+            <span
+              data-systemd-unit={unit.unit}
+              className={`rounded-full border px-2 py-0.5 text-[9px] ${
+                unit.active
+                  ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
+                  : 'border-white/10 bg-black/40 text-slate-400'
+              }`}
+            >
+              {unit.active ? '●' : '○'} {unit.unit}
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -1691,6 +1880,28 @@ export function OccupySaasSuiteWindow({
                     <div className="mt-2 flex flex-wrap gap-1 font-mono text-[9px] text-slate-400">
                       <span className="rounded bg-black/40 px-1.5 py-0.5">{app.release}</span>
                       <span className="rounded bg-black/40 px-1.5 py-0.5">{app.license}</span>
+                      <span
+                        title={`workforce/v1 capability envelope: @${HEAD_AGENT_META[app.id].ownerPersona} (${HEAD_AGENT_META[app.id].namespace})`}
+                        className="rounded border border-amber-400/25 bg-amber-500/10 px-1.5 py-0.5 text-amber-200"
+                      >
+                        @{HEAD_AGENT_META[app.id].ownerPersona}
+                      </span>
+                      {(() => {
+                        const unit = findSystemdUnit(app.id)
+                        if (!unit) return null
+                        return (
+                          <span
+                            data-suite-systemd-unit={unit.unit}
+                            className={`rounded px-1.5 py-0.5 ${
+                              unit.active || unit.port_open
+                                ? 'bg-sky-500/15 text-sky-200'
+                                : 'bg-white/[0.05] text-slate-400'
+                            }`}
+                          >
+                            {unit.active ? '●' : '○'} {unit.unit}
+                          </span>
+                        )
+                      })()}
                       {app.mesh_routed && (
                         <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200">AitherMesh</span>
                       )}
@@ -1844,6 +2055,103 @@ export function OccupySaasSuiteWindow({
                     <div className="mt-1 text-[9.5px] text-slate-400">{item.sub}</div>
                   </div>
                 ))}
+              </div>
+            </section>
+
+            {/* Live OccupySaaS Systemd Units + SMB Field Kit Packs + Office & Proton Launchers */}
+            <section
+              data-occupysaas-native-launchers="true"
+              className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4 space-y-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                    <Server className="h-3.5 w-3.5 text-sky-400" />
+                    <span>Live awnix Systemd Units · SMB Field Kit · Office &amp; Proton Suites</span>
+                  </h3>
+                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                    {unitsLive
+                      ? `Live systemd unit telemetry from awnix0 (${systemdUnits.filter((u) => u.active || u.port_open).length}/${systemdUnits.length} active)`
+                      : 'Static Preview · Connect awnix0 (:47940) for live systemd unit control & native app launch'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                  <button
+                    type="button"
+                    data-launch-aitherone-office="true"
+                    disabled={busy === 'suite:aitherone'}
+                    onClick={() => void launchNativeBusinessSuite('aitherone')}
+                    className="flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                  >
+                    <Briefcase className="h-3 w-3" />
+                    <span>AitherOne Office Suite</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-launch-proton-suite="true"
+                    disabled={busy === 'suite:proton'}
+                    onClick={() => void launchNativeBusinessSuite('proton')}
+                    className="flex items-center gap-1.5 rounded-lg border border-violet-400/40 bg-violet-500/15 px-2.5 py-1.5 font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-45"
+                  >
+                    <Lock className="h-3 w-3" />
+                    <span>Proton Suite</span>
+                  </button>
+                </div>
+              </div>
+
+              {systemdUnits.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 font-mono text-[9.5px]" data-occupysaas-systemd-strip="true">
+                  {systemdUnits.map((u) => (
+                    <span
+                      key={u.unit}
+                      data-occupysaas-unit-pill={u.unit}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 ${
+                        u.active || u.port_open
+                          ? 'border-sky-400/40 bg-sky-500/12 text-sky-200'
+                          : 'border-white/[0.08] bg-black/40 text-slate-400'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          u.active || u.port_open ? 'bg-sky-400 shadow-[0_0_6px_#38BDF8]' : 'bg-slate-600'
+                        }`}
+                      />
+                      <span>{u.unit}</span>
+                      {u.port ? <span className="text-slate-500">:{u.port}</span> : null}
+                      <span className="uppercase text-[8.5px] opacity-80">{u.state || (u.active ? 'active' : 'preview')}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div>
+                <div className="mb-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-amber-300">
+                  SMB Field Kit Packs (5 Turnkey Business Packs)
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                  {SMB_FIELD_KIT_PACKS.map((pk) => (
+                    <button
+                      key={pk.id}
+                      type="button"
+                      data-smb-pack-launcher={pk.id}
+                      disabled={busy === `pack:${pk.id}`}
+                      onClick={() => void launchSmbPack(pk)}
+                      className="flex flex-col justify-between rounded-xl border border-white/[0.09] bg-black/45 p-2.5 text-left transition hover:border-amber-400/45 hover:bg-amber-500/[0.07] disabled:opacity-45"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate text-[11px] font-semibold text-white">{pk.label}</span>
+                          <span className="font-mono text-[8.5px] text-amber-300">@{pk.ownerPersona}</span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 font-mono text-[9px] text-slate-400">{pk.sub}</p>
+                      </div>
+                      <span className="mt-2 inline-flex items-center gap-1 font-mono text-[9px] font-semibold text-sky-300">
+                        <Play className="h-2.5 w-2.5" />
+                        <span>{busy === `pack:${pk.id}` ? 'Launching…' : pk.id}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
             </section>
           </div>
@@ -3011,7 +3319,13 @@ export function OccupySaasSuiteWindow({
         const spawnChild = (target: Parameters<NonNullable<OccupySaasSuiteWindowProps['onSpawnChildWindow']>>[0]) => {
           if (onSpawnChildWindow) onSpawnChildWindow(target)
           else if (target.hydraTab) setTab(target.hydraTab)
-          else if (target.basicId && target.basicId !== 'server_manager' && target.basicId !== 'terminal') {
+          else if (
+            target.basicId &&
+            target.basicId !== 'server_manager' &&
+            target.basicId !== 'terminal' &&
+            target.basicId !== 'proton' &&
+            target.basicId !== 'files'
+          ) {
             onOpenWindow?.(target.basicId)
           }
         }

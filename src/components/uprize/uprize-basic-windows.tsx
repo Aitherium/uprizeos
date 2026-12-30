@@ -67,6 +67,11 @@ import { ServerManagerWindow, type ServerManagerLaunchCommand } from './server-m
 import { A2aMcpStudioWindow, type A2aMcpStudioLaunchCommand } from './a2a-mcp-studio-window'
 import { HomeOsOpenAwSurface } from './homeos-openaw-surface'
 import {
+  FairiesResearchSoftwareWindow,
+  type FairiesPlatformChildWindowTarget,
+  type FairiesPlatformTab,
+} from './fairies-research-software-window'
+import {
   createAitherOneProposal,
   createDeal,
   DEAL_STAGES,
@@ -100,6 +105,7 @@ import {
   type Deal,
   type EnterpriseStatus,
   type OidcDiscovery,
+  type PlatformTierId,
   type ProtonDoctorResult,
   type ProtonDriveList,
   type ProtonMailInbox,
@@ -109,7 +115,7 @@ import {
 
 export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
 
-export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'openaw' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos' | 'occupysaas' | 'server_manager' | 'a2a_studio'
+export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'openaw' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos' | 'occupysaas' | 'server_manager' | 'a2a_studio' | 'platform_command'
 
 export interface BasicWindowCustomSnapshot {
   html: string
@@ -215,6 +221,11 @@ export interface BasicWindowHostProps {
   serverLaunchCommand?: ServerManagerLaunchCommand | null
   a2aLaunchCommand?: A2aMcpStudioLaunchCommand | null
   occupySaasLaunchCommand?: OccupySaasLaunchCommand | null
+  platformCommandInitialTab?: FairiesPlatformTab
+  onPlatformCommandTabChange?: (tab: FairiesPlatformTab) => void
+  onSpawnPlatformChildWindow?: (target: FairiesPlatformChildWindowTarget) => void
+  onLaunchNativeApp?: (id: string, tier?: PlatformTierId) => void | Promise<void>
+  onAskAgent?: (agent: string, prompt: string) => void
   onOpenServerOobe?: () => void
   onOpenBasicWindow?: (id: BasicWindowId, url?: string) => void
   onSpawnChildWindow?: (target: { basicId?: BasicWindowId; hydraTab?: OccupySaasTab; title?: string }) => void
@@ -236,6 +247,7 @@ const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
   occupysaas: ['Full 10-headed Occupy Hydra topology & SSO graph', 'Revenue-to-eSignature funnel board', 'Hire-to-Onboard HR & IT cockpit'],
   server_manager: ['Server capacity & RAM/Disk gauge', 'Split-horizon Caddy TLS topology map', 'Workstation GPO compliance matrix'],
   a2a_studio: ['16-agent A2A handoff topology', 'Live MCP tool telemetry grid', '60s Morning Brief executive board'],
+  platform_command: ['Software Factory awsh & Fusion deck', '62 Forge Personas division matrix', 'Silicon RTX 5090 + Spark telemetry'],
 }
 
 function BrowserBody({
@@ -3375,6 +3387,8 @@ export function BasicWindowFrame({
       <Globe className="h-3.5 w-3.5 text-amber-300" />
     ) : win.id === 'a2a_studio' ? (
       <Bot className="h-3.5 w-3.5 text-sky-400" />
+    ) : win.id === 'platform_command' ? (
+      <Sparkles className="h-3.5 w-3.5 text-amber-300" />
     ) : (
       <Settings className="h-3.5 w-3.5 text-slate-300" />
     )
@@ -3751,6 +3765,11 @@ export function UprizeBasicWindowHost({
   serverLaunchCommand,
   a2aLaunchCommand,
   occupySaasLaunchCommand,
+  platformCommandInitialTab = 'software',
+  onPlatformCommandTabChange,
+  onSpawnPlatformChildWindow,
+  onLaunchNativeApp,
+  onAskAgent,
   onOpenServerOobe,
   onOpenBasicWindow,
   onSpawnChildWindow,
@@ -3858,6 +3877,17 @@ export function UprizeBasicWindowHost({
             <HomeOsOpenAwSurface
               onOpenFiles={onOpenBasicWindow ? () => onOpenBasicWindow('files') : undefined}
               onOpenBrowser={onOpenBasicWindow ? (u) => onOpenBasicWindow('browser', u) : undefined}
+            />
+          )}
+          {win.id === 'platform_command' && (
+            <FairiesResearchSoftwareWindow
+              accentHex={accentHex}
+              initialTab={platformCommandInitialTab}
+              onTabChange={onPlatformCommandTabChange}
+              onSpawnChildWindow={onSpawnPlatformChildWindow}
+              onLaunchNativeApp={onLaunchNativeApp}
+              onSpawnAgentWindow={onSpawnAgentWindow}
+              onAskAgent={onAskAgent}
             />
           )}
           {win.id === 'settings' && (

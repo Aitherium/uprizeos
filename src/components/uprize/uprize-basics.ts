@@ -142,6 +142,14 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     accent: '#38BDF8',
     basicWindowId: 'a2a_studio',
   },
+  {
+    id: 'basic_platform_command',
+    label: 'FAIRIES Platform',
+    hint: 'Software Factory, Research Engine, 62 Forge Personas & Silicon Fabric',
+    icon: '✦',
+    accent: '#F5A642',
+    basicWindowId: 'platform_command',
+  },
 ]
 
 /** Clean UprizeOS display names for underlying OS window IDs. */
@@ -318,6 +326,16 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     deck: 'Ops',
     favorite: true,
     order: 14,
+  },
+  {
+    id: 'up_basic_platform_command',
+    title: 'FAIRIES · Research & Software Platform',
+    subtitle: 'Software Factory, Research Engine, 62 Forge Personas & Silicon Fabric',
+    kind: 'app',
+    target: 'platform_command',
+    deck: 'Ops',
+    favorite: true,
+    order: 15,
   },
 ]
 

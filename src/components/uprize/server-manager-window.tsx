@@ -62,19 +62,24 @@ import {
   createServerJoinCode,
   deployServerPlan,
   exportServerPatchAwpack,
+  fetchPlatformSummary,
   getServerBricks,
   getServerCatalog,
   getServerExposure,
   getServerPatchStatus,
   getServerWorkstations,
+  getStaticPlatformSummary,
   isPlatformBridgeAvailable,
+  launchNativeApp,
   listServerJoinCodes,
   planServerDeployment,
   revokeServerJoinCode,
   rollbackServerPatch,
+  runPacksSkillsAction,
   setServerExposure,
   updateServerGpo,
   verifyServerPatch,
+  type OccupySaasUnitStatus,
   type RoutingMode,
   type ServerBlueprint,
   type ServerBricksResponse,
@@ -147,7 +152,7 @@ export interface ServerManagerWindowProps {
     url?: string,
   ) => void
   onSpawnChildWindow?: (target: {
-    basicId?: 'salescompel' | 'zeroauthy' | 'server_manager' | 'terminal' | 'browser' | 'a2a_studio'
+    basicId?: 'salescompel' | 'zeroauthy' | 'server_manager' | 'terminal' | 'browser' | 'a2a_studio' | 'proton' | 'files'
     hydraTab?: 'servidora' | 'gidora' | 'datawell'
     title?: string
   }) => void
@@ -232,6 +237,18 @@ const EXPOSURE_META: Record<
     tlsNote: 'Zero-port-forward AitherTunnel / Cloudflare Tunnel edge HTTPS',
   },
 }
+
+const SERVER_SMB_FIELD_KITS: ReadonlyArray<{
+  id: 'smb-ops-desk' | 'smb-lead-response' | 'smb-order-intake' | 'smb-invoicing' | 'smb-customer-followup'
+  label: string
+  hint: string
+}> = [
+  { id: 'smb-ops-desk', label: 'SMB Ops Desk', hint: 'Operations triage & brief' },
+  { id: 'smb-lead-response', label: 'SMB Lead Response', hint: 'CRM lead qualification' },
+  { id: 'smb-order-intake', label: 'SMB Order Intake', hint: 'Structured order parsing' },
+  { id: 'smb-invoicing', label: 'SMB Invoicing', hint: 'Quotes, seals & billing' },
+  { id: 'smb-customer-followup', label: 'SMB Follow-Up', hint: 'Support & retention cadence' },
+]
 
 const GPO_APP_CHOICES: readonly { id: string; label: string }[] = [
   { id: 'crm-salescompel', label: 'SalesCompel CRM' },
@@ -328,6 +345,7 @@ export function ServerManagerWindow({
   onOpenServerOobe,
   onOpenWindow,
   onSpawnChildWindow,
+  onGenerateFromText,
 }: ServerManagerWindowProps) {
   const bridgeAvailable = isPlatformBridgeAvailable()
   const [org, setOrg] = useState(() => normalizeOrgSlug(initialOrg))
@@ -348,6 +366,10 @@ export function ServerManagerWindow({
   // Live aw* Brick Stack health & filter state
   const [liveBricks, setLiveBricks] = useState<ServerBricksResponse | null>(null)
   const [selectedBrick, setSelectedBrick] = useState<string | null>(null)
+  const [platformUnits, setPlatformUnits] = useState<OccupySaasUnitStatus[]>(
+    () => getStaticPlatformSummary().occupysaas_units || [],
+  )
+  const [platformUnitsLive, setPlatformUnitsLive] = useState(false)
   const [showAllBricks, setShowAllBricks] = useState(false)
   const [roleDrill, setRoleDrill] = useState<
     | { kind: 'sovereign'; id: string; name: string; summary: string; bricks: string[]; plane2: boolean }
@@ -676,12 +698,19 @@ export function ServerManagerWindow({
     setLoading(true)
     const patchBricksPromise = refreshPatchesAndBricks()
     try {
-      const [catRes, expRes, jcRes, wsRes] = await Promise.all([
+      const [catRes, expRes, jcRes, wsRes, platRes] = await Promise.all([
         getServerCatalog(org, internalDomain),
         getServerExposure(org),
         listServerJoinCodes(org),
         getServerWorkstations(org),
+        fetchPlatformSummary(),
       ])
+      if (platRes.ok && Array.isArray(platRes.data?.occupysaas_units)) {
+        setPlatformUnits(platRes.data.occupysaas_units)
+        setPlatformUnitsLive(true)
+      } else {
+        setPlatformUnitsLive(false)
+      }
       if (catRes.ok && catRes.data && Array.isArray(catRes.data.core_roles)) {
         setLiveCatalog(catRes.data)
         setBridgeOffline(false)
@@ -1388,6 +1417,68 @@ export function ServerManagerWindow({
     })
   }
 
+  const handleLaunchSmbKit = async (packId: (typeof SERVER_SMB_FIELD_KITS)[number]['id'], label: string) => {
+    setBusy(`kit:${packId}`)
+    try {
+      if (bridgeAvailable && !bridgeOffline) {
+        const res = await runPacksSkillsAction('packs', packId, 'enable')
+        if (res.ok) {
+          setBanner({ kind: 'ok', text: res.data?.detail || `Enabled ${label} (${packId}) on awnix0 ✓` })
+          return
+        }
+      }
+      if (onGenerateFromText) {
+        onGenerateFromText(`Launch the ${label} (${packId}) SMB Field Kit workspace for organization ${org}`)
+      }
+      setBanner({
+        kind: 'info',
+        text: `Opened ${label} (${packId}) preview — connect awnix0 (:47940) to activate live awpack.`,
+      })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleLaunchSuiteApp = async (suite: 'aitherone' | 'proton') => {
+    setBusy(`suite:${suite}`)
+    try {
+      if (bridgeAvailable && !bridgeOffline) {
+        const appId = suite === 'aitherone' ? 'aitherone' : 'aither-mail'
+        const res = await launchNativeApp(appId, 'uprizeos')
+        if (res.ok && (res.data?.launched || res.data?.focused)) {
+          setBanner({
+            kind: 'ok',
+            text: `Launched ${suite === 'aitherone' ? 'AitherOne Office Suite' : 'Proton Suite'} (${res.data.method || 'native'}) ✓`,
+          })
+          return
+        }
+      }
+      if (suite === 'proton') {
+        if (onSpawnChildWindow) onSpawnChildWindow({ basicId: 'proton', title: 'Proton Sovereign Suite' })
+        else if (onGenerateFromText) onGenerateFromText('Open the Proton Sovereign Suite workspace')
+      } else {
+        if (onSpawnChildWindow) onSpawnChildWindow({ basicId: 'files', title: 'AitherOne Office Suite' })
+        else if (onGenerateFromText) onGenerateFromText('Open the AitherOne Office Suite & Files workspace')
+      }
+      setBanner({
+        kind: 'info',
+        text: `Opened ${suite === 'aitherone' ? 'AitherOne Office Suite' : 'Proton Suite'} in-OS workspace.`,
+      })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const findUnitForSolution = (sol: ServerBusinessSolution): OccupySaasUnitStatus | undefined => {
+    const key = (sol.occupysaas_id || sol.id).toLowerCase()
+    return platformUnits.find(
+      (u) =>
+        u.id.toLowerCase() === key ||
+        u.unit.toLowerCase().includes(key) ||
+        (sol.port > 0 && u.port === sol.port),
+    )
+  }
+
   const handleOpenSolution = (sol: ServerBusinessSolution) => {
     if (!onOpenWindow) return
     if (sol.occupysaas_id === 'salescompel') {
@@ -1450,6 +1541,86 @@ export function ServerManagerWindow({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[9.5px]">
+            {/* Live OccupySaaS Systemd Units + SMB Field Kit + AitherOne Office & Proton Launchers */}
+            <section
+              data-server-native-suites="true"
+              className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-sky-200">
+                    Live OccupySaaS Systemd Units · SMB Field Kit · Office &amp; Proton
+                  </h4>
+                  <p className="font-mono text-[9.5px] text-slate-400">
+                    {platformUnitsLive
+                      ? `Live host telemetry (${platformUnits.filter((u) => u.active || u.port_open).length}/${platformUnits.length} active)`
+                      : 'Static Preview · Connect awnix0 (:47940) for live host systemd status'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                  <button
+                    type="button"
+                    data-server-launch-aitherone="true"
+                    disabled={busy === 'suite:aitherone'}
+                    onClick={() => void handleLaunchSuiteApp('aitherone')}
+                    className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                  >
+                    AitherOne Office Suite
+                  </button>
+                  <button
+                    type="button"
+                    data-server-launch-proton="true"
+                    disabled={busy === 'suite:proton'}
+                    onClick={() => void handleLaunchSuiteApp('proton')}
+                    className="rounded-lg border border-violet-400/40 bg-violet-500/15 px-2.5 py-1 font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-45"
+                  >
+                    Proton Suite
+                  </button>
+                </div>
+              </div>
+
+              {platformUnits.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 font-mono text-[9.5px]" data-server-systemd-units="true">
+                  {platformUnits.map((u) => (
+                    <span
+                      key={u.unit}
+                      data-server-unit-pill={u.unit}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 ${
+                        u.active || u.port_open
+                          ? 'border-sky-400/40 bg-sky-500/12 text-sky-200'
+                          : 'border-white/[0.08] bg-black/40 text-slate-400'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          u.active || u.port_open ? 'bg-sky-400 shadow-[0_0_6px_#38BDF8]' : 'bg-slate-600'
+                        }`}
+                      />
+                      <span>{u.unit}</span>
+                      {u.port ? <span className="text-slate-500">:{u.port}</span> : null}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
+                <span className="text-[9px] font-semibold uppercase tracking-wider text-amber-300">SMB Field Kit:</span>
+                {SERVER_SMB_FIELD_KITS.map((kit) => (
+                  <button
+                    key={kit.id}
+                    type="button"
+                    data-server-smb-kit={kit.id}
+                    disabled={busy === `kit:${kit.id}`}
+                    onClick={() => void handleLaunchSmbKit(kit.id, kit.label)}
+                    title={kit.hint}
+                    className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2 py-1 text-amber-100 transition hover:border-amber-400/60 hover:bg-amber-500/20 disabled:opacity-45"
+                  >
+                    {busy === `kit:${kit.id}` ? '…' : kit.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+
             {selectedBrick && (
               <button
                 type="button"
@@ -1926,6 +2097,86 @@ export function ServerManagerWindow({
               )}
             </div>
 
+            {/* Live OccupySaaS Systemd Units + SMB Field Kit + AitherOne Office & Proton Launchers */}
+            <section
+              data-server-native-suites="true"
+              className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-sky-200">
+                    Live OccupySaaS Systemd Units · SMB Field Kit · Office &amp; Proton
+                  </h4>
+                  <p className="font-mono text-[9.5px] text-slate-400">
+                    {platformUnitsLive
+                      ? `Live host telemetry (${platformUnits.filter((u) => u.active || u.port_open).length}/${platformUnits.length} active)`
+                      : 'Static Preview · Connect awnix0 (:47940) for live host systemd status'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                  <button
+                    type="button"
+                    data-server-launch-aitherone="true"
+                    disabled={busy === 'suite:aitherone'}
+                    onClick={() => void handleLaunchSuiteApp('aitherone')}
+                    className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                  >
+                    AitherOne Office Suite
+                  </button>
+                  <button
+                    type="button"
+                    data-server-launch-proton="true"
+                    disabled={busy === 'suite:proton'}
+                    onClick={() => void handleLaunchSuiteApp('proton')}
+                    className="rounded-lg border border-violet-400/40 bg-violet-500/15 px-2.5 py-1 font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-45"
+                  >
+                    Proton Suite
+                  </button>
+                </div>
+              </div>
+
+              {platformUnits.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 font-mono text-[9.5px]" data-server-systemd-units="true">
+                  {platformUnits.map((u) => (
+                    <span
+                      key={u.unit}
+                      data-server-unit-pill={u.unit}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 ${
+                        u.active || u.port_open
+                          ? 'border-sky-400/40 bg-sky-500/12 text-sky-200'
+                          : 'border-white/[0.08] bg-black/40 text-slate-400'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          u.active || u.port_open ? 'bg-sky-400 shadow-[0_0_6px_#38BDF8]' : 'bg-slate-600'
+                        }`}
+                      />
+                      <span>{u.unit}</span>
+                      {u.port ? <span className="text-slate-500">:{u.port}</span> : null}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
+                <span className="text-[9px] font-semibold uppercase tracking-wider text-amber-300">SMB Field Kit:</span>
+                {SERVER_SMB_FIELD_KITS.map((kit) => (
+                  <button
+                    key={kit.id}
+                    type="button"
+                    data-server-smb-kit={kit.id}
+                    disabled={busy === `kit:${kit.id}`}
+                    onClick={() => void handleLaunchSmbKit(kit.id, kit.label)}
+                    title={kit.hint}
+                    className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2 py-1 text-amber-100 transition hover:border-amber-400/60 hover:bg-amber-500/20 disabled:opacity-45"
+                  >
+                    {busy === `kit:${kit.id}` ? '…' : kit.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+
             {selectedBrick && (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-sky-400/35 bg-sky-500/10 px-3 py-1.5 font-mono text-[10px] text-sky-200">
                 <span>
@@ -1987,6 +2238,26 @@ export function ServerManagerWindow({
                       </div>
 
                       <p className="mt-2 text-[11px] leading-relaxed text-slate-300">{sol.summary}</p>
+
+                      {(() => {
+                        const unit = findUnitForSolution(sol)
+                        if (!unit) return null
+                        return (
+                          <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[9px]">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
+                                unit.active || unit.port_open
+                                  ? 'bg-sky-500/15 text-sky-200'
+                                  : 'bg-white/[0.05] text-slate-400'
+                              }`}
+                            >
+                              <span>{unit.active ? '●' : '○'}</span>
+                              <span>{unit.unit}</span>
+                            </span>
+                            <span className="text-slate-500 uppercase">{unit.state || (unit.active ? 'active' : 'preview')}</span>
+                          </div>
+                        )
+                      })()}
 
                       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-white/[0.07] bg-black/40 px-2.5 py-1.5 font-mono text-[9.5px]">
                         <span className="truncate text-sky-300">

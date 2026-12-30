@@ -12,12 +12,20 @@
    on every head and zero personal/consumer/spatial clutter.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import type { DeployedProjectEntry } from './openaw-cloud-bridge'
-import { Briefcase, Sparkles, ArrowLeftRight, ShieldCheck, Activity } from 'lucide-react'
+import { Briefcase, Sparkles, ArrowLeftRight, ShieldCheck, Activity, ExternalLink } from 'lucide-react'
 import type { BasicWindowId } from './uprize-basic-windows'
 import type { OccupySaasTab } from './occupysaas-suite-window'
 import type { A2aStudioTab } from './a2a-mcp-studio-window'
+import {
+  fetchNativeAppsCatalog,
+  getStaticNativeAppsCatalog,
+  isPlatformBridgeAvailable,
+  launchNativeApp,
+  type NativeAppCatalogItem,
+  type PlatformTierId,
+} from './platform-bridge'
 
 export interface HydraDeskRailApp {
   id: string
@@ -278,6 +286,8 @@ export type AppCatalogTab = 'hydra' | 'projects' | 'apps' | 'solutions'
 export interface HydraDeskRailProps {
   org?: string
   themeLabel?: string
+  activeOsTier?: PlatformTierId
+  nativeApps?: readonly NativeAppCatalogItem[]
   t1PendingCount: number
   t2PendingCount: number
   activeWindowId?: string | null
@@ -289,6 +299,7 @@ export interface HydraDeskRailProps {
   onOpenBrain: () => void
   onSummonAgentUi: (agentId: string, prompt: string) => void
   onSwitchToSpatial: () => void
+  onLaunchNativeApp?: (app: NativeAppCatalogItem) => void
   onLaunchProject?: (proj: DeployedProjectEntry) => void
   onPromoteProject?: (projId: string) => void
   onInstallSolution?: (solutionId: 'occupysaas_suite' | 'sovereign_dev' | 'homeos_suite') => void
@@ -323,6 +334,8 @@ const COMPLETED_SOLUTIONS: ReadonlyArray<{
 export function HydraDeskRail({
   org = 'acme',
   themeLabel = 'Obsidian',
+  activeOsTier = 'uprizeos',
+  nativeApps: providedNativeApps,
   t1PendingCount,
   t2PendingCount,
   activeWindowId,
@@ -334,11 +347,71 @@ export function HydraDeskRail({
   onOpenBrain,
   onSummonAgentUi,
   onSwitchToSpatial,
+  onLaunchNativeApp,
   onLaunchProject,
   onPromoteProject,
   onInstallSolution,
 }: HydraDeskRailProps) {
   const [catalogTab, setCatalogTab] = useState<AppCatalogTab>(initialCatalogTab)
+  const [fetchedNativeApps, setFetchedNativeApps] = useState<NativeAppCatalogItem[]>([])
+  const [nativeLaunchNote, setNativeLaunchNote] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (providedNativeApps && providedNativeApps.length > 0) return
+    let cancelled = false
+    const load = async () => {
+      if (isPlatformBridgeAvailable()) {
+        const res = await fetchNativeAppsCatalog({ tier: activeOsTier })
+        if (!cancelled && res.ok && Array.isArray(res.data?.apps) && res.data.apps.length > 0) {
+          setFetchedNativeApps(res.data.apps)
+          return
+        }
+      }
+      if (!cancelled) {
+        const fallback = getStaticNativeAppsCatalog({ tier: activeOsTier })
+        setFetchedNativeApps(fallback.apps || [])
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [activeOsTier, providedNativeApps])
+
+  const tierNativeApps = (
+    providedNativeApps && providedNativeApps.length > 0 ? providedNativeApps : fetchedNativeApps
+  ).filter((app) => !app.tiers || app.tiers.length === 0 || app.tiers.includes(activeOsTier))
+
+  const handleNativeClick = async (app: NativeAppCatalogItem) => {
+    if (onLaunchNativeApp) {
+      onLaunchNativeApp(app)
+      return
+    }
+    if (isPlatformBridgeAvailable()) {
+      const r = await launchNativeApp(app.id, activeOsTier)
+      if (r.ok && (r.data?.launched || r.data?.focused)) {
+        setNativeLaunchNote(`Launched ${app.name} (${r.data.method || 'native'})`)
+        return
+      }
+    }
+    const lower = app.id.toLowerCase()
+    if (lower.includes('salescompel')) onOpenBasicWindow('salescompel')
+    else if (lower.includes('zeroauthy')) onOpenBasicWindow('zeroauthy')
+    else if (lower.includes('signxline')) onOpenOccupyHead('signxline')
+    else if (lower.includes('gidora')) onOpenOccupyHead('gidora')
+    else if (lower.includes('sophidora')) onOpenOccupyHead('sophidora')
+    else if (lower.includes('servidora')) onOpenOccupyHead('servidora')
+    else if (lower.includes('serenehr')) onOpenOccupyHead('serenehr')
+    else if (lower.includes('whisperwell')) onOpenOccupyHead('whisperwell')
+    else if (lower.includes('greetwell')) onOpenOccupyHead('greetwell')
+    else if (lower.includes('datawell')) onOpenOccupyHead('datawell')
+    else if (lower.includes('browser')) onOpenBasicWindow('browser')
+    else if (lower.includes('awsh') || lower.includes('tui') || lower.includes('terminal')) onOpenBasicWindow('terminal')
+    else if (lower.includes('strata') || lower.includes('files') || lower.includes('aitherone')) onOpenBasicWindow('files')
+    else if (lower.includes('mail') || lower.includes('proton')) onOpenBasicWindow('proton')
+    else onOpenA2aStudio('a2a')
+  }
+
   const handleOpen = (item: HydraDeskRailApp) => {
     if (item.target.kind === 'a2a_studio') {
       onOpenA2aStudio(item.target.tab)
@@ -467,6 +540,53 @@ export function HydraDeskRail({
 
       {catalogTab === 'apps' && (
         <div data-catalog-section="completed-apps" className="flex-1 space-y-1.5 overflow-y-auto px-2.5 py-2.5">
+          {tierNativeApps.length > 0 && (
+            <div data-hydra-native-apps="true" className="mb-2.5 space-y-1">
+              <div className="flex items-center justify-between px-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] text-sky-300">
+                <span>Native awnix Apps · {activeOsTier}</span>
+                <span className="text-[8.5px] text-slate-500">
+                  {tierNativeApps.filter((a) => a.running || a.service_active).length}/{tierNativeApps.length}
+                </span>
+              </div>
+              {nativeLaunchNote && (
+                <div className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-2 py-1 font-mono text-[9px] text-sky-200">
+                  {nativeLaunchNote}
+                </div>
+              )}
+              {tierNativeApps.slice(0, 14).map((app) => {
+                const isLive = Boolean(app.running || app.service_active)
+                return (
+                  <button
+                    key={`native_${app.id}`}
+                    type="button"
+                    data-hydra-native-app={app.id}
+                    onClick={() => void handleNativeClick(app)}
+                    className="flex w-full items-center gap-2 rounded-lg border border-white/[0.07] bg-white/[0.025] px-2 py-1.5 text-left transition hover:border-sky-400/45 hover:bg-sky-500/[0.08]"
+                    title={`${app.name}${app.subtitle ? ` — ${app.subtitle}` : ''}`}
+                  >
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        isLive ? 'bg-sky-400 shadow-[0_0_6px_#38BDF8]' : 'bg-slate-600'
+                      }`}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate text-[11px] font-semibold text-slate-100">{app.name}</span>
+                        <span className="shrink-0 rounded bg-white/[0.06] px-1 py-0.2 font-mono text-[8px] uppercase text-slate-400">
+                          {app.kind}
+                        </span>
+                      </span>
+                      {app.subtitle && (
+                        <span className="block truncate font-mono text-[9px] text-slate-500">{app.subtitle}</span>
+                      )}
+                    </span>
+                    <ExternalLink className="h-3 w-3 shrink-0 text-slate-500" />
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
           <div className="px-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-400">
             Completed Apps · Native OS
           </div>

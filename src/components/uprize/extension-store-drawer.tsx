@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Bot,
+  Boxes,
   Cloud,
   Cpu,
   KeyRound,
@@ -26,6 +27,7 @@ import {
   ShoppingBag,
   Sparkles,
   Trash2,
+  Users,
   Wand2,
   X,
   Zap,
@@ -34,22 +36,35 @@ import {
   applyPosture,
   configureBackend,
   deleteCustomBackend,
+  fetchPacksSkillsCatalog,
+  FORGE_DIVISIONS_ORDER,
   getEdgeWorkerTelemetry,
   getPosturePlan,
   getQuotaUsage,
+  getStaticPacksSkillsCatalog,
   isPlatformBridgeAvailable,
   listBackends,
   listExtensions,
   LOCAL_HOST_REQUIRED,
+  MASTER_CATALOG_COUNTS,
   probeBackend,
   runExtensionAction,
+  runPacksSkillsAction,
   switchBackend,
+  type AwBrickItem,
+  type AwpackItem,
+  type AwskillItem,
   type BackendEntry,
   type BackendsSnapshot,
   type ExtensionAction,
   type ExtensionItem,
   type ExtensionKind,
+  type ForgeDivisionSummary,
+  type ForgePersonaItem,
   type FusionPreset,
+  type PacksSkillsAction,
+  type PacksSkillsCatalogResponse,
+  type PlatformTierId,
   type PosturePlan,
   type RoutingMode,
 } from './platform-bridge'
@@ -58,11 +73,13 @@ import type { TelemetrySummaryResponse } from '@/lib/edge-triage'
 
 export const EXTENSION_STORE_DRAWER_MARKER = 'uprize-extension-store-drawer-v2'
 
-export type StoreTab = Exclude<ExtensionKind, 'all'> | 'models' | 'backends'
+export type StoreTab = Exclude<ExtensionKind, 'all'> | 'bricks' | 'personas' | 'models' | 'backends'
 
 const TABS: readonly { id: StoreTab; label: string; icon: typeof Package }[] = [
   { id: 'packs', label: 'Packs', icon: Package },
   { id: 'skills', label: 'Skills', icon: Wand2 },
+  { id: 'bricks', label: 'Bricks', icon: Boxes },
+  { id: 'personas', label: 'Personas', icon: Users },
   { id: 'agents', label: 'Agents', icon: Bot },
   { id: 'shop', label: 'Shop', icon: ShoppingBag },
   { id: 'models', label: 'Hardware Models', icon: Cpu },
@@ -89,9 +106,11 @@ const ALLOWED_ACTIONS: Record<Exclude<ExtensionKind, 'all'>, readonly ExtensionA
 export interface ExtensionStoreDrawerProps {
   open: boolean
   accentHex: string
+  activeOsTier?: PlatformTierId
   onOpenChange: (open: boolean) => void
   initialTab?: StoreTab
   onBackendChanged?: (snap: BackendsSnapshot) => void
+  onSummonPersona?: (personaId: string, prompt: string, flagshipApp?: string | null) => void
 }
 
 function statusTone(status?: string): string {
@@ -119,14 +138,22 @@ function isLocalKind(b: BackendEntry): boolean {
 export function ExtensionStoreDrawer({
   open,
   accentHex,
+  activeOsTier,
   onOpenChange,
   initialTab = 'packs',
   onBackendChanged,
+  onSummonPersona,
 }: ExtensionStoreDrawerProps) {
   const [tab, setTab] = useState<StoreTab>(initialTab)
   const [query, setQuery] = useState('')
+  const [divisionFilter, setDivisionFilter] = useState<string>('')
+  const [scopeToTier, setScopeToTier] = useState(false)
   const [items, setItems] = useState<ExtensionItem[]>([])
   const [counts, setCounts] = useState<Record<string, number>>({})
+  const [catalogSnap, setCatalogSnap] = useState<PacksSkillsCatalogResponse>(() =>
+    getStaticPacksSkillsCatalog('all'),
+  )
+  const [catalogLive, setCatalogLive] = useState(false)
   const [loading, setLoading] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
@@ -180,6 +207,39 @@ export function ExtensionStoreDrawer({
       } else {
         setNotice({ tone: 'err', text: r.error || 'Could not load backends' })
       }
+    } else if (tab === 'packs' || tab === 'skills' || tab === 'bricks' || tab === 'personas') {
+      const qTrim = query.trim()
+      const divParam = tab === 'personas' ? divisionFilter : ''
+      const tierParam = scopeToTier && activeOsTier ? activeOsTier : ''
+      if (isPlatformBridgeAvailable()) {
+        const catRes = await fetchPacksSkillsCatalog(tab, tierParam, qTrim, divParam)
+        if (catRes.ok && catRes.data) {
+          setBridgeLive(true)
+          setCatalogLive(true)
+          setCatalogSnap((prev) => ({
+            ...prev,
+            ...catRes.data,
+            counts: catRes.data.counts || prev.counts,
+          }))
+          setNotice(null)
+        } else {
+          setCatalogLive(false)
+          if (catRes.offline) setBridgeLive(false)
+          setCatalogSnap(getStaticPacksSkillsCatalog(tab, tierParam, qTrim, divParam))
+          setNotice({
+            tone: 'warn',
+            text: `Static Preview (${MASTER_CATALOG_COUNTS.packs} packs · ${MASTER_CATALOG_COUNTS.skills} skills · ${MASTER_CATALOG_COUNTS.bricks} bricks · ${MASTER_CATALOG_COUNTS.personas} personas) — ${LOCAL_HOST_REQUIRED}`,
+          })
+        }
+      } else {
+        setBridgeLive(false)
+        setCatalogLive(false)
+        setCatalogSnap(getStaticPacksSkillsCatalog(tab, tierParam, qTrim, divParam))
+        setNotice({
+          tone: 'warn',
+          text: `Static Preview (${MASTER_CATALOG_COUNTS.packs} packs · ${MASTER_CATALOG_COUNTS.skills} skills · ${MASTER_CATALOG_COUNTS.bricks} bricks · ${MASTER_CATALOG_COUNTS.personas} personas) — ${LOCAL_HOST_REQUIRED}`,
+        })
+      }
     } else {
       const r = await listExtensions(tab, query.trim())
       setItems(Array.isArray(r.data?.items) ? r.data.items : [])
@@ -196,7 +256,7 @@ export function ExtensionStoreDrawer({
       }
     }
     setLoading(false)
-  }, [open, tab, query, onBackendChanged])
+  }, [open, tab, query, divisionFilter, scopeToTier, activeOsTier, onBackendChanged])
 
   useEffect(() => {
     if (!open) return
@@ -205,7 +265,7 @@ export function ExtensionStoreDrawer({
   }, [open, refresh, query, tab])
 
   const doAction = async (item: ExtensionItem, action: ExtensionAction) => {
-    if (tab === 'models' || tab === 'backends') return
+    if (tab === 'models' || tab === 'backends' || tab === 'bricks' || tab === 'personas') return
     const key = `${item.id}:${action}`
     setBusyKey(key)
     const r = await runExtensionAction(tab, item.id, action)
@@ -216,6 +276,47 @@ export function ExtensionStoreDrawer({
         : { tone: 'err', text: `${action} ${item.name || item.id} failed: ${r.error || 'error'}` },
     )
     void refresh(false)
+  }
+
+  const doCatalogAction = async (
+    kind: 'packs' | 'skills' | 'bricks' | 'personas',
+    id: string,
+    action: PacksSkillsAction,
+    persona?: ForgePersonaItem,
+  ) => {
+    const key = `${kind}:${id}:${action}`
+    if (!bridge) {
+      if (kind === 'personas' && action === 'summon_persona' && persona && onSummonPersona) {
+        onSummonPersona(
+          persona.id,
+          `Summon @${persona.name} (${persona.division}) — ${persona.role}`,
+          persona.flagship_app,
+        )
+        setNotice({ tone: 'ok', text: `Opened @${persona.name} workspace preview (connect awnix0 for native launch)` })
+        return
+      }
+      setNotice({ tone: 'warn', text: `${LOCAL_HOST_REQUIRED} (${kind}/${id} · ${action})` })
+      return
+    }
+    setBusyKey(key)
+    const r = await runPacksSkillsAction(kind, id, action)
+    setBusyKey(null)
+    if (r.ok && r.data) {
+      setNotice({
+        tone: 'ok',
+        text: r.data.detail || `${action} ${id} ✓${r.data.method ? ` (${r.data.method})` : ''}`,
+      })
+      if (kind === 'personas' && action === 'summon_persona' && persona && onSummonPersona && !r.data.launched) {
+        onSummonPersona(
+          persona.id,
+          `Summon @${persona.name} (${persona.division}) — ${persona.role}`,
+          persona.flagship_app,
+        )
+      }
+      void refresh(false)
+    } else {
+      setNotice({ tone: 'err', text: `${action} ${id} failed: ${r.error || r.data?.error || 'error'}` })
+    }
   }
 
   const doPosture = async (posture: string, dryRun = false) => {
@@ -362,15 +463,24 @@ export function ExtensionStoreDrawer({
 
   const hw = plan?.hardware || {}
   const tabCount = useMemo(() => {
+    const c = catalogSnap.counts || MASTER_CATALOG_COUNTS
     const map: Record<string, number | undefined> = {
-      packs: counts.packs,
-      skills: counts.skills,
+      packs: c.packs ?? counts.packs ?? MASTER_CATALOG_COUNTS.packs,
+      skills: c.skills ?? counts.skills ?? MASTER_CATALOG_COUNTS.skills,
+      bricks: c.bricks ?? MASTER_CATALOG_COUNTS.bricks,
+      personas: c.personas ?? MASTER_CATALOG_COUNTS.personas,
       agents: counts.agents,
       shop: counts.shop,
       backends: backends?.backends?.length,
     }
     return map
-  }, [counts, backends?.backends?.length])
+  }, [catalogSnap.counts, counts, backends?.backends?.length])
+
+  const catalogPacks: AwpackItem[] = catalogSnap.packs || []
+  const catalogSkills: AwskillItem[] = catalogSnap.skills || []
+  const catalogBricks: AwBrickItem[] = catalogSnap.bricks || []
+  const catalogPersonas: ForgePersonaItem[] = catalogSnap.personas || []
+  const catalogDivisions: ForgeDivisionSummary[] = catalogSnap.divisions || []
 
   const allBackends = useMemo(() => backends?.backends || [], [backends?.backends])
   const localBackends = useMemo(() => allBackends.filter(isLocalKind), [allBackends])
@@ -470,7 +580,234 @@ export function ExtensionStoreDrawer({
                 </option>
               ))}
             </select>
-          ) : (
+          ) : tab === 'packs' ? (
+          <div className="space-y-2" data-uprize-packs-catalog="true">
+            <div className="flex items-center justify-between px-0.5 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+              <span>{catalogPacks.length} of {MASTER_CATALOG_COUNTS.packs} awpack Toolpacks</span>
+              <span className={catalogLive ? 'text-sky-300' : 'text-amber-300'}>
+                {catalogLive ? '● awnix0 Live' : 'Static Preview'}
+              </span>
+            </div>
+            {catalogPacks.map((pk) => {
+              const enabled = Boolean(pk.enabled || pk.status === 'published' || pk.status === 'enabled')
+              const nextAct: PacksSkillsAction = enabled ? 'disable' : 'enable'
+              return (
+                <div
+                  key={`awpack:${pk.id}`}
+                  data-awpack-card={pk.id}
+                  className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 transition hover:border-sky-400/35"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-white">{pk.id}</div>
+                      <div className="truncate font-mono text-[9.5px] text-slate-400">
+                        {pk.version ? `v${pk.version}` : 'v0.1'}
+                        {pk.license ? ` · ${pk.license}` : ''}
+                        {typeof pk.tool_count === 'number' ? ` · ${pk.tool_count} tools` : ''}
+                      </div>
+                    </div>
+                    <span className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase ${statusTone(pk.status)}`}>
+                      {pk.status || (enabled ? 'enabled' : 'preview')}
+                    </span>
+                  </div>
+                  {pk.summary && <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-400">{pk.summary}</p>}
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      onClick={() => void doCatalogAction('packs', pk.id, nextAct)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-950 disabled:opacity-45"
+                      style={{ backgroundColor: accentHex }}
+                    >
+                      {busyKey === `packs:${pk.id}:${nextAct}` && <Loader2 className="h-3 w-3 animate-spin" />}
+                      {enabled ? 'Disable' : 'Enable'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      onClick={() => void doCatalogAction('packs', pk.id, 'info')}
+                      className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10 disabled:opacity-45"
+                    >
+                      Inspect
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        ) : tab === 'skills' ? (
+          <div className="space-y-2" data-uprize-skills-catalog="true">
+            <div className="flex items-center justify-between px-0.5 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+              <span>{catalogSkills.length} of {MASTER_CATALOG_COUNTS.skills} awskills</span>
+              <span className={catalogLive ? 'text-sky-300' : 'text-amber-300'}>
+                {catalogLive ? '● awnix0 Live' : 'Static Preview'}
+              </span>
+            </div>
+            {catalogSkills.map((sk) => (
+              <div
+                key={`awskill:${sk.id}`}
+                data-awskill-card={sk.id}
+                className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 transition hover:border-sky-400/35"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-white">{sk.name || sk.id}</div>
+                    <div className="truncate font-mono text-[9.5px] text-slate-500">{sk.id}</div>
+                  </div>
+                  <span className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase ${statusTone(sk.installed ? 'installed' : 'available')}`}>
+                    {sk.installed ? 'installed' : 'catalog'}
+                  </span>
+                </div>
+                {sk.description && <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-400">{sk.description}</p>}
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void doCatalogAction('skills', sk.id, 'enable')}
+                    className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                  >
+                    Enable
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void doCatalogAction('skills', sk.id, 'info')}
+                    className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10 disabled:opacity-45"
+                  >
+                    Inspect
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : tab === 'bricks' ? (
+          <div className="space-y-2" data-uprize-bricks-catalog="true">
+            <div className="flex items-center justify-between px-0.5 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+              <span>{catalogBricks.length} of {MASTER_CATALOG_COUNTS.bricks} aw* Bricks</span>
+              <span className={catalogLive ? 'text-sky-300' : 'text-amber-300'}>
+                {catalogLive ? '● awnix0 Live' : 'Static Preview'}
+              </span>
+            </div>
+            {catalogBricks.map((br) => (
+              <div
+                key={`awbrick:${br.id}`}
+                data-awbrick-card={br.id}
+                className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 transition hover:border-sky-400/35"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-mono text-xs font-semibold text-white">{br.name || br.id}</span>
+                      {br.layer && (
+                        <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[8.5px] uppercase text-sky-300">
+                          {br.layer}
+                        </span>
+                      )}
+                    </div>
+                    {br.bin_path && <div className="truncate font-mono text-[9px] text-slate-500">{br.bin_path}</div>}
+                  </div>
+                  <span className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase ${statusTone(br.installed ? 'installed' : br.status)}`}>
+                    {br.installed ? 'installed' : br.status || 'brick'}
+                  </span>
+                </div>
+                {br.summary && <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-400">{br.summary}</p>}
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void doCatalogAction('bricks', br.id, 'info')}
+                    className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10 disabled:opacity-45"
+                  >
+                    Inspect Brick
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : tab === 'personas' ? (
+          <div className="space-y-2.5" data-uprize-personas-catalog="true">
+            <div className="flex items-center justify-between px-0.5 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+              <span>{catalogPersonas.length} of {MASTER_CATALOG_COUNTS.personas} Forge Personas · {MASTER_CATALOG_COUNTS.divisions} Divisions</span>
+              <span className={catalogLive ? 'text-sky-300' : 'text-amber-300'}>
+                {catalogLive ? '● awnix0 Live' : 'Static Preview'}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              <button
+                type="button"
+                onClick={() => setDivisionFilter('')}
+                className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] transition ${
+                  divisionFilter === ''
+                    ? 'border-sky-400/55 bg-sky-500/20 font-semibold text-sky-100'
+                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+                }`}
+              >
+                All ({MASTER_CATALOG_COUNTS.personas})
+              </button>
+              {FORGE_DIVISIONS_ORDER.map((divId) => {
+                const count = catalogDivisions.find((d) => d.id === divId)?.count
+                const active = divisionFilter === divId
+                return (
+                  <button
+                    key={divId}
+                    type="button"
+                    onClick={() => setDivisionFilter(active ? '' : divId)}
+                    className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] capitalize transition ${
+                      active
+                        ? 'border-amber-400/55 bg-amber-500/20 font-semibold text-amber-100'
+                        : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {divId}
+                    {typeof count === 'number' ? ` (${count})` : ''}
+                  </button>
+                )
+              })}
+            </div>
+            {catalogPersonas.map((p) => (
+              <div
+                key={`persona:${p.id}`}
+                data-forge-persona-card={p.id}
+                className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 transition hover:border-amber-400/35"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-semibold text-white">{p.name}</span>
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[8.5px] uppercase text-amber-200">
+                        {p.division}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-400">{p.role}</div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void doCatalogAction('personas', p.id, 'summon_persona', p)}
+                    className="shrink-0 rounded-lg px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-950 disabled:opacity-45"
+                    style={{ backgroundColor: accentHex }}
+                  >
+                    {busyKey === `personas:${p.id}:summon_persona` ? '…' : 'Summon'}
+                  </button>
+                </div>
+                {((p.allowed_namespaces && p.allowed_namespaces.length > 0) || p.flagship_app) && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1 font-mono text-[9px] text-slate-400">
+                    {p.flagship_app && (
+                      <span className="rounded border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 text-sky-200">
+                        Flagship: {p.flagship_app}
+                      </span>
+                    )}
+                    {(p.allowed_namespaces || []).slice(0, 4).map((ns) => (
+                      <span key={ns} className="rounded bg-white/[0.05] px-1.5 py-0.5 text-slate-300">
+                        {ns}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
             <input
               value={selectedModel}
               onChange={(e) => setModelDrafts((prev) => ({ ...prev, [b.id]: e.target.value }))}
@@ -593,8 +930,8 @@ export function ExtensionStoreDrawer({
       </div>
 
       {tab !== 'models' && tab !== 'backends' && (
-        <div className="px-3 pt-2.5">
-          <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 focus-within:border-sky-400/50">
+        <div className="flex items-center gap-1.5 px-3 pt-2.5">
+          <label className="flex flex-1 items-center gap-2 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 focus-within:border-sky-400/50">
             <Search className="h-3.5 w-3.5 text-slate-500" />
             <input
               value={query}
@@ -603,6 +940,20 @@ export function ExtensionStoreDrawer({
               className="w-full bg-transparent font-mono text-[11px] text-white placeholder:text-slate-600 focus:outline-none"
             />
           </label>
+          {activeOsTier && (tab === 'packs' || tab === 'skills' || tab === 'bricks') && (
+            <button
+              type="button"
+              onClick={() => setScopeToTier((v) => !v)}
+              title={scopeToTier ? `Filtered to ${activeOsTier} tier — click to show all` : `Showing all catalog items — click to filter to ${activeOsTier}`}
+              className={`shrink-0 rounded-xl border px-2.5 py-2 font-mono text-[10px] transition ${
+                scopeToTier
+                  ? 'border-sky-400/50 bg-sky-500/18 font-semibold text-sky-200'
+                  : 'border-white/10 bg-white/[0.04] text-slate-400 hover:text-white'
+              }`}
+            >
+              {scopeToTier ? activeOsTier : 'All'}
+            </button>
+          )}
         </div>
       )}
 
@@ -1138,6 +1489,233 @@ export function ExtensionStoreDrawer({
               </div>
             )}
           </>
+        ) : tab === 'packs' ? (
+          <div className="space-y-2" data-uprize-packs-catalog="true">
+            <div className="flex items-center justify-between px-0.5 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+              <span>{catalogPacks.length} of {MASTER_CATALOG_COUNTS.packs} awpack Toolpacks</span>
+              <span className={catalogLive ? 'text-sky-300' : 'text-amber-300'}>
+                {catalogLive ? '● awnix0 Live' : 'Static Preview'}
+              </span>
+            </div>
+            {catalogPacks.map((pk) => {
+              const enabled = Boolean(pk.enabled || pk.status === 'published' || pk.status === 'enabled')
+              const nextAct: PacksSkillsAction = enabled ? 'disable' : 'enable'
+              return (
+                <div
+                  key={`awpack:${pk.id}`}
+                  data-awpack-card={pk.id}
+                  className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 transition hover:border-sky-400/35"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-white">{pk.id}</div>
+                      <div className="truncate font-mono text-[9.5px] text-slate-400">
+                        {pk.version ? `v${pk.version}` : 'v0.1'}
+                        {pk.license ? ` · ${pk.license}` : ''}
+                        {typeof pk.tool_count === 'number' ? ` · ${pk.tool_count} tools` : ''}
+                      </div>
+                    </div>
+                    <span className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase ${statusTone(pk.status)}`}>
+                      {pk.status || (enabled ? 'enabled' : 'preview')}
+                    </span>
+                  </div>
+                  {pk.summary && <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-400">{pk.summary}</p>}
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      onClick={() => void doCatalogAction('packs', pk.id, nextAct)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-950 disabled:opacity-45"
+                      style={{ backgroundColor: accentHex }}
+                    >
+                      {busyKey === `packs:${pk.id}:${nextAct}` && <Loader2 className="h-3 w-3 animate-spin" />}
+                      {enabled ? 'Disable' : 'Enable'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      onClick={() => void doCatalogAction('packs', pk.id, 'info')}
+                      className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10 disabled:opacity-45"
+                    >
+                      Inspect
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        ) : tab === 'skills' ? (
+          <div className="space-y-2" data-uprize-skills-catalog="true">
+            <div className="flex items-center justify-between px-0.5 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+              <span>{catalogSkills.length} of {MASTER_CATALOG_COUNTS.skills} awskills</span>
+              <span className={catalogLive ? 'text-sky-300' : 'text-amber-300'}>
+                {catalogLive ? '● awnix0 Live' : 'Static Preview'}
+              </span>
+            </div>
+            {catalogSkills.map((sk) => (
+              <div
+                key={`awskill:${sk.id}`}
+                data-awskill-card={sk.id}
+                className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 transition hover:border-sky-400/35"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-white">{sk.name || sk.id}</div>
+                    <div className="truncate font-mono text-[9.5px] text-slate-500">{sk.id}</div>
+                  </div>
+                  <span className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase ${statusTone(sk.installed ? 'installed' : 'available')}`}>
+                    {sk.installed ? 'installed' : 'catalog'}
+                  </span>
+                </div>
+                {sk.description && <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-400">{sk.description}</p>}
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void doCatalogAction('skills', sk.id, 'enable')}
+                    className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                  >
+                    Enable
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void doCatalogAction('skills', sk.id, 'info')}
+                    className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10 disabled:opacity-45"
+                  >
+                    Inspect
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : tab === 'bricks' ? (
+          <div className="space-y-2" data-uprize-bricks-catalog="true">
+            <div className="flex items-center justify-between px-0.5 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+              <span>{catalogBricks.length} of {MASTER_CATALOG_COUNTS.bricks} aw* Bricks</span>
+              <span className={catalogLive ? 'text-sky-300' : 'text-amber-300'}>
+                {catalogLive ? '● awnix0 Live' : 'Static Preview'}
+              </span>
+            </div>
+            {catalogBricks.map((br) => (
+              <div
+                key={`awbrick:${br.id}`}
+                data-awbrick-card={br.id}
+                className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 transition hover:border-sky-400/35"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-mono text-xs font-semibold text-white">{br.name || br.id}</span>
+                      {br.layer && (
+                        <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[8.5px] uppercase text-sky-300">
+                          {br.layer}
+                        </span>
+                      )}
+                    </div>
+                    {br.bin_path && <div className="truncate font-mono text-[9px] text-slate-500">{br.bin_path}</div>}
+                  </div>
+                  <span className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase ${statusTone(br.installed ? 'installed' : br.status)}`}>
+                    {br.installed ? 'installed' : br.status || 'brick'}
+                  </span>
+                </div>
+                {br.summary && <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-400">{br.summary}</p>}
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void doCatalogAction('bricks', br.id, 'info')}
+                    className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10 disabled:opacity-45"
+                  >
+                    Inspect Brick
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : tab === 'personas' ? (
+          <div className="space-y-2.5" data-uprize-personas-catalog="true">
+            <div className="flex items-center justify-between px-0.5 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+              <span>{catalogPersonas.length} of {MASTER_CATALOG_COUNTS.personas} Forge Personas · {MASTER_CATALOG_COUNTS.divisions} Divisions</span>
+              <span className={catalogLive ? 'text-sky-300' : 'text-amber-300'}>
+                {catalogLive ? '● awnix0 Live' : 'Static Preview'}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              <button
+                type="button"
+                onClick={() => setDivisionFilter('')}
+                className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] transition ${
+                  divisionFilter === ''
+                    ? 'border-sky-400/55 bg-sky-500/20 font-semibold text-sky-100'
+                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+                }`}
+              >
+                All ({MASTER_CATALOG_COUNTS.personas})
+              </button>
+              {FORGE_DIVISIONS_ORDER.map((divId) => {
+                const count = catalogDivisions.find((d) => d.id === divId)?.count
+                const active = divisionFilter === divId
+                return (
+                  <button
+                    key={divId}
+                    type="button"
+                    onClick={() => setDivisionFilter(active ? '' : divId)}
+                    className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] capitalize transition ${
+                      active
+                        ? 'border-amber-400/55 bg-amber-500/20 font-semibold text-amber-100'
+                        : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {divId}
+                    {typeof count === 'number' ? ` (${count})` : ''}
+                  </button>
+                )
+              })}
+            </div>
+            {catalogPersonas.map((p) => (
+              <div
+                key={`persona:${p.id}`}
+                data-forge-persona-card={p.id}
+                className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 transition hover:border-amber-400/35"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-semibold text-white">{p.name}</span>
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[8.5px] uppercase text-amber-200">
+                        {p.division}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-400">{p.role}</div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void doCatalogAction('personas', p.id, 'summon_persona', p)}
+                    className="shrink-0 rounded-lg px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-950 disabled:opacity-45"
+                    style={{ backgroundColor: accentHex }}
+                  >
+                    {busyKey === `personas:${p.id}:summon_persona` ? '…' : 'Summon'}
+                  </button>
+                </div>
+                {((p.allowed_namespaces && p.allowed_namespaces.length > 0) || p.flagship_app) && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1 font-mono text-[9px] text-slate-400">
+                    {p.flagship_app && (
+                      <span className="rounded border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 text-sky-200">
+                        Flagship: {p.flagship_app}
+                      </span>
+                    )}
+                    {(p.allowed_namespaces || []).slice(0, 4).map((ns) => (
+                      <span key={ns} className="rounded bg-white/[0.05] px-1.5 py-0.5 text-slate-300">
+                        {ns}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         ) : (
           <>
             {items.map((item) => {

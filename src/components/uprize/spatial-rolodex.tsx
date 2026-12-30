@@ -38,6 +38,7 @@ import {
   type RolodexKind,
   type RolodexSyncState,
 } from '../os/rolodex-store'
+import type { NativeAppCatalogItem, PlatformTierId } from './platform-bridge'
 
 export type SpatialRolodexDeckFilter = 'favorites' | 'all' | RolodexDeck
 
@@ -81,9 +82,12 @@ export interface SpatialRolodexProps {
   syncState: RolodexSyncState
   accentHex: string
   activeDeck: SpatialRolodexDeckFilter
+  activeOsTier?: PlatformTierId
+  nativeApps?: readonly NativeAppCatalogItem[]
   onDeckChange: (deck: SpatialRolodexDeckFilter) => void
   onClose: () => void
   onLaunch: (item: RolodexItem) => void
+  onLaunchNativeApp?: (app: NativeAppCatalogItem) => void
   onToggleFavorite: (id: string) => void
   onAddItem: (input: AddRolodexInput) => string | null
   onRemoveItem: (id: string) => void
@@ -96,9 +100,12 @@ export function SpatialRolodex({
   syncState,
   accentHex,
   activeDeck,
+  activeOsTier,
+  nativeApps = [],
   onDeckChange,
   onClose,
   onLaunch,
+  onLaunchNativeApp,
   onToggleFavorite,
   onAddItem,
   onRemoveItem,
@@ -128,6 +135,32 @@ export function SpatialRolodex({
       )
     })
   }, [items, activeDeck, query])
+
+  const filteredNativeApps = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return nativeApps.filter((app) => {
+      if (activeOsTier && Array.isArray(app.tiers) && app.tiers.length > 0 && !app.tiers.includes(activeOsTier)) {
+        return false
+      }
+      if (!q) return true
+      return (
+        app.name.toLowerCase().includes(q) ||
+        app.id.toLowerCase().includes(q) ||
+        (app.subtitle || '').toLowerCase().includes(q)
+      )
+    })
+  }, [nativeApps, activeOsTier, query])
+
+  const runningNativeIds = useMemo(() => {
+    const set = new Set<string>()
+    for (const app of nativeApps) {
+      if (app.running || app.service_active) {
+        set.add(app.id.toLowerCase())
+        set.add(app.name.toLowerCase())
+      }
+    }
+    return set
+  }, [nativeApps])
 
   // Keep selected index valid whenever deck/filter changes
   const clampedIdx = filtered.length > 0 ? Math.min(selectedIdx, filtered.length - 1) : 0
@@ -466,7 +499,19 @@ export function SpatialRolodex({
 
                   {/* Card Center Title & Description */}
                   <div className="my-auto space-y-2 py-2">
-                    <h3 className="text-lg font-semibold tracking-tight text-white">{item.title}</h3>
+                    <div className="flex items-center gap-2">
+                      <h3 className="truncate text-lg font-semibold tracking-tight text-white">{item.title}</h3>
+                      {(runningNativeIds.has(item.target.toLowerCase()) ||
+                        runningNativeIds.has(item.title.toLowerCase())) && (
+                        <span
+                          title="Running natively on awnix0"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold uppercase text-sky-200"
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-sky-400 shadow-[0_0_6px_#38BDF8]" />
+                          Live
+                        </span>
+                      )}
+                    </div>
                     <p className="line-clamp-3 text-xs leading-relaxed text-slate-400">
                       {item.subtitle || item.target}
                     </p>
@@ -500,6 +545,55 @@ export function SpatialRolodex({
           </>
         )}
       </div>
+
+      {/* Native awnix Apps Quick-Launch Strip (filtered by activeOsTier, running indicator dots) */}
+      {filteredNativeApps.length > 0 && (
+        <div
+          data-rolodex-native-apps="true"
+          className="mt-3 flex w-full max-w-[920px] items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/[0.10] bg-[#06090F]/84 px-3 py-2 backdrop-blur-2xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          <span className="shrink-0 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-sky-300">
+            awnix {activeOsTier || 'native'}
+          </span>
+          <span className="h-3.5 w-px shrink-0 bg-white/10" />
+          {filteredNativeApps.slice(0, 12).map((app) => {
+            const isLive = Boolean(app.running || app.service_active)
+            return (
+              <button
+                key={`rol_nat_${app.id}`}
+                type="button"
+                data-rolodex-native-app={app.id}
+                onClick={() => {
+                  if (onLaunchNativeApp) {
+                    onLaunchNativeApp(app)
+                  } else {
+                    onLaunch({
+                      id: `native_${app.id}`,
+                      title: app.name,
+                      subtitle: app.subtitle,
+                      kind: 'app',
+                      target: app.id,
+                      deck: 'Ops',
+                      favorite: false,
+                      order: 999,
+                    })
+                  }
+                }}
+                title={`${app.name}${app.subtitle ? ` — ${app.subtitle}` : ''}${isLive ? ' (Running)' : ''}`}
+                className="flex shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.09] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-slate-200 transition hover:border-sky-400/50 hover:bg-sky-500/15 hover:text-white"
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isLive ? 'bg-sky-400 shadow-[0_0_6px_#38BDF8]' : 'bg-slate-600'
+                  }`}
+                />
+                <span>{app.name}</span>
+                <span className="text-[8.5px] uppercase text-slate-500">{app.kind}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       {/* Bottom Spatial Wheel Counter */}
       <div className="mt-3 flex items-center gap-3 rounded-full border border-white/[0.08] bg-[#06090F]/75 px-4 py-1.5 font-mono text-[10px] text-slate-400 backdrop-blur-xl">

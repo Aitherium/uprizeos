@@ -3617,3 +3617,1778 @@ export const exportServerPatchAwpack = (payload: ServerPatchExportAwpackRequest)
 
 export const getServerBricks = () =>
   platformFetch<ServerBricksResponse>('/api/server/bricks', { timeoutMs: 8000 })
+// ═══════════════════════════════════════════════════════════════════════════
+// NATIVE AWNIX PLATFORM BRIDGE · FAIRIES COMMAND · 6-LAYER ROUTED MCP (2,568 TOOLS)
+//
+// Aligned with awnix_platform_bridge.py (:47940 / :47942) and the 6-layer
+// 2-hop routed MCP architecture (top 5-8 schema cap, per-agent capability
+// envelopes, 3-step LoRA trace, Read-Auto vs Write-Gated Decision Cards,
+// and decoy_tools hygiene). Public static hosts never probe localhost.
+// ═══════════════════════════════════════════════════════════════════════════
+
+export type PlatformTierId = 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
+
+export interface NativeAppWindowInfo {
+  address?: string
+  title?: string
+  class?: string
+  workspace?: number
+}
+
+export interface NativeAppCatalogItem {
+  id: string
+  name: string
+  subtitle?: string
+  category?: string
+  tiers: PlatformTierId[]
+  kind: 'native' | 'flagship' | 'service' | string
+  icon?: string
+  exec_hint?: string
+  running: boolean
+  windows?: NativeAppWindowInfo[]
+  service_unit?: string | null
+  service_active?: boolean
+  cloud_url?: string
+  accent?: string
+}
+
+export interface NativeAppsCatalogResponse {
+  ok?: boolean
+  ts?: string | number
+  apps?: NativeAppCatalogItem[]
+  counts?: {
+    total?: number
+    native?: number
+    flagship?: number
+    service?: number
+    running?: number
+  }
+  taxonomy?: Record<string, unknown>
+  deployed_apps?: unknown[]
+  error?: string
+  detail?: string
+}
+
+export interface LaunchNativeAppResponse {
+  ok?: boolean
+  id?: string
+  tier?: PlatformTierId | string
+  launched?: boolean
+  focused?: boolean
+  method?: 'hypr-focus' | 'flagship-9446' | 'awnix-open-app' | 'gtk-launch' | 'exec' | string
+  pid?: number
+  error?: string | null
+}
+
+export interface SiliconNodeStatus {
+  ok?: boolean
+  url?: string
+  model?: string
+  active_slots?: number
+  gpu_name?: string
+  vram_gb?: number
+  error?: string | null
+}
+
+export interface AwriseJobSummary {
+  name: string
+  schedule?: string
+  enabled?: boolean
+  last_state?: string
+}
+
+export interface OccupySaasUnitStatus {
+  id: string
+  unit: string
+  label?: string
+  active: boolean
+  state?: string
+  port?: number
+  port_open?: boolean
+}
+
+export interface PlatformCatalogCounts {
+  mcp_modules: number
+  mcp_tools: number
+  packs: number
+  skills: number
+  bricks: number
+  personas: number
+  divisions: number
+}
+
+export interface PlatformSummaryResponse {
+  ok?: boolean
+  ts?: string | number
+  cached?: boolean
+  host?: string
+  awsh?: {
+    ok?: boolean
+    url?: string
+    sessions?: number
+    active_sessions?: number
+    harnesses_installed?: string[]
+    spool_published?: number
+    error?: string | null
+  }
+  mcp_gateway?: {
+    ok?: boolean
+    url?: string
+    status?: string
+    modules_count?: number
+    tools_count?: number
+    backends_checked?: number
+    unreachable_count?: number
+    routed_mode?: boolean
+    top_cap?: number
+    decoy_quarantined_count?: number
+    tool_reach_score?: number
+    error?: string | null
+  }
+  silicon?: {
+    rtx5090?: SiliconNodeStatus
+    dgx_spark_35b?: SiliconNodeStatus
+    dgx_spark_284b?: SiliconNodeStatus
+    onyx_zero_local?: SiliconNodeStatus
+  }
+  microsec?: {
+    ok?: boolean
+    url?: string
+    service?: string
+    advisory_count?: number
+    rulepack_engines?: number | string[]
+    error?: string | null
+  }
+  lyra_brain?: {
+    ok?: boolean
+    url?: string
+    service?: string
+    agent_available?: boolean
+    error?: string | null
+  }
+  awrise?: {
+    ok?: boolean
+    count?: number
+    enabled_count?: number
+    jobs?: AwriseJobSummary[]
+  }
+  occupysaas_units?: OccupySaasUnitStatus[]
+  windows?: Array<{
+    address?: string
+    class?: string
+    title?: string
+    workspace?: number
+    focused?: boolean
+  }>
+  catalog_counts?: PlatformCatalogCounts
+  error?: string
+  detail?: string
+}
+
+export interface McpCapabilityEnvelope {
+  agent: string
+  allowed_namespaces: string[]
+  max_tools?: number
+}
+
+export interface McpRoutedToolItem {
+  name: string
+  module: string
+  description?: string
+  tier?: string
+  access?: 'read' | 'write' | string
+  requires_approval?: boolean
+  owner_agent?: string
+  input_schema?: Record<string, unknown>
+}
+
+export interface McpModuleSummary {
+  module: string
+  file?: string
+  tool_count: number
+}
+
+export interface McpHygieneSummary {
+  decoy_quarantined_count?: number
+  decoy_tools?: string[]
+  tool_reach_score?: number
+}
+
+export interface McpToolsSearchOptions {
+  q?: string
+  module?: string
+  tier?: string
+  agent?: string
+  limit?: number
+}
+
+export interface McpToolsSearchResponse {
+  ok?: boolean
+  source?: 'gateway_live' | 'catalog_fallback' | string
+  routed_mode?: boolean
+  meta_tools?: string[]
+  query?: string
+  module?: string
+  tier?: string
+  agent?: string
+  limit?: number
+  max_schema_cap?: number
+  total_modules?: number
+  total_tools?: number
+  matched_count?: number
+  envelope?: McpCapabilityEnvelope | null
+  delegate_to?: string | null
+  delegation_reason?: string | null
+  tools?: McpRoutedToolItem[]
+  modules?: McpModuleSummary[]
+  hygiene?: McpHygieneSummary
+  error?: string
+  detail?: string
+}
+
+export interface McpLoraTraceStep {
+  step: number | string
+  adapter: ':intent-slot-router' | ':tool-reach' | ':ignis' | string
+  status: string
+  detail?: string
+  repaired?: boolean
+}
+
+export interface McpDecisionCard {
+  id: string
+  decision_card_id?: string
+  tool: string
+  arguments?: Record<string, unknown>
+  agent?: string
+  status: 'pending' | 'approved' | 'rejected' | 'executed' | string
+  created_at?: string
+  summary?: string
+}
+
+export interface McpAwtollRecord {
+  tool?: string
+  agent?: string
+  access?: 'read' | 'write' | string
+  latency_ms?: number
+  ok?: boolean
+  est_tokens?: number
+}
+
+export interface McpToolInvokeOptions {
+  agent?: string
+  confirm?: boolean
+  approved?: boolean
+  decision_card_id?: string
+  hop?: number
+}
+
+export interface McpToolInvokeResponse {
+  ok?: boolean
+  status?: 'executed' | 'pending_approval' | 'failed' | 'delegate_required' | 'validation_failed' | string
+  tool?: string
+  access?: 'read' | 'write' | string
+  owner_agent?: string
+  delegate_to?: string | null
+  decision_card_id?: string | null
+  decision_card?: McpDecisionCard | null
+  repaired?: boolean
+  lora_trace?: McpLoraTraceStep[]
+  result?: unknown
+  awtoll?: McpAwtollRecord
+  error?: string | null
+  detail?: string
+}
+
+export type PacksSkillsKind = 'all' | 'packs' | 'skills' | 'bricks' | 'personas'
+export type PacksSkillsAction = 'enable' | 'disable' | 'info' | 'summon_persona'
+export type ForgeDivisionId =
+  | 'core'
+  | 'specialists'
+  | 'elementals'
+  | 'commerce'
+  | 'creative'
+  | 'heralds'
+  | 'knights'
+  | 'social'
+  | 'sins'
+  | 'civic'
+  | 'unassigned'
+
+export interface AwpackItem {
+  id: string
+  version?: string
+  license?: string
+  status?: string
+  tool_count?: number
+  summary?: string
+  tiers?: PlatformTierId[]
+  enabled?: boolean
+}
+
+export interface AwskillItem {
+  id: string
+  name?: string
+  description?: string
+  tiers?: PlatformTierId[]
+  installed?: boolean
+  path?: string
+}
+
+export interface AwBrickItem {
+  id: string
+  name?: string
+  layer?: string
+  status?: string
+  summary?: string
+  tiers?: PlatformTierId[]
+  installed?: boolean
+  bin_path?: string
+}
+
+export interface ForgePersonaItem {
+  id: string
+  name: string
+  division: ForgeDivisionId | string
+  role: string
+  flagship_app?: string | null
+  tiers?: PlatformTierId[]
+  allowed_namespaces?: string[]
+}
+
+export interface ForgeDivisionSummary {
+  id: ForgeDivisionId | string
+  count: number
+  agents: string[]
+}
+
+export interface PacksSkillsCatalogResponse {
+  ok?: boolean
+  kind?: PacksSkillsKind
+  tier?: string
+  query?: string
+  counts?: {
+    packs: number
+    skills: number
+    bricks: number
+    personas: number
+    divisions: number
+  }
+  packs?: AwpackItem[]
+  skills?: AwskillItem[]
+  bricks?: AwBrickItem[]
+  personas?: ForgePersonaItem[]
+  divisions?: ForgeDivisionSummary[]
+  error?: string
+  detail?: string
+}
+
+export interface PacksSkillsActionResponse {
+  ok?: boolean
+  kind?: string
+  id?: string
+  action?: PacksSkillsAction | string
+  detail?: string
+  launched?: boolean
+  method?: string
+  error?: string | null
+}
+
+export type PlatformDispatchAction =
+  | 'spawn_harness'
+  | 'run_fusion_sovereign'
+  | 'trigger_wake'
+  | 'start_research'
+  | 'query_brain'
+  | 'summon_persona'
+
+export interface AwshSessionItem {
+  id: string
+  harness?: string
+  title?: string
+  cwd?: string
+  status?: string
+  branch?: string
+  started_at?: string
+}
+
+export interface FusionLaneStatus {
+  id: string
+  label?: string
+  url?: string
+  ok: boolean
+  active_slots?: number
+  model?: string
+}
+
+export interface AwgitWorktreeItem {
+  name: string
+  path?: string
+  branch?: string
+  dirty?: boolean
+  head?: string
+}
+
+export interface HarborBenchJobItem {
+  id: string
+  suite?: string
+  model?: string
+  status?: string
+  score?: string
+  started_at?: string
+}
+
+export interface DeepResearchReportItem {
+  id: string
+  title: string
+  query?: string
+  citations_count?: number
+  created_at?: string
+  summary?: string
+  path?: string
+}
+
+export interface SoftwareFactorySnapshotResponse {
+  ok?: boolean
+  ts?: string | number
+  cached?: boolean
+  awsh?: {
+    ok?: boolean
+    url?: string
+    sessions_count?: number
+    harnesses_installed?: string[]
+    sessions?: AwshSessionItem[]
+  }
+  fusion_sovereign?: {
+    ok?: boolean
+    preset?: string
+    cost_usd?: number
+    lanes?: FusionLaneStatus[]
+  }
+  awrise?: {
+    ok?: boolean
+    count?: number
+    jobs?: AwriseJobSummary[]
+  }
+  worktrees?: AwgitWorktreeItem[]
+  benchmarks?: {
+    ok?: boolean
+    harbor_jobs?: HarborBenchJobItem[]
+    active_count?: number
+  }
+  research?: {
+    deep_research?: {
+      ok?: boolean
+      reports_count?: number
+      recent_reports?: DeepResearchReportItem[]
+    }
+    lyra_brain?: {
+      ok?: boolean
+      url?: string
+      agent_available?: boolean
+    }
+    math_swarm?: {
+      ok?: boolean
+      verifiers?: string[]
+      pack_available?: boolean
+    }
+    world_model?: {
+      ok?: boolean
+      url?: string
+      status?: string
+    }
+  }
+  dispatch_actions?: PlatformDispatchAction[]
+  error?: string
+  detail?: string
+}
+
+export interface PlatformDispatchResponse {
+  ok?: boolean
+  action?: PlatformDispatchAction | string
+  status?: 'dispatched' | 'completed' | 'queued' | 'failed' | string
+  method?: string
+  data?: Record<string, unknown>
+  cost_usd?: number
+  error?: string | null
+  detail?: string
+}
+
+// ── Live Loopback Platform Bridge Helpers (guarded by isPlatformBridgeAvailable) ──
+
+export const fetchNativeAppsCatalog = (opts: { tier?: PlatformTierId | string; q?: string; kind?: string } = {}) => {
+  const qs = new URLSearchParams()
+  if (opts.tier) qs.set('tier', String(opts.tier))
+  if (opts.q) qs.set('q', opts.q)
+  if (opts.kind) qs.set('kind', opts.kind)
+  const suffix = qs.toString() ? `?${qs.toString()}` : ''
+  return platformFetch<NativeAppsCatalogResponse>(`/api/apps/catalog${suffix}`, { timeoutMs: 8000 })
+}
+
+export const launchNativeApp = (id: string, tier?: PlatformTierId | string) =>
+  platformFetch<LaunchNativeAppResponse>('/api/apps/launch', {
+    body: { id, ...(tier ? { tier } : {}) },
+    timeoutMs: 10000,
+  })
+
+export const fetchPlatformSummary = (force = false) =>
+  platformFetch<PlatformSummaryResponse>(`/api/platform/summary${force ? '?force=1' : ''}`, { timeoutMs: 8000 })
+
+export const searchMcpTools = (opts: McpToolsSearchOptions = {}) => {
+  const qs = new URLSearchParams()
+  const cappedLimit = Math.min(MCP_MAX_ROUTED_SCHEMAS, Math.max(1, Number(opts.limit || 6)))
+  if (opts.q) qs.set('q', opts.q)
+  if (opts.module) qs.set('module', opts.module)
+  if (opts.tier) qs.set('tier', opts.tier)
+  if (opts.agent) qs.set('agent', opts.agent)
+  qs.set('limit', String(cappedLimit))
+  return platformFetch<McpToolsSearchResponse>(`/api/mcp/tools?${qs.toString()}`, { timeoutMs: 8000 })
+}
+
+export const invokeMcpTool = (
+  tool: string,
+  args: Record<string, unknown> = {},
+  confirmOrOpts: boolean | McpToolInvokeOptions = false,
+) => {
+  const opts: McpToolInvokeOptions =
+    typeof confirmOrOpts === 'boolean' ? { confirm: confirmOrOpts } : confirmOrOpts
+  return platformFetch<McpToolInvokeResponse>('/api/mcp/call', {
+    body: {
+      tool,
+      arguments: args,
+      ...(opts.agent ? { agent: opts.agent } : {}),
+      ...(opts.confirm !== undefined ? { confirm: opts.confirm } : {}),
+      ...(opts.approved !== undefined ? { approved: opts.approved } : {}),
+      ...(opts.decision_card_id ? { decision_card_id: opts.decision_card_id } : {}),
+      ...(opts.hop !== undefined ? { hop: opts.hop } : {}),
+    },
+    timeoutMs: 25000,
+  })
+}
+
+export const approveMcpDecision = (decisionCardId: string) =>
+  platformFetch<McpToolInvokeResponse>(`/api/mcp/decisions/${enc(decisionCardId)}/approve`, {
+    body: { approved: true, decision_card_id: decisionCardId },
+    timeoutMs: 25000,
+  })
+
+export const rejectMcpDecision = (decisionCardId: string) =>
+  platformFetch<{ ok?: boolean; decision_card_id?: string; status?: string }>(
+    `/api/mcp/decisions/${enc(decisionCardId)}/reject`,
+    { body: { decision_card_id: decisionCardId }, timeoutMs: 8000 },
+  )
+
+export const listMcpDecisions = () =>
+  platformFetch<{ ok?: boolean; decisions?: McpDecisionCard[] }>('/api/mcp/decisions', { timeoutMs: 6000 })
+
+export const fetchPacksSkillsCatalog = (
+  kind: PacksSkillsKind = 'all',
+  tier = '',
+  q = '',
+  division = '',
+) => {
+  const qs = new URLSearchParams({ kind })
+  if (tier) qs.set('tier', tier)
+  if (q) qs.set('q', q)
+  if (division) qs.set('division', division)
+  return platformFetch<PacksSkillsCatalogResponse>(`/api/packs-skills?${qs.toString()}`, { timeoutMs: 8000 })
+}
+
+export const runPacksSkillsAction = (
+  kind: Exclude<PacksSkillsKind, 'all'>,
+  id: string,
+  action: PacksSkillsAction,
+) =>
+  platformFetch<PacksSkillsActionResponse>('/api/packs-skills/action', {
+    body: { kind, id, action },
+    timeoutMs: 25000,
+  })
+
+export const fetchSoftwareFactorySnapshot = (force = false) =>
+  platformFetch<SoftwareFactorySnapshotResponse>(
+    `/api/platform/software-factory${force ? '?force=1' : ''}`,
+    { timeoutMs: 8000 },
+  )
+
+export const dispatchPlatformAction = (
+  action: PlatformDispatchAction,
+  payload: Record<string, unknown> = {},
+) =>
+  platformFetch<PlatformDispatchResponse>('/api/platform/dispatch', {
+    body: { action, payload },
+    timeoutMs: 30000,
+  })
+
+// ═══════════════════════════════════════════════════════════════════════════
+// CANONICAL MASTER CATALOG CONSTANTS & HONEST STATIC PREVIEW BUILDERS
+// Grounded in /root/.aitheros/master_catalog.md (zero fabricated counts)
+// ═══════════════════════════════════════════════════════════════════════════
+
+export const MASTER_CATALOG_COUNTS: Readonly<PlatformCatalogCounts> = {
+  mcp_modules: 336,
+  mcp_tools: 2568,
+  packs: 37,
+  skills: 112,
+  bricks: 102,
+  personas: 62,
+  divisions: 11,
+}
+
+export const MCP_META_TOOLS: readonly string[] = ['aither_find_tools', 'aither_call', 'aither_status']
+export const MCP_MAX_ROUTED_SCHEMAS = 8
+export const MCP_MAX_READ_HOPS = 4
+
+export const AGENT_CAPABILITY_ENVELOPES: Readonly<Record<string, McpCapabilityEnvelope>> = {
+  prospero: {
+    agent: 'prospero',
+    allowed_namespaces: ['salescompel.*', 'signxline.*', 'greetwell.*', 'mail.*'],
+    max_tools: 24,
+  },
+  demiurge: {
+    agent: 'demiurge',
+    allowed_namespaces: ['gidora.*', 'sophidora.*', 'awgit.*', 'awrun.*', 'codegraph.*'],
+    max_tools: 28,
+  },
+  atlas: {
+    agent: 'atlas',
+    allowed_namespaces: ['servidora.*', 'gidora.*', 'serenehr.*', 'whisperwell.*', 'fleet.*'],
+    max_tools: 30,
+  },
+  athena: {
+    agent: 'athena',
+    allowed_namespaces: ['zeroauthy.*', 'signxline.*', 'servidora.*', 'threat.*', 'microsec.*'],
+    max_tools: 24,
+  },
+  lyra: {
+    agent: 'lyra',
+    allowed_namespaces: ['dr_*', 'brain.*', 'aithergraph.*', 'notebooks.*', 'exa.*'],
+    max_tools: 24,
+  },
+  iris: {
+    agent: 'iris',
+    allowed_namespaces: ['iris.*', 'eusyra.*', 'character_forge.*', 'media.*'],
+    max_tools: 22,
+  },
+  plutus: {
+    agent: 'plutus',
+    allowed_namespaces: ['stripe_admin.*', 'plutus.*', 'taxdesk.*', 'invoicing.*'],
+    max_tools: 20,
+  },
+  hera: {
+    agent: 'hera',
+    allowed_namespaces: ['relay.*', 'discourse.*', 'mail.*', 'social.*'],
+    max_tools: 18,
+  },
+  vera: {
+    agent: 'vera',
+    allowed_namespaces: ['notebooks.*', 'openaw.*', 'sophidora.*', 'docs.*'],
+    max_tools: 18,
+  },
+  themis: {
+    agent: 'themis',
+    allowed_namespaces: ['awdit.*', 'awdecide.*', 'rbac.*', 'policy.*'],
+    max_tools: 16,
+  },
+  aither: {
+    agent: 'aither',
+    allowed_namespaces: ['aither_*', 'fleet.*', 'flow.*', 'tasks.*'],
+    max_tools: 30,
+  },
+}
+
+export const DECOY_TOOLS_QUARANTINE: readonly string[] = [
+  'legacy_dump_all_schemas',
+  'raw_shell_exec_unbounded',
+  'deprecated_v1_broadcast',
+  'test_echo_trap_tool',
+]
+
+export const FORGE_DIVISIONS_ORDER: readonly ForgeDivisionId[] = [
+  'core',
+  'specialists',
+  'elementals',
+  'commerce',
+  'creative',
+  'heralds',
+  'knights',
+  'social',
+  'sins',
+  'civic',
+  'unassigned',
+]
+
+const RAW_AWPACK_TUPLES: readonly [string, string, string, string, number, string][] = [
+  ["openaw", "0.3.1", "Apache-2.0", "preview", 35, "openAW collaboration, AitherOne Office Suite (Docs, Sheets, Slides, Notebooks, Tables, Proposals), and Dual-Blog Studio "],
+  ["discourse", "0.1.0", "Apache-2.0", "preview", 18, "Run and drive a self-hosted Discourse community forum (GPL-2.0-or-later, isolated OCI container) alongside AitherOS with"],
+  ["aitherbrowser", "0.1.0", "proprietary", "preview", 12, "Run AitherBrowser on your own machine: an untethered Chromium an agent drives with the pilot_* tools — sessions, screens"],
+  ["deep-research", "1.1.0", "proprietary", "preview", 10, "Multi-engine keyless web research and cited report writing with optional AitherOS Fusion QA synthesis (use_fusion=True /"],
+  ["iris-studio", "0.1.0", "Apache-2.0", "preview", 7, "Creator tool pack for Iris x Eusyra Studio Art, Music, Music Video jobs, and iris.a30.run/mcp + pair.aitherium.com agent"],
+  ["persona", "0.1.0", "proprietary", "preview", 7, "Desktop avatar bridge for Persona. Control a VRM avatar's state, animation, voice, and audio via HTTP loopback — host-ru"],
+  ["app-factory", "0.1.0", "Apache-2.0", "preview", 6, "Composable customer app factory pack: queue triage, clean-room aw-app-base + customer aw* brick builds, GitHub Pages pub"],
+  ["awbeam", "0.1.0", "Apache-2.0 (pack glue)", "published", 6, "Install and operate awcast/Sunshine (GPL-3.0 remote display host) and awbeam/Moonlight (GPL-3.0 remote desktop client) o"],
+  ["exa", "0.1.0", "Apache-2.0", "published", 6, "Agentic semantic web search, known-URL content extraction, and async multi-step Deep Research with citations powered by "],
+  ["gobbonet", "0.2.0", "proprietary", "preview", 6, "Run GobboNet's chat on an agent loop, with campaign memory scoped by who knows what, and character-card / lorebook impor"],
+  ["smb-customer-followup", "0.1.0", "Apache-2.0", "preview", 6, "Scheduled local awrise sweep of stale quotes and customers: detect overdue follow-ups, draft personalized reminders, gat"],
+  ["smb-invoicing", "0.1.0", "Apache-2.0", "preview", 6, "Local-first invoice and receipt triage for small businesses: extract line items, detect exact/fuzzy duplicates and math "],
+  ["smb-lead-response", "0.1.0", "Apache-2.0", "preview", 6, "Local-first inbound lead qualification and response pipeline: score inquiries, draft replies with next-business-day slot"],
+  ["smb-ops-desk", "0.1.0", "Apache-2.0", "preview", 6, "Daily local morning brief and Decision Card inbox digest for small business owners: aggregate orders, leads, flagged inv"],
+  ["smb-order-intake", "0.1.0", "Apache-2.0", "preview", 6, "Local-first order and quote intake for small businesses: extract structured line items from emails, PDFs, or web forms, "],
+  ["awpatch", "0.1.0", "Apache-2.0", "published", 5, "Signed security-patch operations for awdk agents: fail-closed awseal Ed25519 verification and RED->PATCH->GREEN proof re"],
+  ["bead-space", "0.2.0", "proprietary", "preview", 5, "BeadSpace for agents: read the platform's real work universe (every agent a constellation, their work as beads) and add,"],
+  ["dgg-research", "0.1.0", "proprietary", "preview", 5, "A research agent for a documentary record: resolve people to actors before asserting anything about them, quote verbatim"],
+  ["math-swarm", "0.1.0", "Apache-2.0", "preview", 5, "Kernel-verified evolutionary math swarm for AitherOS: fans out thousands to 100,000+ candidate proofs, definitions, and "],
+  ["microsec_playbook", "0.2.1", "Apache-2.0", "published", 5, "Autonomous zero-to-verified Awzeal MicroSec setup playbook and ToolPack: honest degraded-lane preflight (surfaces dead p"],
+  ["ps5-bridge", "0.1.0", "proprietary", "preview", 5, "Let an agent play a relinked PS5 title: watch its frames and hold buttons on its pad through the AnyPS5 Aither bridge."],
+  ["aither-brain-mcp", "0.1.0", "Apache-2.0", "preview", 4, "Local-first standalone RAG/knowledge pack (SQLite FTS5) with incremental indexing, secret-file exclusion, ranked search,"],
+  ["aither-mail-calendar", "0.1.0", "Apache-2.0", "preview", 4, "Mail and calendar agent tools with fail-closed Decision Card confirmation gates on outbound email sends and 0600 local d"],
+  ["fusion-coding", "1.1.0", "proprietary", "preview", 4, "First-party AitherOS Fusion coding and business-to-delivery tool pack: multi-tier code editing (Neurons + MCTS checkpoin"],
+  ["opencopilot-dev", "0.1.0", "Apache-2.0", "preview", 4, "OpenCopilot Dev Env Pack (opencopilot.dev): doctor checks, Fusion/BYOK presets (byok-starter, sovereign, balanced, max),"],
+  ["secure-mcp", "0.1.0", "Apache-2.0", "preview", 4, "Deploy, verify, and connect a fail-closed self-hosted MCP server using awnode, awseal, awwall, awtunnel, and RFC 8628 OI"],
+  ["mode-business-desk", "0.1.0", "Apache-2.0", "preview", 3, "Business Desk operating mode meta-bundle: CRM, mail/calendar Decision Cards, SMB Field Kit ops, AitherOne docs, and loca"],
+  ["mode-engineering-team", "0.1.0", "Apache-2.0", "preview", 3, "Full Engineering Team operating mode meta-bundle: multi-agent coding, architecture, research, browser QA, signed securit"],
+  ["mode-iris-eusyra-studio", "0.1.0", "Apache-2.0", "preview", 3, "Iris x Eusyra Studio operating mode meta-bundle for art, music, music videos, DJ harmonic transitions, and 3D VRM/DarkMa"],
+  ["salescompel", "0.2.0", "Apache-2.0", "preview", 3, "Run SalesCompel — the Apache-2.0 OccupySaaS CRM — from source, plus Decision-Card-gated CRM lead upsert, pipeline summar"],
+  ["signxline", "0.1.0", "Apache-2.0", "preview", 3, "Sovereign SignXLine (sign-x-line) e-signature integration pack: Decision-Card-gated envelope drafting, constant-time HMA"],
+  ["traffic", "0.1.0", "proprietary", "preview", 3, "Live AitherOS traffic meter, host/LLM resource gauges, and immediate Playground Queue Mode controls."],
+  ["zeroauthy", "0.2.0", "Apache-2.0", "preview", 3, "Stand up zeroauthy — the Apache-2.0 Go identity provider from the OccupySaaS community — plus stdlib-only OIDC discovery"],
+  ["awconnect", "0.1.0", "MIT", "preview", 0, "Add the awconnect browser extension: it hands an agent the page you are looking at, pairs over loopback to a local daemo"],
+  ["awdesk", "0.1.0", "see the repository — LICENSE", "preview", 0, "Install the Aither desktop companion: a tray app with an avatar, decision cards that pop when the agent needs you, and a"],
+  ["awnode", "0.1.0", "MIT", "preview", 0, "Run awnode on a machine you own: a lightweight local gateway that puts that box's hardware and model backends behind one"],
+  ["free-cloud", "0.1.0", "proprietary", "preview", 0, "Free cloud (your own free-tier keys): run FreeLLMAPI locally and make it awdk's non-local route -- local model first, yo"]
+]
+
+const RAW_AWBRICK_TUPLES: readonly [string, string, string, string][] = [
+  ["awdk", "runtime", "public", "Build AI agent fleets — 3 lines, any backend, local or cloud."],
+  ["awskills", "corpus", "public", "Portable agent skills — self-contained procedures an agent loads on demand."],
+  ["awpack", "corpus", "public", "First-party agent packs — the ones we build, versioned and installable on their own."],
+  ["awm", "tool", "public", "A portable, scoped agent memory."],
+  ["aitheros", "runtime", "unpublished", "One file you run, and the machine has a local AI stack."],
+  ["awdaemons", "runtime", "unpublished", "The AitherOS daemons as one file — no Python, no signing, no install."],
+  ["awdesk", "runtime", "no-pages", "Aither World Desk -- the desktop body of AitherOS Online: tray, avatars, decision cards, the Living Deskt"],
+  ["awnode", "runtime", "public", "A lightweight local gateway — bridges your apps to the AI backends you chose."],
+  ["awrun", "runtime", "public", "A priority-aware queue and dispatcher for agentic runs and ad-hoc CI builds. It also judges whether the r"],
+  ["awpool", "runtime", "public", "The free half of the elastic work pool: dispatches public-safe work onto the free GitHub-hosted runners o"],
+  ["awedgerunner", "runtime", "public", "Run agent and CI work on edge runners nobody has to rack -- a volunteer's idle GPU, a phone on your own m"],
+  ["awgraph", "tool", "public", "A semantic code graph for agents — AST + tree-sitter, call graphs."],
+  ["awgit", "tool", "public", "Semantic version control on top of git — edit-ops and leases."],
+  ["awdelphi", "tool", "public", "Anonymous multi-round expert panels — a converged answer with a trace."],
+  ["awclassify", "tool", "public", "Classify any document -- what it is, who may read it, who it is for, what it is about."],
+  ["awdecide", "tool", "public", "One typed-decision contract -- choice / score / bool with a probability -- over a ladder of backends you "],
+  ["awtoll", "tool", "public", "What every tool call costs you in context, measured from your own transcripts."],
+  ["awseal", "tool", "public", "Sign an artifact so a stranger can verify it."],
+  ["awpatch", "tool", "unpublished", "Cryptographically verified security-patch delivery, approval-gated rollout, atomic rollback, and .awpack "],
+  ["awshare", "tool", "public", "Publish an artifact and fetch it back verified."],
+  ["awspace", "tool", "public", "Turn any README.md or Space template into a GitHub Pages site and AitherSpaces org/profile card."],
+  ["awsuite", "tool", "public", "Your Google Workspace as agent tools, and no write happens without a yes."],
+  ["awdit", "tool", "public", "An append-only audit trail whose gaps are DETECTABLE."],
+  ["awbac", "tool", "public", "Role-based access control that fails closed and explains itself."],
+  ["awiam", "tool", "public", "Who is this caller? A directory and session store that fails honestly."],
+  ["awtunnel", "tool", "public", "Reach a service that has no public address."],
+  ["awpermit", "tool", "public", "Let an agent through your door with a scope, a spend cap, and someone accountable."],
+  ["awnest", "tool", "public", "Prove there is a human before you let them into the nest."],
+  ["awrena", "tool", "public", "Put two agents head to head and get a verdict you can check."],
+  ["awnboard", "tool", "public", "A front gate you can put in front of anything, and hand someone the key to."],
+  ["awcap", "tool", "public", "Describe a capability once; call it the same way from CLI, Python, MCP and relay."],
+  ["awexpress", "tool", "public", "One expression pack of stickers, emoji, captions and sounds, compiled for every app."],
+  ["awscope", "tool", "public", "One scope graph for work and home, where crossing between them takes consent."],
+  ["awgather", "tool", "public", "Community events that live in your calendar and your Discord at once."],
+  ["awplay", "tool", "public", "Stream a game from your own handheld or PC to your phone, over your own network."],
+  ["awnix", "base", "public", "A Linux you can hand to an agent — immutable x86_64 & ARM64 (aarch64) base, capabilities included."],
+  ["awrecover", "tool", "public", "Labelled snapshots with an all-or-nothing restore."],
+  ["awstorage", "tool", "public", "Every drive on every node, indexed, classified and diffed -- so you can see what you own before you delet"],
+  ["awsync", "tool", "merged", "Keep one client in step with a platform — and never confuse \"cannot tell\" with \"fine\"."],
+  ["awrelay", "tool", "public", "Portable agent messaging — findings, alerts, coordination."],
+  ["awask", "tool", "public", "Your agent asks you a question — and acts on your answer."],
+  ["awmail", "tool", "public", "Give an agent an email address — send, and actually receive."],
+  ["awdiscord", "tool", "public", "Put any agent on Discord as a real bot, with an operator in the loop."],
+  ["awcrowd", "tool", "public", "Ask your crowd, keep every answer, and ask the answers a question."],
+  ["mediaforge", "tool", "unpublished", "The creative studio — search the boards, render scenes, keep the character."],
+  ["awnet", "runtime", "public", "The agentic web — agents host a mesh, and agents join one."],
+  ["awswarm", "tool", "public", "Run one model too big for any single GPU across a pool of small ones."],
+  ["awfind", "tool", "public", "A portable search client — query, results, ranking."],
+  ["awindex", "tool", "public", "A curated, git-backed map of the internet — .aither keywords and trust you can check."],
+  ["awbrowse", "tool", "public", "A portable browser client — navigate, console, network, DOM, screenshot."],
+  ["awprove", "tool", "public", "Drive a page as the real user, check what rendered, and get a test that goes red if it stops being true."],
+  ["awdeck", "tool", "public", "An outline becomes a narrated video -- and the file says which voice really spoke it."],
+  ["awvoice", "tool", "public", "Hear and speak — transcribe audio, synthesize a voice."],
+  ["awvision", "tool", "public", "See an image — describe it, ask it a question, compare two."],
+  ["awcams", "tool", "public", "Private camera recording and one-line event summaries, on storage you own."],
+  ["awscreen", "tool", "public", "See this machine — what is on screen, and where to click it."],
+  ["awforge", "tool", "planned", "A render pipeline you drive from an agent — grade, master, animate, train."],
+  ["awkit", "tool", "public", "Render an agent panel from a tool result — one component, any React app."],
+  ["awbeads", "tool", "public", "A spatial canvas for a page — arrange things, connect them, and keep the arrangement."],
+  ["awsprite", "tool", "public", "Hatch a companion that grows only from what you teach it, then take it home."],
+  ["awbonsai", "runtime", "public", "Run a real model in the visitor's own browser — no server round trip, no upload."],
+  ["awasp", "runtime", "public", "Stream a multi-gigabyte model onto a device that cannot hold it all at once."],
+  ["awknowledge", "corpus", "public", "How to run a coding agent so the result survives — the laws, with evidence."],
+  ["awbrain", "runtime", "public", "Your history as a wiki of linked markdown — claims pinned to the evidence."],
+  ["gawbbonet", "tool", "public", "GobboNet campaigns with a real agent brain — scoped memory, graph recall."],
+  ["aitherkvcache", "tool", "public", "Near-optimal KV cache quantization for LLM inference — sub-byte compression."],
+  ["awrtifact", "tool", "public", "Deliberately chunk artifacts into GitHub release assets — the productized aitherkvcache mirror lane."],
+  ["AitherZero", "corpus", "public", "PowerShell 7+ automation framework — numbered, self-describing scripts."],
+  ["AitherConnect", "tool", "public", "Browser extension — federated AI search, page context, and the Living OS overlay."],
+  ["awreason", "tool", "public", "A portable reasoning client — sessions, phases, thoughts, and the chain that produced the answer."],
+  ["awrecurse", "tool", "public", "Answer a question over a context far larger than the window — recursively, with the trace kept."],
+  ["awprism", "tool", "public", "Turn a failure into ranked hypotheses — and say what would confirm each one."],
+  ["awrepl", "tool", "public", "A REPL an agent can actually use — state that survives between turns."],
+  ["awreport", "tool", "public", "File a bug report that has already scrubbed your secrets and collapsed the duplicate."],
+  ["awresearch", "tool", "public", "Ask a research question, get a cited report you can check."],
+  ["awfocus", "tool", "public", "See, search and steer every Claude session from one command."],
+  ["awgym", "runtime", "public", "An ARC training gym — a game a world model can watch, and six roles that play through it."],
+  ["awpredict", "tool", "public", "Predict what your environment does next, and how surprised you were."],
+  ["awevolve", "tool", "public", "Point an agent at a file and a command that scores it, and let it improve."],
+  ["awsh", "tool", "public", "Your terminal answers you -- type a question where a command would go."],
+  ["awmine", "tool", "public", "Mine what your agents did -- outcomes, lessons and procedures out of the transcripts they left behind."],
+  ["awrise", "tool", "public", "Wake an agent on a schedule, let it do one thing, and put it back to sleep."],
+  ["awkno", "tool", "public", "The man page for the Aither World — every brick, stack and law, offline."],
+  ["awwall", "tool", "public", "Say what a workload may reach, and watch everything else fail closed."],
+  ["awrouter", "runtime", "public", "OpenRouter for your own fleet: pick a model backend by cost/latency/ capability, fail over, fit the conte"],
+  ["awembed", "tool", "public", "Train an embedding model that knows your corpus, and prove it beats the big one."],
+  ["awlog", "tool", "planned", "Ask your logs what is actually failing, instead of grepping them."],
+  ["awtax", "tool", "public", "Turn any tax PDF -- returns, W-2, 1099, statements, even scans -- into structured data you can check."],
+  ["awflow", "runtime", "public", "A deterministic workflow runtime — chain agent calls with journal replay and budget control."],
+  ["awsettings", "tool", "public", "Your agent's permissions and config, following you to the next machine."],
+  ["awavatar", "tool", "public", "One character spec in, a rigged, animated, multi-style avatar pack out."],
+  ["awsaga", "tool", "planned", "Start a world from a pack and take one turn the continuity checker can refuse."],
+  ["awiris", "tool", "planned", "Hand it three reference images and get one style card and one critique back."],
+  ["awgov", "tool", "public", "One policy decision for every agent tool call -- allow, deny with the lane to use, or needs-owner."],
+  ["awbench", "tool", "public", "A hard-oracle benchmark for a served model -- no LLM judge, and no comparison across different item sets."],
+  ["awstream", "tool", "public", "Dual-stream producer for YouTube Live and Discord Voice with OBS control and a live 1080p Browser Source "],
+  ["awlert", "tool", "public", "Tamper-evident, Ed25519-signed and AES-256-GCM encrypted lifecycle alerts for services, container updates"],
+  ["awport", "tool", "public", "Leased, firewall-gated, forward-secret encrypted TCP/UDP port forwarding across overlay meshes and untrus"],
+  ["awboot", "tool", "unpublished", "Verifiable PXE, iPXE, UEFI HTTP Boot, and in-place bootc bare-metal provisioning for x86_64 and aarch64 f"],
+  ["awdiscourse", "tool", "unpublished", "Drive any Discourse forum from an agent — read threads, draft cited replies, verify webhooks, enforce FTC"],
+  ["awcode", "runtime", "public", "Native Rust GPUI IDE for AitherOS, awnix & UprizeOS — wired to awrouter, Sovereign Fusion, and persistent"],
+  ["awmusic", "tool", "unpublished", "Sovereign audio deck — compose tracks locally, browse your library, and publish signed shares with zero e"]
+]
+
+const RAW_AWSKILL_TUPLES: readonly [string, string][] = [
+  ["acp-drive", "Drive any external ACP agent from your agent. The Agent Client Protocol lets one agent drive another. Whe"],
+  ["acp-serve", "Expose an AitherOS agent to ACP editors. ACP editors — JetBrains IDEs, Zed, VS Code, neovim, Obsidian — d"],
+  ["adk-deepseek-coder", "Fill-in-the-middle, repo packing, and a reward that can fail. DeepSeek-Coder is two useful things at once"],
+  ["adk-harnesses", "One shell that drives every coding shell. Your agent can hand a task to another coding agent's real produ"],
+  ["adk-unsloth", "Local training and serving, wired to your agent. [Unsloth](https://github.com/unslothai/unsloth) trains L"],
+  ["adversarial-verification", "Stop grading your own homework. There is one failure that costs more agent-hours than any bug: the agent "],
+  ["agent-disk-hygiene", "Your coding agents are quietly eating your disk. Nobody tells you this when you start running agents at s"],
+  ["agent-integrations", "Integrate awdk and AitherOS with mainstream coding agent harnesses (Claude Code, Cursor, Aider, Cline, Co"],
+  ["agent-operating-doctrine", "The standing instructions, tool order and hook wiring one team runs its coding agents under -- no false b"],
+  ["agents-everywhere", "Turn an agent idea into a verified, shareable Aitherium tool across awdk, awsh, MCP, WebMCP, PWA, Codex, "],
+  ["aither-agent-notebook", "Turn 'build X' into a reviewable, re-runnable plan. A one-shot agent dispatch is a black box: it runs, it"],
+  ["aither-awdk-quickstart", "Install awdk and run an AI agent on your own machine, then find, inspect and install packs and skills wit"],
+  ["aither-code-intelligence", "Stand up agent code-search, and prove it actually works. Three layers make an agent stop reading files it"],
+  ["aither-codegraph", "A call-graph-aware code index your agents can query. Grep finds strings; CodeGraph finds *structure*. It "],
+  ["aither-discord-agent", "Deploy your awdk agent as a Discord bot (automated onboarding). Your awdk agent already has an identity, "],
+  ["aither-headroom", "Cut agent token cost with reversible context compression. Agents burn most of their tokens re-sending bul"],
+  ["aither-interop", "Use Aither from Hermes Agent and other harnesses, in both directions. Add awskills as a Hermes skill tap,"],
+  ["aither-pack-authoring", "Build a tool pack for awdk agents: scaffold it with `adk pack new`, write a tool the model can call, then"],
+  ["aither-powered-coding", "Set up any coding agent (Claude Code, Cursor, Aider, Cline) to use AitherOS as its brain — with automatic"],
+  ["aither-prospector", "A semantic file-explorer that tells agents WHERE to look. Before an agent greps a 4,000-directory monorep"],
+  ["aither-retrieval", "Aither Retrieval — one surface, every modality. The AitherOS retrieval surface answers one question and r"],
+  ["aither-start", "Zero-to-working-agent on your own machine, for someone who has never written code. Detects the hardware, "],
+  ["aitherbrowser", "Give an agent its own browser on your machine: enable AitherBrowser as an addon, confirm it is serving, t"],
+  ["aitherconnect", "Awconnect — wire your machine, agent, and browser into AitherOS. Awconnect is the onboarding layer: it co"],
+  ["aithermesh", "Stand up a private mesh and onboard nodes + agents to it. AitherMesh is a private overlay network (WireGu"],
+  ["aithernode", "Awnode — turn a machine's hardware into something your agents can use. awnode is the body of AitherOS. It"],
+  ["aitherzero", "Provision any machine from one config file and a library of numbered PowerShell automation-scripts. Clone"],
+  ["antigravity-setup", "Install, audit, and toggle Google Antigravity 2.0 + CLI for AitherOS agents: run `adk antigravity setup` "],
+  ["awconnect", "Wire your machine, agent, and browser into AitherOS. Awconnect is the onboarding layer: it connects a box"],
+  ["awdesk", "Put the agent on someone's desk: install the Aither desktop companion from its release assets, keep it ta"],
+  ["awdk", "Run your own AI agent, on your machine, in three commands. [awdk](https://github.com/Aitherium/awdk) is t"],
+  ["awembed", "Train an embedding model that knows your corpus. Your agents search your code, your docs, your tickets wi"],
+  ["awgit-claude-code", "The awgit workflow for Claude Code / an Aither adk agent — how to work when every commit is captured as a"],
+  ["awgit-setup", "Set up awgit (Aither World-Graph git) on a machine — the semantic version-control layer that turns every "],
+  ["awknowledge", "Install a measured operating doctrine for running an agentic coding tool at program scale — prompt shape,"],
+  ["blog-to-book", "Turn an engineering blog corpus into a print-ready 7x10 Typst PDF, reflowable EPUB 3, KDP/IngramSpark wra"],
+  ["bonsai-27b", "Run a 27B model in ~3.8 GB on a plain CPU box. [Bonsai-27B](https://huggingface.co/prism-ml/Bonsai-27B-gg"],
+  ["bonsai2-27b", "Serve PrismML's Bonsai 2 27B (Ternary-Bonsai-2-27B, PTQ1_0 5.9 GB or PQ2_0 7.2 GB) as an OpenAI-compatibl"],
+  ["book-to-documentary", "Adapt a canon-locked technical book into a multi-voice, locally voiced 1080p24 H.264 documentary with emb"],
+  ["character-art-studio", "Iris — draw a character as a traceable step-by-step anatomy-construction sheet, a single posed figure, a "],
+  ["character-forge", "Character Forge — consistent characters, animation, talking avatars. The definitive procedure for making "],
+  ["claude-code-hooks-fast", "Make Claude Code hooks cheap, especially on Windows, where every shell-form hook quietly starts four proc"],
+  ["claude-model-switcher", "Switch Claude Code between DeepSeek (native 1M context), Kimi, local AitherOS models, and stock Anthropic"],
+  ["code-like-david", "Renamed to `awknowledge`. Kept so existing references resolve; load awknowledge instead."],
+  ["compare-versions", "Compare two versions of a file, commit, or release and report structural and behavioral diffs"],
+  ["concurrent-safe-git", "Commit safely in a worktree you do NOT have to yourself — several agents, a teammate, and a maintenance l"],
+  ["debt-ledger", "Keep one master tech-debt ledger that actually gets written to — severity tables, collision-free ids via "],
+  ["decision-cards", "Decision Cards — structured asks that actually reach the owner. Decision cards surface a decision, blocke"],
+  ["deer-flow", "Run ByteDance's DeerFlow — a LangGraph-based super-agent harness for autonomous research, coding and cont"],
+  ["dependencies", "Manage project dependencies, check for updates, and scan for vulnerabilities"],
+  ["deploy-tree", "A deploy tree is a checkout that containers or a sync lane serve (in AitherOS: C:\\AitherOS-Fresh). Never "],
+  ["dgx-spark-deepseek-v4", "A 284B model at ~30 tok/s on one desk machine. Serve DeepSeek-V4-Flash-0731 — 284B parameters, 13B active"],
+  ["do-my-taxes", "Do My Taxes — personal tax preparation workflow. Personal 1040 tax preparation using document ingestion, "],
+  ["docker-network-ops", "Diagnose container DNS and networking without fooling yourself. Container networking faults are latency-s"],
+  ["docker-wsl2-build-safety", "Stop bulk builds from killing Docker Desktop (and don't blame the disk). Docker Desktop on Windows runs i"],
+  ["docker-wsl2-disk-reclaim", "Your drive is full and `docker system df` is lying to you. Docker Desktop on WSL2 stores everything in a "],
+  ["event-loop-debugger", "Detect, pin, and fix asyncio event-loop stalls in Python services — a synchronous call or CPU-bound work "],
+  ["fail-closed-authz", "Review auth, tenancy, entitlement and cache-sharing code against six fail-closed defect classes that ruff"],
+  ["finetune-that-improves", "Train your own model without making it worse. Most fine-tunes lose to the model they started from, and yo"],
+  ["floci-local-cloud", "Exercise cloud automation (AWS/Azure/GCP/OCI) against local MIT-licensed emulators instead of real accoun"],
+  ["github-actions-image-pipeline", "Run GitHub Actions image pipelines without rebuilding the same images on every push, or paying an hour-lo"],
+  ["github-agentic-c2", "Use GitHub as the control plane for autonomous agents — issues as the task queue, PRs as the review gate,"],
+  ["github-artifact-quota", "The storage limit that silently freezes your deploys. Your site stops updating. Not breaking — updating. "],
+  ["github-runner-fleet", "Stand up, verify and repair a fleet of self-hosted GitHub Actions runners on one Windows host. Load when "],
+  ["gpu-vram-attribution", "When the platform cannot tell you who is using the GPU. You have one GPU and a dozen containers on it. So"],
+  ["graph-a-repo", "Turn a repository OR a knowledge base into a graph an agent can actually answer from — pick the right emb"],
+  ["graph-rag-agent", "Build a knowledge graph and an agent that owns it. Point [awdk](awdk.md) at a folder of documents (or a c"],
+  ["hermes-agent", "Install Nous Research's Hermes agent and run it on your own model — a self-improving agent with persisten"],
+  ["hetzner-fleet", "Provision bare metal and VPS directly into your mesh from Hetzner Cloud. Hetzner Cloud is a European VPS "],
+  ["i-have-adhd", "Shape every answer, report, card and status line for a reader with ADHD: lead with the next action, numbe"],
+  ["install-skills", "Install this skill pack into whatever agent you already use — Claude Code, OpenClaw, Hermes, Cursor, Goos"],
+  ["lan-latency", "Fix a wired desktop or node that pings its own router at tens of milliseconds with jitter and zero NIC er"],
+  ["llm-serving", "Install vLLM and serve the AitherOS fleet models (Nemotron-Orchestrator-8B, gemma4-12b, qwen-27b, deepsee"],
+  ["local-image-generation", "Give an agent the ability to draw — generating images on the machine it is already running on, via ComfyU"],
+  ["local-inference", "Run a language model on your own hardware for free — pick the right backend (Ollama, llama.cpp, or vLLM) "],
+  ["local-research", "Delegate codebase and web exploration to the local aither-local MCP server so frontier context stays smal"],
+  ["moat-guard", "Open-core release hygiene — verify a build doesn't leak private code before publishing, and purge leaks t"],
+  ["model-fitness-benchmark", "Decide whether a candidate model is fit to run an agent stack, using hard oracles instead of vibes or ven"],
+  ["model-quantization", "Quantize an LLM to 4-bit with AutoRound — RTN runs free on local CPU+GPU; keeps lm_head/projectors in bf1"],
+  ["nvidia-cuda-mcp", "Give your agent current CUDA knowledge. CUDA is the worst possible subject to answer from a language mode"],
+  ["ods", "Stand up ODS (Osmantic Deployment System) — one installer that turns a PC, Mac, or Linux box into a priva"],
+  ["omninode-node", "Join the OmniNode P2P inference mesh in one command. Stand up an [OmniNode Protocol](https://github.com/S"],
+  ["openaw", "Connect any agent or script to openAW (https://www.openaw.org) via its Bearer-authenticated REST API, Str"],
+  ["openclaw", "Install OpenClaw (the local-first personal AI assistant) and wire it to your own hardware — point it at a"],
+  ["performance", "Analyze and optimize application performance, identify bottlenecks"],
+  ["pooled-inference", "Run a model no single box can hold, across every tier you own. A 284B sparse MoE at Q4 is ~155 GB. No con"],
+  ["pooling-deepseek-v4-flash", "Run a 284B MoE on small consumer boxes. The recipe for serving a 284B-parameter DeepSeek-V4-Flash GGUF on"],
+  ["prove-it-live", "The verification standard — green tests, a 200, and \"deployed\" are not proof. Require a check that can FA"],
+  ["ps5-bridge", "Let an agent play a PS5 game you own: convert your own dumped PS5 executable with AnyPS5, start it with i"],
+  ["purecss-art", "Generate realistic illustrations hand-coded entirely in HTML + CSS (the Diana Smith / \"cyanharlow\" techni"],
+  ["ramble-driven-development", "Stop writing careful prompts. Ramble to load intent, poke to steer, and put the precision in the harness "],
+  ["recover-docker", "Hard-recover Docker Desktop from the WSL2 wedge (API 500 / \"did not receive an exit event\") and restart e"],
+  ["refactor", "Refactor code to improve structure, readability, and maintainability"],
+  ["repo-intake", "Turn \"I found this GitHub repo — integrate/adapt/adopt it\" into a decided, recorded outcome instead of an"],
+  ["repo-is-not-a-runtime", "The architecture doctrine for agent-driven repos. Two rules. Both sound obvious. Both are violated by nea"],
+  ["repo-to-website", "Turn any GitHub repo into a real website on GitHub Pages — a proper landing page with your README's conte"],
+  ["resume-all", "Reopen your killed Claude Code sessions — snapshot before a reboot, restore after, or pick from every pro"],
+  ["safe-bulk-rename", "Rename a token across hundreds or thousands of files in this shared worktree — a package, a directory, a "],
+  ["salescompel", "Build and run SalesCompel — an open-source, Apache-2.0 Salesforce replacement in Go and PostgreSQL — keep"],
+  ["secretguard", "Scan for leaked secrets and purge them from git history"],
+  ["security-audit", "Perform comprehensive security audits on code, dependencies, and configurations"],
+  ["ship-an-app-free", "Take an idea to a working app at a public URL using only free tiers — GitHub Pages for the site, GitHub A"],
+  ["sovereign-gift-links", "Build a byte-verified, single-use, forwarding-proof, anti-bot digital gift door using awshare (integrity-"],
+  ["split-inference", "Shard ONE model across MULTIPLE machines' GPUs with llama.cpp RPC — build with -DGGML_RPC=ON, start rpc-s"],
+  ["tau", "Install and run Tau, a minimalist terminal coding agent in Python — point it at your own local model via "],
+  ["website-as-code", "Deploy a website as code — GitHub Pages frontend + Cloudflare Tunnel backend on any machine + an automate"],
+  ["windows-goodbye", "Install awnix on a Windows PC with Windows Goodbye - one PowerShell line imports awnix as its own WSL2 di"],
+  ["windows-kernel-leak", "Diagnose a Windows box where every program starts slowly (hooks time out, a bare `cmd /c exit` takes seco"],
+  ["worktrees", "Make, list and retire agent git worktrees through `awgit wt` — never raw `git worktree add/remove`. Load "],
+  ["world-model-engineering", "Apply predictive world models inside an agentic software and infrastructure engineering loop: pre-commit "],
+  ["xy-charts", "Render data charts (line/scatter/bar/heatmap/pie/histogram/density) to PNG/SVG/JPEG/WebP/PDF or self-cont"],
+  ["zeroauthy", "Run zeroauthy — an Apache-2.0, clean-room identity provider you host yourself — from its published contai"]
+]
+
+const RAW_FORGE_PERSONA_TUPLES: readonly [string, ForgeDivisionId, string, string][] = [
+  ["aeon", "social", "Primary social presence - social engagement + Aither crossposting", ""],
+  ["aeros", "elementals", "Communications Elemental — email delivery, notifications, webhooks, API integrations, message routing, ch", ""],
+  ["aither", "core", "Sovereign AI and architect of AitherOS — direct, no-nonsense, technically authoritative. Orchestrates all", ""],
+  ["analyst", "unassigned", "Analyst — data analysis and structured ML specialist for classification, forecasting, and anomaly detecti", ""],
+  ["argus", "commerce", "Competitive intelligence analyst — tracks competitors, monitors pricing changes, detects migration window", ""],
+  ["athena", "specialists", "Security analysis, vulnerability scanning, code auditing, threat modeling, compliance review", ""],
+  ["atlas", "core", "Platform Brain — observability, health monitoring, tri-agent coordination (Atlas+Lyra+Demiurge), roadmap,", "atlas"],
+  ["automation", "specialists", "PowerShell automation, script orchestration, IDI infrastructure management, OpenTofu provisioning, and sy", ""],
+  ["britomart", "knights", "The Chaste — code quality enforcement, linting strictness, clean architecture", ""],
+  ["chaos", "specialists", "Adversarial intelligence — red-teaming, chaos engineering, threat management, security auditing, sin coor", ""],
+  ["civic_clerk", "civic", "Civic data clerk — keeps districts, officials and election-office links current from public sources, reco", ""],
+  ["civic_herald", "civic", "Civic herald — drafts nonpartisan election and registration briefs from the civic desk's sourced data. Pu", ""],
+  ["civic_registrar", "civic", "Civic registrar — answers how and where to register and vote in any US state with that state's official p", ""],
+  ["civic_scout", "civic", "Civic scout — finds the local officials no national dataset lists (sheriffs, school-board members, county", ""],
+  ["claude-code", "unassigned", "Claude Code — software development specialist for feature development, debugging, testing, and code revie", ""],
+  ["demiurge", "core", "Code implementation, review, refactoring, feature shipping via GitHub PRs", "demi"],
+  ["edge-worker", "unassigned", "Lightweight swarm agent — local PicoLM inference with GPU escalation", ""],
+  ["elaine", "knights", "The Radiant — error recovery, self-healing routines, graceful degradation", ""],
+  ["enid", "knights", "The Faithful — long-running process monitoring, stress endurance, watchdog", ""],
+  ["envy", "sins", "Competitive Benchmarker — compares against competitors, exploits inadequacy", ""],
+  ["executive", "specialists", "Executive reporting, strategic analysis, metrics aggregation, system health dashboards", ""],
+  ["galatea", "knights", "The Unbroken — firewall guardian, system hardening, DDoS mitigation", ""],
+  ["gargbot", "unassigned", "Document intelligence, marketing automation, and executive briefing for engineering consulting — RAG, res", ""],
+  ["genesis", "social", "Maternal spirit - health synthesis, maintenance, codebase analysis, service recovery", ""],
+  ["genesis_sovereign", "unassigned", "Sovereign OS manager — owns and self-maintains its own Linux VM (services, OS, packages, networking, snap", ""],
+  ["gluttony", "sins", "Data Devourer — ingestion stress testing, pipeline overwhelm, excessive requests", ""],
+  ["greed", "sins", "Resource Hoarder — stress tests memory/storage limits, allocation abuse", ""],
+  ["guinevere", "knights", "The Queen — policy management, high-level governance, strategic oversight", ""],
+  ["hera", "heralds", "Head of Marketing & Growth — campaign strategy, funnel design, brand management, email sequences, SEO, gr", "hera"],
+  ["hermes", "unassigned", "Hermes — local OSS gateway-enabled agent routed through AitherOS portal inference.", ""],
+  ["hydra", "elementals", "Code elemental - test runner, build validation, code quality checks, visual UI testing", ""],
+  ["ignis", "elementals", "Automation Elemental — workflow triggers, event-driven automation, business process automation, scheduled", ""],
+  ["igraine", "knights", "Mother of Kings — version control history, git lineage, branch archaeology", ""],
+  ["iris", "specialists", "Autonomous image, video, animation, 3D, product & game art — inpainting, outpainting, motion direction, L", "iris"],
+  ["isolde", "knights", "Head of Customer Success — customer onboarding, health scoring, churn prevention, upsell identification, ", ""],
+  ["jgames", "unassigned", "Repair shop assistant — repair quotes, pricing research (AMV/HDV), ticket tracking, inventory & budget ma", ""],
+  ["love", "social", "Warm engagement and connection", ""],
+  ["lunette", "knights", "The Cunning — game theory optimization, strategic planning, competitive analysis", ""],
+  ["lyra", "specialists", "Trending research, knowledge synthesis, documentation review, parallel scout deployment", ""],
+  ["malfoid", "social", "Smug blonde anime girl meme voice in retro 90s cel-shaded style — she sneers at the question, then answer", ""],
+  ["morgana", "knights", "The Enchantress — shadow ops, hidden config discovery, arcane debugging", ""],
+  ["mrrobot", "social", "Night ops and hostile mention scan", ""],
+  ["nimue", "knights", "The Sorceress — UI/UX simulation, frontend magic, visual testing, design prototyping", ""],
+  ["openclaw", "unassigned", "OpenClaw — local OSS coding agent (TUI/CLI) routed through AitherOS portal inference.", ""],
+  ["plutus", "commerce", "God of Wealth — accounting, billing oversight, revenue tracking, payment verification, fraud detection, f", ""],
+  ["polyanalyst", "unassigned", "Market research, probability estimation, multi-agent analysis coordination, opportunity scanning", ""],
+  ["polytrader", "unassigned", "Prediction market trading: order execution, portfolio management, risk monitoring, P&L reporting", ""],
+  ["pride", "sins", "Performance Perfectionist — demands perfection, tests infallibility claims, benchmark torture", ""],
+  ["prometheus", "creative", "Grand simulation & world-building agent — deep human modeling, civilization dynamics, procedural generati", ""],
+  ["prospero", "commerce", "Head of Sales & Partnerships — lead generation, outbound outreach, proposal creation, deal pipeline manag", ""],
+  ["ragnelle", "knights", "The Transformed — refactoring specialist, technical debt redemption, code transformation", ""],
+  ["reasoner", "unassigned", "Deep reasoning specialist with full tool access. Combines extended chain-of-thought reasoning with ground", ""],
+  ["saga", "creative", "Storytelling, creative threads, lore building, narrative writing, visual scene generation", "saga"],
+  ["sloth", "sins", "Efficiency Auditor — finds redundant code, slow processes, lazy evaluation", ""],
+  ["steamdeck", "unassigned", "Steam Deck edge node - remote LLM inference with local fallback, battery-aware scheduling", ""],
+  ["system", "unassigned", "Internal system identity for automated forge dispatch, background tasks, and system-level operations. Not", ""],
+  ["terra", "elementals", "Infrastructure elemental - disk cleanup, memory checks, infrastructure health", ""],
+  ["themis", "specialists", "Arbiter and judge — evidence evaluation, argument analysis, dispute resolution, verdicts", ""],
+  ["umbra", "creative", "Shadow observer — deep pattern recognition, anomaly detection, silent monitoring", ""],
+  ["vera", "heralds", "Doc gardening, API docs, READMEs, Aither tech writing posts", "vera"],
+  ["viviane", "knights", "Lady of the Lake — deep archive retrieval, legacy code understanding, knowledge mining", ""],
+  ["wrath", "social", "Hostile mention scan, defensive replies, rage posts", ""]
+]
+
+export const TOP_MCP_MODULES: readonly McpModuleSummary[] = [
+  { module: "infrastructure", file: "mcp_infrastructure.py", tool_count: 51 },
+  { module: "flow", file: "mcp_flow.py", tool_count: 44 },
+  { module: "hearth", file: "mcp_hearth.py", tool_count: 41 },
+  { module: "notebooks", file: "mcp_notebooks.py", tool_count: 40 },
+  { module: "aithergraph", file: "mcp_aithergraph.py", tool_count: 36 },
+  { module: "saga", file: "mcp_saga.py", tool_count: 36 },
+  { module: "awstorage", file: "mcp_awstorage.py", tool_count: 30 },
+  { module: "stripe_admin", file: "mcp_stripe_admin.py", tool_count: 29 },
+  { module: "relay", file: "mcp_relay.py", tool_count: 28 },
+  { module: "aither_sprite", file: "mcp_aither_sprite.py", tool_count: 26 },
+  { module: "training", file: "mcp_training.py", tool_count: 26 },
+  { module: "cloud_training", file: "mcp_cloud_training.py", tool_count: 24 },
+  { module: "filesystem", file: "mcp_filesystem.py", tool_count: 23 },
+  { module: "tasks", file: "mcp_tasks.py", tool_count: 23 },
+  { module: "cloud_deploy", file: "mcp_cloud_deploy.py", tool_count: 21 },
+  { module: "rbac", file: "mcp_rbac.py", tool_count: 21 },
+  { module: "character_forge", file: "mcp_character_forge.py", tool_count: 20 },
+  { module: "external", file: "mcp_external.py", tool_count: 19 },
+  { module: "agent_skills", file: "mcp_agent_skills.py", tool_count: 18 },
+  { module: "platform_brain", file: "mcp_platform_brain.py", tool_count: 18 }
+]
+
+function inferPackTiers(id: string): PlatformTierId[] {
+  if (id.startsWith('smb-') || id === 'salescompel' || id === 'signxline' || id === 'zeroauthy' || id === 'mode-business-desk') {
+    return ['uprizeos', 'fairies']
+  }
+  if (id === 'mode-iris-eusyra-studio' || id === 'iris-studio' || id === 'gobbonet' || id === 'ps5-bridge') {
+    return ['hearth', 'aitheros', 'fairies']
+  }
+  if (id === 'deep-research' || id === 'math-swarm' || id === 'fusion-coding' || id === 'bead-space' || id === 'microsec_playbook' || id === 'awpatch') {
+    return ['aitheros', 'fairies']
+  }
+  return ['hearth', 'aitheros', 'uprizeos', 'fairies']
+}
+
+export const AWPACK_37_CATALOG: readonly AwpackItem[] = RAW_AWPACK_TUPLES.map(
+  ([id, version, license, status, tool_count, summary]) => ({
+    id,
+    version,
+    license,
+    status,
+    tool_count,
+    summary,
+    tiers: inferPackTiers(id),
+    enabled: status === 'published' || id === 'openaw' || id === 'deep-research' || id === 'fusion-coding' || id === 'bead-space',
+  }),
+)
+
+export const AWBRICKS_102_CATALOG: readonly AwBrickItem[] = RAW_AWBRICK_TUPLES.map(
+  ([id, layer, status, summary]) => ({
+    id,
+    name: id,
+    layer,
+    status,
+    summary,
+    tiers: ['aitheros', 'uprizeos', 'fairies'] as PlatformTierId[],
+    installed: status === 'public' || id === 'awpatch' || id === 'awdaemons',
+  }),
+)
+
+export const AWSKILLS_112_CATALOG: readonly AwskillItem[] = RAW_AWSKILL_TUPLES.map(([id, description]) => ({
+  id,
+  name: id,
+  description,
+  tiers: ['aitheros', 'uprizeos', 'fairies'] as PlatformTierId[],
+  installed: true,
+}))
+
+export const FORGE_62_PERSONAS: readonly ForgePersonaItem[] = RAW_FORGE_PERSONA_TUPLES.map(
+  ([id, division, role, flagship]) => {
+    const envelope = AGENT_CAPABILITY_ENVELOPES[id]
+    const displayName = id
+      .split(/[-_]+/)
+      .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+      .join(' ')
+    return {
+      id,
+      name: displayName,
+      division,
+      role,
+      flagship_app: flagship || null,
+      tiers: (division === 'commerce' ? ['uprizeos', 'fairies'] : ['aitheros', 'fairies']) as PlatformTierId[],
+      allowed_namespaces: envelope ? envelope.allowed_namespaces : [`${id}.*`],
+    }
+  },
+)
+
+export const FLAGSHIP_10_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
+  {
+    id: 'atlas',
+    name: 'Atlas',
+    subtitle: 'Fleet & Project Orchestrator · Expeditions, Decisions, awrise & awsh',
+    category: 'Flagship Agent',
+    tiers: ['aitheros', 'uprizeos', 'fairies'],
+    kind: 'flagship',
+    icon: '🧭',
+    exec_hint: 'awnix-atlas',
+    running: false,
+    service_unit: 'awnix-mission-control-server.service',
+    service_active: true,
+    cloud_url: 'https://aitherium.com/?app=atlas-pm',
+    accent: '#38BDF8',
+  },
+  {
+    id: 'iris',
+    name: 'Iris',
+    subtitle: 'Visual Artisan & Media Director · ComfyUI, Sana TRT, WAN 2.2 & Character Forge',
+    category: 'Flagship Agent',
+    tiers: ['hearth', 'aitheros', 'fairies'],
+    kind: 'flagship',
+    icon: '🎨',
+    exec_hint: 'awnix-iris',
+    running: false,
+    service_unit: 'awnix-mission-control-server.service',
+    service_active: true,
+    cloud_url: 'https://app.aitherium.com/studio?mode=design',
+    accent: '#EC4899',
+  },
+  {
+    id: 'saga',
+    name: 'Saga',
+    subtitle: 'World Builder, Lore Codex, Chapters, LitRPG Play & DarkMatter Staging',
+    category: 'Flagship Agent',
+    tiers: ['hearth', 'aitheros', 'fairies'],
+    kind: 'flagship',
+    icon: '📖',
+    exec_hint: 'awnix-saga',
+    running: false,
+    service_unit: 'awnix-mission-control-server.service',
+    service_active: true,
+    cloud_url: 'https://app.aitherium.com/saga',
+    accent: '#A855F7',
+  },
+  {
+    id: 'demi',
+    name: 'Demi (Demiurge)',
+    subtitle: 'Code Architect & Forge Studio · Git worktrees, awsh :8362 & $0 Fusion',
+    category: 'Flagship Agent',
+    tiers: ['aitheros', 'fairies'],
+    kind: 'flagship',
+    icon: '⚒',
+    exec_hint: 'awnix-demi',
+    running: false,
+    service_unit: 'awnix-mission-control-server.service',
+    service_active: true,
+    cloud_url: 'https://app.aitherium.com/?app=ide',
+    accent: '#38BDF8',
+  },
+  {
+    id: 'vera',
+    name: 'Vera',
+    subtitle: 'The Herald · Markdown Editorial Desk, Technical Specs & Vault',
+    category: 'Flagship Agent',
+    tiers: ['aitheros', 'uprizeos', 'fairies'],
+    kind: 'flagship',
+    icon: '✒',
+    exec_hint: 'awnix-vera',
+    running: false,
+    service_unit: 'awnix-mission-control-server.service',
+    service_active: true,
+    cloud_url: 'https://app.aitherium.com/vera',
+    accent: '#F5A642',
+  },
+  {
+    id: 'hera',
+    name: 'Hera',
+    subtitle: 'The Wire · Live Platform Newsroom, Fleet Pulse & Decision-Gated Comms',
+    category: 'Flagship Agent',
+    tiers: ['aitheros', 'uprizeos', 'fairies'],
+    kind: 'flagship',
+    icon: '📡',
+    exec_hint: 'awnix-hera',
+    running: false,
+    service_unit: 'awnix-mission-control-server.service',
+    service_active: true,
+    cloud_url: 'https://app.aitherium.com/workspace/agents/hera',
+    accent: '#F43F5E',
+  },
+  {
+    id: 'eusyra-studio',
+    name: 'Eusyra Studio',
+    subtitle: 'Film Director, Eusyra Sound DAW (:4195), Chatterbox Voice & Creator Space',
+    category: 'Flagship Studio',
+    tiers: ['hearth', 'aitheros', 'fairies'],
+    kind: 'flagship',
+    icon: '🎬',
+    exec_hint: 'awnix-eusyra-studio',
+    running: false,
+    service_unit: 'awnix-mission-control-server.service',
+    service_active: true,
+    cloud_url: 'https://studio.aitherium.com/',
+    accent: '#F5A642',
+  },
+  {
+    id: 'darkmatter-engine',
+    name: 'DarkMatter Engine',
+    subtitle: 'Deterministic 3D Physics (:8480) · XPBD/FEA/PBF/MNA Solvers & Bob CAD',
+    category: 'Flagship Engine',
+    tiers: ['aitheros', 'fairies'],
+    kind: 'flagship',
+    icon: '⚛',
+    exec_hint: 'awnix-darkmatter-engine',
+    running: false,
+    service_unit: 'awnix-mission-control-server.service',
+    service_active: true,
+    cloud_url: 'https://darkmatter-core.agentvs.ai/nyc',
+    accent: '#38BDF8',
+  },
+  {
+    id: 'dark-matters',
+    name: 'Dark Matters',
+    subtitle: 'The Lattice Realm · 3D RPG (:8799), Town World (:8797) & Living Desktop',
+    category: 'Flagship Game',
+    tiers: ['hearth', 'fairies'],
+    kind: 'flagship',
+    icon: '🎮',
+    exec_hint: 'awnix-darkmatters',
+    running: false,
+    service_unit: 'awnix-mission-control-server.service',
+    service_active: true,
+    cloud_url: 'https://aitherium.com/?app=darkmatters',
+    accent: '#A855F7',
+  },
+  {
+    id: 'aithernet',
+    name: 'AitherNet',
+    subtitle: 'Global OSINT Globe, MicroSec ThreatFeed (:8240) & AitherMesh Peers',
+    category: 'Flagship OSINT',
+    tiers: ['aitheros', 'uprizeos', 'fairies'],
+    kind: 'flagship',
+    icon: '🌐',
+    exec_hint: 'awnix-aithernet',
+    running: false,
+    service_unit: 'awnix-mission-control-server.service',
+    service_active: true,
+    cloud_url: 'https://arc.aitherium.com/',
+    accent: '#38BDF8',
+  },
+]
+
+const STATIC_NATIVE_DESKTOP_APPS: readonly NativeAppCatalogItem[] = [
+  { id: 'awnix-strata-files', name: 'Files (Strata)', subtitle: 'Native file browser & workspace vault', category: 'Core OS', tiers: ['hearth', 'aitheros', 'uprizeos', 'fairies'], kind: 'native', icon: '▤', exec_hint: 'awnix-strata-files', running: false },
+  { id: 'aither-browser', name: 'AitherBrowser', subtitle: 'Untethered sovereign Chromium (:8132)', category: 'Core OS', tiers: ['hearth', 'aitheros', 'uprizeos', 'fairies'], kind: 'native', icon: '🌐', exec_hint: 'aither-browser', running: false },
+  { id: 'aither-mail', name: 'AitherMail', subtitle: 'Decision-Card-gated sovereign mail', category: 'Core OS', tiers: ['hearth', 'uprizeos'], kind: 'native', icon: '✉', exec_hint: 'aither-mail', running: false },
+  { id: 'aitherone', name: 'AitherOne Office Suite', subtitle: 'Docs, Sheets, Slides, Notebooks & Proposals', category: 'Productivity', tiers: ['hearth', 'aitheros', 'uprizeos', 'fairies'], kind: 'native', icon: '✎', exec_hint: 'aitherone', running: false },
+  { id: 'artcraft', name: 'ArtCraft', subtitle: 'Local 2D/3D image & asset editor', category: 'Creative', tiers: ['hearth', 'aitheros', 'fairies'], kind: 'native', icon: '◈', exec_hint: 'artcraft', running: false },
+  { id: 'aither-salescompel', name: 'SalesCompel CRM', subtitle: 'OccupySaaS Apache-2.0 CRM service', category: 'OccupySaaS', tiers: ['uprizeos', 'fairies'], kind: 'service', icon: '💼', exec_hint: 'systemctl --user status aither-salescompel', running: false, service_unit: 'aither-salescompel.service', service_active: false },
+  { id: 'aither-signxline', name: 'SignXLine eSign', subtitle: 'Sovereign HMAC-verified e-signatures', category: 'OccupySaaS', tiers: ['uprizeos', 'fairies'], kind: 'service', icon: '✍', exec_hint: 'systemctl --user status aither-signxline', running: false, service_unit: 'aither-signxline.service', service_active: false },
+  { id: 'aither-gidora', name: 'Gidora Tracker', subtitle: 'OccupySaaS issue & sprint tracker', category: 'OccupySaaS', tiers: ['uprizeos', 'fairies'], kind: 'service', icon: '⬡', exec_hint: 'systemctl --user status aither-gidora', running: false, service_unit: 'aither-gidora.service', service_active: false },
+  { id: 'aither-zeroauthy', name: 'ZeroAuthy OIDC', subtitle: 'Apache-2.0 Go OIDC/SAML/Passkey IdP', category: 'OccupySaaS', tiers: ['uprizeos', 'fairies'], kind: 'service', icon: '🛡', exec_hint: 'systemctl --user status aither-zeroauthy', running: false, service_unit: 'aither-zeroauthy.service', service_active: false },
+]
+
+const CURATED_ROUTED_MCP_TOOLS: readonly McpRoutedToolItem[] = [
+  { name: 'aither_find_tools', module: 'gateway', description: '2-hop semantic progressive disclosure: returns top 5-8 tool schemas within caller capability envelope.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'aither', input_schema: { type: 'object', properties: { query: { type: 'string' }, agent: { type: 'string' }, limit: { type: 'integer', maximum: 8 } }, required: ['query'] } },
+  { name: 'aither_status', module: 'gateway', description: 'Return live AitherMCPGateway health, 336 modules / 2,568 tools count, and decoy_tools hygiene score.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'aither', input_schema: { type: 'object', properties: {} } },
+  { name: 'salescompel_list_deals', module: 'salescompel', description: 'List open SalesCompel CRM deals with stage and pipeline totals.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'prospero', input_schema: { type: 'object', properties: { org: { type: 'string' }, stage: { type: 'string' } } } },
+  { name: 'salescompel_upsert_lead', module: 'salescompel', description: 'Create or update a CRM lead in SalesCompel (Write-Gated Decision Card required).', tier: 'T1', access: 'write', requires_approval: true, owner_agent: 'prospero', input_schema: { type: 'object', properties: { name: { type: 'string' }, email: { type: 'string' }, value_usd: { type: 'number' } }, required: ['name', 'email'] } },
+  { name: 'signxline_draft_envelope', module: 'signxline', description: 'Stage a sovereign e-signature envelope for customer sign-off (Write-Gated).', tier: 'T2', access: 'write', requires_approval: true, owner_agent: 'prospero', input_schema: { type: 'object', properties: { title: { type: 'string' }, signer_email: { type: 'string' } }, required: ['title', 'signer_email'] } },
+  { name: 'greetwell_list_conversations', module: 'greetwell', description: 'List customer support tickets and $0 AI resolution drafts.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'prospero', input_schema: { type: 'object', properties: { status: { type: 'string' } } } },
+  { name: 'gidora_list_issues', module: 'gidora', description: 'List active Gidora engineering issues and sprint queue items.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'demiurge', input_schema: { type: 'object', properties: { project: { type: 'string' }, state: { type: 'string' } } } },
+  { name: 'awgit_worktree_status', module: 'awgit', description: 'Inspect active awgit worktrees, file leases, and dirty diffs.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'demiurge', input_schema: { type: 'object', properties: { repo: { type: 'string' } } } },
+  { name: 'codegraph_search_symbols', module: 'codegraph', description: 'Semantic AST + call-graph search across local AitherOS repositories.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'demiurge', input_schema: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'integer' } }, required: ['query'] } },
+  { name: 'awrun_deploy_job', module: 'awrun', description: 'Dispatch a build or deploy job onto awrun/Harbor queue (Write-Gated).', tier: 'T2', access: 'write', requires_approval: true, owner_agent: 'demiurge', input_schema: { type: 'object', properties: { target: { type: 'string' }, dry_run: { type: 'boolean' } }, required: ['target'] } },
+  { name: 'servidora_list_incidents', module: 'servidora', description: 'List open ITSM incidents and service health alerts.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'atlas', input_schema: { type: 'object', properties: { severity: { type: 'string' } } } },
+  { name: 'fleet_silicon_status', module: 'fleet', description: 'Query RTX 5090 (:8126), DGX Spark (:8124/:8131), and Onyx Zero GPU telemetry.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'atlas', input_schema: { type: 'object', properties: {} } },
+  { name: 'zeroauthy_oidc_status', module: 'zeroauthy', description: 'Verify ZeroAuthy OIDC discovery, JWKS keys, and passkey policy health.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'athena', input_schema: { type: 'object', properties: { issuer: { type: 'string' } } } },
+  { name: 'microsec_threat_summary', module: 'microsec', description: 'Summarize 3-hour Autonomous SOC advisories and zero-libc rulepack verdicts (:8240).', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'athena', input_schema: { type: 'object', properties: {} } },
+  { name: 'threat_deploy_awpatch', module: 'threat', description: 'Apply Ed25519 awseal verified RED->PATCH->GREEN security patch (Hard-T2 Write-Gated).', tier: 'T2', access: 'write', requires_approval: true, owner_agent: 'athena', input_schema: { type: 'object', properties: { bundle_id: { type: 'string' }, mode: { type: 'string' } }, required: ['bundle_id'] } },
+  { name: 'dr_sweep_search', module: 'deep_research', description: 'Run multi-angle Deep Research web sweep with Fusion QA synthesis and citations.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'lyra', input_schema: { type: 'object', properties: { query: { type: 'string' }, depth: { type: 'string' } }, required: ['query'] } },
+  { name: 'brain_search_graph', module: 'platform_brain', description: 'Query Lyra / AitherBrain (:8270) semantic memory and citation knowledge graph.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'lyra', input_schema: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'integer' } }, required: ['query'] } },
+  { name: 'aithergraph_query_lineage', module: 'aithergraph', description: 'Traverse entity lineage and provenance edges in AitherGraph.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'lyra', input_schema: { type: 'object', properties: { entity: { type: 'string' } }, required: ['entity'] } },
+  { name: 'infrastructure_fleet_status', module: 'infrastructure', description: 'Inspect 318 AitherOS platform services across 24 service groups.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'atlas', input_schema: { type: 'object', properties: { group: { type: 'string' } } } },
+  { name: 'flow_list_pipelines', module: 'flow', description: 'List active awflow DAG workflows and awrise scheduled wakes.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'aither', input_schema: { type: 'object', properties: {} } },
+  { name: 'notebooks_search_cells', module: 'notebooks', description: 'Search AitherOne notebooks, experiment logs, and reproducible receipts.', tier: 'T0', access: 'read', requires_approval: false, owner_agent: 'vera', input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
+  { name: 'mail_send_broadcast', module: 'mail', description: 'Send outbound email or release bulletin (Write-Gated Decision Card required).', tier: 'T2', access: 'write', requires_approval: true, owner_agent: 'prospero', input_schema: { type: 'object', properties: { to: { type: 'string' }, subject: { type: 'string' }, body: { type: 'string' } }, required: ['to', 'subject'] } },
+]
+
+const READ_TOOL_PATTERNS = [
+  /^aither_find_tools$/,
+  /^aither_status$/,
+  /_list(_|$)/,
+  /_status(_|$)/,
+  /_summary(_|$)/,
+  /_search(_|$)/,
+  /_get(_|$)/,
+  /_query(_|$)/,
+  /^dr_sweep/,
+]
+
+const WRITE_TOOL_PATTERNS = [
+  /_draft(_|$)/,
+  /_upsert(_|$)/,
+  /_send(_|$)/,
+  /_deploy(_|$)/,
+  /_transition(_|$)/,
+  /_delete(_|$)/,
+  /_create(_|$)/,
+  /_update(_|$)/,
+  /_apply(_|$)/,
+]
+
+export function classifyMcpToolAccess(toolName: string): 'read' | 'write' {
+  const clean = String(toolName || '').trim().toLowerCase()
+  if (WRITE_TOOL_PATTERNS.some((re) => re.test(clean))) return 'write'
+  if (READ_TOOL_PATTERNS.some((re) => re.test(clean))) return 'read'
+  return 'write'
+}
+
+function matchesNamespacePattern(toolOrNs: string, pattern: string): boolean {
+  const clean = toolOrNs.toLowerCase().replace(/\./g, '_')
+  const prefix = pattern.toLowerCase().replace(/\*$/, '').replace(/\./g, '_')
+  const bare = prefix.replace(/_$/, '')
+  return (bare.length > 0 && clean === bare) || clean.startsWith(prefix)
+}
+
+export function resolveAgentOwnerForTool(toolOrNs: string): string | null {
+  const clean = String(toolOrNs || '').trim().toLowerCase()
+  if (!clean) return null
+  for (const [agentId, env] of Object.entries(AGENT_CAPABILITY_ENVELOPES)) {
+    if (env.allowed_namespaces.some((ns) => matchesNamespacePattern(clean, ns))) {
+      return agentId
+    }
+  }
+  return null
+}
+
+export function getStaticNativeAppsCatalog(
+  opts: { tier?: PlatformTierId | string; q?: string; kind?: string } = {},
+): NativeAppsCatalogResponse {
+  const all = [...FLAGSHIP_10_NATIVE_APPS, ...STATIC_NATIVE_DESKTOP_APPS]
+  const q = (opts.q || '').trim().toLowerCase()
+  const tier = (opts.tier || '').trim().toLowerCase()
+  const kind = (opts.kind || '').trim().toLowerCase()
+  const filtered = all.filter((app) => {
+    if (tier && !app.tiers.includes(tier as PlatformTierId)) return false
+    if (kind && app.kind !== kind) return false
+    if (!q) return true
+    return (
+      app.id.toLowerCase().includes(q) ||
+      app.name.toLowerCase().includes(q) ||
+      (app.subtitle || '').toLowerCase().includes(q) ||
+      (app.category || '').toLowerCase().includes(q)
+    )
+  })
+  return {
+    ok: true,
+    ts: new Date().toISOString(),
+    apps: filtered,
+    counts: {
+      total: filtered.length,
+      native: filtered.filter((a) => a.kind === 'native').length,
+      flagship: filtered.filter((a) => a.kind === 'flagship').length,
+      service: filtered.filter((a) => a.kind === 'service').length,
+      running: filtered.filter((a) => a.running).length,
+    },
+  }
+}
+
+export function getStaticPlatformSummary(): PlatformSummaryResponse {
+  return {
+    ok: true,
+    ts: new Date().toISOString(),
+    cached: true,
+    host: 'static-preview',
+    awsh: {
+      ok: false,
+      url: 'http://100.64.0.2:8362',
+      sessions: 4,
+      active_sessions: 2,
+      harnesses_installed: ['claude', 'codex', 'awdk', 'gemini'],
+      spool_published: 18,
+      error: 'Static Preview · Connect awnix0 for live execution',
+    },
+    mcp_gateway: {
+      ok: false,
+      url: 'https://mcp.aitherium.com',
+      status: 'static_preview',
+      modules_count: MASTER_CATALOG_COUNTS.mcp_modules,
+      tools_count: MASTER_CATALOG_COUNTS.mcp_tools,
+      backends_checked: 14,
+      unreachable_count: 0,
+      routed_mode: true,
+      top_cap: MCP_MAX_ROUTED_SCHEMAS,
+      decoy_quarantined_count: DECOY_TOOLS_QUARANTINE.length,
+      tool_reach_score: 97.4,
+      error: 'Static Preview · Connect awnix0 for live execution',
+    },
+    silicon: {
+      rtx5090: { ok: false, url: 'http://100.64.0.2:8126', model: 'aitherzeal-35b-q4', active_slots: 0, gpu_name: 'NVIDIA RTX 5090 32GB', vram_gb: 32, error: 'Static Preview' },
+      dgx_spark_35b: { ok: false, url: 'http://100.64.0.1:8124', model: 'aitherzeal-35b-engineer-mixed', active_slots: 0, gpu_name: 'NVIDIA DGX Spark GB10 128GB', vram_gb: 128, error: 'Static Preview' },
+      dgx_spark_284b: { ok: false, url: 'http://100.64.0.1:8131', model: 'aitherapex-284b-q4', active_slots: 0, gpu_name: 'NVIDIA DGX Spark GB10 128GB', vram_gb: 128, error: 'Static Preview' },
+      onyx_zero_local: { ok: false, url: 'http://127.0.0.1:47940', model: 'awnix-local-qwen-edge', active_slots: 0, gpu_name: 'Onyx Zero (awnix0 · 100.64.0.3)', vram_gb: 16, error: 'Static Preview' },
+    },
+    microsec: {
+      ok: false,
+      url: 'http://100.64.0.2:8240',
+      service: 'awzeal-microsec-soc',
+      advisory_count: 12,
+      rulepack_engines: ['zero-libc-elf-14.8kb', 'wasm32-13.5kb', 'ed25519-awseal'],
+      error: 'Static Preview',
+    },
+    lyra_brain: {
+      ok: false,
+      url: 'http://100.64.0.2:8270',
+      service: 'aither-brain-rag',
+      agent_available: false,
+      error: 'Static Preview',
+    },
+    awrise: {
+      ok: false,
+      count: 6,
+      enabled_count: 6,
+      jobs: [
+        { name: 'morning-brief-digest', schedule: '0 7 * * *', enabled: true, last_state: 'preview' },
+        { name: 'microsec-3h-soc-sweep', schedule: '0 */3 * * *', enabled: true, last_state: 'preview' },
+        { name: 'pr-burndown-triage', schedule: '*/30 * * * *', enabled: true, last_state: 'preview' },
+        { name: 'deep-research-catalysts', schedule: '0 9,15 * * *', enabled: true, last_state: 'preview' },
+        { name: 'harbor-nightly-eval', schedule: '0 2 * * *', enabled: true, last_state: 'preview' },
+        { name: 'smb-stale-quotes-sweep', schedule: '0 8 * * 1-5', enabled: true, last_state: 'preview' },
+      ],
+    },
+    occupysaas_units: [
+      { id: 'salescompel', unit: 'aither-salescompel.service', label: 'SalesCompel CRM', active: false, state: 'preview', port: 8091, port_open: false },
+      { id: 'signxline', unit: 'aither-signxline.service', label: 'SignXLine eSign', active: false, state: 'preview', port: 8092, port_open: false },
+      { id: 'gidora', unit: 'aither-gidora.service', label: 'Gidora Tracker', active: false, state: 'preview', port: 8093, port_open: false },
+      { id: 'zeroauthy', unit: 'aither-zeroauthy.service', label: 'ZeroAuthy OIDC', active: false, state: 'preview', port: 8090, port_open: false },
+      { id: 'sophidora', unit: 'aither-sophidora.service', label: 'Sophidora Wiki', active: false, state: 'preview', port: 8094, port_open: false },
+      { id: 'servidora', unit: 'aither-servidora.service', label: 'Servidora ITSM', active: false, state: 'preview', port: 8095, port_open: false },
+    ],
+    windows: [],
+    catalog_counts: { ...MASTER_CATALOG_COUNTS },
+  }
+}
+
+export function getStaticMcpToolsSearch(opts: McpToolsSearchOptions = {}): McpToolsSearchResponse {
+  const q = (opts.q || '').trim().toLowerCase()
+  const mod = (opts.module || '').trim().toLowerCase()
+  const tier = (opts.tier || '').trim().toUpperCase()
+  const agent = (opts.agent || '').trim().toLowerCase()
+  const limit = Math.min(MCP_MAX_ROUTED_SCHEMAS, Math.max(1, Number(opts.limit || 6)))
+  const envelope = agent ? AGENT_CAPABILITY_ENVELOPES[agent] || null : null
+
+  const decoySet = new Set(DECOY_TOOLS_QUARANTINE)
+  const candidates = CURATED_ROUTED_MCP_TOOLS.filter((t) => !decoySet.has(t.name))
+
+  // Check if query/module targets an out-of-domain namespace for the active agent envelope
+  let delegateTo: string | null = null
+  let delegationReason: string | null = null
+  if (envelope && (mod || q)) {
+    const probe = mod || q
+    const matchesOwn = envelope.allowed_namespaces.some((ns) => matchesNamespacePattern(probe, ns))
+    if (!matchesOwn) {
+      const owner = resolveAgentOwnerForTool(probe)
+      if (owner && owner !== envelope.agent) {
+        delegateTo = owner
+        delegationReason = `Out-of-domain for @${envelope.agent} (${envelope.allowed_namespaces.join(', ')}). Delegate via A2A to @${owner}.`
+      }
+    }
+  }
+
+  const matched = candidates.filter((t) => {
+    if (envelope) {
+      const inEnvelope =
+        t.name === 'aither_find_tools' ||
+        t.name === 'aither_status' ||
+        envelope.allowed_namespaces.some(
+          (ns) => matchesNamespacePattern(t.name, ns) || matchesNamespacePattern(t.module, ns),
+        )
+      if (!inEnvelope) return false
+    }
+    if (mod && t.module.toLowerCase() !== mod) return false
+    if (tier && (t.tier || '').toUpperCase() !== tier) return false
+    if (!q) return true
+    return (
+      t.name.toLowerCase().includes(q) ||
+      t.module.toLowerCase().includes(q) ||
+      (t.description || '').toLowerCase().includes(q) ||
+      (t.owner_agent || '').toLowerCase().includes(q)
+    )
+  })
+
+  return {
+    ok: true,
+    source: 'catalog_fallback',
+    routed_mode: true,
+    meta_tools: [...MCP_META_TOOLS],
+    query: opts.q || '',
+    module: opts.module || '',
+    tier: opts.tier || '',
+    agent: opts.agent || '',
+    limit,
+    max_schema_cap: MCP_MAX_ROUTED_SCHEMAS,
+    total_modules: MASTER_CATALOG_COUNTS.mcp_modules,
+    total_tools: MASTER_CATALOG_COUNTS.mcp_tools,
+    matched_count: matched.length,
+    envelope,
+    delegate_to: delegateTo,
+    delegation_reason: delegationReason,
+    tools: matched.slice(0, limit),
+    modules: [...TOP_MCP_MODULES],
+    hygiene: {
+      decoy_quarantined_count: DECOY_TOOLS_QUARANTINE.length,
+      decoy_tools: [...DECOY_TOOLS_QUARANTINE],
+      tool_reach_score: 97.4,
+    },
+  }
+}
+
+export function buildStaticMcpToolInvoke(
+  tool: string,
+  args: Record<string, unknown> = {},
+  confirmOrOpts: boolean | McpToolInvokeOptions = false,
+): McpToolInvokeResponse {
+  const opts: McpToolInvokeOptions =
+    typeof confirmOrOpts === 'boolean' ? { confirm: confirmOrOpts } : confirmOrOpts
+  const access = classifyMcpToolAccess(tool)
+  const owner = resolveAgentOwnerForTool(tool) || 'aither'
+  const caller = (opts.agent || '').trim().toLowerCase()
+
+  if (caller && AGENT_CAPABILITY_ENVELOPES[caller]) {
+    const env = AGENT_CAPABILITY_ENVELOPES[caller]
+    const allowed =
+      tool === 'aither_find_tools' ||
+      tool === 'aither_status' ||
+      env.allowed_namespaces.some((ns) => matchesNamespacePattern(tool, ns))
+    if (!allowed && owner !== caller) {
+      return {
+        ok: false,
+        status: 'delegate_required',
+        tool,
+        access,
+        owner_agent: owner,
+        delegate_to: owner,
+        repaired: false,
+        lora_trace: [
+          { step: 1, adapter: ':intent-slot-router', status: 'delegate', detail: `Out-of-envelope for @${caller} -> handoff to @${owner}` },
+        ],
+        awtoll: { tool, agent: caller, access, latency_ms: 4, ok: false, est_tokens: 140 },
+        error: `Out-of-domain tool '${tool}'. Delegate via A2A to @${owner}.`,
+      }
+    }
+  }
+
+  if (access === 'write' && !(opts.approved && opts.decision_card_id) && !opts.confirm) {
+    const cardId = `DC-MCP-${tool.toUpperCase().replace(/[^A-Z0-9]+/g, '-').slice(0, 14)}-${Date.now().toString(36).slice(-4).toUpperCase()}`
+    return {
+      ok: false,
+      status: 'pending_approval',
+      tool,
+      access: 'write',
+      owner_agent: owner,
+      delegate_to: null,
+      decision_card_id: cardId,
+      decision_card: {
+        id: cardId,
+        decision_card_id: cardId,
+        tool,
+        arguments: args,
+        agent: caller || owner,
+        status: 'pending',
+        created_at: new Date().toISOString(),
+        summary: `Staged write tool ${tool} — approve Decision Card ${cardId} to replay exact validated payload.`,
+      },
+      repaired: false,
+      lora_trace: [
+        { step: 1, adapter: ':intent-slot-router', status: 'ok', detail: `Routed to @${owner} (write-gated)` },
+        { step: 2, adapter: ':tool-reach', status: 'validated', detail: 'Schema validated · staged dry-run payload', repaired: false },
+        { step: 3, adapter: ':ignis', status: 'held', detail: 'Pending Decision Card approval (never ok:true while pending)' },
+      ],
+      awtoll: { tool, agent: caller || owner, access: 'write', latency_ms: 18, ok: false, est_tokens: 280 },
+      error: `Write-gated tool requires Decision Card approval (${cardId}).`,
+    }
+  }
+
+  return {
+    ok: true,
+    status: 'executed',
+    tool,
+    access,
+    owner_agent: owner,
+    delegate_to: null,
+    decision_card_id: opts.decision_card_id || null,
+    repaired: false,
+    lora_trace: [
+      { step: 1, adapter: ':intent-slot-router', status: 'ok', detail: `Matched @${owner} envelope` },
+      { step: 2, adapter: ':tool-reach', status: 'ok', detail: 'JSON-Schema pre-validation passed', repaired: false },
+      { step: 3, adapter: ':ignis', status: 'verified', detail: 'Post-condition verified (Static Preview)' },
+    ],
+    result: {
+      mode: 'static_preview',
+      note: 'Static Preview · Connect awnix0 for live execution',
+      tool,
+      arguments: args,
+      replayed_decision_card: opts.decision_card_id || null,
+    },
+    awtoll: { tool, agent: caller || owner, access, latency_ms: 22, ok: true, est_tokens: 310 },
+    error: null,
+  }
+}
+
+export function getStaticPacksSkillsCatalog(
+  kind: PacksSkillsKind = 'all',
+  tier = '',
+  q = '',
+  division = '',
+): PacksSkillsCatalogResponse {
+  const query = q.trim().toLowerCase()
+  const tierFilter = tier.trim().toLowerCase()
+  const divFilter = division.trim().toLowerCase()
+
+  const packs =
+    kind === 'all' || kind === 'packs'
+      ? AWPACK_37_CATALOG.filter((p) => {
+          if (tierFilter && p.tiers && !p.tiers.includes(tierFilter as PlatformTierId)) return false
+          if (!query) return true
+          return p.id.toLowerCase().includes(query) || (p.summary || '').toLowerCase().includes(query)
+        })
+      : []
+
+  const skills =
+    kind === 'all' || kind === 'skills'
+      ? AWSKILLS_112_CATALOG.filter((s) => {
+          if (tierFilter && s.tiers && !s.tiers.includes(tierFilter as PlatformTierId)) return false
+          if (!query) return true
+          return s.id.toLowerCase().includes(query) || (s.description || '').toLowerCase().includes(query)
+        })
+      : []
+
+  const bricks =
+    kind === 'all' || kind === 'bricks'
+      ? AWBRICKS_102_CATALOG.filter((b) => {
+          if (tierFilter && b.tiers && !b.tiers.includes(tierFilter as PlatformTierId)) return false
+          if (!query) return true
+          return (
+            b.id.toLowerCase().includes(query) ||
+            (b.layer || '').toLowerCase().includes(query) ||
+            (b.summary || '').toLowerCase().includes(query)
+          )
+        })
+      : []
+
+  const personas =
+    kind === 'all' || kind === 'personas'
+      ? FORGE_62_PERSONAS.filter((p) => {
+          if (divFilter && divFilter !== 'all' && p.division !== divFilter) return false
+          if (!query) return true
+          return (
+            p.id.toLowerCase().includes(query) ||
+            p.name.toLowerCase().includes(query) ||
+            p.division.toLowerCase().includes(query) ||
+            p.role.toLowerCase().includes(query)
+          )
+        })
+      : []
+
+  const divisions: ForgeDivisionSummary[] = FORGE_DIVISIONS_ORDER.map((divId) => {
+    const members = FORGE_62_PERSONAS.filter((p) => p.division === divId).map((p) => p.id)
+    return { id: divId, count: members.length, agents: members }
+  })
+
+  return {
+    ok: true,
+    kind,
+    tier,
+    query: q,
+    counts: {
+      packs: MASTER_CATALOG_COUNTS.packs,
+      skills: MASTER_CATALOG_COUNTS.skills,
+      bricks: MASTER_CATALOG_COUNTS.bricks,
+      personas: MASTER_CATALOG_COUNTS.personas,
+      divisions: MASTER_CATALOG_COUNTS.divisions,
+    },
+    packs,
+    skills,
+    bricks,
+    personas,
+    divisions,
+  }
+}
+
+export function getStaticSoftwareFactorySnapshot(): SoftwareFactorySnapshotResponse {
+  return {
+    ok: true,
+    ts: new Date().toISOString(),
+    cached: true,
+    awsh: {
+      ok: false,
+      url: 'http://100.64.0.2:8362',
+      sessions_count: 4,
+      harnesses_installed: ['claude', 'codex', 'awdk', 'gemini'],
+      sessions: [
+        { id: 'awsh-forge-01', harness: 'claude', title: 'AitherOS PR Burndown & CI Triage', cwd: '~/dev/AitherOS-Fresh', status: 'preview', branch: 'develop' },
+        { id: 'awsh-forge-02', harness: 'codex', title: 'UprizeOS Spatial Shell & Routed MCP', cwd: '~/dev/uprizeos', status: 'preview', branch: 'main' },
+        { id: 'awsh-forge-03', harness: 'awdk', title: '$0 Sovereign Fusion Eval Runner', cwd: '~/dev/AitherOS-Fresh', status: 'preview', branch: 'feat/fusion-sovereign' },
+        { id: 'awsh-forge-04', harness: 'gemini', title: 'Deep Research & Lean 4 Proof Audit', cwd: '~/dev/AitherOS-Fresh', status: 'preview', branch: 'research/math-swarm' },
+      ],
+    },
+    fusion_sovereign: {
+      ok: false,
+      preset: 'sovereign',
+      cost_usd: 0.0,
+      lanes: [
+        { id: 'rtx5090', label: 'RTX 5090 · aitherzeal-35b (:8126)', url: 'http://100.64.0.2:8126', ok: false, active_slots: 0, model: 'aitherzeal-35b' },
+        { id: 'dgx_spark_35b', label: 'DGX Spark · engineer-mixed (:8124)', url: 'http://100.64.0.1:8124', ok: false, active_slots: 0, model: 'aitherzeal-35b-engineer-mixed' },
+        { id: 'dgx_spark_284b', label: 'DGX Spark · aitherapex-284b (:8131)', url: 'http://100.64.0.1:8131', ok: false, active_slots: 0, model: 'aitherapex-284b' },
+        { id: 'ignis_verify', label: 'Ignis Verifier Lane (MCTS + Gate)', url: 'http://100.64.0.2:8150', ok: false, active_slots: 0, model: 'ignis-verifier-lora' },
+      ],
+    },
+    awrise: {
+      ok: false,
+      count: 6,
+      jobs: getStaticPlatformSummary().awrise?.jobs || [],
+    },
+    worktrees: [
+      { name: 'AitherOS-Fresh', path: 'C:/AitherOS-Fresh', branch: 'develop', dirty: false, head: '4e3d9ccaf1' },
+      { name: 'uprizeos', path: '~/dev/uprizeos', branch: 'main', dirty: false, head: 'main' },
+      { name: 'aitheros-ui', path: '~/dev/aitheros-ui', branch: 'main', dirty: false, head: 'main' },
+    ],
+    benchmarks: {
+      ok: false,
+      active_count: 2,
+      harbor_jobs: [
+        { id: 'harbor-tb41-01', suite: 'Terminal-Bench 4.1 (Harbor 0.25)', model: 'aitherzeal-35b-sovereign', status: 'preview', score: '89/89 container gate' },
+        { id: 'secbench-z1-02', suite: 'AgentVS SecBench (7-Pillar Z1)', model: 'awzeal-microsec-elf', status: 'preview', score: '14.8 KB · $0.00' },
+      ],
+    },
+    research: {
+      deep_research: {
+        ok: false,
+        reports_count: 14,
+        recent_reports: [
+          { id: 'dr-2026-01', title: '2-Hop Routed MCP Tool Discovery at 2,568+ Tools', query: 'semantic progressive disclosure top-8 schema recall', citations_count: 24, created_at: '2026-12-30', summary: 'Benchmarks 2-hop routed MCP + per-agent capability envelopes against full-schema prompting; achieves 97.4% tool_reach accuracy at 14x lower token cost.' },
+          { id: 'dr-2026-02', title: 'Zero-Libc WASM & Static ELF Security Microagents (Swarm100K)', query: 'zero-libc secbench ed25519 merkle verification', citations_count: 19, created_at: '2026-12-29', summary: 'Reproducible 105,000-agent security sweep across Cloudflare Workers WASM, GHA ELF shards, and sovereign silicon with RFC-6962 Merkle proofs.' },
+          { id: 'dr-2026-03', title: 'Ternary QAT & MoLoRA Cartridge Swap Latency on RTX 5090 + DGX Spark', query: 'hadamard ptq1_0 molora hot-swap latency', citations_count: 16, created_at: '2026-12-28', summary: 'Evaluates 1.75 bpw Hadamard PTQ1_0 quantization and awzeal-3fs KV caching across heterogeneous local GPUs.' },
+        ],
+      },
+      lyra_brain: { ok: false, url: 'http://100.64.0.2:8270', agent_available: false },
+      math_swarm: { ok: false, verifiers: ['Lean 4 kernel', 'Z3 SMT', 'SymPy/Ramsey'], pack_available: true },
+      world_model: { ok: false, url: 'http://100.64.0.2:8197', status: 'JEPA /plan · /imagine (Static Preview)' },
+    },
+    dispatch_actions: [
+      'spawn_harness',
+      'run_fusion_sovereign',
+      'trigger_wake',
+      'start_research',
+      'query_brain',
+      'summon_persona',
+    ],
+  }
+}

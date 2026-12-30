@@ -10,19 +10,28 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, ArrowLeft, Bot, Briefcase, Building2, ChevronRight, RefreshCw, Send, Sparkles, X } from 'lucide-react'
+import { Activity, ArrowLeft, Bot, Briefcase, Building2, ChevronRight, Cpu, RefreshCw, Send, Sparkles, Users, X } from 'lucide-react'
 import { stripVendorCopy } from './uprize-basics'
 import { buildClientA2aDelegatePreview, isStaticOnlyHost } from './static-client-fallback'
 import { fetchOpenawFairiesClusterBundle, getOpenawContext, openawFetch } from './openaw-cloud-bridge'
 import {
   delegateA2aTask,
   dispatchSwarmTriage,
+  fetchSoftwareFactorySnapshot,
+  FORGE_62_PERSONAS,
+  FORGE_DIVISIONS_ORDER,
   formatMoney,
   getEdgeWorkerTelemetry,
   getQuotaUsage,
+  getStaticSoftwareFactorySnapshot,
   isPlatformBridgeAvailable,
+  launchNativeApp,
   platformFetch,
+  runPacksSkillsAction,
   type A2aSpawnWindowSpec,
+  type ForgeDivisionId,
+  type ForgePersonaItem,
+  type PlatformTierId,
 } from './platform-bridge'
 import type { AitherContextEnvelopeV1 } from '@/lib/context-envelope'
 import type { EdgeTriageResult, SwarmEngineTarget, TelemetrySummaryResponse } from '@/lib/edge-triage'
@@ -74,6 +83,8 @@ export interface AgentWorkBeadspaceProps {
   onSpawnAgentWindow?: (spec: A2aSpawnWindowSpec) => void
   onOpenSalesCompel?: (dealId?: string) => void
   onSwarmReceipt?: (receipt: EdgeTriageResult) => void
+  onOpenPlatformCommand?: (tab?: 'software' | 'research' | 'personas' | 'silicon') => void
+  onLaunchNativeApp?: (id: string, tier?: PlatformTierId) => void | Promise<void>
   onBack?: () => void
 }
 
@@ -105,6 +116,10 @@ const ROLE_COLORS: Record<string, string> = {
   'greetwell-agent': '#38BDF8',
   'datawell-agent': '#8B5CF6',
   'hydra-ops-agent': '#38BDF8',
+  awsh: '#38BDF8',
+  fusion: '#F5A642',
+  research: '#A78BFA',
+  harbor: '#38BDF8',
 }
 
 const A2A_SPECIALISTS = [
@@ -151,6 +166,8 @@ export function AgentWorkBeadspace({
   onSpawnAgentWindow,
   onOpenSalesCompel,
   onSwarmReceipt,
+  onOpenPlatformCommand,
+  onLaunchNativeApp,
   onBack,
 }: AgentWorkBeadspaceProps) {
   const [nodes, setNodes] = useState<RawWorkNode[]>([])
@@ -174,7 +191,53 @@ export function AgentWorkBeadspace({
   const [quotaSnap, setQuotaSnap] = useState<UnifiedQuotaSnapshot | null>(null)
   const [lastReceipt, setLastReceipt] = useState<EdgeTriageResult | null>(null)
   const [swarmBusy, setSwarmBusy] = useState(false)
+  const [forgeDivision, setForgeDivision] = useState<'all' | ForgeDivisionId>('all')
+  const [selectedPersonaId, setSelectedPersonaId] = useState<string>('atlas')
+  const [forgeDrawerOpen, setForgeDrawerOpen] = useState(false)
   const bridge = isPlatformBridgeAvailable()
+
+  const forgeDivisionPersonas = useMemo(
+    () =>
+      forgeDivision === 'all'
+        ? FORGE_62_PERSONAS
+        : FORGE_62_PERSONAS.filter((p) => p.division === forgeDivision),
+    [forgeDivision],
+  )
+
+  const activeForgePersona: ForgePersonaItem = useMemo(
+    () =>
+      FORGE_62_PERSONAS.find((p) => p.id === selectedPersonaId) ||
+      forgeDivisionPersonas[0] ||
+      FORGE_62_PERSONAS[0],
+    [forgeDivisionPersonas, selectedPersonaId],
+  )
+
+  const summonSelectedPersona = async (persona: ForgePersonaItem = activeForgePersona) => {
+    setA2aBusy(true)
+    setA2aNote('')
+    try {
+      if (persona.flagship_app && onLaunchNativeApp && bridge) {
+        await onLaunchNativeApp(persona.flagship_app, 'fairies')
+        setA2aNote(`Summoned @${persona.id} flagship app (${persona.flagship_app}) ✓`)
+        return
+      }
+      if (bridge) {
+        const res = persona.flagship_app
+          ? await launchNativeApp(persona.flagship_app, 'fairies')
+          : await runPacksSkillsAction('personas', persona.id, 'summon_persona')
+        if (res.ok) {
+          setA2aNote(`Summoned @${persona.id} (${persona.division}) via awnix0 ✓`)
+          return
+        }
+      }
+      onAskAgent?.(persona.id, `Summon @${persona.id} (${persona.division}) from BeadSpace`)
+      setA2aNote(
+        `Summoned @${persona.id} (${persona.division}) · ${bridge ? 'dispatched' : 'Static Preview · Connect awnix0 for live execution'}`,
+      )
+    } finally {
+      setA2aBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!onBack || typeof window === 'undefined') return
@@ -379,12 +442,61 @@ export function AgentWorkBeadspace({
       { id: 'b5', title: 'Monitor Sovereign Daemons & Fleet Health', cluster: 'monitor', status: 'in_progress', source: 'local' },
       { id: 'b6', title: 'Verify Live Outputs & Security Gates', cluster: 'verifier', status: 'open', source: 'local' },
     ]
+    const buildPlatformBeads = (
+      snap: ReturnType<typeof getStaticSoftwareFactorySnapshot>,
+    ): RawWorkNode[] => {
+      const beads: RawWorkNode[] = []
+      for (const s of (snap.awsh?.sessions || []).slice(0, 3)) {
+        beads.push({
+          id: `awsh_${s.id}`,
+          title: `awsh:${s.harness || 'awdk'} · ${s.title || s.id}`,
+          cluster: 'awsh',
+          status: s.status === 'running' || s.status === 'active' ? 'in_progress' : 'open',
+          source: 'awsh:8362',
+          stage: s.branch || 'develop',
+        })
+      }
+      for (const lane of (snap.fusion_sovereign?.lanes || []).slice(0, 2)) {
+        beads.push({
+          id: `fusion_${lane.id}`,
+          title: `$0 Fusion · ${lane.label || lane.id}`,
+          cluster: 'fusion',
+          status: lane.ok ? 'in_progress' : 'open',
+          source: 'fusion-sovereign',
+          stage: '$0.00',
+        })
+      }
+      for (const rep of (snap.research?.deep_research?.recent_reports || []).slice(0, 2)) {
+        beads.push({
+          id: `res_${rep.id}`,
+          title: `Deep Research · ${rep.title}`,
+          cluster: 'research',
+          status: 'open',
+          source: 'dr_*',
+          stage: `${rep.citations_count ?? 0} cites`,
+        })
+      }
+      for (const job of (snap.benchmarks?.harbor_jobs || []).slice(0, 2)) {
+        beads.push({
+          id: `harbor_${job.id}`,
+          title: `Harbor · ${job.suite || job.id}`,
+          cluster: 'harbor',
+          status: 'in_progress',
+          source: 'aitherbench',
+          stage: job.score || job.status || 'eval',
+        })
+      }
+      return beads
+    }
+    const platformPreviewBeads = buildPlatformBeads(getStaticSoftwareFactorySnapshot())
+    const seededFallbackNodes = [...fallbackNodes, ...platformPreviewBeads]
     const fallbackEdges = [
       { from: 'b1', to: 'b2', kind: 'delegates' },
       { from: 'b1', to: 'b3', kind: 'delegates' },
       { from: 'b2', to: 'b4', kind: 'reads' },
       { from: 'b3', to: 'b6', kind: 'verifies' },
       { from: 'b1', to: 'b5', kind: 'watches' },
+      ...platformPreviewBeads.map((pb) => ({ from: 'b1', to: pb.id, kind: 'delegates' })),
     ]
     const applyGraph = (
       list: RawWorkNode[],
@@ -450,12 +562,12 @@ export function AgentWorkBeadspace({
             liveNodes.length > 1
               ? liveNodes.slice(1).map((n) => ({ from: liveNodes[0].id, to: n.id, kind: 'coordinates' }))
               : []
-          applyGraph(liveNodes.length > 0 ? liveNodes : fallbackNodes, liveEdges, true)
+          applyGraph(liveNodes.length > 0 ? [...liveNodes, ...platformPreviewBeads] : seededFallbackNodes, liveEdges, true)
         } else {
-          applyGraph(fallbackNodes, fallbackEdges, false)
+          applyGraph(seededFallbackNodes, fallbackEdges, false)
         }
       } catch {
-        applyGraph(fallbackNodes, fallbackEdges, false)
+        applyGraph(seededFallbackNodes, fallbackEdges, false)
       } finally {
         setLoading(false)
       }
@@ -463,22 +575,28 @@ export function AgentWorkBeadspace({
     }
 
     try {
-      const res = await platformFetch<{
-        nodes?: RawWorkNode[]
-        edges?: Array<{ from: string; to: string; kind: string }>
-        live?: boolean
-        summary?: Record<string, unknown>
-      }>('/api/agents/graph', { timeoutMs: 5000 })
+      const [res, sfRes] = await Promise.all([
+        platformFetch<{
+          nodes?: RawWorkNode[]
+          edges?: Array<{ from: string; to: string; kind: string }>
+          live?: boolean
+          summary?: Record<string, unknown>
+        }>('/api/agents/graph', { timeoutMs: 5000 }),
+        fetchSoftwareFactorySnapshot(false),
+      ])
+      const livePlatformBeads = sfRes.ok && sfRes.data ? buildPlatformBeads(sfRes.data) : platformPreviewBeads
       if (!res.ok || !res.data) {
-        applyGraph(fallbackNodes, fallbackEdges, false)
+        applyGraph([...fallbackNodes, ...livePlatformBeads], fallbackEdges, Boolean(sfRes.ok))
         return
       }
       const data = res.data
-      const list = Array.isArray(data.nodes) && data.nodes.length > 0 ? data.nodes : fallbackNodes
+      const baseList = Array.isArray(data.nodes) && data.nodes.length > 0 ? data.nodes : fallbackNodes
+      const existingIds = new Set(baseList.map((n) => n.id))
+      const mergedList = [...baseList, ...livePlatformBeads.filter((pb) => !existingIds.has(pb.id))]
       const edgeList = Array.isArray(data.edges) && data.edges.length > 0 ? data.edges : fallbackEdges
-      applyGraph(list, edgeList, Boolean(data.live), data.summary)
+      applyGraph(mergedList, edgeList, Boolean(data.live || sfRes.ok), data.summary)
     } catch {
-      applyGraph(fallbackNodes, fallbackEdges, false)
+      applyGraph(seededFallbackNodes, fallbackEdges, false)
     } finally {
       setLoading(false)
     }
@@ -608,6 +726,17 @@ export function AgentWorkBeadspace({
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500">
             {live ? 'live feed' : 'local topology'}
           </span>
+          {onOpenPlatformCommand && (
+            <button
+              type="button"
+              data-beadspace-open-platform-command="true"
+              onClick={() => onOpenPlatformCommand('software')}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#F5A642]/45 bg-[#F5A642]/12 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#F5A642] transition hover:bg-[#F5A642]/22"
+            >
+              <Cpu className="h-3 w-3" />
+              <span>Open Platform Command</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void refresh()}
@@ -617,6 +746,105 @@ export function AgentWorkBeadspace({
             Refresh
           </button>
         </div>
+      </div>
+
+      {/* 11 Forge Divisions / 62 Personas Quick-Summon Strip */}
+      <div
+        data-beadspace-forge-divisions="true"
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#0A0C12]/95 px-4 py-1.5 font-mono text-[10px]"
+      >
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="mr-1 inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-[#F5A642]">
+            <Users className="h-3 w-3" />
+            62 Forge Personas · 11 Divisions:
+          </span>
+          <button
+            type="button"
+            onClick={() => setForgeDivision('all')}
+            className={`rounded-full border px-2 py-0.5 transition ${
+              forgeDivision === 'all'
+                ? 'border-[#38BDF8]/60 bg-[#38BDF8]/18 font-semibold text-white'
+                : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+            }`}
+          >
+            all ({FORGE_62_PERSONAS.length})
+          </button>
+          {FORGE_DIVISIONS_ORDER.map((div) => {
+            const count = FORGE_62_PERSONAS.filter((p) => p.division === div).length
+            return (
+              <button
+                key={div}
+                type="button"
+                data-beadspace-division={div}
+                onClick={() => {
+                  setForgeDivision(div)
+                  const first = FORGE_62_PERSONAS.find((p) => p.division === div)
+                  if (first) setSelectedPersonaId(first.id)
+                }}
+                className={`rounded-full border px-2 py-0.5 transition ${
+                  forgeDivision === div
+                    ? 'border-[#38BDF8]/60 bg-[#38BDF8]/18 font-semibold text-white'
+                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+                }`}
+              >
+                {div} ({count})
+              </button>
+            )
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            aria-label="Select Forge Persona"
+            value={activeForgePersona.id}
+            onChange={(e) => setSelectedPersonaId(e.target.value)}
+            className="rounded-lg border border-white/15 bg-[#07080B] px-2 py-0.5 text-[10px] text-white outline-none"
+          >
+            {forgeDivisionPersonas.map((p) => (
+              <option key={p.id} value={p.id}>
+                @{p.id} ({p.division})
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            data-beadspace-summon-persona="true"
+            disabled={a2aBusy}
+            onClick={() => void summonSelectedPersona(activeForgePersona)}
+            className="inline-flex items-center gap-1 rounded-lg border border-[#38BDF8]/50 bg-[#38BDF8]/15 px-2.5 py-0.5 font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/25 disabled:opacity-45"
+          >
+            <Sparkles className="h-3 w-3" />
+            <span>Summon Persona</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setForgeDrawerOpen((v) => !v)}
+            className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-slate-300 hover:text-white"
+          >
+            {forgeDrawerOpen ? 'Hide Roster' : `Roster (${forgeDivisionPersonas.length})`}
+          </button>
+        </div>
+        {forgeDrawerOpen && (
+          <div className="mt-1 flex w-full flex-wrap gap-1 border-t border-white/[0.06] pt-1.5">
+            {forgeDivisionPersonas.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  setSelectedPersonaId(p.id)
+                  void summonSelectedPersona(p)
+                }}
+                title={`${p.name} (${p.division}): ${p.role}`}
+                className={`rounded-md border px-2 py-0.5 text-[9.5px] transition ${
+                  activeForgePersona.id === p.id
+                    ? 'border-[#38BDF8]/60 bg-[#38BDF8]/18 text-white'
+                    : 'border-white/10 bg-[#13151A] text-slate-300 hover:border-[#38BDF8]/40 hover:text-white'
+                }`}
+              >
+                @{p.id}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Live A2A Specialist Delegation + Unified Computer Use (awdive ↔ AitherSkyDive) strip */}

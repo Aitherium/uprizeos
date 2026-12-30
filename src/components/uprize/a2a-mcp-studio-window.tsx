@@ -47,20 +47,33 @@ import type { ActionMessage, ErrorMessage } from '@/lib/a2ui/protocol'
 import { agUiBus } from './ag-ui-bus'
 import { fetchOpenawHydraBundle, openawFetch } from './openaw-cloud-bridge'
 import {
+  AGENT_CAPABILITY_ENVELOPES,
   approveHydraT1Batch,
+  approveMcpDecision,
+  buildStaticMcpToolInvoke,
   decideHydraT2Card,
   delegateA2aTask,
+  fetchPacksSkillsCatalog,
   getHydraOpsBrief,
   getMcpUiCatalog,
+  getStaticMcpToolsSearch,
+  getStaticPacksSkillsCatalog,
   handoffA2aTask,
+  invokeMcpTool,
   invokeMcpUiTool,
   isPlatformBridgeAvailable,
   listA2aAgents,
   listA2aEvents,
   listA2aTasks,
+  MASTER_CATALOG_COUNTS,
+  MCP_MAX_ROUTED_SCHEMAS,
+  MCP_META_TOOLS,
   projectMcpUi,
+  rejectMcpDecision,
   rollbackHydraReceipt,
   runHydraPlaybook,
+  runPacksSkillsAction,
+  searchMcpTools,
   seedHydraDemo,
   type A2aAgentCard,
   type A2aAgUiEventRecord,
@@ -71,9 +84,13 @@ import {
   type A2aTrustTier,
   type HydraOpsBriefResponse,
   type HydraOpsPlaybookResult,
+  type McpRoutedToolItem,
+  type McpToolInvokeResponse,
+  type McpToolsSearchResponse,
   type McpUiCatalogResponse,
   type McpUiInvokeResponse,
   type McpUiToolDef,
+  type PacksSkillsCatalogResponse,
 } from './platform-bridge'
 import {
   buildClientA2aDelegatePreview,
@@ -86,7 +103,7 @@ import {
   getStaticMcpUiCatalog,
 } from './static-client-fallback'
 
-export type A2aStudioTab = 'a2a' | 'mcp' | 'hydra'
+export type A2aStudioTab = 'a2a' | 'mcp' | 'hydra' | 'shelf'
 
 export interface A2aMcpStudioLaunchCommand {
   nonce: number
@@ -234,6 +251,152 @@ export function A2aMcpStudioWindow({
   const [t2DecisionCardIds, setT2DecisionCardIds] = useState<Record<string, string>>({})
   const [playbookResult, setPlaybookResult] = useState<HydraOpsPlaybookResult | null>(null)
 
+  // 6-Layer 2-Hop Routed MCP Gateway (336 modules / 2,568 tools) + Shelf (37 packs / 112 skills / 102 bricks)
+  const [routedQuery, setRoutedQuery] = useState('')
+  const [routedModule, setRoutedModule] = useState('')
+  const [routedAgent, setRoutedAgent] = useState('')
+  const [routedLimit, setRoutedLimit] = useState<number>(6)
+  const [routedResult, setRoutedResult] = useState<McpToolsSearchResponse>(() => getStaticMcpToolsSearch({ limit: 6 }))
+  const [routedArgsJson, setRoutedArgsJson] = useState<string>('{}')
+  const [routedInvokeRes, setRoutedInvokeRes] = useState<McpToolInvokeResponse | null>(null)
+  const [shelfCatalog, setShelfCatalog] = useState<PacksSkillsCatalogResponse>(() => getStaticPacksSkillsCatalog('all'))
+  const [shelfKind, setShelfKind] = useState<'packs' | 'skills' | 'bricks'>('packs')
+  const [shelfQuery, setShelfQuery] = useState('')
+
+  const runRoutedMcpSearch = useCallback(
+    async (overrides?: { q?: string; module?: string; agent?: string; limit?: number }) => {
+      const q = overrides?.q ?? routedQuery
+      const mod = overrides?.module ?? routedModule
+      const ag = overrides?.agent ?? routedAgent
+      const lim = Math.min(MCP_MAX_ROUTED_SCHEMAS, Math.max(1, overrides?.limit ?? routedLimit))
+      if (!isPlatformBridgeAvailable()) {
+        setRoutedResult(getStaticMcpToolsSearch({ q, module: mod, agent: ag, limit: lim }))
+        return
+      }
+      setBusy('routed:search')
+      try {
+        const res = await searchMcpTools({ q, module: mod, agent: ag, limit: lim })
+        if (res.ok && res.data) {
+          setRoutedResult(res.data)
+        } else {
+          setRoutedResult(getStaticMcpToolsSearch({ q, module: mod, agent: ag, limit: lim }))
+        }
+      } finally {
+        setBusy(null)
+      }
+    },
+    [routedAgent, routedLimit, routedModule, routedQuery],
+  )
+
+  const runRoutedMcpCall = useCallback(
+    async (
+      toolItem: McpRoutedToolItem,
+      opts: { approved?: boolean; decisionCardId?: string } = {},
+    ) => {
+      let parsedArgs: Record<string, unknown> = {}
+      try {
+        const raw = JSON.parse(routedArgsJson || '{}')
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) parsedArgs = raw as Record<string, unknown>
+      } catch {
+        setBanner({ kind: 'err', text: 'Invalid JSON arguments payload for routed MCP call.' })
+        return
+      }
+      setBusy(`routed:call:${toolItem.name}`)
+      try {
+        if (isPlatformBridgeAvailable()) {
+          const res =
+            opts.approved && opts.decisionCardId
+              ? await approveMcpDecision(opts.decisionCardId)
+              : await invokeMcpTool(toolItem.name, parsedArgs, {
+                  agent: routedAgent || toolItem.owner_agent,
+                  approved: opts.approved,
+                  decision_card_id: opts.decisionCardId,
+                  hop: 1,
+                })
+          if (res.data && (res.data.status || res.data.tool)) {
+            setRoutedInvokeRes(res.data)
+            setBanner({
+              kind: res.data.ok ? 'ok' : res.data.status === 'pending_approval' ? 'info' : 'err',
+              text:
+                res.data.status === 'pending_approval'
+                  ? `Write-Gated Decision Card staged (${res.data.decision_card_id}) — approve below to replay exact validated payload.`
+                  : res.data.status === 'delegate_required'
+                    ? `Out-of-envelope for @${routedAgent} — delegate via A2A to @${res.data.delegate_to}.`
+                    : res.data.ok
+                      ? `Executed ${toolItem.name} (${res.data.access || 'read'}) · :ignis verified.`
+                      : res.data.error || `Call failed for ${toolItem.name}`,
+            })
+            return
+          }
+        }
+        const preview = buildStaticMcpToolInvoke(toolItem.name, parsedArgs, {
+          agent: routedAgent || toolItem.owner_agent,
+          approved: opts.approved,
+          decision_card_id: opts.decisionCardId,
+          hop: 1,
+        })
+        setRoutedInvokeRes(preview)
+        setBanner({
+          kind: preview.ok ? 'info' : 'err',
+          text:
+            preview.status === 'pending_approval'
+              ? `Write-Gated Decision Card ${preview.decision_card_id} staged (Static Preview) — click Approve & Replay to execute.`
+              : preview.status === 'delegate_required'
+                ? `Out-of-envelope — delegate to @${preview.delegate_to}.`
+                : `Executed ${toolItem.name} (Static Preview · Connect awnix0 for live gateway execution).`,
+        })
+      } finally {
+        setBusy(null)
+      }
+    },
+    [routedAgent, routedArgsJson],
+  )
+
+  const handleRejectRoutedDecision = async (decisionCardId: string) => {
+    setBusy(`routed:reject:${decisionCardId}`)
+    try {
+      if (isPlatformBridgeAvailable()) {
+        await rejectMcpDecision(decisionCardId)
+      }
+      setRoutedInvokeRes((prev) =>
+        prev && prev.decision_card_id === decisionCardId
+          ? { ...prev, status: 'rejected', error: `Decision Card ${decisionCardId} rejected by operator.` }
+          : prev,
+      )
+      setBanner({ kind: 'info', text: `Rejected Decision Card ${decisionCardId}.` })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleShelfAction = async (kind: 'packs' | 'skills' | 'bricks', id: string, action: 'enable' | 'disable' | 'info') => {
+    setBusy(`shelf:${kind}:${id}`)
+    try {
+      if (isPlatformBridgeAvailable()) {
+        const res = await runPacksSkillsAction(kind, id, action)
+        setBanner({
+          kind: res.ok ? 'ok' : 'err',
+          text: res.ok ? `${kind}/${id}: ${action} complete (${res.data?.detail || 'ok'}).` : res.error || 'Action failed.',
+        })
+        const refreshed = await fetchPacksSkillsCatalog('all')
+        if (refreshed.ok && refreshed.data) setShelfCatalog(refreshed.data)
+        return
+      }
+      if (kind === 'packs' && (action === 'enable' || action === 'disable')) {
+        setShelfCatalog((prev) => ({
+          ...prev,
+          packs: (prev.packs || []).map((p) => (p.id === id ? { ...p, enabled: action === 'enable' } : p)),
+        }))
+      }
+      setBanner({
+        kind: 'info',
+        text: `${kind}/${id} (${action}) updated in Static Preview · Connect awnix0 for live adk execution.`,
+      })
+    } finally {
+      setBusy(null)
+    }
+  }
+
   useEffect(() => {
     return agUiBus.subscribe(() => {
       setAguiPulseCount((c) => c + 1)
@@ -287,14 +450,24 @@ export function A2aMcpStudioWindow({
       }
       setLoading(true)
       try {
-        const [agRes, tRes, evRes, catRes, brRes] = await Promise.all([
+        const [agRes, tRes, evRes, catRes, brRes, rtRes, shRes] = await Promise.all([
           listA2aAgents(targetOrg),
           listA2aTasks(30),
           listA2aEvents(40),
           getMcpUiCatalog(targetOrg),
           getHydraOpsBrief(targetOrg),
+          searchMcpTools({ limit: routedLimit }),
+          fetchPacksSkillsCatalog('all'),
         ])
         let anyLive = false
+        if (rtRes.ok && rtRes.data) {
+          setRoutedResult(rtRes.data)
+          anyLive = true
+        }
+        if (shRes.ok && shRes.data) {
+          setShelfCatalog(shRes.data)
+          anyLive = true
+        }
         if (agRes.ok && Array.isArray(agRes.data?.agents) && agRes.data.agents.length > 0) {
           setAgents(agRes.data.agents)
           anyLive = true
@@ -962,7 +1135,7 @@ export function A2aMcpStudioWindow({
               </span>
             </div>
             <p className="font-mono text-[10px] text-slate-400">
-              {agents.length} A2A Agents · {allTools.length} MCP Tools · 60-Second Morning Brief (T0/T1/T2) · Earned Autonomy
+              {agents.length} A2A Agents · {MASTER_CATALOG_COUNTS.mcp_modules} MCP Modules ({MASTER_CATALOG_COUNTS.mcp_tools.toLocaleString()} Tools · Top-{MCP_MAX_ROUTED_SCHEMAS} Routed) · {MASTER_CATALOG_COUNTS.packs} Packs · {MASTER_CATALOG_COUNTS.skills} Skills · {MASTER_CATALOG_COUNTS.bricks} Bricks
             </p>
           </div>
         </div>
@@ -1028,8 +1201,9 @@ export function A2aMcpStudioWindow({
         {(
           [
             { id: 'a2a' as A2aStudioTab, label: `A2A Agents & Dynamic UIs (${agents.length})`, icon: Bot },
-            { id: 'mcp' as A2aStudioTab, label: `MCP-to-UI Studio (${allTools.length})`, icon: Wrench },
+            { id: 'mcp' as A2aStudioTab, label: `MCP-to-UI Studio (${MASTER_CATALOG_COUNTS.mcp_tools.toLocaleString()} Routed)`, icon: Wrench },
             { id: 'hydra' as A2aStudioTab, label: `Hydra Ops · Morning Brief (${pendingT1Count} T1 · ${pendingT2Count} T2)`, icon: ShieldCheck },
+            { id: 'shelf' as A2aStudioTab, label: `37 Packs · 112 Skills · 102 Bricks`, icon: Layers },
           ] as const
         ).map((t) => {
           const Icon = t.icon
@@ -1340,10 +1514,269 @@ export function A2aMcpStudioWindow({
         )}
 
         {/* ════════════════════════════════════════════════════════════════
-            TAB 2: MCP-TO-UI STUDIO (31 Real MCP Tools -> A2UI v0.9 + Real Invoke)
+            TAB 2: MCP-TO-UI STUDIO (2-Hop Routed 2,568-Tool Gateway + A2UI v0.9)
            ════════════════════════════════════════════════════════════════ */}
         {tab === 'mcp' && (
-          <div className="grid gap-4 lg:grid-cols-[320px_1fr]" data-a2a-panel="mcp">
+          <div className="space-y-4" data-a2a-panel="mcp">
+            {/* 6-Layer 2-Hop Routed MCP Gateway (336 Modules / 2,568 Tools · Top 5-8 Cap · Capability Envelopes) */}
+            <section
+              data-routed-mcp-gateway="true"
+              className="space-y-3 rounded-2xl border border-[#38BDF8]/35 bg-[#090E18] p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-xs font-bold text-white">
+                      AitherMCPGateway · 2-Hop Routed Discovery ({routedResult.total_modules ?? MASTER_CATALOG_COUNTS.mcp_modules} Modules · {(routedResult.total_tools ?? MASTER_CATALOG_COUNTS.mcp_tools).toLocaleString()} Tools)
+                    </h3>
+                    <span className="rounded-full border border-[#38BDF8]/45 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[9px] font-bold text-[#38BDF8]">
+                      --routed · Top {routedLimit} / {MCP_MAX_ROUTED_SCHEMAS} Cap
+                    </span>
+                    <span className="rounded-full border border-[#F5A642]/40 bg-[#F5A642]/12 px-2 py-0.5 font-mono text-[9px] text-[#F5A642]">
+                      tool_reach {routedResult.hygiene?.tool_reach_score ?? 97.4}% · {routedResult.hygiene?.decoy_quarantined_count ?? 4} decoy quarantined
+                    </span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] text-slate-400">
+                    <span>Meta-tools:</span>
+                    {(routedResult.meta_tools || MCP_META_TOOLS).map((mt) => (
+                      <span key={mt} className="rounded border border-white/10 bg-black/45 px-1.5 py-0.5 text-[#38BDF8]">
+                        {mt}
+                      </span>
+                    ))}
+                    <span className="text-slate-500">·</span>
+                    <span>Read-Auto (≤4 hops) vs Write-Gated Decision Cards</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab('shelf')}
+                  className="rounded-lg border border-[#F5A642]/45 bg-[#F5A642]/12 px-2.5 py-1 font-mono text-[10px] font-semibold text-[#F5A642] hover:bg-[#F5A642]/22"
+                >
+                  Browse 37 Packs · 112 Skills · 102 Bricks →
+                </button>
+              </div>
+
+              {/* Routed Search + Agent Capability Envelope Filter + Top-K (5..8) */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void runRoutedMcpSearch()
+                }}
+                className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]"
+              >
+                <div className="relative min-w-[200px] flex-1">
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+                  <input
+                    value={routedQuery}
+                    onChange={(e) => setRoutedQuery(e.target.value)}
+                    placeholder="aither_find_tools across 336 modules / 2,568 tools…"
+                    className="w-full rounded-lg border border-white/[0.12] bg-black/50 py-1.5 pl-8 pr-2.5 text-white outline-none focus:border-[#38BDF8]/55"
+                  />
+                </div>
+                <select
+                  aria-label="Agent capability envelope"
+                  value={routedAgent}
+                  onChange={(e) => {
+                    setRoutedAgent(e.target.value)
+                    void runRoutedMcpSearch({ agent: e.target.value })
+                  }}
+                  className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-white"
+                >
+                  <option value="">All Envelopes</option>
+                  {Object.keys(AGENT_CAPABILITY_ENVELOPES).map((ag) => (
+                    <option key={ag} value={ag}>
+                      @{ag} ({AGENT_CAPABILITY_ENVELOPES[ag].allowed_namespaces.slice(0, 2).join(', ')})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Module filter"
+                  value={routedModule}
+                  onChange={(e) => {
+                    setRoutedModule(e.target.value)
+                    void runRoutedMcpSearch({ module: e.target.value })
+                  }}
+                  className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-white"
+                >
+                  <option value="">All 336 Modules</option>
+                  {(routedResult.modules || []).map((m) => (
+                    <option key={m.module} value={m.module}>
+                      {m.module} ({m.tool_count})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Schema cap"
+                  value={routedLimit}
+                  onChange={(e) => {
+                    const n = Number(e.target.value)
+                    setRoutedLimit(n)
+                    void runRoutedMcpSearch({ limit: n })
+                  }}
+                  className="rounded-lg border border-white/[0.12] bg-black/50 px-2 py-1.5 text-white"
+                >
+                  {[5, 6, 7, 8].map((n) => (
+                    <option key={n} value={n}>Top {n}</option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-semibold text-[#07080B] hover:brightness-110"
+                >
+                  Find Tools
+                </button>
+              </form>
+
+              {/* Active Envelope Badge OR Out-of-Domain A2A Delegation Notice */}
+              {routedResult.envelope && (
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
+                  <span className="text-slate-400">Envelope @{routedResult.envelope.agent}:</span>
+                  {routedResult.envelope.allowed_namespaces.map((ns) => (
+                    <span key={ns} className="rounded border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-1.5 py-0.5 text-[#38BDF8]">
+                      {ns}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {routedResult.delegate_to && (
+                <div
+                  data-routed-delegate-banner="true"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F5A642]/45 bg-[#F5A642]/12 px-3 py-2 font-mono text-[10px] text-[#F5A642]"
+                >
+                  <span>{routedResult.delegation_reason || `Out-of-domain request — delegate via A2A to @${routedResult.delegate_to}.`}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoutedAgent(routedResult.delegate_to || '')
+                      void runRoutedMcpSearch({ agent: routedResult.delegate_to || '' })
+                    }}
+                    className="rounded-lg border border-[#F5A642]/60 bg-[#F5A642]/20 px-2.5 py-1 font-semibold text-white hover:bg-[#F5A642]/30"
+                  >
+                    Switch to @{routedResult.delegate_to} Envelope
+                  </button>
+                </div>
+              )}
+
+              {/* Top 5-8 Routed Tool Results + Args JSON */}
+              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                {(routedResult.tools || []).map((rt) => {
+                  const isWrite = rt.access === 'write' || rt.requires_approval
+                  return (
+                    <div
+                      key={rt.name}
+                      data-routed-mcp-tool={rt.name}
+                      className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-black/45 p-2.5"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-1 font-mono text-[10px]">
+                          <span className="truncate font-bold text-white">{rt.name}</span>
+                          <span
+                            className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[8.5px] font-bold uppercase ${
+                              isWrite
+                                ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+                                : 'border-[#38BDF8]/45 bg-[#38BDF8]/12 text-[#38BDF8]'
+                            }`}
+                          >
+                            {isWrite ? 'WRITE-GATED' : 'READ-AUTO'}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 font-mono text-[9px] text-slate-400">
+                          mod:{rt.module} · owner:@{rt.owner_agent || 'aither'}
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-[10.5px] text-slate-300">{rt.description}</p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy === `routed:call:${rt.name}`}
+                        onClick={() => void runRoutedMcpCall(rt)}
+                        className={`mt-2 w-full rounded-lg border px-2 py-1 font-mono text-[10px] font-semibold transition ${
+                          isWrite
+                            ? 'border-[#F5A642]/45 bg-[#F5A642]/12 text-[#F5A642] hover:bg-[#F5A642]/22'
+                            : 'border-[#38BDF8]/40 bg-[#38BDF8]/12 text-[#38BDF8] hover:bg-[#38BDF8]/22'
+                        }`}
+                      >
+                        {isWrite ? 'Stage Write Decision Card' : 'Run Read-Auto Call'}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+
+              {/* Optional JSON Args + 3-Step LoRA Trace & Write-Gated Decision Card Replay */}
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                <span className="text-slate-400">Call args JSON:</span>
+                <input
+                  value={routedArgsJson}
+                  onChange={(e) => setRoutedArgsJson(e.target.value)}
+                  className="min-w-[220px] flex-1 rounded-lg border border-white/10 bg-black/50 px-2.5 py-1 text-white outline-none focus:border-[#38BDF8]/50"
+                />
+              </div>
+
+              {routedInvokeRes && (
+                <div
+                  data-routed-lora-trace="true"
+                  className="space-y-2 rounded-xl border border-white/10 bg-black/55 p-3 font-mono text-[10px]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-white">
+                      3-Step LoRA Trace · {routedInvokeRes.tool} ({routedInvokeRes.status})
+                    </span>
+                    {routedInvokeRes.awtoll && (
+                      <span className="text-slate-400">
+                        awtoll: {routedInvokeRes.awtoll.latency_ms ?? 0}ms · ~{routedInvokeRes.awtoll.est_tokens ?? 0} tok
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(routedInvokeRes.lora_trace || []).map((st, idx) => (
+                      <span
+                        key={idx}
+                        className="rounded-lg border border-[#38BDF8]/30 bg-[#0C0E14] px-2 py-1 text-[9.5px] text-slate-200"
+                      >
+                        <strong className="text-[#38BDF8]">{st.adapter}</strong> [{st.status}] {st.detail}
+                      </span>
+                    ))}
+                  </div>
+                  {routedInvokeRes.status === 'pending_approval' && routedInvokeRes.decision_card_id && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-rose-100">
+                      <span>
+                        Decision Card <strong>{routedInvokeRes.decision_card_id}</strong> staged — approve to replay exact validated call.
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-routed-approve-replay="true"
+                          onClick={() => {
+                            const matched =
+                              (routedResult.tools || []).find((t) => t.name === routedInvokeRes.tool) || {
+                                name: routedInvokeRes.tool || '',
+                                module: 'gateway',
+                              }
+                            void runRoutedMcpCall(matched, {
+                              approved: true,
+                              decisionCardId: routedInvokeRes.decision_card_id || undefined,
+                            })
+                          }}
+                          className="rounded-lg border border-[#38BDF8]/60 bg-[#38BDF8]/20 px-2.5 py-1 font-bold text-white hover:bg-[#38BDF8]/30"
+                        >
+                          Approve &amp; Replay
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRejectRoutedDecision(routedInvokeRes.decision_card_id!)}
+                          className="rounded-lg border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-rose-100 hover:bg-rose-500/30"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* Existing MCP-to-UI A2UI v0.9 Schema Projector (100% preserved) */}
+            <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
             {/* Left Rail: Filterable Pack & Tool Catalog */}
             <aside className="flex flex-col gap-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3">
               <div className="flex items-center justify-between">
@@ -1594,6 +2027,147 @@ export function A2aMcpStudioWindow({
                 </section>
               )}
             </div>
+          </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            TAB 4: PLATFORM SHELF (37 awpack Packs · 112 awskills · 102 aw* Bricks)
+           ════════════════════════════════════════════════════════════════ */}
+        {tab === 'shelf' && (
+          <div className="space-y-4" data-a2a-panel="shelf">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3">
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
+                {(
+                  [
+                    { id: 'packs' as const, label: `37 awpack Packs (${(shelfCatalog.packs || []).length})` },
+                    { id: 'skills' as const, label: `112 awskills (${(shelfCatalog.skills || []).length})` },
+                    { id: 'bricks' as const, label: `102 aw* Bricks (${(shelfCatalog.bricks || []).length})` },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-shelf-kind={item.id}
+                    onClick={() => setShelfKind(item.id)}
+                    className={`rounded-full border px-3 py-1 transition ${
+                      shelfKind === item.id
+                        ? 'border-[#38BDF8]/60 bg-[#38BDF8]/18 font-semibold text-white'
+                        : 'border-white/10 bg-black/40 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative w-64">
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+                <input
+                  value={shelfQuery}
+                  onChange={(e) => setShelfQuery(e.target.value)}
+                  placeholder={`Filter ${shelfKind}…`}
+                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 py-1.5 pl-8 pr-2.5 font-mono text-[11px] text-white outline-none focus:border-[#38BDF8]/55"
+                />
+              </div>
+            </div>
+
+            {shelfKind === 'packs' && (
+              <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+                {(shelfCatalog.packs || [])
+                  .filter(
+                    (p) =>
+                      !shelfQuery.trim() ||
+                      p.id.toLowerCase().includes(shelfQuery.trim().toLowerCase()) ||
+                      (p.summary || '').toLowerCase().includes(shelfQuery.trim().toLowerCase()),
+                  )
+                  .map((p) => (
+                    <div
+                      key={p.id}
+                      data-shelf-pack={p.id}
+                      className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#090F1B] p-3"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 font-mono text-[10.5px]">
+                          <span className="font-bold text-white">{p.id}</span>
+                          <span className="rounded bg-[#38BDF8]/15 px-1.5 py-0.5 text-[9px] text-[#38BDF8]">
+                            v{p.version} · {p.tool_count ?? 0} tools
+                          </span>
+                        </div>
+                        <div className="mt-0.5 font-mono text-[9px] text-slate-400">
+                          {p.license} · {p.status}
+                        </div>
+                        <p className="mt-1.5 line-clamp-2 text-[11px] text-slate-300">{p.summary}</p>
+                      </div>
+                      <div className="mt-2.5 flex items-center gap-1.5 border-t border-white/[0.07] pt-2 font-mono text-[10px]">
+                        <button
+                          type="button"
+                          disabled={busy === `shelf:packs:${p.id}`}
+                          onClick={() => void handleShelfAction('packs', p.id, p.enabled ? 'disable' : 'enable')}
+                          className={`flex-1 rounded-lg border px-2 py-1 font-semibold ${
+                            p.enabled
+                              ? 'border-[#F5A642]/45 bg-[#F5A642]/12 text-[#F5A642]'
+                              : 'border-[#38BDF8]/45 bg-[#38BDF8]/15 text-[#38BDF8]'
+                          }`}
+                        >
+                          {p.enabled ? 'Enabled · Disable' : 'Enable Pack'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            {shelfKind === 'skills' && (
+              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                {(shelfCatalog.skills || [])
+                  .filter(
+                    (s) =>
+                      !shelfQuery.trim() ||
+                      s.id.toLowerCase().includes(shelfQuery.trim().toLowerCase()) ||
+                      (s.description || '').toLowerCase().includes(shelfQuery.trim().toLowerCase()),
+                  )
+                  .map((s) => (
+                    <div
+                      key={s.id}
+                      data-shelf-skill={s.id}
+                      className="rounded-xl border border-white/[0.08] bg-[#090F1B] p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono text-[10.5px]">
+                        <span className="font-bold text-[#38BDF8]">{s.id}</span>
+                        <span className="text-[9px] text-slate-400">awskill</span>
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-[11px] text-slate-300">{s.description}</p>
+                    </div>
+                  ))}
+              </div>
+            )}
+
+            {shelfKind === 'bricks' && (
+              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                {(shelfCatalog.bricks || [])
+                  .filter(
+                    (b) =>
+                      !shelfQuery.trim() ||
+                      b.id.toLowerCase().includes(shelfQuery.trim().toLowerCase()) ||
+                      (b.summary || '').toLowerCase().includes(shelfQuery.trim().toLowerCase()),
+                  )
+                  .map((b) => (
+                    <div
+                      key={b.id}
+                      data-shelf-brick={b.id}
+                      className="rounded-xl border border-white/[0.08] bg-[#090F1B] p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono text-[10.5px]">
+                        <span className="font-bold text-white">{b.id}</span>
+                        <span className="rounded bg-[#F5A642]/12 px-1.5 py-0.5 text-[9px] text-[#F5A642]">
+                          {b.layer || 'brick'} · {b.status || 'public'}
+                        </span>
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-[11px] text-slate-300">{b.summary}</p>
+                    </div>
+                  ))}
+              </div>
+            )}
           </div>
         )}
 

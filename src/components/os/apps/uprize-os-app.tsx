@@ -104,18 +104,27 @@ import { AitherBrainDrawer, type BrainDrawerTab } from '../../uprize/aither-cort
 import { McpUiProjectorCard } from '../../a2ui/a2ui-block'
 import {
   delegateA2aTask,
+  fetchNativeAppsCatalog,
   getEdgeWorkerTelemetry,
   getHydraOpsBrief,
   getQuotaUsage,
+  getStaticNativeAppsCatalog,
   handoffA2aTask,
   invokeMcpUiTool,
   isPlatformBridgeAvailable,
+  launchNativeApp,
   listBackends,
   platformFetch,
   sendA2aTaskEvent,
   type A2aSpawnWindowSpec,
   type BackendsSnapshot,
+  type NativeAppCatalogItem,
+  type PlatformTierId,
 } from '../../uprize/platform-bridge'
+import type {
+  FairiesPlatformChildWindowTarget,
+  FairiesPlatformTab,
+} from '../../uprize/fairies-research-software-window'
 import {
   createInitialContextEnvelope,
   updateContextEnvelope,
@@ -247,6 +256,7 @@ const BASIC_TITLES: Record<BasicWindowId, string> = {
   occupysaas: 'Occupy Hydra 10-Headed Business Suite',
   server_manager: 'Server Manager · UprizeOS Business Server',
   a2a_studio: 'A2A · MCP-to-UI · Hydra Ops Studio',
+  platform_command: 'FAIRIES · Research & Software Platform',
 }
 
 const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
@@ -262,6 +272,7 @@ const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
   occupysaas: { w: 940, h: 580 },
   server_manager: { w: 920, h: 560 },
   a2a_studio: { w: 940, h: 580 },
+  platform_command: { w: 1020, h: 640 },
 }
 
 function computeBoundedWindowRect(prefW: number, prefH: number, index: number, embedded: boolean) {
@@ -471,6 +482,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [serverLaunchCmd, setServerLaunchCmd] = useState<ServerManagerLaunchCommand | null>(null)
   const [a2aLaunchCmd, setA2aLaunchCmd] = useState<A2aMcpStudioLaunchCommand | null>(null)
   const [occupySaasLaunchCmd, setOccupySaasLaunchCmd] = useState<OccupySaasLaunchCommand | null>(null)
+  const [platformCommandTab, setPlatformCommandTab] = useState<FairiesPlatformTab>('software')
+  const [nativeAppsCatalog, setNativeAppsCatalog] = useState<NativeAppCatalogItem[]>([])
   const [showWelcomePill, setShowWelcomePill] = useState(false)
 
   const applyXrDomAttrs = useCallback((cfg: XrOpticsConfig) => {
@@ -634,13 +647,61 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     void getQuotaUsage().then((q) => setQuotaSnap(q))
   }, [])
 
-  // Activity radial & live feeds (Tier-scoped: UprizeOS uses pure-business domains; AitherOS uses personal+work hybrid)
+  // Activity radial & live feeds (Tier-scoped: UprizeOS uses pure-business domains; FAIRIES uses Research & Software Platform + Cluster Fabric)
   const [consumerVerbs, setVerbs] = useState<readonly ActivityVerb[]>(() =>
     ACTIVITY_VERBS.map(sanitizeVerbForUprize),
   )
+  const fairiesPlatformVerbs = useMemo<readonly ActivityVerb[]>(() => {
+    const platformVerb: ActivityVerb = {
+      id: 'platform',
+      index: 0,
+      keyHint: '1',
+      label: 'Platform',
+      sub: 'Research · Software · 62 Forge',
+      icon: '✦',
+      accent: '#F5A642',
+      rolodexDecks: ['Ops', 'Create'],
+      rolodexApps: [],
+      children: [
+        { id: 'fairies_cmd_software', label: 'Software Factory', hint: 'awsh · $0 Fusion · awrise · Harbor', icon: '⚡', kind: 'prompt', prompt: 'Open FAIRIES Software Factory command console' },
+        { id: 'fairies_cmd_research', label: 'Research Engine', hint: 'Deep Research · Lyra · Math · JEPA', icon: '◈', kind: 'prompt', prompt: 'Open FAIRIES Automated Research Engine console' },
+        { id: 'fairies_cmd_personas', label: '62 Forge Personas', hint: '11 Divisions · 10 Flagship Apps', icon: '✦', kind: 'prompt', prompt: 'Open 62 Forge Agent Personas & Flagship Studios roster' },
+        { id: 'fairies_cmd_silicon', label: 'Silicon Fabric', hint: 'RTX 5090 · DGX Spark · MicroSec', icon: '⬡', kind: 'prompt', prompt: 'Open FAIRIES Silicon & Fleet Fabric telemetry console' },
+        { id: 'fairies_swarm_beadspace', label: 'Swarms · BeadSpace', hint: 'Live multi-agent work universe', icon: '🐝', kind: 'prompt', prompt: 'Open Live Agents Working BeadSpace graph' },
+        { id: 'fairies_swarm_mcp', label: 'MCP-to-UI Studio', hint: '336 modules · 2,568 routed tools', icon: '⚙', kind: 'prompt', prompt: 'Open A2A & MCP-to-UI Studio' },
+        { id: 'fairies_earth_expand', label: 'Planet Earth OSINT', hint: 'Interactive 3D OSINT globe', icon: '◎', kind: 'prompt', prompt: 'Expand interactive 3D Planet Earth OSINT Explorer' },
+        { id: 'fairies_a30_open', label: 'a30.sh A2A', hint: 'Live A2A cluster & MCP bridge', icon: '↗', kind: 'prompt', prompt: 'Open a30.sh live A2A Engine inside FAIRIES' },
+      ],
+    }
+    const researchVerb: ActivityVerb = {
+      id: 'research_engine',
+      index: 6,
+      keyHint: '7',
+      label: 'Research',
+      sub: 'Deep · Lyra · Math · JEPA',
+      icon: '◈',
+      accent: '#A78BFA',
+      rolodexDecks: ['Ops', 'Create'],
+      rolodexApps: [],
+      children: [
+        { id: 'fairies_cmd_research', label: 'Research Console', hint: 'Unified Deep Research + Brain', icon: '◈', kind: 'prompt', prompt: 'Open FAIRIES Research Engine' },
+        { id: 'fairies_cmd_personas', label: 'Research Personas', hint: 'Lyra · Vera · Specialists', icon: '✦', kind: 'prompt', prompt: 'Browse 62 Forge Personas' },
+        { id: 'fairies_swarm_mcp', label: 'MCP Search Tools', hint: '2-hop routed Exa & ArXiv tools', icon: '⚙', kind: 'prompt', prompt: 'Open MCP-to-UI Studio' },
+        { id: 'fairies_cmd_software', label: 'Harbor Benchmarks', hint: 'aitherbench & Math Swarm proofs', icon: '⚡', kind: 'prompt', prompt: 'Open FAIRIES Software Factory' },
+        { id: 'fairies_a30_open', label: 'a30.sh A2A', hint: 'Cross-cluster A2A dispatch', icon: '↗', kind: 'prompt', prompt: 'Open a30.sh A2A' },
+        { id: 'fairies_earth_expand', label: 'Planet Earth OSINT', hint: '3D geospatial intelligence', icon: '◎', kind: 'prompt', prompt: 'Expand Planet Earth OSINT' },
+      ],
+    }
+    const reindexed = FAIRIES_CLUSTER_VERBS.map((v, i) => ({
+      ...v,
+      index: i + 1,
+      keyHint: String(i + 2),
+    }))
+    return [platformVerb, ...reindexed, researchVerb]
+  }, [])
   const verbs = useMemo(
-    () => (activeOsTier === 'fairies' ? FAIRIES_CLUSTER_VERBS : isPureBusinessUprize ? UPRIZE_BUSINESS_VERBS : consumerVerbs),
-    [activeOsTier, isPureBusinessUprize, consumerVerbs],
+    () => (activeOsTier === 'fairies' ? fairiesPlatformVerbs : isPureBusinessUprize ? UPRIZE_BUSINESS_VERBS : consumerVerbs),
+    [activeOsTier, fairiesPlatformVerbs, isPureBusinessUprize, consumerVerbs],
   )
   const [liveExtras, setLiveExtras] = useState<Record<string, ActivityNode[]>>({})
   const [headlines, setHeadlines] = useState<EarthOsintHeadline[]>([])
@@ -698,15 +759,37 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   )
   const effectiveVerbAccent = activeVerb.id === 'hydra10' || activeVerb.accent === '#38BDF8' ? effectiveAccentHex : activeVerb.accent
 
-  // Keep active verb aligned per active OS tier (FAIRIES uses GPU Cluster Fabric/Swarms/Models/Mesh/Earth)
+  // Keep active verb aligned per active OS tier (FAIRIES leads with Platform Command / Silicon / Swarms / Research / Earth)
   useEffect(() => {
     setActiveVerbId((cur) => {
       if (verbs.some((v) => v.id === cur)) return cur
-      return activeOsTier === 'fairies' ? 'fabric' : isPureBusinessUprize ? 'hydra10' : 'watch'
+      return activeOsTier === 'fairies' ? 'platform' : isPureBusinessUprize ? 'hydra10' : 'watch'
     })
     setPath([])
     setFocusIdx(0)
   }, [activeOsTier, isPureBusinessUprize, verbs])
+
+  // Populate native awnix apps filtered cleanly by activeOsTier (live on awnix0, honest static catalog on public web)
+  useEffect(() => {
+    let cancelled = false
+    const loadNativeApps = async () => {
+      if (isPlatformBridgeAvailable()) {
+        const res = await fetchNativeAppsCatalog({ tier: activeOsTier })
+        if (!cancelled && res.ok && Array.isArray(res.data?.apps)) {
+          setNativeAppsCatalog(res.data.apps)
+          return
+        }
+      }
+      if (!cancelled) {
+        const fallback = getStaticNativeAppsCatalog({ tier: activeOsTier })
+        setNativeAppsCatalog(fallback.apps || [])
+      }
+    }
+    void loadNativeApps()
+    return () => {
+      cancelled = true
+    }
+  }, [activeOsTier])
 
   // Strict per-OS-tier window isolation: a window opened in FAIRIES NEVER leaks into Work (UprizeOS) or vice versa!
   useEffect(() => {
@@ -1272,15 +1355,21 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       setRadialOpen(false)
       setEarthExpanded(false)
       setFieldOnly(false)
+      const resolvedOwnerTier: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies' =
+        targetId === 'platform_command' ? 'fairies' : activeOsTier
+      if (targetId === 'platform_command' && activeOsTier !== 'fairies') {
+        setActiveOsTier('fairies')
+        setShellMode('workspace')
+      }
       const z = ++nextZRef.current
       setBasicWindows((prev) => {
-        const existing = prev.find((w) => w.id === targetId && (w.ownerTier ?? 'uprizeos') === activeOsTier)
+        const existing = prev.find((w) => w.id === targetId && (w.ownerTier ?? 'uprizeos') === resolvedOwnerTier)
         if (existing) {
           return prev.map((w) =>
-            w.id === targetId && (w.ownerTier ?? 'uprizeos') === activeOsTier
+            w.id === targetId && (w.ownerTier ?? 'uprizeos') === resolvedOwnerTier
               ? {
                   ...clampExistingWindowRect(w, isEmbedded),
-                  ownerTier: activeOsTier,
+                  ownerTier: resolvedOwnerTier,
                   minimized: false,
                   z,
                   ...(url ? { initialUrl: url, showNative: true } : {}),
@@ -1289,13 +1378,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           )
         }
         const sz = BASIC_SIZES[targetId]
-        const tierCount = prev.filter((w) => (w.ownerTier ?? 'uprizeos') === activeOsTier).length
+        const tierCount = prev.filter((w) => (w.ownerTier ?? 'uprizeos') === resolvedOwnerTier).length
         const rect = computeBoundedWindowRect(sz.w, sz.h, tierCount, isEmbedded)
         return [
           ...prev,
           {
             id: targetId,
-            ownerTier: activeOsTier,
+            ownerTier: resolvedOwnerTier,
             title: BASIC_TITLES[targetId],
             ...(url ? { initialUrl: url } : {}),
             minimized: false,
@@ -1317,6 +1406,20 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       firePulse()
     },
     [activeOsTier, dispatchContextEvent, firePulse, isEmbedded, pushDispatch, trackAdaptiveUsage],
+  )
+
+  const openFairiesPlatformCommand = useCallback(
+    (tab: FairiesPlatformTab = 'software') => {
+      setPlatformCommandTab(tab)
+      if (activeOsTier !== 'fairies') {
+        setActiveOsTier('fairies')
+        setShellMode('workspace')
+      }
+      setWorkspace(1)
+      openBasicWindow('platform_command')
+      pushDispatch('FAIRIES', `Opened Platform Command · ${tab}`)
+    },
+    [activeOsTier, openBasicWindow, pushDispatch],
   )
 
   const spawnChildWindow = useCallback(
@@ -1507,6 +1610,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         const rect = computeBoundedWindowRect(680, 520, aiWindows.length, isEmbedded)
         const placeholder: DynamicAiWindow = {
           id: winId,
+          ownerTier: activeOsTier,
           surfaceId: opts?.surfaceId || `up_${verb}_${Date.now().toString(36)}`,
           title: prompt.slice(0, 34),
           subtitle: 'Generating dynamic UI...',
@@ -1634,6 +1738,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         ...prev,
         {
           id,
+          ownerTier: activeOsTier,
           surfaceId: id,
           title,
           subtitle: url,
@@ -1656,7 +1761,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       setBarLane('window')
       pushDispatch('MCP-UI', `Mounted ${title}`)
     },
-    [activeVerb.id, pushDispatch],
+    [activeOsTier, activeVerb.id, aiWindows.length, isEmbedded, pushDispatch],
   )
 
   // Spawn a floating DynamicAiWindow owned by an A2A Agent or MCP tool surface
@@ -1685,6 +1790,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         ...prev,
         {
           id,
+          ownerTier: activeOsTier,
           surfaceId: spec.surfaceId || `a2a_${spec.agentId || 'agent'}_${Date.now().toString(36)}`,
           title: spec.title || (spec.agentId ? `@${spec.agentId}` : 'Agent Workspace'),
           subtitle: spec.subtitle || (spec.agentId ? `@${spec.agentId} · A2UI v0.9` : 'A2UI v0.9'),
@@ -1774,6 +1880,79 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       pushDispatch('MCP-UI', `Projected ${pack}.${tool} in MCP-to-UI Studio`)
     },
     [openBasicWindow, pushDispatch],
+  )
+
+  const handleLaunchNativeApp = useCallback(
+    async (idOrApp: string | NativeAppCatalogItem, tier?: PlatformTierId) => {
+      const appObj = typeof idOrApp === 'string' ? nativeAppsCatalog.find((a) => a.id === idOrApp) : idOrApp
+      const appId = typeof idOrApp === 'string' ? idOrApp : idOrApp.id
+      const appName = appObj?.name || appId
+      const resolvedTier = tier || activeOsTier
+      if (isPlatformBridgeAvailable()) {
+        const res = await launchNativeApp(appId, resolvedTier)
+        if (res.ok && (res.data?.launched || res.data?.focused)) {
+          pushDispatch('NATIVE', `${res.data.focused ? 'Focused' : 'Launched'} ${appName} (${res.data.method || 'awnix'})`)
+          firePulse()
+          return
+        }
+      }
+      // Clean in-OS floating window fallback on public web or when native daemon is offline
+      const lower = appId.toLowerCase()
+      if (lower.includes('salescompel')) { openBasicWindow('salescompel'); return }
+      if (lower.includes('zeroauthy')) { openBasicWindow('zeroauthy'); return }
+      if (lower.includes('signxline') || lower.includes('gidora') || lower.includes('sophidora') || lower.includes('servidora') || lower.includes('serenehr') || lower.includes('whisperwell') || lower.includes('greetwell') || lower.includes('datawell')) {
+        const head = (['signxline', 'gidora', 'sophidora', 'servidora', 'serenehr', 'whisperwell', 'greetwell', 'datawell'] as const).find((h) => lower.includes(h))
+        if (head) setOccupySaasLaunchCmd({ nonce: Date.now(), tab: head, org: hydraOrg })
+        openBasicWindow('occupysaas')
+        return
+      }
+      if (lower.includes('browser')) { openBasicWindow('browser'); return }
+      if (lower.includes('awsh') || lower.includes('tui') || lower.includes('terminal') || lower.includes('awdk')) { openBasicWindow('terminal'); return }
+      if (lower.includes('strata') || lower.includes('files') || lower.includes('aitherone')) { openBasicWindow('files'); return }
+      if (lower.includes('mail') || lower.includes('proton')) { openBasicWindow('proton'); return }
+      if (lower.includes('artcraft')) {
+        openBasicWindow('browser', resolveBasicAppUrl({ url: 'https://getartcraft.com/', nativeUrl: 'http://127.0.0.1:12345' }))
+        return
+      }
+      if (lower.includes('theme') || lower.includes('settings') || lower.includes('care')) { openBasicWindow('settings'); return }
+      if (appObj?.cloud_url) {
+        openBasicWindow('browser', appObj.cloud_url)
+        return
+      }
+      void summonAgentUiDirectly(appId, `Launch ${appName} sovereign workspace for ${resolvedTier}`)
+    },
+    [activeOsTier, firePulse, hydraOrg, nativeAppsCatalog, openBasicWindow, pushDispatch, summonAgentUiDirectly],
+  )
+
+  const spawnPlatformChildWindow = useCallback(
+    (target: FairiesPlatformChildWindowTarget) => {
+      if (target.url) {
+        if (target.url.includes('a30.sh')) {
+          spawnMcpUiWindow(target.url, target.title || 'A2A Engine · a30.sh')
+        } else {
+          openBasicWindow('browser', target.url)
+        }
+        return
+      }
+      if (target.basicId) {
+        if (target.basicId === 'a2a_studio') {
+          setA2aLaunchCmd({ nonce: Date.now(), tab: 'mcp', org: hydraOrg })
+        }
+        openBasicWindow(target.basicId)
+        return
+      }
+      if (target.agentId) {
+        void summonAgentUiDirectly(
+          target.agentId,
+          target.prompt || `Open @${target.agentId} FAIRIES platform workspace`,
+        )
+        return
+      }
+      if (target.prompt) {
+        void spawnOrUpdateDynamicUi(target.prompt, { verb: 'platform' })
+      }
+    },
+    [hydraOrg, openBasicWindow, spawnMcpUiWindow, spawnOrUpdateDynamicUi, summonAgentUiDirectly],
   )
 
   const handleDynamicWindowHandoff = useCallback(
@@ -2445,6 +2624,20 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           setServerLaunchCmd({ nonce: Date.now(), tab: 'patches', patchAction: 'status' })
         }
         openBasicWindow('server_manager')
+      } else if (k === 'platform_command' || k === 'platform' || k === 'software-factory' || k === 'software_factory' || k === 'research-engine' || k === 'research_engine' || k === 'personas' || k === 'silicon') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setMcpUiOpen(false)
+        setOnboardingOpen(false)
+        const tab: FairiesPlatformTab =
+          k === 'research-engine' || k === 'research_engine'
+            ? 'research'
+            : k === 'personas'
+              ? 'personas'
+              : k === 'silicon'
+                ? 'silicon'
+                : 'software'
+        openFairiesPlatformCommand(tab)
       } else if (k === 'server-oobe' || k === 'server_oobe' || k === 'server-setup') {
         setBrainOpen(false)
         setExtensionsOpen(false)
@@ -2471,7 +2664,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (appParam) openPanel(appParam)
     }
     return subscribeNativeScene(openPanel)
-  }, [openBasicWindow])
+  }, [openBasicWindow, openFairiesPlatformCommand])
 
   const launchRolodexItem = useCallback(
     (item: RolodexItem) => {
@@ -2506,6 +2699,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           openBasicWindow('a2a_studio')
           return
         }
+        if (t === 'platform_command' || t === 'platform' || t === 'software-factory' || t === 'research-engine') {
+          openFairiesPlatformCommand(t === 'research-engine' ? 'research' : 'software')
+          return
+        }
         if (t === 'server_manager' || t === 'server-manager' || t === 'server') { openBasicWindow('server_manager'); return }
         if (t === 'settings') { openBasicWindow('settings'); return }
         void spawnOrUpdateDynamicUi(`Generate an interactive workspace for ${item.title}`, { verb: 'create' })
@@ -2514,7 +2711,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       openBasicWindow('browser', item.target)
       pushDispatch('ROLODEX', `Opened ${item.title}`)
     },
-    [openBasicWindow, pushDispatch, selectWorkspace, spawnOrUpdateDynamicUi, toggleBrain, toggleCopilot, toggleExtensions],
+    [openBasicWindow, openFairiesPlatformCommand, pushDispatch, selectWorkspace, spawnOrUpdateDynamicUi, toggleBrain, toggleCopilot, toggleExtensions],
   )
 
   const selectVerb = useCallback(
@@ -2649,7 +2846,23 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         pushDispatch('HYDRA', `Opened ${node.label}`)
         return
       }
-      if (node.id === 'fairies_a30_open') {
+      if (node.id === 'fairies_cmd_software' || node.id === 'fairies_swarm_fusion' || node.id === 'fairies_swarm_bench') {
+        openFairiesPlatformCommand('software')
+        return
+      }
+      if (node.id === 'fairies_cmd_research') {
+        openFairiesPlatformCommand('research')
+        return
+      }
+      if (node.id === 'fairies_cmd_personas') {
+        openFairiesPlatformCommand('personas')
+        return
+      }
+      if (node.id === 'fairies_cmd_silicon' || node.id === 'fairies_fab_5090' || node.id === 'fairies_fab_spark' || node.id === 'fairies_fab_3fs' || node.id === 'fairies_fab_gateway') {
+        openFairiesPlatformCommand('silicon')
+        return
+      }
+      if (node.id === 'fairies_a30_open' || node.id === 'fairies_mesh_a30') {
         const qs = new URLSearchParams({ embed: '1', from: 'fairies', workspace: hydraOrg })
         if (fairiesContext.q) qs.set('q', fairiesContext.q)
         spawnMcpUiWindow(`https://a30.sh/?${qs.toString()}`, 'a30.sh A2A')
@@ -2692,7 +2905,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       const prompt = node.prompt || `${activeVerb.label}: ${node.label}`
       void spawnOrUpdateDynamicUi(prompt, { verb: activeVerb.id })
     },
-    [activeVerb.id, activeVerb.label, firePulse, openBasicWindow, pushDispatch, spawnOrUpdateDynamicUi],
+    [activeOsTier, activeVerb.id, activeVerb.label, fairiesContext.q, firePulse, hydraOrg, openBasicWindow, openFairiesPlatformCommand, pushDispatch, selectWorkspace, spawnMcpUiWindow, spawnOrUpdateDynamicUi, toggleBrain, toggleExtensions],
   )
 
   const slotRunnerRef = useRef<(idx: number) => void>(() => {})
@@ -3802,6 +4015,31 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
     const mode: ActivityDeckMode = ACTIVITY_DECK_MODES[ringSubIdx] ?? 'suggestions'
     const slots: AdaptiveSlot[] = []
+    if (mode === 'suggestions' && activeOsTier === 'fairies' && walked.depth === 0) {
+      const a30Url = `https://a30.sh/?embed=1&from=fairies&workspace=${encodeURIComponent(hydraOrg)}`
+      const fairiesSlots: AdaptiveSlot[] = [
+        mk(0, 'fr_software', '⚡', 'Software Factory', 'awsh · $0 Fusion · awrise · Harbor', '#F5A642', () => openFairiesPlatformCommand('software'), true),
+        mk(1, 'fr_research', '◈', 'Research Engine', 'Deep Research · Lyra · Math · JEPA', '#A78BFA', () => openFairiesPlatformCommand('research')),
+        mk(2, 'fr_personas', '✦', '62 Personas', '11 Forge Divisions & 10 Flagship Apps', '#F5A642', () => openFairiesPlatformCommand('personas')),
+        mk(3, 'fr_silicon', '⬡', 'Silicon Fabric', 'RTX 5090 · DGX Spark · MicroSec', '#38BDF8', () => openFairiesPlatformCommand('silicon')),
+        mk(4, 'fr_swarms', '🐝', 'Swarms', 'Live BeadSpace & 62 Forge Agents', '#F59E0B', () => selectWorkspace(2)),
+        mk(5, 'fr_mcp', '⚙', 'MCP-to-UI', '336 Modules · 2,568 Routed Tools', '#38BDF8', () => {
+          setA2aLaunchCmd({ nonce: Date.now(), tab: 'mcp', org: hydraOrg })
+          openBasicWindow('a2a_studio')
+        }),
+        mk(6, 'fr_earth', '◎', 'Planet Earth', 'Interactive 3D OSINT Globe', '#F97316', () => setEarthExpanded(true)),
+        mk(7, 'fr_a30', '↗', 'a30.sh A2A', 'Live A2A Engine & Routed MCP Bridge', '#38BDF8', () => spawnMcpUiWindow(a30Url, 'A2A Engine · a30.sh')),
+        mk(8, 'fr_shell', '>_', 'awsh Shell', 'Cluster Terminal Shell', '#38BDF8', () => openBasicWindow('terminal')),
+        mk(9, 'fr_voice', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice command (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
+      ]
+      return {
+        laneTitle: 'FAIRIES · PLATFORM',
+        subDeckLabel: 'COMMAND F1–F10',
+        subDeckIndex: ringSubIdx,
+        subDeckCount: 3,
+        slots: fairiesSlots,
+      }
+    }
     if (mode === 'suggestions') {
       if (walked.depth > 0) {
         slots.push(mk(slots.length, 'pop', '⌫', 'Back Ring', 'Pop up one ring', '#F59E0B', popRing))
@@ -3916,6 +4154,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     workSummary.activeCount,
     workSummary.clusters,
     workSummary.totalBeads,
+    activeOsTier,
+    openFairiesPlatformCommand,
+    spawnMcpUiWindow,
     xrGlassMode,
     xrHudOpen,
     xrOptics.enabled,
@@ -5212,6 +5453,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               }}
               onSpawnAgentWindow={spawnAgentDynamicWindow}
               onOpenSalesCompel={() => openBasicWindow('salescompel')}
+              onOpenPlatformCommand={openFairiesPlatformCommand}
+              onLaunchNativeApp={(id, tier) => void handleLaunchNativeApp(id, tier)}
               onSwarmReceipt={(rcpt) => {
                 refreshQuotaState()
                 dispatchContextEvent({
@@ -5447,6 +5690,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   <div className="flex flex-wrap items-center gap-1.5">
                     {activeOsTier === 'fairies' ? (
                       <>
+                        <button
+                          type="button"
+                          onClick={() => openFairiesPlatformCommand('software')}
+                          className="rounded-lg border border-amber-400/45 bg-amber-500/18 px-2 py-1 text-[10.5px] font-semibold text-amber-200 hover:bg-amber-500/28"
+                        >
+                          ✦ Platform
+                        </button>
                         <button
                           type="button"
                           onClick={() => setEarthExpanded(true)}
@@ -5913,6 +6163,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     <>
                       <button
                         type="button"
+                        onClick={() => openFairiesPlatformCommand('software')}
+                        className="rounded-lg border border-amber-400/45 bg-amber-500/18 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/28"
+                      >
+                        ✦ Platform
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setEarthExpanded(true)}
                         className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
                       >
@@ -5927,10 +6184,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => { setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a', org: hydraOrg }); openBasicWindow('a2a_studio') }}
+                        onClick={() => { setA2aLaunchCmd({ nonce: Date.now(), tab: 'mcp', org: hydraOrg }); openBasicWindow('a2a_studio') }}
                         className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-sky-400/50"
                       >
-                        ◈ Gateway
+                        ◈ MCP-to-UI
                       </button>
                       <button
                         type="button"
@@ -6241,6 +6498,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           serverLaunchCommand={serverLaunchCmd}
           a2aLaunchCommand={a2aLaunchCmd}
           occupySaasLaunchCommand={occupySaasLaunchCmd}
+          platformCommandInitialTab={platformCommandTab}
+          onPlatformCommandTabChange={setPlatformCommandTab}
+          onSpawnPlatformChildWindow={spawnPlatformChildWindow}
+          onLaunchNativeApp={(id, tier) => void handleLaunchNativeApp(id, tier)}
+          onAskAgent={(ag, pr) => void summonAgentUiDirectly(ag, pr)}
           onOpenServerOobe={() => setServerOobeOpen(true)}
           onOpenBasicWindow={(id, url) => openBasicWindow(id, url)}
           onSpawnChildWindow={spawnChildWindow}
@@ -6307,9 +6569,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           </div>
         )}
 
-        {/* 1E. Dynamically AI-Generated Floating OS Windows (A2UI v0.9 + MCP-to-UI) */}
+        {/* 1E. Dynamically AI-Generated Floating OS Windows (A2UI v0.9 + MCP-to-UI) — strictly isolated per OS tier */}
         <DynamicAiWindowHost
-          windows={aiWindows}
+          windows={tierAiWindows}
           focusedId={focusedAiWindow?.id ?? null}
           swept={staged}
           onFocus={(id) => {
@@ -6442,6 +6704,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         syncState={rolodexSyncState}
         accentHex={effectiveAccentHex}
         activeDeck={rolodexDeck}
+        activeOsTier={activeOsTier}
+        nativeApps={nativeAppsCatalog}
         onDeckChange={(d) => {
           setRolodexDeck(d)
           const idx = ROLODEX_BAR_SUBDECKS.findIndex((s) => s.id === d)
@@ -6449,6 +6713,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }}
         onClose={() => toggleRolodex(false)}
         onLaunch={launchRolodexItem}
+        onLaunchNativeApp={(app) => {
+          toggleRolodex(false)
+          void handleLaunchNativeApp(app, activeOsTier)
+        }}
         onToggleFavorite={toggleRolodexFavorite}
         onAddItem={addRolodexItem}
         onRemoveItem={removeRolodexItem}
@@ -6489,6 +6757,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               ...prev,
               {
                 id: winId,
+                ownerTier: activeOsTier,
                 surfaceId: `up_${verb || 'create'}_${Date.now().toString(36)}`,
                 title: prebuilt.title || prompt.slice(0, 34),
                 subtitle: prebuilt.subtitle || 'Live AI-Generated Interactive App',
@@ -6535,8 +6804,17 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         open={extensionsOpen}
         initialTab={extensionsTab}
         accentHex={effectiveAccentHex}
+        activeOsTier={activeOsTier}
         onOpenChange={(next) => toggleExtensions(next)}
         onBackendChanged={(snap) => setBackendSnap(snap)}
+        onSummonPersona={(personaId, prompt, flagshipApp) => {
+          toggleExtensions(false)
+          if (flagshipApp && isPlatformBridgeAvailable()) {
+            void handleLaunchNativeApp(flagshipApp, activeOsTier)
+          } else {
+            void summonAgentUiDirectly(personaId, prompt)
+          }
+        }}
       />
 
       {/* Aither Two-Tier Personal ↔ Company Brain & Local Intelligence Hub (Alt+B) */}
@@ -6924,6 +7202,17 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           </>
         ) : (
           <>
+            {activeOsTier === 'fairies' && (
+              <button
+                type="button"
+                data-fairies-platform-pill="true"
+                onClick={() => openFairiesPlatformCommand('software')}
+                title="FAIRIES · Research & Software Platform (Software Factory, Research Engine, 62 Forge Personas, Silicon)"
+                className="rounded-full border border-amber-400/45 bg-amber-500/18 px-3 py-1 font-semibold text-amber-200 transition hover:bg-amber-500/28"
+              >
+                ✦ Platform
+              </button>
+            )}
             <button
               type="button"
               data-uprize-suite-pill="true"
@@ -7020,8 +7309,27 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             return
           }
           if (itemId === 'fabric') {
-            selectVerb('fabric')
-            void spawnOrUpdateDynamicUi(`Inspect FAIRIES GPU Cluster Fabric & MicroScheduler routes for workspace ${hydraOrg}`, { verb: 'fabric' })
+            if (activeOsTier === 'fairies') openFairiesPlatformCommand('silicon')
+            else {
+              selectVerb('fabric')
+              void spawnOrUpdateDynamicUi(`Inspect FAIRIES GPU Cluster Fabric & MicroScheduler routes for workspace ${hydraOrg}`, { verb: 'fabric' })
+            }
+            return
+          }
+          if (itemId === 'platform_command' || itemId === 'software_factory') {
+            openFairiesPlatformCommand('software')
+            return
+          }
+          if (itemId === 'research_engine') {
+            openFairiesPlatformCommand('research')
+            return
+          }
+          if (itemId === 'personas') {
+            openFairiesPlatformCommand('personas')
+            return
+          }
+          if (itemId === 'silicon') {
+            openFairiesPlatformCommand('silicon')
             return
           }
           if (itemId === 'models') {
@@ -7136,9 +7444,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               <HydraDeskRail
                 org={hydraOrg}
                 themeLabel={(CURATED_THEME_PALETTES.find((p) => p.id === appearance) ?? CURATED_THEME_PALETTES[0]).label}
+                activeOsTier={activeOsTier}
+                nativeApps={nativeAppsCatalog}
                 t1PendingCount={hydraBriefCounts.t1}
                 t2PendingCount={hydraBriefCounts.t2}
                 activeWindowId={activeWinRef?.id || null}
+                onLaunchNativeApp={(app) => {
+                  setHydraRailOpen(false)
+                  void handleLaunchNativeApp(app, activeOsTier)
+                }}
                 onOpenBasicWindow={(id) => {
                   setHydraRailOpen(false)
                   openBasicWindow(id)

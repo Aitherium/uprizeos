@@ -120,6 +120,7 @@ export interface BasicWindowCustomSnapshot {
 
 export interface BasicOsWindow {
   id: BasicWindowId
+  ownerTier?: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
   title: string
   initialUrl?: string
   customHtml?: string

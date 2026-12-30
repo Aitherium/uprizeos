@@ -60,6 +60,7 @@ export interface DynamicAiSnapshot {
 
 export interface DynamicAiWindow {
   id: string
+  ownerTier?: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
   surfaceId: string
   title: string
   subtitle: string

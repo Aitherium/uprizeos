@@ -11,7 +11,7 @@
      • Horizontal flip (`[` / `]` or swipe) & Vertical flip (`PgUp` / `PgDn`)
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Pin, RotateCcw, Sparkles, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, RotateCcw, Sparkles, X } from 'lucide-react'
 
 export type ActionBarLane =
   | 'ring'
@@ -141,7 +141,6 @@ export function AdaptiveActionBar({
 }: AdaptiveActionBarProps) {
   const laneMeta = ACTION_BAR_LANES.find((l) => l.id === lane) ?? ACTION_BAR_LANES[0]
   const barAccent = lane === 'ring' ? accentHex : laneMeta.accent
-  const topAdaptiveItems = adaptiveControls ? adaptiveControls.items.slice(0, embeddedMode ? 5 : 6) : []
 
   return (
     <footer
@@ -157,7 +156,7 @@ export function AdaptiveActionBar({
         }
       }}
       className={`pointer-events-auto fixed inset-x-0 bottom-0 z-[44] flex items-center gap-1.5 border-t bg-[#07080B]/94 px-2.5 backdrop-blur-2xl ${
-        embeddedMode ? 'h-[52px]' : 'h-[60px]'
+        embeddedMode ? 'h-[48px]' : 'h-[58px]'
       }`}
       style={{ borderColor: `${barAccent}38` }}
     >
@@ -235,48 +234,10 @@ export function AdaptiveActionBar({
         </div>
       )}
 
-      {/* Adaptive Ranked Frequent + Pinned Shortcuts (when Adaptive learning controls are wired) */}
-      {adaptiveControls && topAdaptiveItems.length > 0 && (
-        <div
-          className={`flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
-            embeddedMode ? 'flex-1' : 'max-w-[440px] shrink-0 border-r border-white/[0.08] pr-2'
-          }`}
-        >
-          {topAdaptiveItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              data-adaptive-item={item.id}
-              onClick={item.onRun}
-              title={`${item.label} — ${item.hint}${item.pinned ? ' · Pinned' : item.count > 0 ? ` · Used ${item.count}×` : ''}`}
-              className={`group flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 transition ${
-                embeddedMode ? 'h-8' : 'h-10'
-              } ${
-                item.pinned
-                  ? 'border-[#38BDF8]/50 bg-[#38BDF8]/12 text-white'
-                  : 'border-[#1E2330] bg-[#11141B]/90 text-slate-200 hover:border-[#38BDF8]/45 hover:text-white'
-              }`}
-            >
-              <span className="text-[11px]" style={{ color: item.accent }}>
-                {item.icon}
-              </span>
-              <span className="whitespace-nowrap text-[11px] font-medium">{item.label}</span>
-              {item.pinned ? (
-                <Pin className="h-2.5 w-2.5 text-[#38BDF8]" />
-              ) : item.count > 0 ? (
-                <span className="rounded bg-[#38BDF8]/15 px-1 font-mono text-[9px] text-[#38BDF8]">
-                  {item.count}×
-                </span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* 2-Axis Adaptive Context Switcher + F1-F10 Context Slots */}
-      {!embeddedMode && (
+      {/* 2-Axis Adaptive Context Switcher + F1-F10 Context Slots (Real sleek OS hotbar — zero fat emoji pills) */}
+      {true && (
         <>
-          <div className="hidden h-11 shrink-0 items-center gap-0.5 rounded-xl border border-white/[0.09] bg-black/50 px-1 lg:flex">
+          <div className={`hidden shrink-0 items-center gap-0.5 rounded-xl border border-white/[0.09] bg-black/50 px-1 sm:flex ${embeddedMode ? 'h-9' : 'h-11'}`}>
             <button
               type="button"
               onClick={() => onFlipHorizontal(-1)}
@@ -345,7 +306,7 @@ export function AdaptiveActionBar({
           </div>
 
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {slots.slice(0, 10).map((slot) => (
+            {slots.slice(0, embeddedMode ? 6 : 10).map((slot) => (
               <button
                 key={`${slot.key}_${slot.id}`}
                 type="button"
@@ -356,7 +317,7 @@ export function AdaptiveActionBar({
                     ? { borderColor: `${slot.accent}55`, backgroundColor: `${slot.accent}16` }
                     : undefined
                 }
-                className="group flex h-11 min-w-[78px] flex-1 flex-col justify-between rounded-xl border border-white/[0.08] bg-black/50 px-2 py-1 text-left transition duration-150 hover:border-white/30 hover:bg-white/[0.09]"
+                data-adaptive-item={slot.id} className={`group flex ${embeddedMode ? 'h-9 min-w-[68px]' : 'h-11 min-w-[78px]'} flex-1 flex-col justify-between rounded-xl border border-white/[0.08] bg-black/50 px-2 py-1 text-left transition duration-150 hover:border-white/30 hover:bg-white/[0.09]`}
               >
                 <div className="flex w-full items-center justify-between font-mono text-[9px]">
                   <span className="text-slate-500 group-hover:text-slate-300">{slot.key}</span>

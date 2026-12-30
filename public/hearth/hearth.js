@@ -6731,11 +6731,11 @@
 
   const ADAPTIVE_CATALOG = {
     hearth: [
-      { id: "family-hearth",   label: "🏠 Family Hearth" },
-      { id: "personal-mail",   label: "✉ Personal Mail" },
-      { id: "notes-calendar",  label: "📅 Notes & Cal" },
-      { id: "files-homestead", label: "▤ Files" },
-      { id: "media-sound",     label: "🎵 Media" },
+      { id: "family-hearth",   label: "Family Hearth" },
+      { id: "personal-mail",   label: "Mail" },
+      { id: "notes-calendar",  label: "Notes & Cal" },
+      { id: "files-homestead", label: "Files" },
+      { id: "media-sound",     label: "Media" },
       { id: "verb-shop",       label: "Shop" },
       { id: "verb-create",     label: "Create" },
       { id: "verb-research",   label: "Research" },
@@ -6751,7 +6751,7 @@
       { id: "terminal",    label: "▸_ AitherShell" },
       { id: "mcp-portal",  label: "⬡ MCP Portal" },
       { id: "router",      label: "⚡ Router" },
-      { id: "microsec",    label: "🛡 MicroSec" },
+      { id: "microsec",    label: "MicroSec" },
       { id: "build-app",   label: "✦ Build App" },
       { id: "repos",       label: "⎇ Repos & PRs" },
       { id: "aitherbench", label: "◎ AitherBench" },

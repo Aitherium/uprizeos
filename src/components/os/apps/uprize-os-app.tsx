@@ -38,8 +38,6 @@ import type { OSAppProps } from '../app-registry'
 import { useRolodex, type RolodexDeck, type RolodexItem } from '../rolodex-store'
 import { HomeOsOpenAwSurface } from '../../uprize/homeos-openaw-surface'
 import { HearthWebEmbed } from '../../uprize/hearth-web-embed'
-import { UprizeBentoCommandCenter } from '../../uprize/uprize-bento-command'
-import { FairiesClusterSurface } from '../../uprize/fairies-cluster-surface'
 import { fetchOpenawWfpApps, setOpenawContext, type DeployedProjectEntry } from '../../uprize/openaw-cloud-bridge'
 import {
   ACTIVITY_DECK_LABELS,
@@ -565,6 +563,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [childHydraWindows, setChildHydraWindows] = useState<
     Array<{
       key: string
+      ownerTier?: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
       hydraTab: OccupySaasTab
       title: string
       minimized: boolean
@@ -709,9 +708,28 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     setFocusIdx(0)
   }, [activeOsTier, isPureBusinessUprize, verbs])
 
-  const visibleBasicWindows = useMemo(() => basicWindows.filter((w) => !w.minimized), [basicWindows])
-  const visibleChildHydraWindows = useMemo(() => childHydraWindows.filter((w) => !w.minimized), [childHydraWindows])
-  const visibleAiWindows = useMemo(() => aiWindows.filter((w) => !w.minimized), [aiWindows])
+  // Strict per-OS-tier window isolation: a window opened in FAIRIES NEVER leaks into Work (UprizeOS) or vice versa!
+  useEffect(() => {
+    setWorkspace(1)
+    setEarthExpanded(false)
+    setAdaptivePopoverOpen(false)
+  }, [activeOsTier])
+
+  const tierBasicWindows = useMemo(
+    () => basicWindows.filter((w) => (w.ownerTier ?? 'uprizeos') === activeOsTier),
+    [basicWindows, activeOsTier],
+  )
+  const tierChildHydraWindows = useMemo(
+    () => childHydraWindows.filter((w) => (w.ownerTier ?? 'uprizeos') === activeOsTier),
+    [childHydraWindows, activeOsTier],
+  )
+  const tierAiWindows = useMemo(
+    () => aiWindows.filter((w) => (w.ownerTier ?? 'uprizeos') === activeOsTier),
+    [aiWindows, activeOsTier],
+  )
+  const visibleBasicWindows = useMemo(() => tierBasicWindows.filter((w) => !w.minimized), [tierBasicWindows])
+  const visibleChildHydraWindows = useMemo(() => tierChildHydraWindows.filter((w) => !w.minimized), [tierChildHydraWindows])
+  const visibleAiWindows = useMemo(() => tierAiWindows.filter((w) => !w.minimized), [tierAiWindows])
 
   const focusedBasicWindow = useMemo(() => {
     if (visibleBasicWindows.length === 0) return null
@@ -761,21 +779,21 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const hasActiveWindow = Boolean(!staged && (focusedBasicWindow || focusedAiWindow || focusedChildHydraWindow))
 
   const waybarWindows = useMemo<WaybarWindowTab[]>(() => {
-    const aiTabs: WaybarWindowTab[] = aiWindows.map((w) => ({
+    const aiTabs: WaybarWindowTab[] = tierAiWindows.map((w) => ({
       id: w.id,
       title: w.title,
       kind: 'ai',
       focused: focusedAiWindow?.id === w.id && !staged,
       minimized: w.minimized,
     }))
-    const osTabs: WaybarWindowTab[] = basicWindows.map((w) => ({
+    const osTabs: WaybarWindowTab[] = tierBasicWindows.map((w) => ({
       id: w.id,
       title: w.title,
       kind: 'os',
       focused: focusedBasicWindow?.id === w.id && !staged,
       minimized: w.minimized,
     }))
-    const hydraTabs: WaybarWindowTab[] = childHydraWindows.map((w) => ({
+    const hydraTabs: WaybarWindowTab[] = tierChildHydraWindows.map((w) => ({
       id: `hydra:${w.key}`,
       title: w.title,
       kind: 'os',
@@ -783,7 +801,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       minimized: w.minimized,
     }))
     return [...aiTabs, ...osTabs, ...hydraTabs]
-  }, [aiWindows, basicWindows, childHydraWindows, focusedAiWindow?.id, focusedBasicWindow?.id, focusedChildHydraWindow?.key, staged])
+  }, [tierAiWindows, tierBasicWindows, tierChildHydraWindows, focusedAiWindow?.id, focusedBasicWindow?.id, focusedChildHydraWindow?.key, staged])
 
   const taskbarWindows = useMemo<TaskbarWindowChip[]>(
     () =>
@@ -1051,6 +1069,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             ...prev,
             {
               id: winId,
+              ownerTier: activeOsTier,
               surfaceId: `oaw_${Date.now().toString(36)}`,
               title: String(payload.title || promptText.slice(0, 34)),
               subtitle: String(payload.subtitle || 'Agent-Generated Dynamic UI'),
@@ -1107,6 +1126,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             ...prev,
             {
               id: winId,
+              ownerTier: activeOsTier,
               surfaceId: `dep_${entry.slug}`,
               title: entry.title,
               subtitle: entry.summary,
@@ -1254,12 +1274,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       setFieldOnly(false)
       const z = ++nextZRef.current
       setBasicWindows((prev) => {
-        const existing = prev.find((w) => w.id === targetId)
+        const existing = prev.find((w) => w.id === targetId && (w.ownerTier ?? 'uprizeos') === activeOsTier)
         if (existing) {
           return prev.map((w) =>
-            w.id === targetId
+            w.id === targetId && (w.ownerTier ?? 'uprizeos') === activeOsTier
               ? {
                   ...clampExistingWindowRect(w, isEmbedded),
+                  ownerTier: activeOsTier,
                   minimized: false,
                   z,
                   ...(url ? { initialUrl: url, showNative: true } : {}),
@@ -1268,11 +1289,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           )
         }
         const sz = BASIC_SIZES[targetId]
-        const rect = computeBoundedWindowRect(sz.w, sz.h, prev.length, isEmbedded)
+        const tierCount = prev.filter((w) => (w.ownerTier ?? 'uprizeos') === activeOsTier).length
+        const rect = computeBoundedWindowRect(sz.w, sz.h, tierCount, isEmbedded)
         return [
           ...prev,
           {
             id: targetId,
+            ownerTier: activeOsTier,
             title: BASIC_TITLES[targetId],
             ...(url ? { initialUrl: url } : {}),
             minimized: false,
@@ -1293,7 +1316,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       })
       firePulse()
     },
-    [dispatchContextEvent, firePulse, isEmbedded, pushDispatch, trackAdaptiveUsage],
+    [activeOsTier, dispatchContextEvent, firePulse, isEmbedded, pushDispatch, trackAdaptiveUsage],
   )
 
   const spawnChildWindow = useCallback(
@@ -1316,11 +1339,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         target.title ||
         `${tabKey.charAt(0).toUpperCase()}${tabKey.slice(1).replace('_', ' ')}`
       setChildHydraWindows((prev) => {
-        const existing = prev.find((w) => w.key === winKey)
+        const existing = prev.find((w) => w.key === winKey && (w.ownerTier ?? 'uprizeos') === activeOsTier)
         if (existing) {
           return prev.map((w) =>
-            w.key === winKey
-              ? { ...clampExistingWindowRect(w, isEmbedded), minimized: false, z }
+            w.key === winKey && (w.ownerTier ?? 'uprizeos') === activeOsTier
+              ? { ...clampExistingWindowRect(w, isEmbedded), ownerTier: activeOsTier, minimized: false, z }
               : w,
           )
         }
@@ -1329,6 +1352,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           ...prev,
           {
             key: winKey,
+            ownerTier: activeOsTier,
             hydraTab: tabKey,
             title: defaultTitle,
             minimized: false,
@@ -1345,7 +1369,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       setBarLane('window')
       firePulse()
     },
-    [basicWindows.length, firePulse, isEmbedded, openBasicWindow, trackAdaptiveUsage],
+    [activeOsTier, basicWindows.length, firePulse, isEmbedded, openBasicWindow, trackAdaptiveUsage],
   )
 
   // Customize ANY Basic OS Window live via prompt -> renders evolved interactive HTML5 right inside the window with Undo + Native toggle
@@ -4261,14 +4285,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }
         return
       }
-      const w = basicWindows.find((win) => win.id === id)
+      const w = basicWindows.find((win) => win.id === id && (win.ownerTier ?? 'uprizeos') === activeOsTier)
       if (!w) return
       if (staged || w.minimized) {
         setStaged(false)
         const z = ++nextZRef.current
         setBasicWindows((p) =>
           p.map((item) =>
-            item.id === id ? { ...clampExistingWindowRect(item, isEmbedded), minimized: false, z } : item,
+            item.id === id && (item.ownerTier ?? 'uprizeos') === activeOsTier ? { ...clampExistingWindowRect(item, isEmbedded), minimized: false, z } : item,
           ),
         )
         setActiveWinRef({ kind: 'os', id })
@@ -4277,12 +4301,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           window: { id: w.id, title: BASIC_TITLES[w.id], app_id: w.id, backend: 'basic' },
         })
       } else if (focusedBasicWindow?.id === id) {
-        const nextBasic = basicWindows.map((item) => (item.id === id ? { ...item, minimized: true } : item))
+        const nextBasic = basicWindows.map((item) => (item.id === id && (item.ownerTier ?? 'uprizeos') === activeOsTier ? { ...item, minimized: true } : item))
         setBasicWindows(nextBasic)
         syncRemainingTopWindowContext(nextBasic, aiWindows)
       } else {
         const z = ++nextZRef.current
-        setBasicWindows((p) => p.map((item) => (item.id === id ? { ...item, z } : item)))
+        setBasicWindows((p) => p.map((item) => (item.id === id && (item.ownerTier ?? 'uprizeos') === activeOsTier ? { ...item, z } : item)))
         setActiveWinRef({ kind: 'os', id })
         dispatchContextEvent({
           type: 'window_focus',
@@ -4291,6 +4315,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       }
     },
     [
+      activeOsTier,
       aiWindows,
       basicWindows,
       childHydraWindows,
@@ -4314,13 +4339,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         const key = id.slice('hydra:'.length)
         setChildHydraWindows((prev) => prev.filter((w) => w.key !== key))
       } else {
-        const nextBasic = basicWindows.filter((w) => w.id !== id)
+        const nextBasic = basicWindows.filter((w) => !(w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier))
         setBasicWindows(nextBasic)
         syncRemainingTopWindowContext(nextBasic, aiWindows)
       }
       firePulse()
     },
-    [aiWindows, basicWindows, firePulse, syncRemainingTopWindowContext],
+    [activeOsTier, aiWindows, basicWindows, firePulse, syncRemainingTopWindowContext],
   )
 
   const localNodeOptIn = useLocalNodeOptIn()
@@ -5259,91 +5284,21 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             />
           </div>
         )}
-        {workspace !== 2 && activeOsTier === 'uprizeos' && shellMode !== 'zen' && !fieldOnly && !rolodexOpen && (
-          <div className="pointer-events-none absolute inset-0 z-[9]">
-            <UprizeBentoCommandCenter
-              org={hydraOrg}
-              activeWindowTitle={
-                focusedChildHydraWindow?.title || focusedBasicWindow?.title || focusedAiWindow?.title || ''
+        {workspace !== 2 && activeOsTier === 'fairies' && shellMode !== 'zen' && !hasActiveWindow && !fieldOnly && !rolodexOpen && !copilotOpen && !earthExpanded && (
+          <div className={`pointer-events-none fixed right-5 z-[12] hidden lg:block ${isEmbedded ? 'bottom-[58px]' : 'bottom-[122px]'}`}>
+            <ShadowBrokerEarthGlobe
+              headlines={headlines}
+              accentHex={effectiveAccentHex}
+              expanded={false}
+              onExpandedChange={setEarthExpanded}
+              onOpenShadowBrokerWindow={() =>
+                void spawnOrUpdateDynamicUi('Generate a live global news & signal tracker dashboard', { verb: 'news' })
               }
-              isEmbedded={isEmbedded}
-              hasActiveWindow={hasActiveWindow}
-              adaptiveEnabled={adaptiveBarState.enabled}
-              pinnedIds={
-                (
-                  adaptiveBarState.tiers[`uprizeos::${(hydraOrg || 'openaw').toLowerCase()}`]?.pinned || []
-                )
-              }
-              onToggleAdaptiveEnabled={() =>
-                setAdaptiveBarState((prev) => setAdaptiveBarEnabled(prev, !prev.enabled))
-              }
-              onTogglePinItem={(itemId) =>
-                setAdaptiveBarState((prev) => toggleAdaptivePin(prev, 'uprizeos', hydraOrg, itemId))
-              }
-              onTrackAdaptive={trackAdaptiveUsage}
-              onOpenBasicWindow={(id, url) => openBasicWindow(id, url)}
-              onSpawnChildWindow={spawnChildWindow}
-              onOpenOccupyHead={(tab) => {
-                trackAdaptiveUsage(tab)
-                setOccupySaasLaunchCmd({ nonce: Date.now(), tab, org: hydraOrg })
-                openBasicWindow('occupysaas')
-              }}
-              onOpenA2aStudio={(tab) => {
-                setA2aLaunchCmd({ nonce: Date.now(), tab, org: hydraOrg })
-                openBasicWindow('a2a_studio')
-              }}
-              onOpenHydraDrawer={() => setHydraRailOpen(true)}
-              onOpenSwarms={() => selectWorkspace(2)}
-              onOpenCopilot={() => toggleCopilot(true)}
-              onRunAiPrompt={(prompt, verb) => void spawnOrUpdateDynamicUi(prompt, { verb: verb || 'finance' })}
+              onAskOsint={(pr) => void spawnOrUpdateDynamicUi(pr, { verb: 'news' })}
             />
           </div>
         )}
-        {workspace !== 2 && activeOsTier === 'fairies' && shellMode !== 'zen' && !hasActiveWindow && !fieldOnly && !rolodexOpen && (
-          <div className="pointer-events-none absolute inset-0 z-[10]">
-            <FairiesClusterSurface
-              org={hydraOrg}
-              activeWindowTitle={
-                focusedChildHydraWindow?.title || focusedBasicWindow?.title || focusedAiWindow?.title || ''
-              }
-              adaptiveEnabled={adaptiveBarState.enabled}
-              onToggleAdaptiveEnabled={() =>
-                setAdaptiveBarState((prev) => setAdaptiveBarEnabled(prev, !prev.enabled))
-              }
-              onTrackAdaptive={trackAdaptiveUsage}
-              initialQuery={fairiesContext.q || ''}
-              initialSpecialist={fairiesContext.specialist || ''}
-              initialFrom={fairiesContext.from || ''}
-              onOpenA30Engine={(url) => spawnMcpUiWindow(url, 'A2A Engine · a30.sh')}
-              onOpenSwarmBeadspace={() => selectWorkspace(2)}
-              onOpenEarth={() => setEarthExpanded(true)}
-              onOpenGateway={() => {
-                setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a', org: hydraOrg })
-                openBasicWindow('a2a_studio')
-              }}
-              onOpenTerminal={() => openBasicWindow('terminal')}
-              onOpenServerManager={() => openBasicWindow('server_manager')}
-              onSelectVerb={(id) => selectVerb(id)}
-              onRunAiPrompt={(prompt, verb) => void spawnOrUpdateDynamicUi(prompt, { verb: verb || 'create' })}
-              onSwitchTier={(t) => void handleSwitchStage(t)}
-            />
-            {!copilotOpen && !earthExpanded && (
-              <div className="pointer-events-none fixed bottom-[calc(var(--awnix-bottom-inset,60px)+66px)] right-5 z-[12] hidden lg:block">
-                <ShadowBrokerEarthGlobe
-                  headlines={headlines}
-                  accentHex={effectiveAccentHex}
-                  expanded={false}
-                  onExpandedChange={setEarthExpanded}
-                  onOpenShadowBrokerWindow={() =>
-                    void spawnOrUpdateDynamicUi('Generate a live global news & signal tracker dashboard', { verb: 'news' })
-                  }
-                  onAskOsint={(pr) => void spawnOrUpdateDynamicUi(pr, { verb: 'news' })}
-                />
-              </div>
-            )}
-          </div>
-        )}
-        {workspace !== 2 && activeOsTier === 'fairies' && shellMode !== 'zen' && (
+        {workspace !== 2 && (activeOsTier === 'fairies' || activeOsTier === 'uprizeos') && shellMode !== 'zen' && (
           <div
             className={`absolute inset-0 z-[8] transition-opacity duration-300 ${
               hasActiveWindow || fieldOnly || rolodexOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'
@@ -5354,7 +5309,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               <div
                 data-spatial-verb-ribbon="true"
                 style={{ left: `${orbitCx}%` }}
-                className="pointer-events-auto absolute top-16 z-20 hidden max-w-[78vw] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full border border-white/[0.08] bg-[#06090F]/78 px-2 py-1 backdrop-blur-xl [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden md:flex"
+                className={`pointer-events-auto absolute z-20 hidden max-w-[78vw] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full border border-white/[0.08] bg-[#06090F]/78 px-2 py-1 backdrop-blur-xl [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden md:flex ${isEmbedded ? 'top-3' : 'top-12'}`}
               >
                 {verbs.map((v) => {
                   const active = v.id === activeVerb.id
@@ -6234,9 +6189,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           </div>
         )}
 
-        {/* 1D. Pure Native UprizeOS Basic Windows (Browser, Terminal, Files, Settings) */}
+        {/* 1D. Pure Native UprizeOS Basic Windows (Browser, Terminal, Files, Settings) — strictly isolated per OS tier */}
         <UprizeBasicWindowHost
-          windows={basicWindows}
+          windows={tierBasicWindows}
           focusedId={focusedBasicWindow?.id ?? null}
           swept={staged}
           accentHex={effectiveAccentHex}
@@ -6246,7 +6201,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           ttsEnabled={ttsEnabled}
           onFocus={(id) => {
             const z = ++nextZRef.current
-            setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, z, minimized: false } : w)))
+            setBasicWindows((p) => p.map((w) => (w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...w, z, minimized: false } : w)))
             setActiveWinRef({ kind: 'os', id })
             dispatchContextEvent({
               type: 'window_focus',
@@ -6254,21 +6209,21 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             })
           }}
           onMove={(id, x, y) => {
-            setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, x, y } : w)))
+            setBasicWindows((p) => p.map((w) => (w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...w, x, y } : w)))
           }}
           onResize={(id, width, height) => {
-            setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, w: width, h: height } : w)))
+            setBasicWindows((p) => p.map((w) => (w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...w, w: width, h: height } : w)))
           }}
           onToggleMaximize={(id) => {
-            setBasicWindows((p) => p.map((w) => (w.id === id ? { ...w, maximized: !w.maximized } : w)))
+            setBasicWindows((p) => p.map((w) => (w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...w, maximized: !w.maximized } : w)))
           }}
           onMinimize={(id) => {
-            const nextBasic = basicWindows.map((w) => (w.id === id ? { ...w, minimized: true } : w))
+            const nextBasic = basicWindows.map((w) => (w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...w, minimized: true } : w))
             setBasicWindows(nextBasic)
             syncRemainingTopWindowContext(nextBasic, aiWindows)
           }}
           onClose={(id) => {
-            const nextBasic = basicWindows.filter((w) => w.id !== id)
+            const nextBasic = basicWindows.filter((w) => !(w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier))
             setBasicWindows(nextBasic)
             syncRemainingTopWindowContext(nextBasic, aiWindows)
           }}

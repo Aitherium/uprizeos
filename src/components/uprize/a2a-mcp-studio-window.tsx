@@ -172,7 +172,7 @@ function trustBadgeClass(tier: A2aTrustTier | string): string {
 export function A2aMcpStudioWindow({
   accentHex = '#38BDF8',
   initialTab = 'a2a',
-  initialOrg = 'acme',
+  initialOrg = 'aitherium',
   launchCommand,
   onSpawnAgentWindow,
   onOpenWindow,

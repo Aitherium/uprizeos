@@ -267,7 +267,7 @@ export function WaybarTopBar({
                       : 'bg-sky-500/15 text-sky-300/90'
               }`}
             >
-              {activeOsTier === 'hearth' ? 'OpenAW' : activeOsTier === 'aitheros' ? 'Dev · 1M' : activeOsTier === 'fairies' ? 'GPU Cluster' : 'Hydra OS'}
+              {activeOsTier === 'hearth' ? 'Jan 1 Beta' : activeOsTier === 'aitheros' ? 'Dev · 0 VRAM' : activeOsTier === 'fairies' ? 'Spatial · 1M' : 'Hydra OS'}
             </span>
           </button>
 
@@ -275,19 +275,19 @@ export function WaybarTopBar({
             <div className="absolute left-0 top-[30px] z-[65] w-60 rounded-xl border border-white/[0.12] bg-[#070B12]/96 p-1.5 shadow-2xl backdrop-blur-2xl">
               <div className="px-2 py-1 text-[9px] uppercase tracking-wider text-slate-500">
                 {activeOsTier === 'hearth'
-                  ? 'HomeOS · OpenAW Personal'
+                  ? 'HomeOS · Jan 1 Beta'
                   : activeOsTier === 'aitheros'
                     ? 'AitherOS · Dev & Platform OS'
                     : activeOsTier === 'fairies'
-                      ? 'FAIRIES · GPU Cluster OS'
+                      ? 'FAIRIES · The Spatial OS'
                       : 'UprizeOS · Business & Enterprise OS'}
                 <div className="text-[8.5px] normal-case text-sky-400/80">
                   {activeOsTier === 'hearth'
-                    ? 'Ask · Search · Feed · Spaces · Notes'
+                    ? 'Warm Hearth · Family · Mail · Notes · Media'
                     : activeOsTier === 'aitheros'
-                      ? 'OpenAW + Aitherium · 1M Particles · awsh'
+                      ? 'Zero-Particle Dev OS · awsh · awgit · MCP'
                       : activeOsTier === 'fairies'
-                        ? 'awboot PXE · awzeal-3fs · Swarm100K'
+                        ? '1M Particles · Planet Earth · GPU Cluster'
                         : '10-Headed Hydra · Morning Brief · Roles'}
                 </div>
               </div>

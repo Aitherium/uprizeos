@@ -5,8 +5,140 @@ import type { ThemePaletteId } from './native-bridge'
 import type { BasicWindowId } from './uprize-basic-windows'
 import type { A2aStudioTab } from './a2a-mcp-studio-window'
 import type { OccupySaasTab } from './occupysaas-suite-window'
-import { requestUprizeGenerateUi } from './static-client-fallback'
 import { openawFetch } from './openaw-cloud-bridge'
+
+const OPENAW_PUBLIC_ORIGIN = 'https://www.openaw.org'
+
+function normalizeAiSources(raw: unknown): Array<{ title: string; url: string; snippet: string }> {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null
+      const r = item as Record<string, unknown>
+      const url = String(r.url || r.href || '').trim()
+      const title = String(r.title || r.name || url || 'Source').trim()
+      const snippet = String(r.snippet || r.summary || r.description || r.detail || '').trim()
+      if (!title && !url && !snippet) return null
+      return { title, url, snippet }
+    })
+    .filter((x): x is { title: string; url: string; snippet: string } => Boolean(x))
+}
+
+async function relayParentOpenawAi(
+  promptText: string,
+  verb: string,
+  needWebSearch: boolean,
+): Promise<{ ok: true; answer: string; results: Array<{ title: string; url: string; snippet: string }>; model?: string } | null> {
+  if (typeof window === 'undefined' || window.self === window.top || !window.parent) return null
+  const relayId = `hwe_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+  return new Promise((resolve) => {
+    let done = false
+    const finish = (
+      val: { ok: true; answer: string; results: Array<{ title: string; url: string; snippet: string }>; model?: string } | null,
+    ) => {
+      if (done) return
+      done = true
+      window.clearTimeout(timer)
+      window.removeEventListener('message', onParentMsg)
+      resolve(val)
+    }
+    const onParentMsg = (ev: MessageEvent) => {
+      const msg = ev.data as Record<string, unknown> | null
+      if (!msg || typeof msg !== 'object' || msg.type !== 'openaw:ai_result' || msg.requestId !== relayId) return
+      if (msg.ok === false) {
+        finish(null)
+        return
+      }
+      const answer = String(msg.text || msg.answer || msg.reply || msg.summary || '').trim()
+      const results = normalizeAiSources(msg.sources || msg.results || msg.items)
+      if (!answer && results.length === 0) {
+        finish(null)
+        return
+      }
+      finish({ ok: true, answer, results, model: msg.model ? String(msg.model) : 'openAW' })
+    }
+    const timer = window.setTimeout(() => finish(null), 28000)
+    window.addEventListener('message', onParentMsg)
+    try {
+      window.parent.postMessage(
+        {
+          type: 'openaw:ai_generate',
+          requestId: relayId,
+          prompt: promptText,
+          verb,
+          needWebSearch,
+        },
+        '*',
+      )
+    } catch {
+      finish(null)
+    }
+  })
+}
+
+async function fetchDirectOpenawAi(
+  promptText: string,
+  needWebSearch: boolean,
+): Promise<{ ok: boolean; answer: string; results: Array<{ title: string; url: string; snippet: string }>; model?: string; error?: string }> {
+  const reqs: Promise<{ kind: 'ask' | 'search'; status: number; data: Record<string, unknown> | null }>[] = [
+    fetch(`${OPENAW_PUBLIC_ORIGIN}/api/ask`, {
+      method: 'POST',
+      mode: 'cors',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ prompt: promptText, query: promptText, needWebSearch }),
+      signal: AbortSignal.timeout(22000),
+    })
+      .then(async (r) => ({ kind: 'ask' as const, status: r.status, data: (await r.json().catch(() => null)) as Record<string, unknown> | null }))
+      .catch(() => ({ kind: 'ask' as const, status: 0, data: null })),
+  ]
+  if (needWebSearch) {
+    reqs.push(
+      fetch(`${OPENAW_PUBLIC_ORIGIN}/api/search`, {
+        method: 'POST',
+        mode: 'cors',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: promptText, max_results: 6, synthesize: true }),
+        signal: AbortSignal.timeout(18000),
+      })
+        .then(async (r) => ({ kind: 'search' as const, status: r.status, data: (await r.json().catch(() => null)) as Record<string, unknown> | null }))
+        .catch(() => ({ kind: 'search' as const, status: 0, data: null })),
+    )
+  }
+  const settled = await Promise.all(reqs)
+  const askHit = settled.find((x) => x.kind === 'ask')
+  const searchHit = settled.find((x) => x.kind === 'search')
+  const aDoc = askHit && askHit.status >= 200 && askHit.status < 300 ? askHit.data : null
+  const sDoc = searchHit && searchHit.status >= 200 && searchHit.status < 300 ? searchHit.data : null
+  const answer = String(
+    aDoc?.answer || aDoc?.text || aDoc?.reply || aDoc?.summary || sDoc?.answer || sDoc?.summary || '',
+  ).trim()
+  const results = normalizeAiSources(
+    (Array.isArray(aDoc?.sources) && aDoc.sources.length ? aDoc.sources : null) ||
+      (Array.isArray(sDoc?.results) && sDoc.results.length ? sDoc.results : null) ||
+      (Array.isArray(aDoc?.results) ? aDoc.results : null) ||
+      (Array.isArray(sDoc?.items) ? sDoc.items : []),
+  )
+  if (answer || results.length > 0) {
+    return {
+      ok: true,
+      answer,
+      results,
+      model: String(aDoc?.model || sDoc?.engine || 'openaw.org'),
+    }
+  }
+  const errMsg =
+    String(
+      (askHit?.data?.error as Record<string, unknown> | undefined)?.message ||
+        (searchHit?.data?.error as Record<string, unknown> | undefined)?.message ||
+        '',
+    ).trim() ||
+    (askHit?.status === 401 || searchHit?.status === 401
+      ? 'Sign in to openAW to continue live search & AI synthesis.'
+      : `Live openAW search unavailable (HTTP ${askHit?.status || searchHit?.status || 'network'}).`)
+  return { ok: false, answer: '', results: [], error: errMsg }
+}
 
 export interface HearthWebEmbedProps {
   tier: 'hearth' | 'aitheros'
@@ -160,26 +292,39 @@ export function HearthWebEmbed({
       if (d.type === 'openaw:ai_generate' && d.requestId && d.prompt) {
         const reqId = String(d.requestId)
         const promptText = String(d.prompt)
-        void requestUprizeGenerateUi({
-          prompt: promptText,
-          verb: d.verb ? String(d.verb) : 'research',
-        }).then((res) => {
+        const verbStr = d.verb ? String(d.verb) : 'research'
+        const wantWeb = (d as { needWebSearch?: boolean }).needWebSearch !== false
+        void (async () => {
+          const fromParent = await relayParentOpenawAi(promptText, verbStr, wantWeb)
+          const liveRes = fromParent || (await fetchDirectOpenawAi(promptText, wantWeb))
           const target = iframeRef.current?.contentWindow
           if (!target) return
-          target.postMessage(
-            {
-              type: 'openaw:ai_result',
-              requestId: reqId,
-              ok: res.ok,
-              answer: res.subtitle || res.title,
-              text: res.subtitle || res.title,
-              html: res.htmlSource,
-              a2uiSource: res.a2uiSource,
-              title: res.title,
-            },
-            window.location.origin,
-          )
-        })
+          if (liveRes.ok && (liveRes.answer || liveRes.results.length > 0)) {
+            target.postMessage(
+              {
+                type: 'openaw:ai_result',
+                requestId: reqId,
+                ok: true,
+                answer: liveRes.answer,
+                text: liveRes.answer,
+                results: liveRes.results,
+                sources: liveRes.results,
+                model: liveRes.model || 'openAW',
+              },
+              window.location.origin,
+            )
+          } else {
+            target.postMessage(
+              {
+                type: 'openaw:ai_result',
+                requestId: reqId,
+                ok: false,
+                error: ('error' in liveRes && liveRes.error) || 'Live search & AI synthesis unavailable right now.',
+              },
+              window.location.origin,
+            )
+          }
+        })()
         return
       }
 

@@ -115,4 +115,13 @@ test('All 4 OS tiers source contracts: zero ghost 38px band, zero 212px Hearth b
   assert.doesNotMatch(hearthCss, /--wm-bottom,\s*212px/)
   assert.match(hearthCss, /body\.is-embedded\.hide-prompt \.in-os-wm/)
   assert.match(hearthCss, /body\.is-embedded \.in-os-topbar/)
+
+  // Hearth AI bridge must relay real openAW answers + sources and NEVER return subtitle stubs
+  const hweSrc = fs.readFileSync(path.join(ROOT, 'src/components/uprize/hearth-web-embed.tsx'), 'utf8')
+  assert.match(hweSrc, /relayParentOpenawAi/)
+  assert.match(hweSrc, /fetchDirectOpenawAi/)
+  assert.match(hweSrc, /credentials:\s*'include'/)
+  assert.doesNotMatch(hweSrc, /answer:\s*res\.subtitle \|\| res\.title/)
+  assert.match(hearthJs, /isStaticPlaceholderText/)
+  assert.match(hearthJs, /credentials:\s*"include"/)
 })

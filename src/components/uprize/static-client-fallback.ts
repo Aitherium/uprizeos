@@ -563,7 +563,7 @@ async function tryParentPostMessageAiGenerate(opts: {
         subtitle: d.subtitle || 'OpenAW Parent AI + Web Search',
       })
     }
-    const timer = window.setTimeout(() => finish(null), 8500)
+    const timer = window.setTimeout(() => finish(null), 25000)
     window.addEventListener('message', onMsg)
     try {
       window.parent.postMessage(
@@ -608,13 +608,15 @@ async function tryOpenawCloudSynthesize(opts: {
     fetch(`${apiBase}/api/search`, {
       method: 'POST',
       mode: 'cors',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ query: opts.prompt, mode: 'quick', synthesize: true }),
-      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ query: opts.prompt, mode: 'quick', max_results: 6, synthesize: true }),
+      signal: AbortSignal.timeout(18000),
     }).then((r) => (r.ok ? r.json() : null)),
     fetch(`${apiBase}/api/ask`, {
       method: 'POST',
       mode: 'cors',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         query: opts.prompt,
@@ -622,7 +624,7 @@ async function tryOpenawCloudSynthesize(opts: {
         currentSpec: opts.currentSpec,
         needWebSearch: true,
       }),
-      signal: AbortSignal.timeout(9500),
+      signal: AbortSignal.timeout(22000),
     }).then((r) => (r.ok ? r.json() : null)),
   ])
 

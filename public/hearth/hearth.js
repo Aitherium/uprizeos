@@ -411,7 +411,7 @@
       return Promise.resolve({ ok: false, reason: "no-parent" });
     }
     const requestId = `hearth-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const timeoutMs = Number(opts.timeoutMs) || 14000;
+    const timeoutMs = Number(opts.timeoutMs) || 30000;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         _pendingParentAi.delete(requestId);
@@ -446,11 +446,15 @@
     const [searchRes, askRes] = await Promise.all([
       fetch(searchUrl, {
         method: "POST",
+        mode: "cors",
+        credentials: "include",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ query: q, q, limit: 6 }),
+        body: JSON.stringify({ query: q, q, max_results: 6, limit: 6, synthesize: true }),
       }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch(askUrl, {
         method: "POST",
+        mode: "cors",
+        credentials: "include",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ query: q, prompt: q, message: q, needWebSearch: opts.needWebSearch !== false }),
       }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
@@ -460,20 +464,30 @@
       || (searchRes && (searchRes.answer || searchRes.summary))
       || ""
     ).trim();
-    const results = Array.isArray(searchRes && searchRes.results)
-      ? searchRes.results
-      : (Array.isArray(askRes && askRes.results) ? askRes.results : []);
+    const results = Array.isArray(askRes && askRes.sources) && askRes.sources.length
+      ? askRes.sources
+      : (Array.isArray(searchRes && searchRes.results) && searchRes.results.length
+        ? searchRes.results
+        : (Array.isArray(askRes && askRes.results) ? askRes.results : []));
     if (answer || results.length) {
       return { ok: true, source: "openaw.org", engine: "openaw.org", answer, results };
     }
-    return { ok: false, source: "offline", error: "OpenAW web search unavailable right now." };
+    return { ok: false, source: "offline", error: "OpenAW live web search unavailable right now (sign in to openAW or check connection)." };
+  }
+
+  function isStaticPlaceholderText(txt) {
+    const s = String(txt || "").trim();
+    return !s || /^Interactive Workspace \(Static\/Local\)$/i.test(s) || /^OpenAW Parent AI \+ Web Search$/i.test(s);
   }
 
   async function askRemoteOrParentAi(promptText, opts = {}) {
     const parentRes = await requestParentAi(promptText, opts);
     if (parentRes && parentRes.ok !== false) {
-      const pAns = String(parentRes.answer || parentRes.reply || parentRes.text || parentRes.content || "").trim();
-      const pRes = Array.isArray(parentRes.results) ? parentRes.results : [];
+      const rawAns = String(parentRes.answer || parentRes.reply || parentRes.text || parentRes.content || "").trim();
+      const pAns = isStaticPlaceholderText(rawAns) ? "" : rawAns;
+      const pRes = Array.isArray(parentRes.results) && parentRes.results.length
+        ? parentRes.results
+        : (Array.isArray(parentRes.sources) ? parentRes.sources : []);
       if (pAns || pRes.length) {
         return {
           ok: true,
@@ -8329,16 +8343,20 @@
           `);
         }
         (res && Array.isArray(res.results) ? res.results : []).forEach((r) => {
+          const safeHref = /^https?:\/\//i.test(String(r.url || "")) ? String(r.url) : "";
           blocks.push(`
             <div class="dg-row" style="grid-template-columns:1fr">
               <div class="dg-row-main">
-                <span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(r.title || r.url || "Source")}</span>
-                <span class="dg-row-desc">${escapeHtml(r.snippet || r.url || "")}</span>
+                ${safeHref
+                  ? `<a class="dg-row-name" style="font-family:var(--font-sans);color:var(--amber,#38bdf8);text-decoration:none" href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(r.title || safeHref)} ↗</a>`
+                  : `<span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(r.title || r.url || "Source")}</span>`}
+                <span class="dg-row-desc">${escapeHtml(r.snippet || r.summary || r.url || "")}</span>
               </div>
             </div>
           `);
         });
-        resEl.innerHTML = blocks.join("") || `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">No results returned right now — refine your query above.</span></div>`;
+        const errHint = res && res.error ? escapeHtml(String(res.error)) : "No live results returned right now — refine your query or sign in to openAW.";
+        resEl.innerHTML = blocks.join("") || `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">${errHint}</span></div>`;
         const saveBtn = resEl.querySelector("[data-hv-save-q]");
         if (saveBtn) {
           saveBtn.addEventListener("click", () => {

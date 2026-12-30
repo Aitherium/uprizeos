@@ -257,9 +257,17 @@ export function WaybarTopBar({
                     : 'UprizeOS · Pure Business 10-Headed Hydra + Aitherium'
             }
           >
-            <span style={{ color: 'var(--dg-accent, ' + accentHex + ')' }}>
-              {activeOsTier === 'hearth' ? '✿' : activeOsTier === 'aitheros' ? '◈' : activeOsTier === 'fairies' ? '✦' : '▲'}
-            </span>
+            {activeOsTier === 'fairies' ? (
+              <img
+                src="/logo-mark.png?v=2"
+                alt="FAIRIES"
+                className="h-[16px] w-[16px] shrink-0 object-contain"
+              />
+            ) : (
+              <span style={{ color: 'var(--dg-accent, ' + accentHex + ')' }}>
+                {activeOsTier === 'hearth' ? '✿' : activeOsTier === 'aitheros' ? '◈' : '▲'}
+              </span>
+            )}
             <span className="font-semibold">{activeOsTier === 'hearth' ? 'homeos' : activeOsTier === 'aitheros' ? 'aitheros' : activeOsTier === 'fairies' ? 'fairies' : 'uprizeos'}</span>
             <span className="hidden font-mono text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)] lg:inline">
               {activeOsTier === 'hearth' ? 'Hearth' : activeOsTier === 'aitheros' ? 'Dev' : activeOsTier === 'fairies' ? 'Spatial' : 'Hydra'}

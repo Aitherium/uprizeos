@@ -371,7 +371,7 @@ export function UprizeBentoCommandCenter({
           <button
             type="button"
             onClick={() => onOpenBasicWindow('server_manager')}
-            className="hidden items-center gap-1 rounded-lg border border-[#1E2330] bg-[#11141B] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:border-[#38BDF8]/45 hover:text-white sm:inline-flex"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#1E2330] bg-[#11141B] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:border-[#38BDF8]/45 hover:text-white"
           >
             <Server className="h-3 w-3 text-[#38BDF8]" />
             <span>Server</span>

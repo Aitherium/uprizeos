@@ -28,7 +28,9 @@ import {
   Loader2,
   Mic,
   Rocket,
+  Server,
   Sparkles,
+  Terminal,
   Users,
   X,
 } from 'lucide-react'
@@ -238,18 +240,55 @@ const BASIC_TITLES: Record<BasicWindowId, string> = {
 }
 
 const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
-  browser: { w: 860, h: 560 },
-  terminal: { w: 680, h: 440 },
-  files: { w: 760, h: 500 },
-  settings: { w: 560, h: 480 },
-  openaw: { w: 960, h: 620 },
-  zeroauthy: { w: 720, h: 560 },
-  salescompel: { w: 1180, h: 640 },
-  proton: { w: 1080, h: 640 },
-  workos: { w: 1180, h: 700 },
-  occupysaas: { w: 1200, h: 700 },
-  server_manager: { w: 1240, h: 740 },
-  a2a_studio: { w: 1240, h: 740 },
+  browser: { w: 820, h: 520 },
+  terminal: { w: 660, h: 420 },
+  files: { w: 740, h: 480 },
+  settings: { w: 560, h: 460 },
+  openaw: { w: 860, h: 560 },
+  zeroauthy: { w: 700, h: 520 },
+  salescompel: { w: 920, h: 560 },
+  proton: { w: 880, h: 540 },
+  workos: { w: 920, h: 560 },
+  occupysaas: { w: 940, h: 580 },
+  server_manager: { w: 920, h: 560 },
+  a2a_studio: { w: 940, h: 580 },
+}
+
+function computeBoundedWindowRect(prefW: number, prefH: number, index: number, embedded: boolean) {
+  if (typeof window === 'undefined') {
+    return { x: 14, y: 14, w: Math.min(prefW, 900), h: Math.min(prefH, 540) }
+  }
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const topReserve = embedded ? 44 : 78
+  const bottomReserve = embedded ? 12 : 76
+  const availW = Math.max(300, vw - 24)
+  const availH = Math.max(220, vh - topReserve - bottomReserve)
+  const w = Math.min(prefW, embedded ? Math.min(860, availW) : availW)
+  const h = Math.min(prefH, embedded ? Math.min(540, availH) : availH)
+  const step = (index % 4) * 20
+  const maxX = Math.max(8, vw - w - 12)
+  const maxY = Math.max(8, availH - h + 8)
+  const baseX = vw < 860 ? 10 : Math.min(48, Math.floor((vw - w) * 0.25))
+  const x = Math.round(Math.max(8, Math.min(baseX + step, maxX)))
+  const y = Math.round(Math.max(8, Math.min(12 + step, maxY)))
+  return { x, y, w: Math.round(w), h: Math.round(h) }
+}
+
+function clampExistingWindowRect<T extends { x: number; y: number; w: number; h: number }>(win: T, embedded: boolean): T {
+  if (typeof window === 'undefined') return win
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const topReserve = embedded ? 44 : 78
+  const bottomReserve = embedded ? 12 : 76
+  const availW = Math.max(300, vw - 24)
+  const availH = Math.max(220, vh - topReserve - bottomReserve)
+  const w = Math.round(Math.min(win.w, availW))
+  const h = Math.round(Math.min(win.h, availH))
+  const x = Math.round(Math.max(8, Math.min(win.x, Math.max(8, vw - w - 12))))
+  const y = Math.round(Math.max(8, Math.min(win.y, Math.max(8, availH - h + 8))))
+  if (x === win.x && y === win.y && w === win.w && h === win.h) return win
+  return { ...win, x, y, w, h }
 }
 
 const NATIVE_BASIC_APPS: ReadonlySet<BasicWindowId> = new Set([
@@ -1114,21 +1153,17 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (existing) {
           return prev.map((w) =>
             w.id === targetId
-              ? { ...w, minimized: false, z, ...(url ? { initialUrl: url, showNative: true } : {}) }
+              ? {
+                  ...clampExistingWindowRect(w, isEmbedded),
+                  minimized: false,
+                  z,
+                  ...(url ? { initialUrl: url, showNative: true } : {}),
+                }
               : w,
           )
         }
-        const offset = (prev.length % 5) * 28
         const sz = BASIC_SIZES[targetId]
-        const compact = typeof window !== 'undefined' && window.innerWidth < 640
-        const railOffset =
-          !compact && shellMode === 'hydra' && workspace !== 2 && typeof window !== 'undefined' && window.innerWidth >= 768
-            ? 264
-            : 0
-        const maxW =
-          typeof window !== 'undefined'
-            ? Math.max(560, window.innerWidth - railOffset - 36)
-            : sz.w
+        const rect = computeBoundedWindowRect(sz.w, sz.h, prev.length, isEmbedded)
         return [
           ...prev,
           {
@@ -1137,10 +1172,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             ...(url ? { initialUrl: url } : {}),
             minimized: false,
             maximized: false,
-            x: compact ? 8 : railOffset > 0 ? railOffset + Math.min(44, offset) : Math.min(220, 90 + offset),
-            y: compact ? 12 + (prev.length % 3) * 18 : Math.min(110, 26 + offset),
-            w: Math.min(sz.w, maxW),
-            h: sz.h,
+            x: rect.x,
+            y: rect.y,
+            w: rect.w,
+            h: rect.h,
             z,
           },
         ]
@@ -1153,7 +1188,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       })
       firePulse()
     },
-    [dispatchContextEvent, firePulse, pushDispatch, shellMode, workspace],
+    [dispatchContextEvent, firePulse, isEmbedded, pushDispatch],
   )
 
   // Customize ANY Basic OS Window live via prompt -> renders evolved interactive HTML5 right inside the window with Undo + Native toggle
@@ -1288,8 +1323,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
       const z = ++nextZRef.current
       if (!isUpdate) {
-        const offset = (aiWindows.length % 5) * 28
-        const compact = typeof window !== 'undefined' && window.innerWidth < 640
+        const rect = computeBoundedWindowRect(680, 520, aiWindows.length, isEmbedded)
         const placeholder: DynamicAiWindow = {
           id: winId,
           surfaceId: opts?.surfaceId || `up_${verb}_${Date.now().toString(36)}`,
@@ -1304,17 +1338,21 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           loading: true,
           minimized: false,
           maximized: false,
-          x: compact ? 8 : Math.min(260, 120 + offset),
-          y: compact ? 14 + (aiWindows.length % 3) * 18 : Math.min(120, 36 + offset),
-          w: 680,
-          h: 520,
+          x: rect.x,
+          y: rect.y,
+          w: rect.w,
+          h: rect.h,
           z,
         }
         setAiWindows((prev) => [...prev, placeholder])
         setActiveWinRef({ kind: 'ai', id: winId })
       } else {
         setAiWindows((prev) =>
-          prev.map((w) => (w.id === winId ? { ...w, loading: true, error: undefined, minimized: false, z } : w)),
+          prev.map((w) =>
+            w.id === winId
+              ? { ...clampExistingWindowRect(w, isEmbedded), loading: true, error: undefined, minimized: false, z }
+              : w,
+          ),
         )
         setActiveWinRef({ kind: 'ai', id: winId })
       }
@@ -1455,8 +1493,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         actionName: h.actionName || h.label || 'mcp_invoke',
         hint: h.hint || `${h.key || `F${i + 1}`} · ${h.label || h.actionName || 'Run'}`,
       }))
-      const offset = (aiWindows.length % 5) * 28
-      const compact = typeof window !== 'undefined' && window.innerWidth < 640
+      const agentRect = computeBoundedWindowRect(700, 540, aiWindows.length, isEmbedded)
       setStaged(false)
       setRolodexOpen(false)
       setRadialOpen(false)
@@ -1479,10 +1516,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           loading: false,
           minimized: false,
           maximized: false,
-          x: compact ? 8 : Math.min(280, 140 + offset),
-          y: compact ? 16 + (aiWindows.length % 3) * 18 : Math.min(130, 44 + offset),
-          w: 700,
-          h: 540,
+          x: agentRect.x,
+          y: agentRect.y,
+          w: agentRect.w,
+          h: agentRect.h,
           z,
           agentId: spec.agentId,
           agentName: spec.agentName,
@@ -3980,7 +4017,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (staged || w.minimized) {
           setStaged(false)
           const z = ++nextZRef.current
-          setAiWindows((p) => p.map((item) => (item.id === id ? { ...item, minimized: false, z } : item)))
+          setAiWindows((p) =>
+            p.map((item) =>
+              item.id === id ? { ...clampExistingWindowRect(item, isEmbedded), minimized: false, z } : item,
+            ),
+          )
           setActiveWinRef({ kind: 'ai', id })
           dispatchContextEvent({
             type: 'window_focus',
@@ -4016,7 +4057,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (staged || w.minimized) {
         setStaged(false)
         const z = ++nextZRef.current
-        setBasicWindows((p) => p.map((item) => (item.id === id ? { ...item, minimized: false, z } : item)))
+        setBasicWindows((p) =>
+          p.map((item) =>
+            item.id === id ? { ...clampExistingWindowRect(item, isEmbedded), minimized: false, z } : item,
+          ),
+        )
         setActiveWinRef({ kind: 'os', id })
         dispatchContextEvent({
           type: 'window_focus',
@@ -4042,9 +4087,26 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       dispatchContextEvent,
       focusedAiWindow?.id,
       focusedBasicWindow?.id,
+      isEmbedded,
       staged,
       syncRemainingTopWindowContext,
     ],
+  )
+
+  const closeWindowById = useCallback(
+    (id: string, kind: 'os' | 'ai') => {
+      if (kind === 'ai') {
+        const nextAi = aiWindows.filter((w) => w.id !== id)
+        setAiWindows(nextAi)
+        syncRemainingTopWindowContext(basicWindows, nextAi)
+      } else {
+        const nextBasic = basicWindows.filter((w) => w.id !== id)
+        setBasicWindows(nextBasic)
+        syncRemainingTopWindowContext(nextBasic, aiWindows)
+      }
+      firePulse()
+    },
+    [aiWindows, basicWindows, firePulse, syncRemainingTopWindowContext],
   )
 
   const localNodeOptIn = useLocalNodeOptIn()
@@ -4764,10 +4826,124 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         />
       )}
 
-      {/* LAYER 1: DESKTOP WORKSPACE (Safe-area inset clears native Waybar 0..32px, MMO Hotbar bottom 56px & 70° FOV XR edge margins) */}
+      {/* ALWAYS-VISIBLE OPEN / MINIMIZED WINDOWS RESTORE STRIP (Standalone + ?embed=1 whenever any window exists) */}
+      {waybarWindows.length > 0 && (
+        <div
+          data-uprize-window-strip="true"
+          role="region"
+          aria-label="Open and minimized windows"
+          className={`pointer-events-auto absolute inset-x-0 flex h-[38px] items-center justify-between gap-2 border-b border-[#1E2330] bg-[#0C0E14]/95 px-2.5 backdrop-blur-xl ${
+            isEmbedded ? 'top-0 z-[46]' : 'top-[var(--awnix-top-inset,34px)] z-[44]'
+          }`}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <span className="hidden shrink-0 items-center gap-1 rounded-md border border-[#1E2330] bg-[#11141B] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-flex">
+              <Layers className="h-3 w-3 text-[#38BDF8]" />
+              <span>{waybarWindows.length}</span>
+            </span>
+            {waybarWindows.map((w) => {
+              const isMin = Boolean(w.minimized)
+              const isFoc = Boolean(w.focused && !isMin)
+              return (
+                <div
+                  key={`${w.kind}:${w.id}`}
+                  className={`inline-flex shrink-0 items-center rounded-lg border transition ${
+                    isFoc
+                      ? 'border-[#38BDF8]/65 bg-[#38BDF8]/16 text-white shadow-[0_0_12px_rgba(56,189,248,0.16)]'
+                      : isMin
+                        ? 'border-dashed border-[#38BDF8]/40 bg-[#080A0F] text-slate-300 hover:border-[#38BDF8]/75 hover:bg-[#11141B] hover:text-white'
+                        : 'border-[#1E2330] bg-[#11141B] text-slate-200 hover:border-[#38BDF8]/45 hover:text-white'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    data-window-pill={`${w.kind}:${w.id}`}
+                    aria-pressed={isFoc}
+                    title={isMin ? `Restore ${w.title}` : isFoc ? `Minimize ${w.title}` : `Focus ${w.title}`}
+                    onClick={() => focusWindowById(w.id, w.kind)}
+                    className="flex items-center gap-1.5 px-2 py-1 text-[11px]"
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        isFoc ? 'bg-[#38BDF8]' : isMin ? 'border border-[#38BDF8]/75 bg-transparent' : 'bg-slate-400'
+                      }`}
+                    />
+                    {w.kind === 'ai' ? (
+                      <Sparkles className="h-3 w-3 shrink-0 text-[#38BDF8]" />
+                    ) : w.id === 'server_manager' ? (
+                      <Server className="h-3 w-3 shrink-0 text-[#38BDF8]" />
+                    ) : w.id === 'terminal' ? (
+                      <Terminal className="h-3 w-3 shrink-0 text-[#38BDF8]" />
+                    ) : (
+                      <Layers className="h-3 w-3 shrink-0 text-slate-400" />
+                    )}
+                    <span className="max-w-[130px] truncate font-medium">{w.title}</span>
+                    {isMin && (
+                      <span className="rounded bg-[#38BDF8]/15 px-1 py-0.2 font-mono text-[8.5px] uppercase text-[#38BDF8]">
+                        Min
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Close ${w.title}`}
+                    title={`Close ${w.title}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      closeWindowById(w.id, w.kind)
+                    }}
+                    className="mr-1 rounded p-0.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => openBasicWindow('terminal')}
+              title="Open or restore Terminal Shell"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#1E2330] bg-[#11141B] px-2 py-1 font-mono text-[10.5px] text-slate-200 transition hover:border-[#38BDF8]/45 hover:text-white"
+            >
+              <Terminal className="h-3 w-3 text-[#38BDF8]" />
+              <span className="hidden sm:inline">Shell</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (visibleBasicWindows.length > 0 || visibleAiWindows.length > 0) {
+                  setStaged(false)
+                  setBasicWindows((prev) => prev.map((w) => ({ ...w, minimized: true })))
+                  setAiWindows((prev) => prev.map((w) => ({ ...w, minimized: true })))
+                  setActiveWinRef(null)
+                  dispatchContextEvent({ type: 'window_clear' })
+                } else {
+                  setStaged(false)
+                  setBasicWindows((prev) => prev.map((w) => ({ ...clampExistingWindowRect(w, isEmbedded), minimized: false })))
+                  setAiWindows((prev) => prev.map((w) => ({ ...clampExistingWindowRect(w, isEmbedded), minimized: false })))
+                }
+                firePulse()
+              }}
+              className="inline-flex items-center rounded-lg border border-[#1E2330] bg-[#11141B] px-2 py-1 font-mono text-[10.5px] text-slate-300 transition hover:border-[#38BDF8]/45 hover:text-white"
+            >
+              {visibleBasicWindows.length > 0 || visibleAiWindows.length > 0 ? 'Desktop' : 'Restore'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* LAYER 1: DESKTOP WORKSPACE (Safe-area inset clears native Waybar, Window Strip, MMO Hotbar & 70° FOV XR edge margins) */}
       <div
         className={`pointer-events-none absolute inset-x-0 z-[4] overflow-hidden ${
-          isEmbedded ? 'inset-y-0' : 'bottom-[var(--awnix-bottom-inset,60px)] top-[var(--awnix-top-inset,34px)]'
+          isEmbedded
+            ? waybarWindows.length > 0
+              ? 'bottom-0 top-[38px]'
+              : 'inset-y-0'
+            : waybarWindows.length > 0
+              ? 'bottom-[var(--awnix-bottom-inset,60px)] top-[calc(var(--awnix-top-inset,34px)+38px)]'
+              : 'bottom-[var(--awnix-bottom-inset,60px)] top-[var(--awnix-top-inset,34px)]'
         }`}
         style={{
           paddingLeft: 'var(--xr-safe-x, 0px)',
@@ -6030,8 +6206,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           if (prebuilt && (prebuilt.htmlSource || prebuilt.a2uiSource)) {
             const winId = `aiw_${Date.now().toString(36)}`
             const z = ++nextZRef.current
-            const offset = (aiWindows.length % 5) * 28
-            const compact = typeof window !== 'undefined' && window.innerWidth < 640
+            const popRect = computeBoundedWindowRect(680, 520, aiWindows.length, isEmbedded)
             setStaged(false)
             setRolodexOpen(false)
             setRadialOpen(false)
@@ -6055,10 +6230,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 loading: false,
                 minimized: false,
                 maximized: false,
-                x: compact ? 8 : Math.min(260, 120 + offset),
-                y: compact ? 14 + (aiWindows.length % 3) * 18 : Math.min(120, 36 + offset),
-                w: 680,
-                h: 520,
+                x: popRect.x,
+                y: popRect.y,
+                w: popRect.w,
+                h: popRect.h,
                 z,
               },
             ])

@@ -210,7 +210,7 @@ const EXPOSURE_META: Record<
   private: {
     label: 'Private LAN/Mesh',
     shortLabel: 'Private',
-    badgeClass: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200',
+    badgeClass: 'border-sky-400/40 bg-sky-500/15 text-sky-200',
     tlsNote: 'Org Internal CA (tls internal) — LAN & AitherMesh Tailnet only',
   },
   'public-acme': {
@@ -277,7 +277,7 @@ function JoinCodeQrMatrix({ payload }: { payload: string }) {
     <svg
       viewBox={`0 0 ${size * 8} ${size * 8}`}
       aria-label={`Join code QR matrix for ${payload}`}
-      className="h-28 w-28 shrink-0 rounded-xl border border-emerald-400/30 bg-white p-1.5"
+      className="h-28 w-28 shrink-0 rounded-xl border border-sky-400/30 bg-white p-1.5"
     >
       {cells.map((row, r) =>
         row.map((on, c) =>
@@ -1417,14 +1417,14 @@ export function ServerManagerWindow({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-emerald-300">
+            <span className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-sky-300">
               <Filter className="h-3 w-3" />
               <span>aw* Brick Stack</span>
             </span>
             <span
               className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold ${
                 bricksLive
-                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                  ? 'border-sky-400/35 bg-sky-500/12 text-sky-200'
                   : 'border-slate-500/35 bg-white/[0.04] text-slate-300'
               }`}
             >
@@ -1459,7 +1459,7 @@ export function ServerManagerWindow({
             const active = selectedBrick === brick.name
             const dotClass = bricksLive
               ? brick.installed
-                ? 'bg-emerald-400'
+                ? 'bg-sky-400'
                 : 'bg-amber-400/80'
               : 'bg-slate-500'
             const titleParts = [
@@ -1484,9 +1484,9 @@ export function ServerManagerWindow({
                 onClick={() => setSelectedBrick((cur) => (cur === brick.name ? null : brick.name))}
                 className={`flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[9.5px] transition ${
                   active
-                    ? 'border-emerald-400/60 bg-emerald-500/20 font-bold text-white'
+                    ? 'border-sky-400/60 bg-sky-500/20 font-bold text-white'
                     : bricksLive && brick.installed
-                      ? 'border-emerald-400/25 bg-emerald-500/[0.08] text-emerald-200 hover:border-emerald-400/45'
+                      ? 'border-sky-400/25 bg-sky-500/[0.08] text-sky-200 hover:border-sky-400/45'
                       : 'border-white/[0.09] bg-black/40 text-slate-300 hover:border-white/25 hover:text-white'
                 }`}
               >
@@ -1498,9 +1498,9 @@ export function ServerManagerWindow({
         </div>
 
         {activeBrickEntry && (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-black/45 px-2.5 py-1.5 text-[9.5px] text-slate-200">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/25 bg-black/45 px-2.5 py-1.5 text-[9.5px] text-slate-200">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-bold text-emerald-300">{activeBrickEntry.name}</span>
+              <span className="font-bold text-sky-300">{activeBrickEntry.name}</span>
               <span className="text-slate-400">— {activeBrickEntry.description}</span>
               <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-slate-300">
                 {activeBrickEntry.roles?.length || 0} role(s) · {activeBrickEntry.solutions?.length || 0}{' '}
@@ -1512,7 +1512,7 @@ export function ServerManagerWindow({
                 <button
                   type="button"
                   onClick={() => setTab('roles')}
-                  className="rounded-md border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-emerald-200 hover:bg-emerald-500/22"
+                  className="rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200 hover:bg-sky-500/22"
                 >
                   View Roles →
                 </button>
@@ -1521,7 +1521,7 @@ export function ServerManagerWindow({
                 <button
                   type="button"
                   onClick={() => setTab('patches')}
-                  className="rounded-md border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-emerald-200 hover:bg-emerald-500/22"
+                  className="rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200 hover:bg-sky-500/22"
                 >
                   Open Patches (awpatch) →
                 </button>
@@ -1560,7 +1560,7 @@ export function ServerManagerWindow({
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.08] bg-[#080D18] px-4 py-2.5">
         <div className="flex items-center gap-3">
           <div
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-emerald-500/15 text-emerald-300"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-sky-500/15 text-sky-300"
             style={{ borderColor: `${accentHex}55` }}
           >
             <Server className="h-4.5 w-4.5" />
@@ -1573,7 +1573,7 @@ export function ServerManagerWindow({
               <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-sky-200">
                 {internalDomain}
               </span>
-              <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-emerald-200">
+              <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-sky-200">
                 ZeroAuthy DC · Apache-2.0
               </span>
               <span className="rounded-full border border-violet-400/35 bg-violet-500/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-violet-200">
@@ -1595,7 +1595,7 @@ export function ServerManagerWindow({
               setOrg(nextOrg)
               setInternalDomain(`${nextOrg}.internal`)
             }}
-            className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[11px] text-white outline-none focus:border-emerald-400/60"
+            className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[11px] text-white outline-none focus:border-sky-400/60"
             placeholder="acme"
           />
           {onOpenServerOobe && (
@@ -1603,7 +1603,7 @@ export function ServerManagerWindow({
               type="button"
               data-server-open-oobe="true"
               onClick={onOpenServerOobe}
-              className="flex items-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+              className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 transition hover:bg-sky-500/25"
             >
               <Wand2 className="h-3 w-3" />
               <span>Server Setup OOBE</span>
@@ -1641,7 +1641,7 @@ export function ServerManagerWindow({
         <div
           className={`flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 font-mono text-[10.5px] ${
             banner.kind === 'ok'
-              ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200'
+              ? 'border-sky-400/25 bg-sky-500/10 text-sky-200'
               : banner.kind === 'err'
                 ? 'border-rose-400/25 bg-rose-500/10 text-rose-200'
                 : 'border-sky-400/25 bg-sky-500/10 text-sky-200'
@@ -1667,7 +1667,7 @@ export function ServerManagerWindow({
               onClick={() => setTab(t.id)}
               className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 transition ${
                 active
-                  ? 'border-emerald-400/50 bg-emerald-500/15 font-semibold text-white'
+                  ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-white'
                   : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
               }`}
             >
@@ -1707,7 +1707,7 @@ export function ServerManagerWindow({
                 </p>
               </div>
               <div className="flex items-center gap-2 font-mono text-[10px]">
-                <span className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-200">
+                <span className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-sky-200">
                   {coreFreeCount} FREE CORE · {coreAddonCount} COMMERCIAL ADD-ON
                 </span>
               </div>
@@ -1719,18 +1719,18 @@ export function ServerManagerWindow({
             {Array.isArray(catalog.sovereign_foundation_roles) && catalog.sovereign_foundation_roles.length > 0 && (
               <section
                 data-server-sovereign-foundation="true"
-                className="rounded-2xl border border-emerald-400/25 bg-[#080F1B] p-3.5"
+                className="rounded-2xl border border-sky-400/25 bg-[#080F1B] p-3.5"
               >
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-emerald-200">
+                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-sky-200">
                       4 UprizeOS Sovereign Foundation Roles
                     </h4>
                     <p className="font-mono text-[9.5px] text-slate-400">
                       AI Governance · Secure Networking · Secure Storage · Secure Secrets (Plane-2 Isolated)
                     </p>
                   </div>
-                  <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 font-mono text-[9px] text-emerald-200">
+                  <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9px] text-sky-200">
                     Sovereign Baseline
                   </span>
                 </div>
@@ -1750,9 +1750,9 @@ export function ServerManagerWindow({
                         )}
                       </div>
                       <p className="mt-1 text-[10px] leading-relaxed text-slate-400">{pillar.summary}</p>
-                      <div className="mt-1.5 flex flex-wrap gap-1 font-mono text-[8.5px] text-emerald-300">
+                      <div className="mt-1.5 flex flex-wrap gap-1 font-mono text-[8.5px] text-sky-300">
                         {pillar.aw_bricks.map((b) => (
-                          <span key={b} className="rounded bg-emerald-500/12 px-1.5 py-0.5">
+                          <span key={b} className="rounded bg-sky-500/12 px-1.5 py-0.5">
                             {b}
                           </span>
                         ))}
@@ -1765,7 +1765,7 @@ export function ServerManagerWindow({
 
             {filteredCoreRoles.length === 0 ? (
               <div className="rounded-2xl border border-white/[0.08] bg-[#090F1B] p-4 font-mono text-xs text-slate-400">
-                No Core Server Roles match brick <span className="text-emerald-300">{selectedBrick}</span>.{' '}
+                No Core Server Roles match brick <span className="text-sky-300">{selectedBrick}</span>.{' '}
                 <button
                   type="button"
                   onClick={() => setSelectedBrick(null)}
@@ -1791,7 +1791,7 @@ export function ServerManagerWindow({
                             <span
                               className={`h-2 w-2 shrink-0 rounded-full ${
                                 role.healthy
-                                  ? 'bg-emerald-400'
+                                  ? 'bg-sky-400'
                                   : role.deployed
                                     ? 'bg-amber-400'
                                     : 'bg-slate-500'
@@ -1807,7 +1807,7 @@ export function ServerManagerWindow({
                         <span
                           className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[8.5px] font-semibold uppercase ${
                             isCore
-                              ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                              ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                               : 'border-amber-400/45 bg-amber-500/15 text-amber-200'
                           }`}
                         >
@@ -1825,8 +1825,8 @@ export function ServerManagerWindow({
                             onClick={() => setSelectedBrick((cur) => (cur === brick ? null : brick))}
                             className={`rounded border px-1.5 py-0.5 transition ${
                               selectedBrick === brick
-                                ? 'border-emerald-400/60 bg-emerald-500/25 font-bold text-white'
-                                : 'border-emerald-400/20 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/45'
+                                ? 'border-sky-400/60 bg-sky-500/25 font-bold text-white'
+                                : 'border-sky-400/20 bg-sky-500/10 text-sky-200 hover:border-sky-400/45'
                             }`}
                           >
                             {brick}
@@ -1862,7 +1862,7 @@ export function ServerManagerWindow({
                             items: [role.id],
                           })
                         }
-                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-45"
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-45"
                       >
                         <Plus className="h-3 w-3" />
                         <span>Plan / Add Role</span>
@@ -1890,7 +1890,7 @@ export function ServerManagerWindow({
                 <button
                   type="button"
                   onClick={() => onOpenWindow('occupysaas')}
-                  className="flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                  className="flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25"
                 >
                   <Layers className="h-3.5 w-3.5" />
                   <span>Interactive OccupySaaS CRUD Workspace →</span>
@@ -1935,7 +1935,7 @@ export function ServerManagerWindow({
                           <div className="flex items-center gap-1.5">
                             <span
                               className={`h-2 w-2 rounded-full ${
-                                sol.healthy ? 'bg-emerald-400' : sol.deployed ? 'bg-amber-400' : 'bg-slate-500'
+                                sol.healthy ? 'bg-sky-400' : sol.deployed ? 'bg-amber-400' : 'bg-slate-500'
                               }`}
                             />
                             <h4 className="text-xs font-bold text-white">{sol.name}</h4>
@@ -1943,14 +1943,14 @@ export function ServerManagerWindow({
                               :{sol.port}
                             </span>
                           </div>
-                          <p className="mt-0.5 font-mono text-[10px] text-emerald-300/90">
+                          <p className="mt-0.5 font-mono text-[10px] text-sky-300/90">
                             Replaces {sol.replaces}
                           </p>
                         </div>
                         <span
                           className={`rounded-full border px-2 py-0.5 font-mono text-[8.5px] font-semibold uppercase ${
                             isCore
-                              ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                              ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                               : 'border-amber-400/45 bg-amber-500/15 text-amber-200'
                           }`}
                         >
@@ -1980,7 +1980,7 @@ export function ServerManagerWindow({
                             onClick={() => void openDryRunExposure(sol.id, m)}
                             className={`rounded-md border px-1.5 py-0.5 transition ${
                               currentExposure === m
-                                ? 'border-emerald-400/50 bg-emerald-500/15 font-semibold text-white'
+                                ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-white'
                                 : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:border-white/20 hover:text-slate-200'
                             }`}
                           >
@@ -2001,7 +2001,7 @@ export function ServerManagerWindow({
                             items: [sol.id],
                           })
                         }
-                        className="flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                        className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25"
                       >
                         <Plus className="h-3 w-3" />
                         <span>Plan &amp; Add</span>
@@ -2030,7 +2030,7 @@ export function ServerManagerWindow({
         {/* TAB 3: 1-CLICK COMPANY BLUEPRINTS (4 Blueprints) */}
         {tab === 'blueprints' && (
           <div className="space-y-4" data-server-panel="blueprints">
-            <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.07] px-4 py-3">
+            <div className="rounded-2xl border border-sky-400/25 bg-sky-500/[0.07] px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-bold text-white">1-Click Sovereign Company Blueprints</h3>
@@ -2038,7 +2038,7 @@ export function ServerManagerWindow({
                     Deploy an entire business infrastructure in one audited plan — ZeroAuthy DC, Caddy *.{internalDomain} TLS, Backups &amp; Solutions. Always previews Dry-Run first!
                   </p>
                 </div>
-                <span className="rounded-full border border-emerald-400/35 bg-black/40 px-2.5 py-1 font-mono text-[9.5px] text-emerald-200">
+                <span className="rounded-full border border-sky-400/35 bg-black/40 px-2.5 py-1 font-mono text-[9.5px] text-sky-200">
                   Dry-Run Mandatory Before Apply
                 </span>
               </div>
@@ -2049,7 +2049,7 @@ export function ServerManagerWindow({
                 <div
                   key={bp.id}
                   data-server-blueprint-card={bp.id}
-                  className="flex flex-col justify-between rounded-2xl border border-white/[0.10] bg-[#090F1B] p-4 transition hover:border-emerald-400/45"
+                  className="flex flex-col justify-between rounded-2xl border border-white/[0.10] bg-[#090F1B] p-4 transition hover:border-sky-400/45"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -2062,7 +2062,7 @@ export function ServerManagerWindow({
                       <span
                         className={`rounded-full border px-2.5 py-0.5 font-mono text-[9px] font-semibold ${
                           bp.free_core_only
-                            ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+                            ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
                             : 'border-amber-400/45 bg-amber-500/15 text-amber-200'
                         }`}
                       >
@@ -2073,7 +2073,7 @@ export function ServerManagerWindow({
                     <p className="mt-2 text-xs leading-relaxed text-slate-300">{bp.description}</p>
 
                     <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-black/40 px-2.5 py-1 font-mono text-[10px] text-slate-200">
-                      <HardDrive className="h-3 w-3 text-emerald-400" />
+                      <HardDrive className="h-3 w-3 text-sky-400" />
                       <span>
                         {bp.footprint ||
                           `${bp.min_vcpu} vCPU / ${Math.max(4, Math.ceil((bp.total_ram_mb || 4096) / 1024))} GiB RAM · ${
@@ -2091,7 +2091,7 @@ export function ServerManagerWindow({
                           {bp.roles.map((r) => (
                             <span
                               key={r}
-                              className="rounded-md border border-emerald-400/25 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-200"
+                              className="rounded-md border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5 text-sky-200"
                             >
                               {r}
                             </span>
@@ -2130,7 +2130,7 @@ export function ServerManagerWindow({
                           items: [...bp.roles, ...bp.solutions],
                         })
                       }
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/18 px-3 py-2 font-semibold text-emerald-100 transition hover:bg-emerald-500/28"
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-400/50 bg-sky-500/18 px-3 py-2 font-semibold text-sky-100 transition hover:bg-sky-500/28"
                     >
                       <Rocket className="h-3.5 w-3.5" />
                       <span>Preview Plan (Dry-Run) → Deploy Blueprint</span>
@@ -2154,7 +2154,7 @@ export function ServerManagerWindow({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                      <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
+                      <KeyRound className="h-3.5 w-3.5 text-sky-400" />
                       <span>1-Code Workstation Domain Join</span>
                     </h3>
                     <p className="mt-0.5 font-mono text-[10px] text-slate-400">
@@ -2170,7 +2170,7 @@ export function ServerManagerWindow({
                       value={joinLabel}
                       onChange={(e) => setJoinLabel(e.target.value)}
                       placeholder="New Hires Q1"
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-400/50"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/50"
                     />
                   </label>
                   <label className="space-y-1">
@@ -2181,7 +2181,7 @@ export function ServerManagerWindow({
                       max={10080}
                       value={joinTtl}
                       onChange={(e) => setJoinTtl(Number(e.target.value))}
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-400/50"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/50"
                     />
                   </label>
                   <label className="space-y-1">
@@ -2192,7 +2192,7 @@ export function ServerManagerWindow({
                       max={100}
                       value={joinMaxUses}
                       onChange={(e) => setJoinMaxUses(Number(e.target.value))}
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-400/50"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/50"
                     />
                   </label>
                   <label className="space-y-1">
@@ -2200,7 +2200,7 @@ export function ServerManagerWindow({
                     <select
                       value={joinProfile}
                       onChange={(e) => setJoinProfile(e.target.value)}
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/70 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-400/50"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/70 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/50"
                     >
                       <option value="default-workstation">default-workstation</option>
                       <option value="engineering-sovereign">engineering-sovereign</option>
@@ -2213,7 +2213,7 @@ export function ServerManagerWindow({
                       type="checkbox"
                       checked={joinIncludeMesh}
                       onChange={(e) => setJoinIncludeMesh(e.target.checked)}
-                      className="accent-emerald-400"
+                      className="accent-sky-400"
                     />
                     <span>Enroll AitherMesh Tailnet</span>
                   </label>
@@ -2236,10 +2236,10 @@ export function ServerManagerWindow({
               </form>
 
               {/* Issued Join Code Display + QR + Copy Code + Copy CLI */}
-              <div className="flex flex-col justify-between rounded-2xl border border-emerald-400/25 bg-[#090F1B] p-4">
+              <div className="flex flex-col justify-between rounded-2xl border border-sky-400/25 bg-[#090F1B] p-4">
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                    <span className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-300">
                       <QrCode className="h-3.5 w-3.5" />
                       <span>{latestJoinCode ? 'Active Signed Join Bundle' : 'Join Code Preview Format'}</span>
                     </span>
@@ -2253,7 +2253,7 @@ export function ServerManagerWindow({
                     <div className="min-w-0 flex-1 space-y-2">
                       <div
                         data-server-join-code-value="true"
-                        className="rounded-xl border border-emerald-400/35 bg-black/60 px-3 py-2 text-center font-mono text-sm font-bold tracking-widest text-emerald-200"
+                        className="rounded-xl border border-sky-400/35 bg-black/60 px-3 py-2 text-center font-mono text-sm font-bold tracking-widest text-sky-200"
                       >
                         {activeCodeDisplay}
                       </div>
@@ -2261,7 +2261,7 @@ export function ServerManagerWindow({
                         <button
                           type="button"
                           onClick={() => copyText('join_code', activeCodeDisplay)}
-                          className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1.5 text-emerald-200 hover:bg-emerald-500/25"
+                          className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 text-sky-200 hover:bg-sky-500/25"
                         >
                           {copiedKey === 'join_code' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                           <span>{copiedKey === 'join_code' ? 'Copied Code' : 'Copy Code'}</span>
@@ -2305,7 +2305,7 @@ export function ServerManagerWindow({
                         className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/40 px-3 py-2 font-mono text-[10.5px]"
                       >
                         <div className="min-w-0">
-                          <div className="font-bold text-emerald-200">{jc.code}</div>
+                          <div className="font-bold text-sky-200">{jc.code}</div>
                           <div className="truncate text-[9.5px] text-slate-400">
                             {jc.label} · {jc.uses}/{jc.max_uses} uses · {jc.gpo_profile} · {jc.status}
                           </div>
@@ -2352,7 +2352,7 @@ export function ServerManagerWindow({
                               {ws.user} · {ws.os_name}
                             </td>
                             <td className="py-1.5 pr-2 text-sky-300">{ws.gpo_profile}</td>
-                            <td className="py-1.5 text-emerald-300">
+                            <td className="py-1.5 text-sky-300">
                               {ws.ca_trusted ? 'CA ✓' : 'Pending'}
                               {ws.mesh_enrolled ? ' · Mesh ✓' : ''}
                             </td>
@@ -2373,7 +2373,7 @@ export function ServerManagerWindow({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h4 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                    <Sliders className="h-3.5 w-3.5 text-emerald-400" />
+                    <Sliders className="h-3.5 w-3.5 text-sky-400" />
                     <span>awsettings Group Policy (GPO) Baseline</span>
                   </h4>
                   <p className="mt-0.5 font-mono text-[10px] text-slate-400">
@@ -2385,7 +2385,7 @@ export function ServerManagerWindow({
                   data-server-save-gpo="true"
                   disabled={busy === 'save_gpo'}
                   onClick={() => void handleSaveGpo()}
-                  className="flex items-center gap-1.5 rounded-lg border border-emerald-400/45 bg-emerald-500/18 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-emerald-100 hover:bg-emerald-500/28 disabled:opacity-45"
+                  className="flex items-center gap-1.5 rounded-lg border border-sky-400/45 bg-sky-500/18 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-sky-100 hover:bg-sky-500/28 disabled:opacity-45"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
                   <span>{busy === 'save_gpo' ? 'Saving…' : 'Save GPO'}</span>
@@ -2398,7 +2398,7 @@ export function ServerManagerWindow({
                     type="checkbox"
                     checked={gpo.trust_org_ca}
                     onChange={(e) => setGpo((p) => ({ ...p, trust_org_ca: e.target.checked }))}
-                    className="mt-0.5 accent-emerald-400"
+                    className="mt-0.5 accent-sky-400"
                   />
                   <div>
                     <div className="font-semibold text-white">trust_org_ca</div>
@@ -2411,7 +2411,7 @@ export function ServerManagerWindow({
                     type="checkbox"
                     checked={gpo.require_awdit}
                     onChange={(e) => setGpo((p) => ({ ...p, require_awdit: e.target.checked }))}
-                    className="mt-0.5 accent-emerald-400"
+                    className="mt-0.5 accent-sky-400"
                   />
                   <div>
                     <div className="font-semibold text-white">require_awdit</div>
@@ -2424,7 +2424,7 @@ export function ServerManagerWindow({
                     type="checkbox"
                     checked={gpo.allow_cloud_byok}
                     onChange={(e) => setGpo((p) => ({ ...p, allow_cloud_byok: e.target.checked }))}
-                    className="mt-0.5 accent-emerald-400"
+                    className="mt-0.5 accent-sky-400"
                   />
                   <div>
                     <div className="font-semibold text-white">allow_cloud_byok</div>
@@ -2440,7 +2440,7 @@ export function ServerManagerWindow({
                     onChange={(e) =>
                       setGpo((p) => ({ ...p, ai_routing_mode: e.target.value as RoutingMode }))
                     }
-                    className="w-full rounded-md border border-white/[0.12] bg-black/70 px-2 py-1 text-[10.5px] text-emerald-200 outline-none"
+                    className="w-full rounded-md border border-white/[0.12] bg-black/70 px-2 py-1 text-[10.5px] text-sky-200 outline-none"
                   >
                     <option value="local_only">local_only ($0 strict)</option>
                     <option value="local_first">local_first (recommended)</option>
@@ -2452,10 +2452,10 @@ export function ServerManagerWindow({
               {/* awpatch Signer Pin & Enforcement Mode GPO */}
               <div
                 data-server-gpo-awpatch="true"
-                className="mt-3 grid gap-2.5 rounded-xl border border-emerald-400/25 bg-black/40 p-3 font-mono text-[10.5px] sm:grid-cols-3"
+                className="mt-3 grid gap-2.5 rounded-xl border border-sky-400/25 bg-black/40 p-3 font-mono text-[10.5px] sm:grid-cols-3"
               >
                 <label className="space-y-1">
-                  <span className="block font-semibold text-emerald-200">awpatch_mode</span>
+                  <span className="block font-semibold text-sky-200">awpatch_mode</span>
                   <span className="block text-[9px] text-slate-400">
                     Workstation cryptographic patch enforcement
                   </span>
@@ -2465,7 +2465,7 @@ export function ServerManagerWindow({
                     onChange={(e) =>
                       setGpo((p) => ({ ...p, awpatch_mode: e.target.value as ServerPatchMode }))
                     }
-                    className="w-full rounded-md border border-white/[0.12] bg-black/70 px-2 py-1 text-[10.5px] text-emerald-200 outline-none focus:border-emerald-400/50"
+                    className="w-full rounded-md border border-white/[0.12] bg-black/70 px-2 py-1 text-[10.5px] text-sky-200 outline-none focus:border-sky-400/50"
                   >
                     <option value="enforce">enforce (fail-closed)</option>
                     <option value="audit">audit (log-only)</option>
@@ -2474,14 +2474,14 @@ export function ServerManagerWindow({
 
                 <label className="space-y-1 sm:col-span-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-emerald-200">awpatch_signer_pubkey</span>
+                    <span className="font-semibold text-sky-200">awpatch_signer_pubkey</span>
                     {activeSignerKey && (
                       <button
                         type="button"
                         onClick={() =>
                           setGpo((p) => ({ ...p, awpatch_signer_pubkey: activeSignerKey }))
                         }
-                        className="rounded border border-emerald-400/35 bg-emerald-500/12 px-1.5 py-0.5 text-[9px] text-emerald-200 hover:bg-emerald-500/22"
+                        className="rounded border border-sky-400/35 bg-sky-500/12 px-1.5 py-0.5 text-[9px] text-sky-200 hover:bg-sky-500/22"
                       >
                         Pin Active Signer
                       </button>
@@ -2497,7 +2497,7 @@ export function ServerManagerWindow({
                       setGpo((p) => ({ ...p, awpatch_signer_pubkey: e.target.value.trim() }))
                     }
                     placeholder="64-hex Ed25519 public key (auto-populated from live awpatch status)"
-                    className="w-full rounded-md border border-white/[0.12] bg-black/70 px-2.5 py-1 text-[10.5px] text-sky-200 outline-none focus:border-emerald-400/50"
+                    className="w-full rounded-md border border-white/[0.12] bg-black/70 px-2.5 py-1 text-[10.5px] text-sky-200 outline-none focus:border-sky-400/50"
                   />
                 </label>
               </div>
@@ -2516,7 +2516,7 @@ export function ServerManagerWindow({
                         onClick={() => togglePinnedApp(app.id)}
                         className={`rounded-lg border px-2.5 py-1 transition ${
                           active
-                            ? 'border-emerald-400/50 bg-emerald-500/15 font-semibold text-emerald-100'
+                            ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-sky-100'
                             : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-slate-200'
                         }`}
                       >
@@ -2543,7 +2543,7 @@ export function ServerManagerWindow({
                   value={internalDomain}
                   onChange={(e) => setInternalDomain(e.target.value.trim().toLowerCase())}
                   placeholder="acme.internal"
-                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-3 py-1.5 text-xs text-emerald-200 outline-none focus:border-emerald-400/50"
+                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-3 py-1.5 text-xs text-sky-200 outline-none focus:border-sky-400/50"
                 />
               </label>
               <label className="space-y-1">
@@ -2562,7 +2562,7 @@ export function ServerManagerWindow({
             <section className="overflow-hidden rounded-2xl border border-white/[0.09] bg-[#090F1B]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-2.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                  <Network className="h-3.5 w-3.5 text-emerald-400" />
+                  <Network className="h-3.5 w-3.5 text-sky-400" />
                   <span>Split-Horizon Subdomain Routing</span>
                 </div>
                 <span className="font-mono text-[10px] text-slate-400">
@@ -2588,7 +2588,7 @@ export function ServerManagerWindow({
                         className="border-b border-white/[0.05] hover:bg-white/[0.02]"
                       >
                         <td className="px-4 py-2 font-semibold text-white">{entry.name}</td>
-                        <td className="px-3 py-2 text-emerald-300">
+                        <td className="px-3 py-2 text-sky-300">
                           {entry.subdomain}.{internalDomain}
                         </td>
                         <td className="px-3 py-2 text-slate-400">:{entry.port}</td>
@@ -2622,7 +2622,7 @@ export function ServerManagerWindow({
             {/* Live Rendered Caddyfile Preview */}
             <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-emerald-300">
+                <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-sky-300">
                   Caddyfile Preview (Split-Horizon TLS)
                 </span>
                 <button
@@ -2630,13 +2630,13 @@ export function ServerManagerWindow({
                   onClick={() => copyText('caddyfile', renderedCaddyfile)}
                   className="flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/[0.10]"
                 >
-                  {copiedKey === 'caddyfile' ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                  {copiedKey === 'caddyfile' ? <Check className="h-3 w-3 text-sky-400" /> : <Copy className="h-3 w-3" />}
                   <span>{copiedKey === 'caddyfile' ? 'Copied' : 'Copy Caddyfile'}</span>
                 </button>
               </div>
               <pre
                 data-server-caddyfile-preview="true"
-                className="max-h-72 overflow-auto rounded-xl border border-white/[0.07] bg-[#04070D] p-3 font-mono text-[10.5px] leading-relaxed text-emerald-200"
+                className="max-h-72 overflow-auto rounded-xl border border-white/[0.07] bg-[#04070D] p-3 font-mono text-[10.5px] leading-relaxed text-sky-200"
               >
                 {renderedCaddyfile}
               </pre>
@@ -2656,14 +2656,14 @@ export function ServerManagerWindow({
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                      <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                      <ShieldCheck className="h-4 w-4 text-sky-400" />
                       <span>Patches (awpatch) · Cryptographic WSUS Control Plane</span>
                     </h3>
                     <span
                       data-server-awseal-badge={localPolicy?.awseal_verified ? 'verified' : 'unverified'}
                       className={`rounded-full border px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase ${
                         localPolicy?.awseal_verified
-                          ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                          ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
                           : 'border-rose-400/45 bg-rose-500/15 text-rose-200'
                       }`}
                     >
@@ -2691,7 +2691,7 @@ export function ServerManagerWindow({
                     data-server-patch-verify-quick="true"
                     disabled={busy === 'patch_verify'}
                     onClick={() => void handleVerifyPatch()}
-                    className="flex items-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-2.5 py-1.5 font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-45"
+                    className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
                   >
                     {busy === 'patch_verify' ? (
                       <Loader2 className="h-3 w-3 animate-spin" />
@@ -2736,7 +2736,7 @@ export function ServerManagerWindow({
                 <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
                   <div className="text-[9px] uppercase text-slate-400">Active Rules &amp; Policy Dir</div>
                   <div className="mt-0.5 flex items-baseline gap-2">
-                    <span className="text-sm font-bold text-emerald-300">{localPolicy?.rules_count ?? 0}</span>
+                    <span className="text-sm font-bold text-sky-300">{localPolicy?.rules_count ?? 0}</span>
                     <span className="text-[9.5px] text-slate-300">verified rules</span>
                   </div>
                   <div className="truncate text-[9px] text-slate-500">
@@ -2774,14 +2774,14 @@ export function ServerManagerWindow({
                     <span
                       className={`h-2 w-2 rounded-full ${
                         patchStatus.signed_patches_endpoint?.available
-                          ? 'bg-emerald-400'
+                          ? 'bg-sky-400'
                           : 'bg-amber-400'
                       }`}
                     />
                     <span
                       className={
                         patchStatus.signed_patches_endpoint?.available
-                          ? 'text-emerald-200'
+                          ? 'text-sky-200'
                           : 'text-amber-200'
                       }
                     >
@@ -2813,7 +2813,7 @@ export function ServerManagerWindow({
                 <div className="space-y-2.5">
                   <div>
                     <h4 className="flex items-center gap-1.5 font-sans text-xs font-bold text-white">
-                      <FileCheck2 className="h-3.5 w-3.5 text-emerald-400" />
+                      <FileCheck2 className="h-3.5 w-3.5 text-sky-400" />
                       <span>Verify Bundle (awseal + RED→PATCH→GREEN)</span>
                     </h4>
                     <p className="mt-0.5 text-[9.5px] text-slate-400">
@@ -2828,7 +2828,7 @@ export function ServerManagerWindow({
                       value={patchVerifySource}
                       onChange={(e) => setPatchVerifySource(e.target.value)}
                       placeholder="/etc/aither/microsec-rules (blank = live :8240)"
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-emerald-400/50"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50"
                     />
                   </label>
 
@@ -2852,7 +2852,7 @@ export function ServerManagerWindow({
                       value={patchVerifyExpectKey}
                       onChange={(e) => setPatchVerifyExpectKey(e.target.value.trim())}
                       placeholder="64-hex Ed25519 public key"
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-sky-200 outline-none focus:border-emerald-400/50"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-sky-200 outline-none focus:border-sky-400/50"
                     />
                   </label>
 
@@ -2861,7 +2861,7 @@ export function ServerManagerWindow({
                       type="checkbox"
                       checked={patchRequireRpg}
                       onChange={(e) => setPatchRequireRpg(e.target.checked)}
-                      className="accent-emerald-400"
+                      className="accent-sky-400"
                     />
                     <span>Require RED→PATCH→GREEN proof receipts</span>
                   </label>
@@ -2878,7 +2878,7 @@ export function ServerManagerWindow({
                         data-server-patch-verify-result="true"
                         className={`rounded-xl border p-2.5 text-[9.5px] ${
                           patchVerifyResult.ok
-                            ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
+                            ? 'border-sky-400/35 bg-sky-500/10 text-sky-100'
                             : 'border-rose-400/40 bg-rose-500/12 text-rose-100'
                         }`}
                       >
@@ -2911,7 +2911,7 @@ export function ServerManagerWindow({
                   data-server-patch-verify-btn="true"
                   disabled={busy === 'patch_verify'}
                   onClick={() => void handleVerifyPatch()}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-500/18 px-3 py-2 text-[11px] font-bold text-emerald-100 transition hover:bg-emerald-500/28 disabled:opacity-45"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-400/45 bg-sky-500/18 px-3 py-2 text-[11px] font-bold text-sky-100 transition hover:bg-sky-500/28 disabled:opacity-45"
                 >
                   {busy === 'patch_verify' ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2930,7 +2930,7 @@ export function ServerManagerWindow({
                 <div className="space-y-2.5">
                   <div>
                     <h4 className="flex items-center gap-1.5 font-sans text-xs font-bold text-white">
-                      <Rocket className="h-3.5 w-3.5 text-emerald-400" />
+                      <Rocket className="h-3.5 w-3.5 text-sky-400" />
                       <span>Approval-Gated Rollout (Apply Patch)</span>
                     </h4>
                     <p className="mt-0.5 text-[9.5px] text-slate-400">
@@ -2945,7 +2945,7 @@ export function ServerManagerWindow({
                         aria-label="Patch rollout mode"
                         value={patchApplyMode}
                         onChange={(e) => setPatchApplyMode(e.target.value as ServerPatchMode)}
-                        className="w-full rounded-lg border border-white/[0.12] bg-black/70 px-2 py-1.5 text-[10.5px] text-emerald-200 outline-none focus:border-emerald-400/50"
+                        className="w-full rounded-lg border border-white/[0.12] bg-black/70 px-2 py-1.5 text-[10.5px] text-sky-200 outline-none focus:border-sky-400/50"
                       >
                         <option value="audit">audit (safe observe)</option>
                         <option value="enforce">enforce (active block)</option>
@@ -2958,7 +2958,7 @@ export function ServerManagerWindow({
                         value={patchApplyTargets}
                         onChange={(e) => setPatchApplyTargets(e.target.value)}
                         placeholder="local,dgx-spark"
-                        className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-emerald-400/50"
+                        className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50"
                       />
                     </label>
                   </div>
@@ -2970,7 +2970,7 @@ export function ServerManagerWindow({
                       value={patchApplyBundle}
                       onChange={(e) => setPatchApplyBundle(e.target.value)}
                       placeholder="Blank = active verified :8240 bundle"
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-emerald-400/50"
+                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50"
                     />
                   </label>
 
@@ -3117,7 +3117,7 @@ export function ServerManagerWindow({
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-2.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                  <History className="h-3.5 w-3.5 text-emerald-400" />
+                  <History className="h-3.5 w-3.5 text-sky-400" />
                   <span>Verified Rollback Snapshots ({patchSnapshots.length})</span>
                 </div>
                 <span className="font-mono text-[10px] text-slate-400">
@@ -3155,7 +3155,7 @@ export function ServerManagerWindow({
                           <td className="px-4 py-2 font-semibold text-white">{snap.snapshot_id}</td>
                           <td className="px-3 py-2 text-sky-300">{snap.bundle_id || 'initial'}</td>
                           <td className="px-3 py-2">
-                            <span className="rounded border border-white/[0.12] bg-black/40 px-1.5 py-0.5 text-[9px] uppercase text-emerald-200">
+                            <span className="rounded border border-white/[0.12] bg-black/40 px-1.5 py-0.5 text-[9px] uppercase text-sky-200">
                               {snap.mode}
                             </span>
                           </td>
@@ -3188,7 +3188,7 @@ export function ServerManagerWindow({
 
             {/* Recent Patch Operation Receipt */}
             {lastPatchReceipt && (
-              <div className="rounded-2xl border border-emerald-400/30 bg-emerald-500/[0.08] p-3 font-mono text-[10.5px] text-emerald-200">
+              <div className="rounded-2xl border border-sky-400/30 bg-sky-500/[0.08] p-3 font-mono text-[10.5px] text-sky-200">
                 <div className="flex items-center gap-1.5 font-bold">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span>Last Applied awpatch Action ({lastPatchReceipt.kind})</span>
@@ -3204,7 +3204,7 @@ export function ServerManagerWindow({
 
         {/* Recent Deploy Receipt */}
         {lastDeployReceipt && (
-          <div className="mt-4 rounded-2xl border border-emerald-400/30 bg-emerald-500/[0.08] p-3 font-mono text-[10.5px] text-emerald-200">
+          <div className="mt-4 rounded-2xl border border-sky-400/30 bg-sky-500/[0.08] p-3 font-mono text-[10.5px] text-sky-200">
             <div className="flex items-center gap-1.5 font-bold">
               <CheckCircle2 className="h-3.5 w-3.5" />
               <span>Last Applied Server Deployment</span>
@@ -3228,11 +3228,11 @@ export function ServerManagerWindow({
             if (e.target === e.currentTarget) setDrawer(null)
           }}
         >
-          <div className="flex h-full w-full max-w-[540px] flex-col border-l border-emerald-400/35 bg-[#070B13] shadow-2xl">
+          <div className="flex h-full w-full max-w-[540px] flex-col border-l border-sky-400/35 bg-[#070B13] shadow-2xl">
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0A101D] px-4 py-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-emerald-200">
+                  <span className="rounded-full border border-sky-400/45 bg-sky-500/15 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-sky-200">
                     DRY-RUN PREVIEW
                   </span>
                   <h3 className="truncate text-xs font-bold text-white">
@@ -3294,7 +3294,7 @@ export function ServerManagerWindow({
                     </div>
                     <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
                       <div className="text-[9px] uppercase text-slate-400">Host Ports</div>
-                      <div className="mt-0.5 text-sm font-bold text-emerald-300">{drawer.plan.ports.length}</div>
+                      <div className="mt-0.5 text-sm font-bold text-sky-300">{drawer.plan.ports.length}</div>
                       <div className="truncate text-[9px] text-slate-500">
                         {drawer.plan.ports.map((p) => `:${p}`).join(' ')}
                       </div>
@@ -3303,14 +3303,14 @@ export function ServerManagerWindow({
 
                   {/* Resolved requires_roles Closure */}
                   <div className="rounded-xl border border-white/[0.08] bg-[#0A101D] p-3">
-                    <div className="mb-1.5 text-[9.5px] font-bold uppercase text-emerald-300">
+                    <div className="mb-1.5 text-[9.5px] font-bold uppercase text-sky-300">
                       Resolved requires_roles Closure ({drawer.plan.resolved_roles.length})
                     </div>
                     <div className="flex flex-wrap gap-1">
                       {drawer.plan.resolved_roles.map((r) => (
                         <span
                           key={r}
-                          className="rounded-md border border-emerald-400/30 bg-emerald-500/12 px-2 py-0.5 text-emerald-200"
+                          className="rounded-md border border-sky-400/30 bg-sky-500/12 px-2 py-0.5 text-sky-200"
                         >
                           {r}
                         </span>
@@ -3385,7 +3385,7 @@ export function ServerManagerWindow({
                         {drawer.plan.aw_bricks_activated.map((b) => (
                           <span
                             key={b}
-                            className="rounded border border-emerald-400/25 bg-emerald-500/10 px-1.5 py-0.5 text-[9.5px] text-emerald-200"
+                            className="rounded border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5 text-[9.5px] text-sky-200"
                           >
                             {b}
                           </span>
@@ -3400,7 +3400,7 @@ export function ServerManagerWindow({
                     <ul className="space-y-1 text-[10px] text-slate-300">
                       {drawer.plan.would_actions.map((act, i) => (
                         <li key={i} className="flex items-start gap-1.5">
-                          <span className="text-emerald-400">→</span>
+                          <span className="text-sky-400">→</span>
                           <span>{act}</span>
                         </li>
                       ))}
@@ -3425,7 +3425,7 @@ export function ServerManagerWindow({
                           type="checkbox"
                           checked={startServices}
                           onChange={(e) => setStartServices(e.target.checked)}
-                          className="accent-emerald-400"
+                          className="accent-sky-400"
                         />
                         <span>Start services</span>
                       </label>
@@ -3434,7 +3434,7 @@ export function ServerManagerWindow({
                           type="checkbox"
                           checked={enableOidc}
                           onChange={(e) => setEnableOidc(e.target.checked)}
-                          className="accent-emerald-400"
+                          className="accent-sky-400"
                         />
                         <span>Wire ZeroAuthy OIDC</span>
                       </label>
@@ -3443,7 +3443,7 @@ export function ServerManagerWindow({
                           type="checkbox"
                           checked={enableIngress}
                           onChange={(e) => setEnableIngress(e.target.checked)}
-                          className="accent-emerald-400"
+                          className="accent-sky-400"
                         />
                         <span>Write &amp; reload split-horizon Caddyfile</span>
                       </label>
@@ -3452,10 +3452,10 @@ export function ServerManagerWindow({
 
                   {/* Caddyfile Preview */}
                   <div className="rounded-xl border border-white/[0.08] bg-[#04070D] p-3">
-                    <div className="mb-1.5 text-[9.5px] font-bold uppercase text-emerald-300">
+                    <div className="mb-1.5 text-[9.5px] font-bold uppercase text-sky-300">
                       Caddyfile Diff / Preview
                     </div>
-                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-[10px] leading-relaxed text-emerald-200">
+                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-[10px] leading-relaxed text-sky-200">
                       {drawer.plan.caddyfile_preview}
                     </pre>
                   </div>
@@ -3466,7 +3466,7 @@ export function ServerManagerWindow({
                   <div
                     className={`rounded-xl border p-3 ${
                       drawer.nextMode === 'private'
-                        ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
+                        ? 'border-sky-400/35 bg-sky-500/10 text-sky-100'
                         : 'border-amber-400/45 bg-amber-500/12 text-amber-100'
                     }`}
                   >
@@ -3490,9 +3490,9 @@ export function ServerManagerWindow({
                         {drawer.caddyfileBefore}
                       </pre>
                     </div>
-                    <div className="rounded-xl border border-emerald-400/30 bg-[#04070D] p-3">
-                      <div className="mb-1 text-[9.5px] uppercase text-emerald-300">After (Proposed Caddyfile Block)</div>
-                      <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-[10px] text-emerald-200">
+                    <div className="rounded-xl border border-sky-400/30 bg-[#04070D] p-3">
+                      <div className="mb-1 text-[9.5px] uppercase text-sky-300">After (Proposed Caddyfile Block)</div>
+                      <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-[10px] text-sky-200">
                         {drawer.caddyfileAfter}
                       </pre>
                     </div>
@@ -3504,7 +3504,7 @@ export function ServerManagerWindow({
                     className={`rounded-xl border p-3 ${
                       drawer.includeProd
                         ? 'border-amber-400/45 bg-amber-500/12 text-amber-100'
-                        : 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
+                        : 'border-sky-400/35 bg-sky-500/10 text-sky-100'
                     }`}
                   >
                     <div className="flex items-center gap-1.5 font-bold">
@@ -3531,7 +3531,7 @@ export function ServerManagerWindow({
                         `Emit tamper-evident awdit event`,
                       ]).map((act, i) => (
                         <li key={i} className="flex items-start gap-1.5">
-                          <span className="text-emerald-400">→</span>
+                          <span className="text-sky-400">→</span>
                           <span>{act}</span>
                         </li>
                       ))}
@@ -3567,7 +3567,7 @@ export function ServerManagerWindow({
                       </div>
                       <div className="flex justify-between">
                         <span className="text-slate-400">Mode / Created</span>
-                        <span className="text-emerald-200">
+                        <span className="text-sky-200">
                           {drawer.snapshot.mode} · {drawer.snapshot.created_utc}
                         </span>
                       </div>

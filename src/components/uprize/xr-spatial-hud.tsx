@@ -719,7 +719,7 @@ export function XrSpatialHud({
               onToggleVoice()
               void sendLocalXrGesture('voice.dictate')
             }}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/25"
+            className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 text-xs font-bold text-sky-200 transition hover:bg-sky-500/25"
             title="Voice Command & Whisper Dictate"
           >
             <Mic className="h-3.5 w-3.5" /> Voice
@@ -737,12 +737,12 @@ export function XrSpatialHud({
             onClick={() => onOpenTab('cam')}
             className={`flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
               camActive
-                ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
                 : 'border-white/15 bg-white/[0.05] text-slate-100 hover:border-sky-400/50'
             }`}
             title="Opt-In Webcam / Phone-Cam 21-Landmark Hand Tracking"
           >
-            <Camera className="h-3.5 w-3.5 text-emerald-300" /> {camActive ? 'Cam LIVE' : 'Hand Cam'}
+            <Camera className="h-3.5 w-3.5 text-sky-300" /> {camActive ? 'Cam LIVE' : 'Hand Cam'}
           </button>
           <button
             type="button"
@@ -794,7 +794,7 @@ export function XrSpatialHud({
             <span
               className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
                 hostStatus?.ok
-                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                  ? 'border-sky-400/50 bg-sky-500/15 text-sky-300'
                   : 'border-slate-600/50 bg-black text-slate-400'
               }`}
             >
@@ -1129,7 +1129,7 @@ export function XrSpatialHud({
                         onClick={() => onUpdateOptics({ enabled: true, contrast: c })}
                         className={`min-h-[36px] rounded-lg border px-3 text-xs font-bold capitalize ${
                           optics.contrast === c
-                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                            ? 'border-sky-400 bg-sky-500/20 text-sky-200'
                             : 'border-white/15 bg-black text-slate-300'
                         }`}
                       >
@@ -1184,7 +1184,7 @@ export function XrSpatialHud({
                       type="button"
                       onClick={() => onUpdateOptics({ imuEnabled: !optics.imuEnabled })}
                       className={`min-h-[38px] rounded-lg border px-3 text-xs font-bold ${
-                        optics.imuEnabled ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200' : 'border-white/15 bg-black text-slate-300'
+                        optics.imuEnabled ? 'border-sky-400 bg-sky-500/20 text-sky-200' : 'border-white/15 bg-black text-slate-300'
                       }`}
                     >
                       Head IMU: {optics.imuEnabled ? 'LIVE' : 'OFF'}
@@ -1260,7 +1260,7 @@ export function XrSpatialHud({
                     className={`flex min-h-[42px] items-center gap-1.5 rounded-xl border px-4 text-xs font-extrabold transition ${
                       camActive
                         ? 'border-rose-400/60 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
-                        : 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                        : 'border-sky-400/60 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30'
                     }`}
                   >
                     {camActive ? <CameraOff className="h-4 w-4" /> : <Camera className="h-4 w-4" />}
@@ -1299,7 +1299,7 @@ export function XrSpatialHud({
                     {camFps} fps
                   </span>
                   {camLastAction && (
-                    <span className="rounded-full border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-300">
+                    <span className="rounded-full border border-sky-400/40 bg-sky-500/10 px-2.5 py-1 font-mono text-[11px] text-sky-300">
                       {camLastAction}
                     </span>
                   )}
@@ -1339,7 +1339,7 @@ export function XrSpatialHud({
                     <div className="text-slate-400">Ring pinch draws $1 Air-Runes; fist flicks Stratagems</div>
                   </div>
                   <div className="rounded-xl border border-white/10 bg-[#040912] p-2.5">
-                    <div className="font-bold text-emerald-300">🤙 Shaka / 🤏🤏 Spread</div>
+                    <div className="font-bold text-sky-300">🤙 Shaka / 🤏🤏 Spread</div>
                     <div className="text-slate-400">Shaka triggers Aither Voice; 2-hand pinch resizes</div>
                   </div>
                 </div>

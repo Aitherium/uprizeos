@@ -371,11 +371,20 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [appearance, setAppearance] = useState<ThemePaletteId>(() => {
     if (typeof window === 'undefined') return 'aither'
     const sp = new URLSearchParams(window.location.search)
+    const qTier = (sp.get('tier') || sp.get('mode') || '').trim().toLowerCase()
     const qp = (sp.get('theme') || sp.get('appearance') || '').trim().toLowerCase()
-    if (qp) return normalizeThemePalette(qp)
+    if (qTier === 'hearth' || qTier === 'homeos') return 'hearth'
+    if (qp) {
+      const norm = normalizeThemePalette(qp)
+      return norm === 'hearth' && (qTier === 'aitheros' || qTier === 'uprizeos' || qTier === 'fairies') ? 'aither' : norm
+    }
     try {
       const saved = window.localStorage.getItem('uprizeos:appearance:v2')
-      if (saved) return normalizeThemePalette(saved)
+      if (saved) {
+        const norm = normalizeThemePalette(saved)
+        if (norm === 'hearth' && qTier !== 'hearth' && qTier !== 'homeos') return 'aither'
+        return norm
+      }
     } catch { /* ignore */ }
     return 'aither'
   })
@@ -778,17 +787,33 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
 
   useEffect(() => {
+    if (activeOsTier === 'hearth' && appearance !== 'hearth') {
+      setAppearance('hearth')
+      return
+    }
+    if (activeOsTier !== 'hearth' && appearance === 'hearth') {
+      setAppearance('aither')
+      return
+    }
     if (typeof document === 'undefined') return
     document.documentElement.dataset.appearance = appearance
     document.documentElement.dataset.osTier = activeOsTier
     try { window.localStorage.setItem('uprizeos:appearance:v2', appearance) } catch { /* ignore */ }
   }, [appearance, activeOsTier])
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.self === window.top) return
+    try {
+      const emittedTier = shellMode === 'zen' ? 'zen' : activeOsTier === 'hearth' ? 'homeos' : activeOsTier
+      window.parent.postMessage({ type: 'uprize:tier_changed', tier: emittedTier }, '*')
+    } catch { /* ignore */ }
+  }, [activeOsTier, shellMode])
+
   // OpenAW parent iframe parity bridge (live theme, 5-mode tier & workspace context sync)
   useEffect(() => {
     if (typeof window === 'undefined') return
     const onMsg = (ev: MessageEvent) => {
-      if (!ev.origin || !/^https:\/\/([a-z0-9-]+\.)?(openaw\.org|aitherium\.com)$/i.test(ev.origin)) return
+      if (!ev.origin || !/^(https:\/\/([a-z0-9-]+\.)?(openaw\.org|aitherium\.com)|https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?)$/i.test(ev.origin)) return
       const d = ev.data as {
         type?: string
         theme?: string
@@ -804,6 +829,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setAppearance(norm)
       } else if (d.type === 'openaw:tier' && d.tier) {
         const t = String(d.tier).trim().toLowerCase()
+        const reqTheme = d.theme ? normalizeThemePalette(d.theme) : null
         if (t === 'hearth' || t === 'homeos') {
           setActiveOsTier('hearth')
           setShellMode('workspace')
@@ -812,12 +838,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         } else if (t === 'aitheros') {
           setActiveOsTier('aitheros')
           setShellMode('workspace')
+          setAppearance((cur) => (reqTheme && reqTheme !== 'hearth' ? reqTheme : cur === 'hearth' ? 'aither' : cur))
         } else if (t === 'uprizeos') {
           setActiveOsTier('uprizeos')
           setShellMode('hydra')
+          setAppearance((cur) => (reqTheme && reqTheme !== 'hearth' ? reqTheme : cur === 'hearth' ? 'aither' : cur))
         } else if (t === 'fairies') {
           setActiveOsTier('fairies')
           setShellMode('workspace')
+          setAppearance((cur) => (reqTheme && reqTheme !== 'hearth' ? reqTheme : cur === 'hearth' ? 'aither' : cur))
         } else if (t === 'zen') {
           setShellMode('zen')
         }
@@ -4144,6 +4173,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         lastLocalTierSwitchRef.current = Date.now()
         setActiveOsTier('aitheros')
         setShellMode('workspace')
+        setAppearance((cur) => (cur === 'hearth' ? 'aither' : cur))
         pushDispatch('STAGE', 'Switched to ◈ AitherOS — Personal + Work Hybrid (Spatial UI + Living 1M Particles)')
         firePulse()
         if (isDesktopHostOrigin()) {
@@ -4155,6 +4185,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         lastLocalTierSwitchRef.current = Date.now()
         setActiveOsTier('uprizeos')
         setShellMode('hydra')
+        setAppearance((cur) => (cur === 'hearth' ? 'aither' : cur))
         pushDispatch('STAGE', 'Switched to ▲ UprizeOS — Pure Business Spatial UI (Calm Obsidian · 10-Headed Hydra Desk)')
         firePulse()
         if (isDesktopHostOrigin()) {
@@ -4907,7 +4938,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             )}
 
             {/* ── DESKTOP FIRST-VISIT ORIENTATION / OCCUPYSAAS PILL (web demo only — never nag native desktop users to Download) ── */}
-            {showWelcomePill && !onboardingOpen && !isNativeHost && shellMode !== 'hydra' && (
+            {!isEmbedded && showWelcomePill && !onboardingOpen && !isNativeHost && shellMode !== 'hydra' && (
               <div className="pointer-events-auto absolute left-1/2 top-3 z-30 hidden -translate-x-1/2 items-center gap-2 rounded-full border border-sky-400/35 bg-[#060B12]/88 px-3 py-1.5 font-mono text-[10px] backdrop-blur-xl shadow-2xl md:flex">
                 <Rocket className="h-3.5 w-3.5 text-sky-400" />
                 <span className="text-slate-200">{isAitherOsParticleMode ? 'New to AitherOS?' : 'New to UprizeOS?'}</span>
@@ -4925,13 +4956,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 >
                   Download
                 </button>
-                <button
-                  type="button"
-                  onClick={() => openOnboarding('occupysaas')}
-                  className="rounded-full bg-sky-500/20 px-2 py-0.5 text-sky-200 hover:bg-sky-500/30"
-                >
-                  OccupySaaS Devs
-                </button>
+                {isPureBusinessUprize && (
+                  <button
+                    type="button"
+                    onClick={() => openOnboarding('occupysaas')}
+                    className="rounded-full bg-sky-500/20 px-2 py-0.5 text-sky-200 hover:bg-sky-500/30"
+                  >
+                    Hydra Connect
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={dismissWelcomePill}
@@ -5898,6 +5931,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {/* Built-in Orientation, Enterprise Demo, Self-Service Download & OccupySaaS Dev Onboarding */}
       <UprizeOnboardingModal
         open={onboardingOpen}
+        activeOsTier={activeOsTier}
         initialTab={onboardingTab}
         accentHex={effectiveAccentHex}
         onClose={() => setOnboardingOpen(false)}

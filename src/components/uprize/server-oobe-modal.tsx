@@ -250,12 +250,12 @@ export function ServerOobeModal({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="flex max-h-[92vh] w-full max-w-[860px] flex-col overflow-hidden rounded-3xl border border-emerald-400/25 bg-[#070B13]/98 shadow-2xl">
+      <div className="flex max-h-[92vh] w-full max-w-[860px] flex-col overflow-hidden rounded-3xl border border-sky-400/25 bg-[#070B13]/98 shadow-2xl">
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#0A101C] px-5 py-3.5">
           <div className="flex items-center gap-3">
             <div
-              className="flex h-9 w-9 items-center justify-center rounded-xl border text-emerald-300"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border text-sky-300"
               style={{ borderColor: `${accentHex}55`, backgroundColor: `${accentHex}18` }}
             >
               <Server className="h-4.5 w-4.5" />
@@ -263,7 +263,7 @@ export function ServerOobeModal({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-bold text-white">UprizeOS Business Server OS — First-Boot OOBE</h2>
-                <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-emerald-200">
+                <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-sky-200">
                   Step {step} of 4 · {pct}%
                 </span>
               </div>
@@ -303,14 +303,14 @@ export function ServerOobeModal({
                   onClick={() => setStep(s.step)}
                   className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition ${
                     active
-                      ? 'border-emerald-400/55 bg-emerald-500/15 font-semibold text-white'
+                      ? 'border-sky-400/55 bg-sky-500/15 font-semibold text-white'
                       : done
-                        ? 'border-emerald-400/25 bg-emerald-500/[0.07] text-emerald-200'
+                        ? 'border-sky-400/25 bg-sky-500/[0.07] text-sky-200'
                         : 'border-white/[0.07] bg-white/[0.02] text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   {done ? (
-                    <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <Check className="h-3.5 w-3.5 shrink-0 text-sky-400" />
                   ) : (
                     <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: active ? accentHex : undefined }} />
                   )}
@@ -339,7 +339,7 @@ export function ServerOobeModal({
           <div
             className={`flex shrink-0 items-center justify-between border-b px-5 py-2 font-mono text-[10.5px] ${
               feedback.kind === 'ok'
-                ? 'border-emerald-400/25 bg-emerald-500/12 text-emerald-200'
+                ? 'border-sky-400/25 bg-sky-500/12 text-sky-200'
                 : feedback.kind === 'err'
                   ? 'border-rose-400/25 bg-rose-500/12 text-rose-200'
                   : 'border-sky-400/25 bg-sky-500/12 text-sky-200'
@@ -360,7 +360,7 @@ export function ServerOobeModal({
               <div>
                 <h3 className="text-sm font-bold text-white">1. Organization &amp; Split-Horizon Domain</h3>
                 <p className="mt-1 text-xs text-slate-400">
-                  Every business solution automatically receives a clean TLS route under your internal domain (e.g. <span className="font-mono text-emerald-300">auth.{internalDomain}</span>, <span className="font-mono text-emerald-300">crm.{internalDomain}</span>) signed by your Org Internal CA.
+                  Every business solution automatically receives a clean TLS route under your internal domain (e.g. <span className="font-mono text-sky-300">auth.{internalDomain}</span>, <span className="font-mono text-sky-300">crm.{internalDomain}</span>) signed by your Org Internal CA.
                 </p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2 font-mono text-xs">
@@ -370,7 +370,7 @@ export function ServerOobeModal({
                     value={orgName}
                     onChange={(e) => setOrgName(e.target.value)}
                     placeholder="Acme Corporation"
-                    className="w-full rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 text-white outline-none focus:border-emerald-400/55"
+                    className="w-full rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 text-white outline-none focus:border-sky-400/55"
                   />
                 </label>
                 <label className="space-y-1">
@@ -383,7 +383,7 @@ export function ServerOobeModal({
                       setInternalDomain(`${slug}.internal`)
                     }}
                     placeholder="acme"
-                    className="w-full rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 text-emerald-200 outline-none focus:border-emerald-400/55"
+                    className="w-full rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 text-sky-200 outline-none focus:border-sky-400/55"
                   />
                 </label>
                 <label className="space-y-1">
@@ -392,7 +392,7 @@ export function ServerOobeModal({
                     value={internalDomain}
                     onChange={(e) => setInternalDomain(e.target.value.trim().toLowerCase())}
                     placeholder="acme.internal"
-                    className="w-full rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 text-emerald-200 outline-none focus:border-emerald-400/55"
+                    className="w-full rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 text-sky-200 outline-none focus:border-sky-400/55"
                   />
                 </label>
                 <label className="space-y-1">
@@ -405,9 +405,9 @@ export function ServerOobeModal({
                   />
                 </label>
               </div>
-              <div className="rounded-2xl border border-emerald-400/20 bg-emerald-500/[0.06] p-3 font-mono text-[10.5px] text-slate-300">
+              <div className="rounded-2xl border border-sky-400/20 bg-sky-500/[0.06] p-3 font-mono text-[10.5px] text-slate-300">
                 Preview URLs:{' '}
-                <span className="text-emerald-300">https://auth.{internalDomain}</span> ·{' '}
+                <span className="text-sky-300">https://auth.{internalDomain}</span> ·{' '}
                 <span className="text-sky-300">https://crm.{internalDomain}</span> ·{' '}
                 <span className="text-sky-300">https://issues.{internalDomain}</span> ·{' '}
                 <span className="text-sky-300">https://sign.{internalDomain}</span>
@@ -432,7 +432,7 @@ export function ServerOobeModal({
                     value={adminHandle}
                     onChange={(e) => setAdminHandle(e.target.value.replace(/[^a-zA-Z0-9._-]/g, ''))}
                     placeholder="admin"
-                    className="w-full rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 text-white outline-none focus:border-emerald-400/55"
+                    className="w-full rounded-xl border border-white/[0.12] bg-black/50 px-3 py-2 text-white outline-none focus:border-sky-400/55"
                   />
                 </label>
                 <label className="space-y-1">
@@ -442,7 +442,7 @@ export function ServerOobeModal({
                     onChange={(e) =>
                       setMfaPolicy(e.target.value as 'passkey_preferred' | 'passkey_required' | 'totp_required')
                     }
-                    className="w-full rounded-xl border border-white/[0.12] bg-black/70 px-3 py-2 text-emerald-200 outline-none focus:border-emerald-400/55"
+                    className="w-full rounded-xl border border-white/[0.12] bg-black/70 px-3 py-2 text-sky-200 outline-none focus:border-sky-400/55"
                   >
                     <option value="passkey_preferred">Passkey Preferred + TOTP Fallback (Recommended)</option>
                     <option value="passkey_required">Hardware Passkey / WebAuthn Required</option>
@@ -456,10 +456,10 @@ export function ServerOobeModal({
                   type="checkbox"
                   checked={recoveryConfirmed}
                   onChange={(e) => setRecoveryConfirmed(e.target.checked)}
-                  className="mt-1 accent-emerald-400"
+                  className="mt-1 accent-sky-400"
                 />
                 <span>
-                  <strong className="text-white">Recovery Key Confirmation:</strong> I understand this server issues its own Org Internal CA and ZeroAuthy recovery keys locally (sealed via <span className="font-mono text-emerald-300">awseal</span>) and should be backed up via <span className="font-mono text-emerald-300">backup-recover</span>.
+                  <strong className="text-white">Recovery Key Confirmation:</strong> I understand this server issues its own Org Internal CA and ZeroAuthy recovery keys locally (sealed via <span className="font-mono text-sky-300">awseal</span>) and should be backed up via <span className="font-mono text-sky-300">backup-recover</span>.
                 </span>
               </label>
             </div>
@@ -486,7 +486,7 @@ export function ServerOobeModal({
                       onClick={() => setSelectedBlueprint(bp.id)}
                       className={`rounded-2xl border p-3 text-left transition ${
                         active
-                          ? 'border-emerald-400/60 bg-emerald-500/15'
+                          ? 'border-sky-400/60 bg-sky-500/15'
                           : 'border-white/[0.09] bg-black/40 hover:border-white/25'
                       }`}
                     >
@@ -495,7 +495,7 @@ export function ServerOobeModal({
                         <span
                           className={`rounded-full border px-2 py-0.5 font-mono text-[8.5px] font-semibold ${
                             bp.free_core_only
-                              ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                              ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                               : 'border-amber-400/40 bg-amber-500/15 text-amber-200'
                           }`}
                         >
@@ -537,7 +537,7 @@ export function ServerOobeModal({
                           onClick={() => toggleCustomItem(item.id)}
                           className={`rounded-lg border px-2 py-1 ${
                             picked
-                              ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
+                              ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
                               : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:text-white'
                           }`}
                         >
@@ -553,10 +553,10 @@ export function ServerOobeModal({
               {/* Live Dry-Run Summary Box */}
               <div
                 data-server-oobe-dry-run="true"
-                className="rounded-2xl border border-emerald-400/30 bg-[#080F19] p-3.5 font-mono text-[10.5px]"
+                className="rounded-2xl border border-sky-400/30 bg-[#080F19] p-3.5 font-mono text-[10.5px]"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 font-bold text-emerald-300">
+                  <span className="flex items-center gap-1.5 font-bold text-sky-300">
                     <Cpu className="h-3.5 w-3.5" />
                     <span>Live Dry-Run Plan Summary</span>
                   </span>
@@ -567,7 +567,7 @@ export function ServerOobeModal({
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1">
                   {liveDryRunPlan.resolved_roles.map((r) => (
-                    <span key={r} className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] text-emerald-200">
+                    <span key={r} className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9.5px] text-sky-200">
                       role:{r}
                     </span>
                   ))}
@@ -587,7 +587,7 @@ export function ServerOobeModal({
                     type="checkbox"
                     checked={deployOnFinish}
                     onChange={(e) => setDeployOnFinish(e.target.checked)}
-                    className="accent-emerald-400"
+                    className="accent-sky-400"
                   />
                   <span>Deploy resolved blueprint immediately upon completing Step 4</span>
                 </label>
@@ -612,15 +612,15 @@ export function ServerOobeModal({
                   onClick={() => setUplinkMode('sovereign-offline')}
                   className={`flex items-start gap-3 rounded-2xl border p-4 text-left transition ${
                     uplinkMode === 'sovereign-offline'
-                      ? 'border-emerald-400/60 bg-emerald-500/15'
+                      ? 'border-sky-400/60 bg-sky-500/15'
                       : 'border-white/[0.09] bg-black/40 hover:border-white/25'
                   }`}
                 >
-                  <CloudOff className="mt-0.5 h-4.5 w-4.5 shrink-0 text-emerald-400" />
+                  <CloudOff className="mt-0.5 h-4.5 w-4.5 shrink-0 text-sky-400" />
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-white">Stay 100% Sovereign Offline</span>
-                      <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[9px] font-semibold text-emerald-200">
+                      <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[9px] font-semibold text-sky-200">
                         DEFAULT
                       </span>
                     </div>
@@ -682,9 +682,9 @@ export function ServerOobeModal({
               </div>
 
               {completed && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 p-3.5 font-mono text-xs text-emerald-100">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/40 bg-sky-500/15 p-3.5 font-mono text-xs text-sky-100">
                   <span className="flex items-center gap-2 font-semibold">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-300" />
+                    <CheckCircle2 className="h-4 w-4 text-sky-300" />
                     <span>UprizeOS Server Setup Complete for {internalDomain}</span>
                   </span>
                   {onOpenServerManager && (
@@ -694,7 +694,7 @@ export function ServerOobeModal({
                         onClose()
                         onOpenServerManager(selectedBlueprint !== 'custom' ? selectedBlueprint : undefined)
                       }}
-                      className="rounded-lg bg-emerald-400 px-3 py-1 text-[11px] font-bold text-slate-950 hover:brightness-110"
+                      className="rounded-lg bg-sky-400 px-3 py-1 text-[11px] font-bold text-slate-950 hover:brightness-110"
                     >
                       Open Server Manager →
                     </button>

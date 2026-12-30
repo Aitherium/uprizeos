@@ -218,7 +218,7 @@ export const UPRIZE_BUSINESS_VERBS: readonly ActivityVerb[] = [
     label: 'Finance',
     sub: 'P&L · Savings',
     icon: '◫',
-    accent: '#22C55E',
+    accent: '#38BDF8',
     rolodexDecks: ['Ops'],
     rolodexApps: [],
     children: [

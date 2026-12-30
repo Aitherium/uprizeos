@@ -185,7 +185,7 @@ export function SpatialCopilotDrawer({
             onPulse?.()
           }}
           title="Open Copilot (Alt+C)"
-          className="pointer-events-auto absolute right-0 top-1/2 z-30 flex -translate-y-1/2 flex-col items-center gap-2 rounded-l-2xl border border-r-0 border-white/[0.12] bg-[#06090F]/76 px-2 py-3.5 text-emerald-300 backdrop-blur-xl shadow-2xl transition hover:border-emerald-400/50 hover:bg-[#0B121F]/90 hover:text-white"
+          className="pointer-events-auto absolute right-0 top-1/2 z-30 flex -translate-y-1/2 flex-col items-center gap-2 rounded-l-2xl border border-r-0 border-white/[0.12] bg-[#06090F]/76 px-2 py-3.5 text-sky-300 backdrop-blur-xl shadow-2xl transition hover:border-sky-400/50 hover:bg-[#0B121F]/90 hover:text-white"
         >
           <Sparkles className="h-3.5 w-3.5" style={{ color: accentHex }} />
           <span
@@ -229,7 +229,7 @@ export function SpatialCopilotDrawer({
               onClick={togglePin}
               title={pinned ? 'Unpin' : 'Pin open'}
               className={`rounded-lg p-1 ${
-                pinned ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-400 hover:bg-white/[0.08] hover:text-white'
+                pinned ? 'bg-sky-500/20 text-sky-300' : 'text-slate-400 hover:bg-white/[0.08] hover:text-white'
               }`}
             >
               {pinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
@@ -292,7 +292,7 @@ export function SpatialCopilotDrawer({
                   key={m.id}
                   className={`rounded-xl border p-2.5 ${
                     m.role === 'user'
-                      ? 'ml-8 border-emerald-400/25 bg-emerald-500/10 text-emerald-50'
+                      ? 'ml-8 border-sky-400/25 bg-sky-500/10 text-sky-50'
                       : 'border-white/[0.08] bg-white/[0.03] text-slate-200'
                   }`}
                 >
@@ -314,7 +314,7 @@ export function SpatialCopilotDrawer({
                             actions: m.actions,
                           })
                         }
-                        className="flex shrink-0 items-center gap-1 rounded-md border border-white/[0.12] bg-black/40 px-2 py-0.5 font-mono text-[10px] text-emerald-300 hover:bg-emerald-500/15"
+                        className="flex shrink-0 items-center gap-1 rounded-md border border-white/[0.12] bg-black/40 px-2 py-0.5 font-mono text-[10px] text-sky-300 hover:bg-sky-500/15"
                       >
                         <ExternalLink className="h-2.5 w-2.5" />
                         <span>Pop Window</span>
@@ -360,7 +360,7 @@ export function SpatialCopilotDrawer({
                   title="Voice input (Alt+V)"
                   className={`rounded-lg border p-1.5 ${
                     voiceListening
-                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 animate-pulse'
+                      ? 'border-sky-400 bg-sky-500/20 text-sky-200 animate-pulse'
                       : 'border-white/[0.10] text-slate-400 hover:text-white'
                   }`}
                 >

@@ -508,9 +508,10 @@ html[data-appearance="daylight"] #uprize-desktop-root [class*="bg-emerald-500/"]
   border-color: rgba(19, 122, 85, 0.34) !important;
 }
 html[data-appearance="daylight"] #uprize-desktop-root button[class*="bg-emerald-500"]:not([class*="bg-emerald-500/"]),
-html[data-appearance="daylight"] #uprize-desktop-root button[class*="bg-emerald-400"]:not([class*="bg-emerald-400/"]) {
-  background-color: #137A55 !important;
-  color: #FFFDF8 !important;
+html[data-appearance="daylight"] #uprize-desktop-root button[class*="bg-emerald-400"]:not([class*="bg-emerald-400/"]),
+html[data-appearance="daylight"] #uprize-desktop-root button[class*="bg-sky-500"]:not([class*="bg-sky-500/"]) {
+  background-color: #0284C7 !important;
+  color: #FFFFFF !important;
 }
 html[data-appearance="daylight"] #uprize-desktop-root [class*="bg-sky-500/"],
 html[data-appearance="daylight"] #uprize-desktop-root [class*="bg-blue-500/"] {

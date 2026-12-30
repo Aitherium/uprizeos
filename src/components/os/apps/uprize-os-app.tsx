@@ -894,6 +894,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             })
           }
         }
+        // Always reset sub-views (e.g. Live Agent Swarm / workspace 2, globe, overlays) when tier is selected or re-clicked
+        setWorkspace(1)
+        setEarthExpanded(false)
+        setRolodexOpen(false)
+        setRadialOpen(false)
+        setHydraRailOpen(false)
+        setFieldOnly(false)
+        setStaged(false)
         if (t === 'hearth' || t === 'homeos') {
           setActiveOsTier('hearth')
           setShellMode('workspace')
@@ -4328,6 +4336,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const handleSwitchStage = useCallback(
     async (target: ProgressionStageId) => {
       if (stageSwitching !== null) return
+      setWorkspace(1)
+      setEarthExpanded(false)
+      setRolodexOpen(false)
+      setRadialOpen(false)
+      setHydraRailOpen(false)
+      setFieldOnly(false)
+      setStaged(false)
       if (target === 'aitheros') {
         lastLocalTierSwitchRef.current = Date.now()
         setActiveOsTier('aitheros')
@@ -4957,6 +4972,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               agentFilter={agentFilter}
               accentHex={effectiveAccentHex}
               contextEnvelope={contextEnvelope}
+              onBack={() => selectWorkspace(1)}
               onAgentFilterChange={(ag) => setAgentFilter(ag)}
               onSummary={setWorkSummary}
               onAskAgent={(ag, prompt) => {
@@ -6187,7 +6203,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         open={copilotOpen}
         accentHex={effectiveAccentHex}
         voiceListening={voiceListening}
-        hideEdgeHandle={isEmbedded || activeOsTier === 'hearth'}
+        hideEdgeHandle={isEmbedded || activeOsTier === 'hearth' || workspace === 2}
         dynamicWindows={aiWindows}
         onOpenChange={(next) => toggleCopilot(next)}
         onPulse={firePulse}

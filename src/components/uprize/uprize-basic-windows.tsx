@@ -1912,7 +1912,7 @@ function SalesCompelBody({
     setBusy(`share:${deal.id}`)
     const r = await shareDealToCompanyBrain(deal.id)
     setBusy(null)
-    setNote(r.ok ? { tone: 'ok', text: `“${deal.name}” shared to the Company Brain 🏢` } : { tone: 'err', text: `Share failed: ${r.error}` })
+    setNote(r.ok ? { tone: 'ok', text: `“${deal.name}” shared to the Company Brain` } : { tone: 'err', text: `Share failed: ${r.error}` })
   }
 
   const draftProposal = async (deal: Deal) => {
@@ -2176,10 +2176,10 @@ function SalesCompelBody({
                                 ◈ Visual
                               </button>
                               <button type="button" disabled={busy !== null} onClick={(e) => { e.stopPropagation(); void requestEmail(d) }} className="inline-flex items-center gap-0.5 rounded-md border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 hover:bg-sky-500/20" title="Send Update via AitherMail (Decision Card gated)">
-                                ✉ Email
+                                Email
                               </button>
                               <button type="button" disabled={busy !== null} onClick={(e) => { e.stopPropagation(); void share(d) }} className="inline-flex items-center gap-0.5 rounded-md border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 hover:bg-sky-500/20" title="Share to Company Brain">
-                                {busy === `share:${d.id}` ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <span>🏢</span>}
+                                {busy === `share:${d.id}` ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : null}
                                 Share
                               </button>
                             </div>
@@ -3209,7 +3209,10 @@ function ProtonSuiteBody({
                 <div className="space-y-1">
                   {driveList.entries.map((e, i) => (
                     <div key={`${e.name}_${i}`} className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5 font-mono text-[10.5px]">
-                      <span className="text-white">{e.type === 'dir' ? '📁 ' : '📄 '}{e.name}</span>
+                      <span className="inline-flex items-center gap-1.5 text-white">
+                        {e.type === 'dir' ? <Folder className="h-3 w-3 text-amber-300" strokeWidth={1.6} /> : <FileText className="h-3 w-3 text-slate-400" strokeWidth={1.6} />}
+                        <span>{e.name}</span>
+                      </span>
                       <span className="text-slate-400">{e.size != null ? String(e.size) : e.type || ''}</span>
                     </div>
                   ))}
@@ -3450,13 +3453,28 @@ export function BasicWindowFrame({
       style={{
         ...boxStyle,
         willChange: dragging ? 'transform' : undefined,
-        borderColor: focused ? `${accentHex}66` : 'rgba(255,255,255,0.11)',
+        background: 'color-mix(in srgb, var(--dg-bg-deep, #07080b) 88%, transparent)',
+        backdropFilter: 'blur(28px) saturate(150%)',
+        WebkitBackdropFilter: 'blur(28px) saturate(150%)',
+        borderColor: focused
+          ? 'var(--dg-glass-border, rgba(255, 255, 255, 0.10))'
+          : 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.06))',
         boxShadow: focused
-          ? `0 24px 64px rgba(0,0,0,0.72), 0 0 0 1px ${accentHex}24`
-          : '0 14px 36px rgba(0,0,0,0.55)',
+          ? 'inset 0 1px 0 rgba(255,255,255,0.09), 0 32px 90px rgba(0,0,0,0.75)'
+          : 'inset 0 1px 0 rgba(255,255,255,0.05), 0 18px 48px rgba(0,0,0,0.58)',
       }}
-      className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-2xl border bg-[#06090F]/95 backdrop-blur-2xl"
+      className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border font-sans backdrop-blur-2xl"
     >
+      {focused && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px"
+          style={{
+            background:
+              'radial-gradient(55% 100% at 50% 0%, color-mix(in srgb, var(--dg-accent, #38bdf8) 55%, transparent), transparent 100%)',
+          }}
+        />
+      )}
       <div
         data-uprize-drag-handle=""
         onPointerDown={(e) => {
@@ -3496,34 +3514,29 @@ export function BasicWindowFrame({
         onLostPointerCapture={finishDrag}
         onDoubleClick={onToggleMaximize}
         style={{ touchAction: 'none' }}
-        className="flex h-10 shrink-0 cursor-grab select-none touch-none items-center justify-between border-b border-white/[0.08] bg-[#0A0F1A]/95 px-3 active:cursor-grabbing"
+        className="flex h-9 shrink-0 cursor-grab select-none touch-none items-center justify-between border-b border-white/[0.06] bg-white/[0.015] px-3 active:cursor-grabbing"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden pr-2">
           {icon}
-          <span className="truncate text-xs font-semibold text-white">
+          <span className="truncate text-[13px] font-medium tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
             {isCustomActive && win.customTitle ? win.customTitle : win.title}
           </span>
-          <span
-            className="hidden rounded-full border px-1.5 py-0.5 font-mono text-[9px] uppercase sm:inline"
-            style={
-              isCustomActive
-                ? { borderColor: `${accentHex}55`, backgroundColor: `${accentHex}18`, color: accentHex }
-                : { borderColor: 'rgba(255,255,255,0.09)', backgroundColor: 'rgba(255,255,255,0.04)', color: '#94A3B8' }
-            }
-          >
-            {isCustomActive ? `AI CUSTOM v${customVersion}` : 'OS BASIC'}
-          </span>
+          {isCustomActive && (
+            <span className="hidden font-mono text-[10px] tracking-[0.06em] text-[var(--dg-accent,#38bdf8)] sm:inline">
+              v{customVersion}
+            </span>
+          )}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {win.customLoading && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin text-sky-400" />}
+        <div className="flex shrink-0 items-center gap-0.5">
+          {win.customLoading && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />}
           {hasCustomContent && (
             <button
               type="button"
               onClick={onToggleNative}
               title={isCustomActive ? 'Switch back to native view' : 'Switch to AI-customized view'}
-              className="rounded-lg border border-white/[0.10] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-slate-200 hover:bg-white/[0.10]"
+              className="rounded-md px-1.5 py-0.5 font-mono text-[10px] text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
             >
-              {isCustomActive ? 'Native' : 'Custom AI'}
+              {isCustomActive ? 'Native' : 'Custom'}
             </button>
           )}
           {isCustomActive && (win.customHistory?.length ?? 0) > 0 && (
@@ -3531,47 +3544,47 @@ export function BasicWindowFrame({
               type="button"
               onClick={onUndoCustom}
               title="Undo last prompt customization"
-              className="rounded-lg p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.6} />
             </button>
           )}
           <button
             type="button"
             onClick={() => setShowCustomBar((v) => !v)}
             title="Customize this app's UI with a prompt"
-            className={`flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10px] transition ${
+            aria-label="Customize app UI"
+            className={`flex h-7 w-7 items-center justify-center rounded-md transition ${
               showCustomBar || isCustomActive
-                ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
-                : 'border-white/[0.10] bg-white/[0.04] text-slate-300 hover:border-sky-400/40 hover:text-white'
+                ? 'bg-white/[0.08] text-[var(--dg-accent,#38bdf8)]'
+                : 'text-slate-400 hover:bg-white/[0.06] hover:text-white'
             }`}
           >
-            <Sparkles className="h-3 w-3" />
-            <span className="hidden sm:inline">Customize</span>
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={onMinimize}
             title="Minimize"
-            className="rounded-lg p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
           >
-            <Minus className="h-3.5 w-3.5" />
+            <Minus className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={onToggleMaximize}
             title={win.maximized ? 'Restore' : 'Maximize'}
-            className="rounded-lg p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
           >
-            {win.maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            {win.maximized ? <Minimize2 className="h-3.5 w-3.5" strokeWidth={1.6} /> : <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.6} />}
           </button>
           <button
             type="button"
             onClick={onClose}
             title="Close (Alt+W)"
-            className="rounded-lg p-1 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
         </div>
       </div>

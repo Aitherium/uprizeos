@@ -876,38 +876,44 @@ export function ExtensionStoreDrawer({
     <aside
       data-uprize-extension-store="true"
       aria-label="Extensions, Models and Backends"
-      className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+26px)] left-3 top-[calc(var(--awnix-top-inset,34px)+10px)] z-[58] flex w-[min(470px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-sky-400/25 bg-[#05080D]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.7)] backdrop-blur-2xl"
+      style={{
+        background: 'color-mix(in srgb, var(--dg-bg-deep, #07080b) 92%, transparent)',
+        borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.08))',
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), 0 32px 90px rgba(0,0,0,0.75)',
+        color: 'var(--dg-fg, #f1f5f9)',
+      }}
+      className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+26px)] left-3 top-[calc(var(--awnix-top-inset,34px)+10px)] z-[58] flex w-[min(480px,calc(100vw-24px))] flex-col overflow-hidden rounded-xl border font-sans backdrop-blur-2xl"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
+      <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] bg-white/[0.015] px-4 py-3">
         <div>
-          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-sky-300">
-            ▲ UprizeOS // {tab === 'backends' ? 'AI Backends' : tab === 'models' ? 'Hardware Models' : 'Extensions'}
+          <div className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--dg-muted,#64748b)]">
+            UprizeOS · {tab === 'backends' ? 'AI Backends' : tab === 'models' ? 'Hardware Models' : 'Catalog'}
           </div>
-          <div className="text-sm font-semibold">
-            {tab === 'backends' ? 'Local ↔ Cloud AI Backends' : 'Extensions, Models & Shop'}
+          <div className="text-[14px] font-medium tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
+            {tab === 'backends' ? 'Local ↔ Cloud AI Backends' : 'Packs, Skills, Bricks & Personas'}
           </div>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => void refresh(tab === 'backends')}
-            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10"
+            className="rounded-md p-1.5 text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
             title={tab === 'backends' ? 'Probe all backends' : 'Refresh'}
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10"
+            className="rounded-md p-1.5 text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
             title="Close (Esc)"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
         </div>
       </div>
 
-      <div className="flex gap-1 overflow-x-auto border-b border-white/[0.06] px-3 py-2">
+      <div className="flex gap-1 overflow-x-auto border-b border-white/[0.07] px-3 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {TABS.map(({ id, label, icon: Icon }) => {
           const active = tab === id
           const n = tabCount[id]
@@ -916,14 +922,15 @@ export function ExtensionStoreDrawer({
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px] transition ${
-                active ? 'text-slate-950' : 'border border-white/10 bg-white/[0.04] text-slate-300 hover:text-white'
+              className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-2 py-2 font-mono text-[10.5px] transition ${
+                active
+                  ? 'border-[var(--dg-accent,#38bdf8)] font-medium text-[var(--dg-fg,#f1f5f9)]'
+                  : 'border-transparent text-[var(--dg-muted,#64748b)] hover:text-slate-200'
               }`}
-              style={active ? { backgroundColor: accentHex } : undefined}
             >
-              <Icon className="h-3 w-3" />
+              <Icon className="h-3.5 w-3.5" strokeWidth={1.6} />
               <span>{label}</span>
-              {typeof n === 'number' && <span className={active ? 'opacity-70' : 'text-slate-500'}>{n}</span>}
+              {typeof n === 'number' && <span className="text-[9.5px] opacity-65">{n}</span>}
             </button>
           )
         })}

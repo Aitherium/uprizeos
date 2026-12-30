@@ -1,12 +1,12 @@
 'use client'
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   WAYBAR TOP BAR — 1:1 Visual & Ergonomic Parity with Native awnix Waybar
+   WAYBAR TOP BAR — Aitherium Engineering Dark Glass Top Bar
 
-   Mirrors the native Hyprland Waybar geometry, pill capsules, and controls:
-     LEFT:   [▲ uprizeos]  📁 ⌨ 🌐  [1][2][3][4] +  [⊞ Workspace ▾]  • open windows
+   Mirrors the native Hyprland Waybar geometry, hairline glass capsules, and controls:
+     LEFT:   [▲ uprizeos]  Files / Terminal / Browser  [1][2][3][4] +  [Workspace]
      CENTER: Sat 12 Dec  23:22
-     RIGHT:  [👁 🎤 🔊]  [🤖 1/24 · 55% · 🛡]  [📶 ▤ ◈ 🧭]  🔔  [UP]
+     RIGHT:  [Dive] [Voice/Audio] [Agents · Compute] [Rolodex/Copilot/Radial] [Setup] [UP]
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useEffect, useRef, useState } from 'react'
@@ -225,11 +225,16 @@ export function WaybarTopBar({
     <header
       ref={headerRef}
       data-os-hit=""
-      className="fixed inset-x-0 top-0 z-[50] grid h-[34px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-white/[0.07] bg-[#05070C]/94 px-2 font-mono text-[11px] text-slate-200 backdrop-blur-xl"
+      style={{
+        background: 'color-mix(in srgb, var(--dg-bg-deep, #07080b) 90%, transparent)',
+        borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+        color: 'var(--dg-fg, #f1f5f9)',
+      }}
+      className="fixed inset-x-0 top-0 z-[50] flex h-[34px] items-center justify-between gap-2 border-b px-2.5 font-sans text-[11px] backdrop-blur-2xl lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
     >
       {/* ── LEFT WAYBAR CLUSTER ── */}
       <div className="flex min-w-0 items-center gap-1.5">
-        {/* Glowing Brand Pill (`▲ uprizeos`) */}
+        {/* Brand Trigger */}
         <div className="relative shrink-0">
           <button
             type="button"
@@ -238,11 +243,9 @@ export function WaybarTopBar({
               setDiveOpen(false)
               setSysOpen((v) => !v)
             }}
-            className="flex h-[24px] items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold tracking-tight transition hover:brightness-110"
+            className="flex h-[24px] items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 text-[11px] font-medium tracking-[-0.015em] transition hover:border-white/[0.16] hover:bg-white/[0.06]"
             style={{
-              borderColor: `${accentHex}55`,
-              backgroundColor: `${accentHex}14`,
-              color: accentHex,
+              color: 'var(--dg-fg, #f1f5f9)',
             }}
             title={
               activeOsTier === 'hearth'
@@ -254,25 +257,23 @@ export function WaybarTopBar({
                     : 'UprizeOS · Pure Business 10-Headed Hydra + Aitherium'
             }
           >
-            <span>{activeOsTier === 'hearth' ? '✿' : activeOsTier === 'aitheros' ? '◈' : activeOsTier === 'fairies' ? '✦' : '▲'}</span>
-            <span>{activeOsTier === 'hearth' ? 'homeos' : activeOsTier === 'aitheros' ? 'aitheros' : activeOsTier === 'fairies' ? 'fairies' : 'uprizeos'}</span>
-            <span
-              className={`hidden rounded px-1 text-[9px] uppercase tracking-wider lg:inline ${
-                activeOsTier === 'hearth'
-                  ? 'bg-amber-500/18 text-amber-300/95'
-                  : activeOsTier === 'aitheros'
-                    ? 'bg-sky-500/18 text-sky-300/95'
-                    : activeOsTier === 'fairies'
-                      ? 'bg-amber-500/18 text-amber-300/95'
-                      : 'bg-sky-500/15 text-sky-300/90'
-              }`}
-            >
-              {activeOsTier === 'hearth' ? 'Hearth' : activeOsTier === 'aitheros' ? 'Dev OS' : activeOsTier === 'fairies' ? 'Spatial · GPU' : 'Hydra OS'}
+            <span style={{ color: 'var(--dg-accent, ' + accentHex + ')' }}>
+              {activeOsTier === 'hearth' ? '✿' : activeOsTier === 'aitheros' ? '◈' : activeOsTier === 'fairies' ? '✦' : '▲'}
+            </span>
+            <span className="font-semibold">{activeOsTier === 'hearth' ? 'homeos' : activeOsTier === 'aitheros' ? 'aitheros' : activeOsTier === 'fairies' ? 'fairies' : 'uprizeos'}</span>
+            <span className="hidden font-mono text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)] lg:inline">
+              {activeOsTier === 'hearth' ? 'Hearth' : activeOsTier === 'aitheros' ? 'Dev' : activeOsTier === 'fairies' ? 'Spatial' : 'Hydra'}
             </span>
           </button>
 
           {sysOpen && (
-            <div className="absolute left-0 top-[30px] z-[65] w-60 rounded-xl border border-white/[0.12] bg-[#070B12]/96 p-1.5 shadow-2xl backdrop-blur-2xl">
+            <div
+              style={{
+                background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 94%, transparent)',
+                borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.08))',
+              }}
+              className="absolute left-0 top-[30px] z-[65] w-60 rounded-xl border p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_64px_rgba(0,0,0,0.78)] backdrop-blur-2xl"
+            >
               <div className="px-2 py-1 text-[9px] uppercase tracking-wider text-slate-500">
                 {activeOsTier === 'hearth'
                   ? 'HomeOS · OpenAW Personal'
@@ -460,7 +461,7 @@ export function WaybarTopBar({
           )}
         </div>
 
-        {/* Waybar Quick OS Basic Launchers: Server Manager · Files · Terminal · Browser */}
+        {/* Waybar Quick OS Basic Launchers: Server Manager · A2A · Hydra Desk (lg+) + Files · Terminal · Browser (sm+) */}
         <div className="hidden items-center gap-0.5 sm:flex">
           {onOpenServerManager && (
             <button
@@ -468,10 +469,10 @@ export function WaybarTopBar({
               data-waybar-server-manager="true"
               onClick={onOpenServerManager}
               title="UprizeOS Server Manager — Roles, Business Solutions, Blueprints, Domain Join & Caddy Ingress"
-              className="mr-0.5 flex h-[24px] items-center gap-1 rounded-md border border-sky-400/35 bg-sky-500/12 px-2 text-[10px] font-semibold text-sky-200 transition hover:border-sky-300/60 hover:bg-sky-500/22"
+              className="mr-0.5 hidden h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 text-[10.5px] font-medium text-slate-200 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white xl:flex"
             >
-              <Server className="h-3 w-3 text-sky-300" />
-              <span className="hidden xl:inline">Server</span>
+              <Server className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+              <span>Server</span>
             </button>
           )}
           {onOpenA2aStudio && (
@@ -480,10 +481,10 @@ export function WaybarTopBar({
               data-waybar-a2a-studio="true"
               onClick={onOpenA2aStudio}
               title="A2A/1.0 · MCP-to-UI Studio · 10-Headed Occupy Hydra & 60s Morning Brief"
-              className="mr-0.5 flex h-[24px] items-center gap-1 rounded-md border border-sky-400/40 bg-sky-500/14 px-2 text-[10px] font-semibold text-sky-200 transition hover:border-sky-300/65 hover:bg-sky-500/24"
+              className="mr-0.5 hidden h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 text-[10.5px] font-medium text-slate-200 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white lg:flex"
             >
-              <Bot className="h-3 w-3 text-sky-300" />
-              <span className="hidden lg:inline">A2A · MCP</span>
+              <Bot className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+              <span className="hidden xl:inline">A2A · MCP</span>
             </button>
           )}
           <button
@@ -496,45 +497,45 @@ export function WaybarTopBar({
                 ? 'Active: Hydra Desk — Pure Business 10-Headed Hydra Mode (Click to switch to Spatial Workspace)'
                 : 'Switch to Hydra Desk — Calm Matte Obsidian 10-Headed Business Mode (zero spatial clutter)'
             }
-            className={`mr-0.5 flex h-[24px] items-center gap-1 rounded-md border px-2 text-[10px] font-semibold transition ${
+            className={`mr-0.5 hidden h-[24px] items-center gap-1 rounded-md border px-2 text-[10.5px] font-medium transition lg:flex ${
               shellMode === 'hydra'
-                ? 'border-sky-400/65 bg-sky-500/22 text-sky-100 shadow-[0_0_10px_rgba(56, 189, 248,0.28)]'
-                : 'border-amber-400/35 bg-amber-500/12 text-amber-200 hover:border-amber-300/60 hover:bg-amber-500/22'
+                ? 'border-white/[0.16] bg-white/[0.08] text-white'
+                : 'border-white/[0.08] bg-white/[0.02] text-slate-300 hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white'
             }`}
           >
             <span>Hydra Desk</span>
             {shellMode === 'hydra' && (
-              <span className="hidden text-[9px] text-sky-300/80 2xl:inline">↔ Spatial</span>
+              <span className="hidden font-mono text-[9.5px] text-[var(--dg-muted,#64748b)] 2xl:inline">↔ Spatial</span>
             )}
           </button>
           <button
             type="button"
             onClick={onOpenFiles}
             title="Files (Alt+E)"
-            className="flex h-[24px] w-[24px] items-center justify-center rounded-md text-slate-300 transition hover:bg-white/[0.08] hover:text-white"
+            className="flex h-[24px] w-[24px] items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
           >
-            <Folder className="h-3.5 w-3.5" />
+            <Folder className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={onOpenTerminal}
             title="Terminal"
-            className="flex h-[24px] w-[24px] items-center justify-center rounded-md text-slate-300 transition hover:bg-white/[0.08] hover:text-white"
+            className="flex h-[24px] w-[24px] items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
           >
-            <Terminal className="h-3.5 w-3.5" />
+            <Terminal className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={onOpenBrowser}
             title="Browser"
-            className="flex h-[24px] w-[24px] items-center justify-center rounded-md text-slate-300 transition hover:bg-white/[0.08] hover:text-white"
+            className="flex h-[24px] w-[24px] items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
           >
-            <Globe className="h-3.5 w-3.5" />
+            <Globe className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
         </div>
 
-        {/* Waybar Numbered Workspaces: 1 [2] 3 4 + */}
-        <div className="flex items-center gap-0.5 pl-0.5">
+        {/* Waybar Numbered Workspaces: 1 [2] 3 4 + (hidden below lg so 720px never overlaps) */}
+        <div className="hidden items-center gap-0.5 pl-0.5 lg:flex">
           {WORKSPACES.map((ws) => {
             const active = ws.id === workspace
             return (
@@ -670,8 +671,8 @@ export function WaybarTopBar({
 
       {/* ── RIGHT WAYBAR GROUPED STATUS CAPSULES ── */}
       <div className="flex shrink-0 items-center justify-self-end gap-1.5">
-        {/* Capsule 0: Shared awdive Real-Time Screen Agent (:9452 — 1:1 parity with native AitherOS/Zen/UprizeOS) */}
-        <div className="relative shrink-0">
+        {/* Capsule 0: Shared awdive Real-Time Screen Agent (:9452 — hidden below lg so 720px never overlaps) */}
+        <div className="relative hidden shrink-0 lg:block">
           <button
             type="button"
             data-awdive-pill=""
@@ -783,9 +784,10 @@ export function WaybarTopBar({
                             onAwdiveVoice?.()
                             setDiveOpen(false)
                           }}
-                          className="rounded-lg border border-white/[0.10] bg-white/[0.05] px-2 py-1.5 text-[10px] font-semibold text-slate-200 hover:bg-white/[0.10]"
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.05] px-2 py-1.5 text-[10px] font-semibold text-slate-200 hover:bg-white/[0.10]"
                         >
-                          🎙 Voice
+                          <Mic className="h-3 w-3" strokeWidth={1.6} />
+                          <span>Voice</span>
                         </button>
                       </>
                     )}
@@ -889,69 +891,68 @@ export function WaybarTopBar({
           )}
         </div>
 
-        {/* Capsule 1: Privacy / Voice Mic / Audio TTS (`[👁 🎤 🔊]`) */}
+        {/* Capsule 1: Privacy / Voice Mic / Audio TTS */}
         <div
-          className={`flex h-[24px] items-center gap-1.5 rounded-full border px-2 text-[10px] transition ${
+          className={`flex h-[24px] items-center gap-1.5 rounded-md border px-2 font-mono text-[10px] transition ${
             voiceListening
-              ? 'border-sky-400/50 bg-sky-500/18 text-sky-200'
-              : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+              ? 'border-[var(--dg-accent,#38bdf8)]/50 bg-[var(--dg-accent,#38bdf8)]/12 text-sky-200'
+              : 'border-white/[0.08] bg-white/[0.025] text-slate-300'
           }`}
         >
           <button
             type="button"
             onClick={onToggleFieldOnly}
             title="Toggle Particle Sculpt View (Alt+S)"
-            className="opacity-85 transition hover:opacity-100"
+            className="hidden opacity-80 transition hover:text-white hover:opacity-100 lg:inline-flex"
           >
-            {fieldOnly ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+            {fieldOnly ? <Eye className="h-3.5 w-3.5" strokeWidth={1.6} /> : <EyeOff className="h-3.5 w-3.5" strokeWidth={1.6} />}
           </button>
           <button
             type="button"
             onClick={onToggleVoice}
             title={voiceListening ? 'Stop Voice Listening (Alt+V)' : 'Start Voice Control (Alt+V)'}
-            className="flex items-center gap-1 font-semibold transition hover:brightness-125"
+            className="flex items-center gap-1 font-medium transition hover:text-white"
           >
             {voiceListening ? (
-              <Mic className="h-3 w-3 animate-pulse text-sky-300" />
+              <Mic className="h-3.5 w-3.5 animate-pulse text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
             ) : (
-              <MicOff className="h-3 w-3" />
+              <MicOff className="h-3.5 w-3.5" strokeWidth={1.6} />
             )}
           </button>
           <button
             type="button"
             onClick={onToggleTts}
             title={ttsEnabled ? 'Mute spoken replies' : 'Enable spoken replies'}
-            className="flex items-center gap-0.5 opacity-90 transition hover:opacity-100"
+            className="hidden items-center gap-1 opacity-85 transition hover:text-white hover:opacity-100 lg:flex"
           >
-            {ttsEnabled ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3 opacity-60" />}
-            <span className="hidden sm:inline">{voiceListening ? 'ON' : ttsEnabled ? 'TTS' : 'MUTE'}</span>
+            {ttsEnabled ? <Volume2 className="h-3.5 w-3.5" strokeWidth={1.6} /> : <VolumeX className="h-3.5 w-3.5 opacity-60" strokeWidth={1.6} />}
+            <span className="hidden text-[9.5px] tracking-[0.06em] xl:inline">{voiceListening ? 'ON' : ttsEnabled ? 'TTS' : 'MUTE'}</span>
           </button>
         </div>
 
-        {/* Capsule 2b: Calm & System Care pill (1:1 parity with native awnix custom/calm) */}
+        {/* Capsule 2b: Calm & System Care */}
         <button
           type="button"
           onClick={onOpenSettings}
           title="System Care, Calm Mode &amp; Reduce Motion"
-          className="hidden h-[24px] items-center gap-1 rounded-full border border-sky-400/25 bg-sky-500/10 px-2 text-[10px] font-semibold text-sky-300 transition hover:border-sky-300/50 hover:bg-sky-500/18 md:flex"
+          className="hidden h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 text-[10.5px] font-medium text-slate-300 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white xl:flex"
         >
-          <ShieldCheck className="h-3 w-3 text-sky-300" />
+          <ShieldCheck className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
           <span>Calm</span>
         </button>
 
-        {/* Capsule 2: Live Agents Working + Compute + Shield (`[🤖 1/24 · 55% · 🛡]`) */}
+        {/* Capsule 2: Live Agents Working + Compute */}
         <button
           type="button"
           onClick={() => onSelectWorkspace(2)}
           title="Live BeadSpace — Agents Working (Workspace 2)"
-          className="hidden h-[24px] items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 text-[10px] font-semibold text-amber-300 transition hover:border-amber-300/55 hover:bg-amber-500/18 sm:flex"
+          className="hidden h-[24px] items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 font-mono text-[10px] text-slate-300 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white xl:flex"
         >
-          <Activity className="h-3 w-3 text-amber-300" />
+          <Activity className="h-3.5 w-3.5 text-amber-400" strokeWidth={1.6} />
           <span>
             {activeAgentsCount}/{totalBeadsCount}
           </span>
-          <span className="text-amber-200/75">{computePct}%</span>
-          <ShieldCheck className="h-3 w-3 text-amber-300/90" />
+          <span className="text-slate-500">{computePct}%</span>
         </button>
 
         {/* Capsule 2c: Sovereign Usage & Quota Headroom */}
@@ -961,15 +962,15 @@ export function WaybarTopBar({
             data-uprize-waybar-quota="true"
             onClick={onOpenBackends}
             title={quotaTitle || 'AI Usage & Quota Headroom'}
-            className="hidden h-[24px] items-center gap-1 rounded-full border border-sky-400/30 bg-sky-500/10 px-2 text-[10px] font-semibold text-sky-200 transition hover:border-sky-300/55 hover:bg-sky-500/20 lg:flex"
+            className="hidden h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 font-mono text-[10px] text-slate-200 transition hover:border-white/[0.16] hover:bg-white/[0.06] xl:flex"
           >
             <span>{quotaLabel}</span>
           </button>
         )}
 
-        {/* Capsule 3: Network + Rolodex + Copilot + Radial (`[📶 ▤ ◈ 🧭]`) — hidden on narrow phones where bottom nav already exposes them */}
-        <div className="hidden h-[24px] items-center gap-1 rounded-full border border-white/[0.10] bg-[#101521] px-2 text-slate-300 sm:flex">
-          <Wifi className="hidden h-3 w-3 text-sky-400 md:block" />
+        {/* Capsule 3: Network + Rolodex + Copilot + Radial */}
+        <div className="hidden h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 text-slate-400 lg:flex">
+          <Wifi className="hidden h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)] md:block" strokeWidth={1.6} />
           <button
             type="button"
             onClick={onToggleRolodex}
@@ -978,38 +979,38 @@ export function WaybarTopBar({
               rolodexOpen ? 'text-amber-300' : 'hover:text-white'
             }`}
           >
-            <Layers className="h-3 w-3" />
+            <Layers className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={onToggleCopilot}
             title="Copilot Drawer (Alt+C)"
             className={`rounded p-0.5 transition ${
-              copilotOpen ? 'text-sky-300' : 'hover:text-white'
+              copilotOpen ? 'text-[var(--dg-accent,#38bdf8)]' : 'hover:text-white'
             }`}
           >
-            <Bot className="h-3 w-3" />
+            <Bot className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={onToggleRadial}
             title="Radial Quick Menu (Alt+Space)"
             className={`rounded p-0.5 transition ${
-              radialOpen ? 'text-sky-300' : 'hover:text-white'
+              radialOpen ? 'text-[var(--dg-accent,#38bdf8)]' : 'hover:text-white'
             }`}
           >
-            <Compass className="h-3 w-3" />
+            <Compass className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
         </div>
 
-        {/* Self-Service Download / Orientation / OccupySaaS Pill */}
+        {/* Self-Service Download / Orientation / OccupySaaS */}
         <button
           type="button"
           onClick={() => onOpenOnboarding('download')}
           title="Orientation, Self-Service Download & OccupySaaS Dev Connect (Alt+O)"
-          className="flex h-[24px] items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/12 px-2 text-[10px] font-semibold text-sky-200 transition hover:border-sky-300/65 hover:bg-sky-500/22"
+          className="flex h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 text-[10.5px] font-medium text-slate-300 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white"
         >
-          <Download className="h-3 w-3 text-sky-300" />
+          <Download className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
           <span className="hidden sm:inline">Setup</span>
         </button>
 
@@ -1018,22 +1019,22 @@ export function WaybarTopBar({
           type="button"
           onClick={onOpenTaskDrawer}
           title="Quick Tasks & Alerts (Alt+T)"
-          className="relative flex h-[24px] w-[24px] items-center justify-center rounded-md text-slate-300 transition hover:bg-white/[0.08] hover:text-white"
+          className="relative flex h-[24px] w-[24px] items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
         >
-          <Bell className="h-3.5 w-3.5" />
+          <Bell className="h-3.5 w-3.5" strokeWidth={1.6} />
           {taskCount > 0 && (
-            <span className="absolute right-0.5 top-0.5 flex h-3 min-w-[12px] items-center justify-center rounded-full bg-sky-400 px-0.5 text-[8px] font-bold text-slate-950">
+            <span className="absolute right-0.5 top-0.5 flex h-3 min-w-[12px] items-center justify-center rounded-full bg-[var(--dg-accent,#38bdf8)] px-0.5 font-mono text-[8px] font-bold text-slate-950">
               {taskCount}
             </span>
           )}
         </button>
 
-        {/* Waybar Signature User/OS Badge (`UP`, matching native `[TP]` pill) */}
+        {/* Signature User/OS Badge */}
         <button
           type="button"
           onClick={onToggleRadial}
           title="UprizeOS Quick Menu (Alt+Space)"
-          className="flex h-[24px] items-center justify-center rounded-md border border-violet-400/45 bg-violet-500/25 px-1.5 text-[10px] font-bold tracking-wider text-violet-100 transition hover:bg-violet-500/35"
+          className="flex h-[24px] items-center justify-center rounded-md border border-white/[0.12] bg-white/[0.06] px-1.5 font-mono text-[10px] font-semibold tracking-wider text-slate-100 transition hover:border-white/[0.22] hover:bg-white/[0.10]"
         >
           UP
         </button>

@@ -1721,38 +1721,41 @@ export function OccupySaasSuiteWindow({
   return (
     <div
       data-occupysaas-suite="true"
-      className={`relative flex h-full min-h-0 flex-col bg-[#060911] text-slate-100 ${embedded ? '' : ''}`}
+      style={{
+        background: 'var(--dg-bg-deep, #07080b)',
+        color: 'var(--dg-fg, #f1f5f9)',
+      }}
+      className={`relative flex h-full min-h-0 flex-col font-sans ${embedded ? '' : ''}`}
     >
       {/* ── Header Strip ── */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#080D18] px-4 py-2.5">
+      <div
+        style={{
+          background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 82%, transparent)',
+          borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+        }}
+        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5"
+      >
         <div className="flex items-center gap-2.5">
-          <div
-            className="flex h-8 w-8 items-center justify-center rounded-xl border border-sky-400/35 bg-sky-500/15 text-sky-300"
-            style={{ borderColor: `${accentHex}55` }}
-          >
-            <Layers className="h-4 w-4" />
-          </div>
+          <Layers className="h-4 w-4 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xs font-bold tracking-wide text-white">
-                UPRIZE HYDRA DESK · OCCUPY HYDRA 10-HEADED SUITE
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-[14px] font-medium tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
+                Uprize Hydra Desk · 10-Headed Business Suite
               </h2>
-              <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-sky-200">
-                10-Headed Hydra
-              </span>
-              <span
-                className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase ${
-                  statusOffline
-                    ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
-                    : 'border-sky-400/40 bg-sky-500/15 text-sky-200'
-                }`}
-              >
-                {statusOffline
-                  ? 'Static Preview'
-                  : `${status?.summary?.live_apps ?? 0}/${apps.length} Live · ${status?.summary?.staged_apps ?? 0} Staged`}
+              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    statusOffline ? 'bg-amber-400' : 'bg-emerald-400'
+                  }`}
+                />
+                <span>
+                  {statusOffline
+                    ? 'Static Preview · 10-Headed Hydra'
+                    : `${status?.summary?.live_apps ?? 0}/${apps.length} live · ${status?.summary?.staged_apps ?? 0} staged`}
+                </span>
               </span>
             </div>
-            <p className="font-mono text-[10px] text-slate-400">
+            <p className="font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
               Apache-2.0 10-Headed Occupy Hydra — ZeroAuthy · SalesCompel · Gidora · SignXLine · Sophidora · Servidora · SereneHR · Whisperwell · Greetwell · DataWell
             </p>
           </div>
@@ -1763,24 +1766,24 @@ export function OccupySaasSuiteWindow({
             aria-label="Organization slug"
             value={org}
             onChange={(e) => setOrg(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-            className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[11px] text-white outline-none focus:border-sky-400/60"
+            className="w-24 rounded-md border border-white/[0.08] bg-white/[0.02] px-2 py-1 text-[11px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-[var(--dg-accent,#38bdf8)]"
             placeholder="openaw"
           />
           <button
             type="button"
             disabled={busy === 'seed'}
             onClick={() => void runSeedDemo()}
-            className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 text-sky-200 transition hover:bg-sky-500/22 disabled:opacity-45"
+            className="flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-slate-200 transition hover:border-white/[0.16] hover:bg-white/[0.07] disabled:opacity-45"
           >
-            <Sparkles className="h-3 w-3" />
+            <Sparkles className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
             <span>Seed Demo</span>
           </button>
           <button
             type="button"
             onClick={() => void refreshAll()}
-            className="flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 text-slate-200 transition hover:bg-white/[0.09]"
+            className="flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-slate-300 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white"
           >
-            {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.6} /> : <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} />}
             <span>Refresh</span>
           </button>
         </div>
@@ -1808,7 +1811,11 @@ export function OccupySaasSuiteWindow({
       <div className="flex min-h-0 flex-1 flex-col md:flex-row overflow-hidden">
         <nav
           aria-label="OccupySaaS Hydra Navigation"
-          className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-white/[0.08] bg-[#070B14] px-2.5 py-1.5 font-mono text-[10.5px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:w-48 md:flex-col md:items-stretch md:overflow-x-hidden md:overflow-y-auto md:border-b-0 md:border-r md:p-2"
+          style={{
+            background: 'color-mix(in srgb, var(--dg-bg-base, #090b10) 90%, transparent)',
+            borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+          }}
+          className="flex shrink-0 items-center gap-1 overflow-x-auto border-b px-2.5 py-1.5 font-sans text-[12px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:w-48 md:flex-col md:items-stretch md:overflow-x-hidden md:overflow-y-auto md:border-b-0 md:border-r md:p-2"
         >
           {tabs.map((t) => {
             const Icon = t.icon
@@ -1822,13 +1829,13 @@ export function OccupySaasSuiteWindow({
                   setTab(t.id)
                   setDrill(null)
                 }}
-                className={`flex shrink-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left transition ${
+                className={`flex shrink-0 items-center gap-2 rounded-md border-l-2 px-2.5 py-1.5 text-left transition ${
                   active
-                    ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-white'
-                    : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
+                    ? 'border-[var(--dg-accent,#38bdf8)] bg-white/[0.06] font-medium text-[var(--dg-fg,#f1f5f9)]'
+                    : 'border-transparent text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/[0.03] hover:text-white'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: active ? accentHex : undefined }} />
+                <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} style={{ color: active ? 'var(--dg-accent, ' + accentHex + ')' : undefined }} />
                 <span className="truncate">{t.label}</span>
               </button>
             )
@@ -1845,7 +1852,11 @@ export function OccupySaasSuiteWindow({
                 <div
                   key={app.id}
                   data-occupysaas-app-card={app.id}
-                  className="flex flex-col justify-between rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5"
+                  style={{
+                    background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 76%, transparent)',
+                    borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+                  }}
+                  className="flex flex-col justify-between rounded-lg border p-3.5 transition hover:border-white/[0.15]"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -2061,7 +2072,11 @@ export function OccupySaasSuiteWindow({
             {/* Live OccupySaaS Systemd Units + SMB Field Kit Packs + Office & Proton Launchers */}
             <section
               data-occupysaas-native-launchers="true"
-              className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4 space-y-3.5"
+              style={{
+                background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 76%, transparent)',
+                borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+              }}
+              className="rounded-lg border p-4 space-y-3.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>

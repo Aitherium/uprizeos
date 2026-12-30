@@ -218,7 +218,7 @@ export function AgentWorkBeadspace({
     try {
       if (persona.flagship_app && onLaunchNativeApp && bridge) {
         await onLaunchNativeApp(persona.flagship_app, 'fairies')
-        setA2aNote(`Summoned @${persona.id} flagship app (${persona.flagship_app}) ✓`)
+        setA2aNote(`Summoned @${persona.id} flagship app (${persona.flagship_app})`)
         return
       }
       if (bridge) {
@@ -226,7 +226,7 @@ export function AgentWorkBeadspace({
           ? await launchNativeApp(persona.flagship_app, 'fairies')
           : await runPacksSkillsAction('personas', persona.id, 'summon_persona')
         if (res.ok) {
-          setA2aNote(`Summoned @${persona.id} (${persona.division}) via awnix0 ✓`)
+          setA2aNote(`Summoned @${persona.id} (${persona.division}) via awnix0`)
           return
         }
       }
@@ -325,7 +325,7 @@ export function AgentWorkBeadspace({
       }
       onSwarmReceipt?.(res)
       setA2aNote(
-        `${swarmEngine} triage complete (${res.results.length} microagents${res.cf_colo ? ` · PoP ${res.cf_colo}` : ''}) ✓`,
+        `${swarmEngine} triage complete (${res.results.length} microagents${res.cf_colo ? ` · PoP ${res.cf_colo}` : ''})`,
       )
     } else {
       setA2aNote(`${swarmEngine}: ${res.error || 'offline'}`)
@@ -359,7 +359,7 @@ export function AgentWorkBeadspace({
       }
       onAskAgent?.(a2aAgent, p)
       setA2aPrompt('')
-      setA2aNote(`Delegated to @${a2aAgent} in w/${slug} ✓`)
+      setA2aNote(`Delegated to @${a2aAgent} in w/${slug}`)
       return
     }
     setA2aBusy(true)
@@ -368,12 +368,12 @@ export function AgentWorkBeadspace({
     setA2aBusy(false)
     if (r.ok) {
       setA2aPrompt('')
-      setA2aNote(`Delegated to @${a2aAgent} ✓`)
+      setA2aNote(`Delegated to @${a2aAgent}`)
       void refresh()
     } else if (r.offline && onAskAgent) {
       onAskAgent(a2aAgent, p)
       setA2aPrompt('')
-      setA2aNote(`Local A2A bridge offline — routed to @${a2aAgent} workspace ✓`)
+      setA2aNote(`Local A2A bridge offline — routed to @${a2aAgent} workspace`)
     } else {
       setA2aNote(`Delegate failed: ${r.error || 'offline'}`)
     }
@@ -411,12 +411,12 @@ export function AgentWorkBeadspace({
         receiptId: data.receipt_id || data.audit_event_id,
       })
       setA2aPrompt('')
-      setA2aNote(`Spawned @${a2aAgent} floating A2UI window ✓`)
+      setA2aNote(`Spawned @${a2aAgent} floating A2UI window`)
       if (res.ok) void refresh()
     } else if (onAskAgent) {
       onAskAgent(a2aAgent, p)
       setA2aPrompt('')
-      setA2aNote(`Opened @${a2aAgent} workspace ✓`)
+      setA2aNote(`Opened @${a2aAgent} workspace`)
     }
   }
 
@@ -428,7 +428,7 @@ export function AgentWorkBeadspace({
     setA2aBusy(false)
     setA2aNote(
       r.ok
-        ? `Dispatched via ${cuTarget === 'skydive' ? 'AitherSkyDive (4B-Omni/Obscura)' : 'awdive (Local Screen)'} ✓`
+        ? `Dispatched via ${cuTarget === 'skydive' ? 'AitherSkyDive (4B-Omni/Obscura)' : 'awdive (Local Screen)'}`
         : `${cuTarget} failed: ${r.error || 'offline'}`,
     )
   }
@@ -654,9 +654,15 @@ export function AgentWorkBeadspace({
   }, [clusters, visibleNodes, accentHex])
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#030508] text-white">
+    <div
+      className="relative flex h-full w-full flex-col overflow-hidden text-[var(--dg-fg,#f1f5f9)]"
+      style={{ backgroundColor: 'var(--dg-bg-deep, #07080b)' }}
+    >
       {/* Top filter bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#07080B]/90 px-4 py-2.5">
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-2.5"
+        style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 86%, transparent)' }}
+      >
         <div className="flex flex-wrap items-center gap-1.5">
           {onBack && (
             <button
@@ -723,7 +729,7 @@ export function AgentWorkBeadspace({
               <span>{enterpriseMeta.companyBrainItems} Brain</span>
             </span>
           )}
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-500">
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--dg-muted,#64748b)]">
             {live ? 'live feed' : 'local topology'}
           </span>
           {onOpenPlatformCommand && (
@@ -731,18 +737,18 @@ export function AgentWorkBeadspace({
               type="button"
               data-beadspace-open-platform-command="true"
               onClick={() => onOpenPlatformCommand('software')}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#F5A642]/45 bg-[#F5A642]/12 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-[#F5A642] transition hover:bg-[#F5A642]/22"
+              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 font-mono text-[10.5px] text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
             >
-              <Cpu className="h-3 w-3" />
+              <Cpu className="h-3.5 w-3.5" strokeWidth={1.6} />
               <span>Open Platform Command</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => void refresh()}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-[11px] text-slate-300 hover:bg-white/10"
+            className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 font-mono text-[10.5px] text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/[0.06]"
           >
-            <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.6} />
             Refresh
           </button>
         </div>
@@ -751,23 +757,24 @@ export function AgentWorkBeadspace({
       {/* 11 Forge Divisions / 62 Personas Quick-Summon Strip */}
       <div
         data-beadspace-forge-divisions="true"
-        className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#0A0C12]/95 px-4 py-1.5 font-mono text-[10px]"
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-2 font-mono text-[10.5px]"
+        style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 72%, transparent)' }}
       >
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-[#F5A642]">
-            <Users className="h-3 w-3" />
-            62 Forge Personas · 11 Divisions:
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">
+            <Users className="h-3.5 w-3.5" strokeWidth={1.6} />
+            62 Forge Personas · 11 Divisions
           </span>
           <button
             type="button"
             onClick={() => setForgeDivision('all')}
-            className={`rounded-full border px-2 py-0.5 transition ${
+            className={`border-b-2 pb-0.5 transition-colors ${
               forgeDivision === 'all'
-                ? 'border-[#38BDF8]/60 bg-[#38BDF8]/18 font-semibold text-white'
-                : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+                ? 'border-[var(--dg-accent,#38bdf8)] font-medium text-[var(--dg-fg,#f1f5f9)]'
+                : 'border-transparent text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg-dim,#94a3b8)]'
             }`}
           >
-            all ({FORGE_62_PERSONAS.length})
+            all {FORGE_62_PERSONAS.length}
           </button>
           {FORGE_DIVISIONS_ORDER.map((div) => {
             const count = FORGE_62_PERSONAS.filter((p) => p.division === div).length
@@ -781,13 +788,13 @@ export function AgentWorkBeadspace({
                   const first = FORGE_62_PERSONAS.find((p) => p.division === div)
                   if (first) setSelectedPersonaId(first.id)
                 }}
-                className={`rounded-full border px-2 py-0.5 transition ${
+                className={`border-b-2 pb-0.5 transition-colors ${
                   forgeDivision === div
-                    ? 'border-[#38BDF8]/60 bg-[#38BDF8]/18 font-semibold text-white'
-                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+                    ? 'border-[var(--dg-accent,#38bdf8)] font-medium text-[var(--dg-fg,#f1f5f9)]'
+                    : 'border-transparent text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg-dim,#94a3b8)]'
                 }`}
               >
-                {div} ({count})
+                {div} {count}
               </button>
             )
           })}
@@ -797,7 +804,7 @@ export function AgentWorkBeadspace({
             aria-label="Select Forge Persona"
             value={activeForgePersona.id}
             onChange={(e) => setSelectedPersonaId(e.target.value)}
-            className="rounded-lg border border-white/15 bg-[#07080B] px-2 py-0.5 text-[10px] text-white outline-none"
+            className="rounded-md border border-white/[0.08] bg-black/30 px-2 py-1 text-[10.5px] text-[var(--dg-fg,#f1f5f9)] outline-none"
           >
             {forgeDivisionPersonas.map((p) => (
               <option key={p.id} value={p.id}>
@@ -810,21 +817,21 @@ export function AgentWorkBeadspace({
             data-beadspace-summon-persona="true"
             disabled={a2aBusy}
             onClick={() => void summonSelectedPersona(activeForgePersona)}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#38BDF8]/50 bg-[#38BDF8]/15 px-2.5 py-0.5 font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/25 disabled:opacity-45"
+            className="inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-white/[0.03] px-2.5 py-1 font-medium text-[var(--dg-accent,#38bdf8)] transition-colors hover:bg-white/[0.07] disabled:opacity-45"
           >
-            <Sparkles className="h-3 w-3" />
+            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />
             <span>Summon Persona</span>
           </button>
           <button
             type="button"
             onClick={() => setForgeDrawerOpen((v) => !v)}
-            className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-slate-300 hover:text-white"
+            className="rounded-md border border-white/[0.08] bg-white/[0.02] px-2 py-1 text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
           >
             {forgeDrawerOpen ? 'Hide Roster' : `Roster (${forgeDivisionPersonas.length})`}
           </button>
         </div>
         {forgeDrawerOpen && (
-          <div className="mt-1 flex w-full flex-wrap gap-1 border-t border-white/[0.06] pt-1.5">
+          <div className="mt-1 flex w-full flex-wrap gap-1.5 border-t border-white/[0.06] pt-2">
             {forgeDivisionPersonas.map((p) => (
               <button
                 key={p.id}
@@ -834,10 +841,10 @@ export function AgentWorkBeadspace({
                   void summonSelectedPersona(p)
                 }}
                 title={`${p.name} (${p.division}): ${p.role}`}
-                className={`rounded-md border px-2 py-0.5 text-[9.5px] transition ${
+                className={`rounded border px-2 py-0.5 text-[10px] transition-colors ${
                   activeForgePersona.id === p.id
-                    ? 'border-[#38BDF8]/60 bg-[#38BDF8]/18 text-white'
-                    : 'border-white/10 bg-[#13151A] text-slate-300 hover:border-[#38BDF8]/40 hover:text-white'
+                    ? 'border-[var(--dg-accent,#38bdf8)]/55 bg-white/[0.06] text-[var(--dg-fg,#f1f5f9)]'
+                    : 'border-white/[0.07] bg-white/[0.015] text-[var(--dg-fg-dim,#94a3b8)] hover:text-[var(--dg-fg,#f1f5f9)]'
                 }`}
               >
                 @{p.id}
@@ -902,34 +909,34 @@ export function AgentWorkBeadspace({
             Spawn Agent UI
           </button>
         </form>
-        <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/40 p-0.5 font-mono text-[10px]" role="group" aria-label="Computer use engine">
+        <div className="flex items-center gap-1 rounded-md border border-white/[0.08] bg-black/35 p-0.5 font-mono text-[10px]" role="group" aria-label="Computer use engine">
           <button
             type="button"
             aria-pressed={cuTarget === 'awdive'}
             onClick={() => switchCuTarget('awdive')}
-            className={`rounded-full px-2 py-0.5 transition ${
-              cuTarget === 'awdive' ? 'bg-sky-500/25 font-semibold text-sky-200' : 'text-slate-400 hover:text-white'
+            className={`rounded px-2 py-0.5 transition ${
+              cuTarget === 'awdive' ? 'bg-white/[0.08] font-medium text-[var(--dg-accent,#38bdf8)]' : 'text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg,#f1f5f9)]'
             }`}
             title="awdive — Local Wayland screen (:9452)"
           >
-            ◎ awdive (Local)
+            awdive (Local)
           </button>
           <button
             type="button"
             aria-pressed={cuTarget === 'skydive'}
             onClick={() => switchCuTarget('skydive')}
-            className={`rounded-full px-2 py-0.5 transition ${
-              cuTarget === 'skydive' ? 'bg-sky-500/25 font-semibold text-sky-200' : 'text-slate-400 hover:text-white'
+            className={`rounded px-2 py-0.5 transition ${
+              cuTarget === 'skydive' ? 'bg-white/[0.08] font-medium text-[var(--dg-accent,#38bdf8)]' : 'text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg,#f1f5f9)]'
             }`}
             title="AitherSkyDive — 4B-Omni / Obscura sandboxed display"
           >
-            ✦ SkyDive (4B-Omni)
+            SkyDive (4B-Omni)
           </button>
           <button
             type="button"
             disabled={a2aBusy}
             onClick={() => void runCu()}
-            className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-slate-200 hover:bg-white/10"
+            className="rounded border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/[0.07]"
           >
             Run
           </button>
@@ -974,13 +981,13 @@ export function AgentWorkBeadspace({
             <span
               key={w.id}
               title={w.detail}
-              className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
-                w.online
-                  ? 'border-sky-400/40 bg-sky-500/12 text-sky-200'
-                  : 'border-white/10 bg-black/40 text-slate-400'
-              }`}
+              className="inline-flex items-center gap-1.5 font-mono text-[9.5px] text-[var(--dg-fg-dim,#94a3b8)]"
             >
-              {w.online ? '●' : '○'} {w.label}
+              <span
+                className="inline-block h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: w.online ? 'var(--dg-accent, #38bdf8)' : 'var(--dg-muted, #64748b)' }}
+              />
+              {w.label}
               {w.cf_colo ? ` · ${w.cf_colo}` : ''}
             </span>
           ))}

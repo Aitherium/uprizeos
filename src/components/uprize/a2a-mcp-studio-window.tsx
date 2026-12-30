@@ -1101,56 +1101,50 @@ export function A2aMcpStudioWindow({
   return (
     <div
       data-a2a-mcp-studio="true"
-      className="relative flex h-full min-h-0 flex-col bg-[#060911] text-slate-100"
+      className="relative flex h-full min-h-0 flex-col text-[var(--dg-fg,#f1f5f9)]"
+      style={{ backgroundColor: 'var(--dg-bg-deep, #07080b)' }}
     >
-      {/* ── Flagship Obsidian/DarkGlass Header ── */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#080D18] px-4 py-2.5">
-        <div className="flex items-center gap-2.5">
-          <div
-            className="flex h-8 w-8 items-center justify-center rounded-xl border bg-sky-500/15 text-sky-300"
-            style={{ borderColor: `${accentHex}55` }}
-          >
-            <Bot className="h-4 w-4" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-xs font-bold tracking-wide text-white">
-                A2A/1.0 · A2UI v0.9 · MCP-to-UI · 10-Headed Occupy Hydra
-              </h2>
+      {/* ── Aitherium Engineering Dark Glass Header ── */}
+      <div
+        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-5 py-3"
+        style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 82%, transparent)' }}
+      >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-[15px] font-medium tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
+              A2A · MCP-to-UI · Occupy Hydra Studio
+            </h2>
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]">
               <span
-                className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase ${
-                  bridgeOffline
-                    ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
-                    : 'border-sky-400/40 bg-sky-500/15 text-sky-200'
-                }`}
-              >
-                {bridgeOffline ? 'Static Preview' : 'Live Bridge :47940'}
-              </span>
-              <span
-                data-agui-pulse-counter="true"
-                className="inline-flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9.5px] text-sky-200"
-              >
-                <Activity className="h-2.5 w-2.5 text-sky-300" />
-                <span>AG-UI · {aguiPulseCount}</span>
-              </span>
-            </div>
-            <p className="font-mono text-[10px] text-slate-400">
-              {agents.length} A2A Agents · {MASTER_CATALOG_COUNTS.mcp_modules} MCP Modules ({MASTER_CATALOG_COUNTS.mcp_tools.toLocaleString()} Tools · Top-{MCP_MAX_ROUTED_SCHEMAS} Routed) · {MASTER_CATALOG_COUNTS.packs} Packs · {MASTER_CATALOG_COUNTS.skills} Skills · {MASTER_CATALOG_COUNTS.bricks} Bricks
-            </p>
+                className="inline-block h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: bridgeOffline ? 'var(--dg-warn, #f5a642)' : 'var(--dg-accent, #38bdf8)' }}
+              />
+              <span>{bridgeOffline ? 'preview · connect awnix0' : 'live · :47940'}</span>
+            </span>
+            <span
+              data-agui-pulse-counter="true"
+              className="inline-flex items-center gap-1 font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#64748b)]"
+            >
+              <Activity className="h-3.5 w-3.5" strokeWidth={1.6} />
+              <span>AG-UI {aguiPulseCount}</span>
+            </span>
           </div>
+          <p className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#64748b)]">
+            {agents.length} A2A Agents · {MASTER_CATALOG_COUNTS.mcp_modules} MCP Modules · {MASTER_CATALOG_COUNTS.mcp_tools.toLocaleString()} Tools (top-{MCP_MAX_ROUTED_SCHEMAS} routed) · {MASTER_CATALOG_COUNTS.packs} Packs · {MASTER_CATALOG_COUNTS.skills} Skills · {MASTER_CATALOG_COUNTS.bricks} Bricks
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
-          <div className="flex items-center rounded-lg border border-white/[0.12] bg-black/45 p-0.5" role="group" aria-label="Organization switcher">
+          <div className="flex items-center rounded-md border border-white/[0.08] bg-black/35 p-0.5" role="group" aria-label="Organization switcher">
             {ORG_OPTIONS.map((o) => (
               <button
                 key={o}
                 type="button"
                 onClick={() => setOrg(o)}
-                className={`rounded-md px-2 py-0.5 text-[10px] transition ${
+                className={`rounded px-2 py-0.5 text-[10.5px] transition-colors ${
                   org === o
-                    ? 'bg-sky-500/25 font-semibold text-sky-200'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-white/[0.08] font-medium text-[var(--dg-accent,#38bdf8)]'
+                    : 'text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg,#f1f5f9)]'
                 }`}
               >
                 {o}
@@ -1162,42 +1156,44 @@ export function A2aMcpStudioWindow({
             data-seed-hydra-demo="true"
             disabled={busy === 'seed'}
             onClick={() => void handleSeedDemo()}
-            className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-45"
+            className="flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-45"
           >
-            {busy === 'seed' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+            {busy === 'seed' ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.6} /> : <Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />}
             <span>Seed Hydra Demo</span>
           </button>
           <button
             type="button"
             onClick={() => void refreshAll(org)}
-            className="flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 text-slate-200 transition hover:bg-white/[0.1]"
+            className="flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
           >
-            {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.6} /> : <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} />}
             <span>Refresh</span>
           </button>
         </div>
       </div>
 
-      {/* ── Feedback Banner ── */}
+      {/* ── Feedback Line ── */}
       {banner && (
         <div
-          className={`flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 font-mono text-[10.5px] ${
-            banner.kind === 'ok'
-              ? 'border-sky-400/25 bg-sky-500/10 text-sky-200'
-              : banner.kind === 'err'
-                ? 'border-rose-400/30 bg-rose-500/12 text-rose-200'
-                : 'border-sky-400/25 bg-sky-500/10 text-sky-200'
-          }`}
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] bg-white/[0.02] px-5 py-1.5 font-mono text-[10.5px]"
+          style={{
+            color:
+              banner.kind === 'err'
+                ? 'var(--dg-urgent, #fda4af)'
+                : banner.kind === 'ok'
+                  ? 'var(--dg-accent, #38bdf8)'
+                  : 'var(--dg-fg-dim, #94a3b8)',
+          }}
         >
           <span className="truncate">{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)} className="text-slate-400 hover:text-white">
-            ✕
+          <button type="button" onClick={() => setBanner(null)} aria-label="Dismiss" className="text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg,#f1f5f9)]">
+            <X className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
         </div>
       )}
 
-      {/* ── 3 Flagship Studio Tabs ── */}
-      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-white/[0.08] bg-[#070B14] px-3 py-1.5 font-mono text-[11px]">
+      {/* ── Underline Segmented Studio Tabs ── */}
+      <div className="flex shrink-0 flex-wrap items-center gap-6 border-b border-white/[0.07] px-5">
         {(
           [
             { id: 'a2a' as A2aStudioTab, label: `A2A Agents & Dynamic UIs (${agents.length})`, icon: Bot },
@@ -1214,25 +1210,25 @@ export function A2aMcpStudioWindow({
               type="button"
               data-a2a-studio-tab={t.id}
               onClick={() => setTab(t.id)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 transition ${
+              className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 py-2.5 text-[12px] font-medium transition-colors ${
                 active
-                  ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-white'
-                  : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
+                  ? 'border-[var(--dg-accent,#38bdf8)] text-[var(--dg-fg,#f1f5f9)]'
+                  : 'border-transparent text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg-dim,#94a3b8)]'
               }`}
             >
-              <Icon className="h-3.5 w-3.5" style={{ color: active ? accentHex : undefined }} />
+              <Icon className="h-3.5 w-3.5" strokeWidth={1.6} style={{ color: active ? 'var(--dg-accent, #38bdf8)' : undefined }} />
               <span>{t.label}</span>
             </button>
           )
         })}
         {onOpenWindow && (
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex items-center">
             <button
               type="button"
               onClick={() => onOpenWindow('occupysaas')}
-              className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/22"
+              className="flex items-center gap-1 font-mono text-[10.5px] text-[var(--dg-accent,#38bdf8)] hover:underline"
             >
-              <Layers className="h-3 w-3" />
+              <Layers className="h-3.5 w-3.5" strokeWidth={1.6} />
               <span>10-Headed Hydra →</span>
             </button>
           </div>
@@ -1331,10 +1327,11 @@ export function A2aMcpStudioWindow({
                               setMcpPackFilter(p)
                               if (match) void projectToolSchema(match)
                             }}
-                            className="rounded border border-white/[0.1] bg-black/45 px-1.5 py-0.5 text-slate-300 transition hover:border-sky-400/45 hover:text-sky-200"
+                            className="inline-flex items-center gap-1 rounded border border-white/[0.08] bg-black/30 px-1.5 py-0.5 text-[var(--dg-fg-dim,#94a3b8)] transition hover:border-white/25 hover:text-[var(--dg-fg,#f1f5f9)]"
                             title={`Open ${toolFull} in MCP-to-UI Studio`}
                           >
-                            ⚙ {toolFull}
+                            <Wrench className="h-3 w-3" strokeWidth={1.6} />
+                            <span>{toolFull}</span>
                           </button>
                         )
                       })}
@@ -1518,41 +1515,32 @@ export function A2aMcpStudioWindow({
            ════════════════════════════════════════════════════════════════ */}
         {tab === 'mcp' && (
           <div className="space-y-4" data-a2a-panel="mcp">
-            {/* 6-Layer 2-Hop Routed MCP Gateway (336 Modules / 2,568 Tools · Top 5-8 Cap · Capability Envelopes) */}
+            {/* 6-Layer 2-Hop Routed MCP Gateway — Linear/Raycast Hairline Table */}
             <section
               data-routed-mcp-gateway="true"
-              className="space-y-3 rounded-2xl border border-[#38BDF8]/35 bg-[#090E18] p-4"
+              className="overflow-hidden rounded-lg border border-white/[0.07]"
+              style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 72%, transparent)' }}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-xs font-bold text-white">
-                      AitherMCPGateway · 2-Hop Routed Discovery ({routedResult.total_modules ?? MASTER_CATALOG_COUNTS.mcp_modules} Modules · {(routedResult.total_tools ?? MASTER_CATALOG_COUNTS.mcp_tools).toLocaleString()} Tools)
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-4 py-2.5">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h3 className="text-[13px] font-medium tracking-[-0.01em] text-[var(--dg-fg,#f1f5f9)]">
+                      AitherMCPGateway · 2-Hop Routed Discovery
                     </h3>
-                    <span className="rounded-full border border-[#38BDF8]/45 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[9px] font-bold text-[#38BDF8]">
-                      --routed · Top {routedLimit} / {MCP_MAX_ROUTED_SCHEMAS} Cap
-                    </span>
-                    <span className="rounded-full border border-[#F5A642]/40 bg-[#F5A642]/12 px-2 py-0.5 font-mono text-[9px] text-[#F5A642]">
-                      tool_reach {routedResult.hygiene?.tool_reach_score ?? 97.4}% · {routedResult.hygiene?.decoy_quarantined_count ?? 4} decoy quarantined
+                    <span className="font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#64748b)]">
+                      {routedResult.total_modules ?? MASTER_CATALOG_COUNTS.mcp_modules} Modules · {(routedResult.total_tools ?? MASTER_CATALOG_COUNTS.mcp_tools).toLocaleString()} Tools · --routed top {routedLimit}/{MCP_MAX_ROUTED_SCHEMAS} · {(routedResult.hygiene?.tool_reach_score ?? 97.4).toFixed(1)}% reach · {routedResult.hygiene?.decoy_quarantined_count ?? 4} quarantined
                     </span>
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] text-slate-400">
-                    <span>Meta-tools:</span>
-                    {(routedResult.meta_tools || MCP_META_TOOLS).map((mt) => (
-                      <span key={mt} className="rounded border border-white/10 bg-black/45 px-1.5 py-0.5 text-[#38BDF8]">
-                        {mt}
-                      </span>
-                    ))}
-                    <span className="text-slate-500">·</span>
-                    <span>Read-Auto (≤4 hops) vs Write-Gated Decision Cards</span>
+                  <div className="mt-0.5 font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
+                    {(routedResult.meta_tools || MCP_META_TOOLS).join(' · ')} · Read-Auto (≤4 hops) vs Write-Gated Decision Cards
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setTab('shelf')}
-                  className="rounded-lg border border-[#F5A642]/45 bg-[#F5A642]/12 px-2.5 py-1 font-mono text-[10px] font-semibold text-[#F5A642] hover:bg-[#F5A642]/22"
+                  className="font-mono text-[10.5px] text-[var(--dg-accent,#38bdf8)] hover:underline"
                 >
-                  Browse 37 Packs · 112 Skills · 102 Bricks →
+                  37 Packs · 112 Skills · 102 Bricks →
                 </button>
               </div>
 
@@ -1562,15 +1550,15 @@ export function A2aMcpStudioWindow({
                   e.preventDefault()
                   void runRoutedMcpSearch()
                 }}
-                className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]"
+                className="flex flex-wrap items-center gap-2 border-b border-white/[0.06] px-4 py-2.5 font-mono text-[11px]"
               >
                 <div className="relative min-w-[200px] flex-1">
-                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--dg-muted,#64748b)]" strokeWidth={1.6} />
                   <input
                     value={routedQuery}
                     onChange={(e) => setRoutedQuery(e.target.value)}
                     placeholder="aither_find_tools across 336 modules / 2,568 tools…"
-                    className="w-full rounded-lg border border-white/[0.12] bg-black/50 py-1.5 pl-8 pr-2.5 text-white outline-none focus:border-[#38BDF8]/55"
+                    className="w-full rounded-md border border-white/[0.08] bg-black/30 py-1 pl-8 pr-2.5 text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#64748b)] outline-none focus:border-white/25"
                   />
                 </div>
                 <select
@@ -1657,58 +1645,58 @@ export function A2aMcpStudioWindow({
                 </div>
               )}
 
-              {/* Top 5-8 Routed Tool Results + Args JSON */}
-              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+              {/* Hairline Tool Rows (Linear / Raycast table density) */}
+              <div className="divide-y divide-white/[0.06]">
                 {(routedResult.tools || []).map((rt) => {
                   const isWrite = rt.access === 'write' || rt.requires_approval
                   return (
                     <div
                       key={rt.name}
                       data-routed-mcp-tool={rt.name}
-                      className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-black/45 p-2.5"
+                      className="group flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-white/[0.025]"
                     >
-                      <div>
-                        <div className="flex items-center justify-between gap-1 font-mono text-[10px]">
-                          <span className="truncate font-bold text-white">{rt.name}</span>
-                          <span
-                            className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[8.5px] font-bold uppercase ${
-                              isWrite
-                                ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
-                                : 'border-[#38BDF8]/45 bg-[#38BDF8]/12 text-[#38BDF8]'
-                            }`}
-                          >
-                            {isWrite ? 'WRITE-GATED' : 'READ-AUTO'}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span className="font-mono text-[11.5px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                            {rt.name}
+                          </span>
+                          <span className="font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
+                            {rt.module} · @{rt.owner_agent || 'aither'}
                           </span>
                         </div>
-                        <div className="mt-0.5 font-mono text-[9px] text-slate-400">
-                          mod:{rt.module} · owner:@{rt.owner_agent || 'aither'}
-                        </div>
-                        <p className="mt-1 line-clamp-2 text-[10.5px] text-slate-300">{rt.description}</p>
+                        <p className="mt-0.5 truncate text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                          {rt.description}
+                        </p>
                       </div>
-                      <button
-                        type="button"
-                        disabled={busy === `routed:call:${rt.name}`}
-                        onClick={() => void runRoutedMcpCall(rt)}
-                        className={`mt-2 w-full rounded-lg border px-2 py-1 font-mono text-[10px] font-semibold transition ${
-                          isWrite
-                            ? 'border-[#F5A642]/45 bg-[#F5A642]/12 text-[#F5A642] hover:bg-[#F5A642]/22'
-                            : 'border-[#38BDF8]/40 bg-[#38BDF8]/12 text-[#38BDF8] hover:bg-[#38BDF8]/22'
-                        }`}
-                      >
-                        {isWrite ? 'Stage Write Decision Card' : 'Run Read-Auto Call'}
-                      </button>
+                      <div className="flex shrink-0 items-center gap-3 font-mono text-[10.5px]">
+                        <span className="inline-flex items-center gap-1.5 text-[var(--dg-muted,#64748b)]">
+                          <span
+                            className="inline-block h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: isWrite ? 'var(--dg-warn, #f5a642)' : 'var(--dg-accent, #38bdf8)' }}
+                          />
+                          <span>{isWrite ? 'GATE' : 'READ'}</span>
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busy === `routed:call:${rt.name}`}
+                          onClick={() => void runRoutedMcpCall(rt)}
+                          className="rounded px-2 py-0.5 text-[var(--dg-muted,#64748b)] transition-colors hover:bg-white/[0.06] group-hover:text-[var(--dg-accent,#38bdf8)]"
+                        >
+                          {isWrite ? 'Stage ↵' : 'Run ↵'}
+                        </button>
+                      </div>
                     </div>
                   )
                 })}
               </div>
 
-              {/* Optional JSON Args + 3-Step LoRA Trace & Write-Gated Decision Card Replay */}
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
-                <span className="text-slate-400">Call args JSON:</span>
+              {/* Args JSON + 3-Step LoRA Trace & Write-Gated Decision Card Replay */}
+              <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.06] px-4 py-2 font-mono text-[10.5px]">
+                <span className="text-[var(--dg-muted,#64748b)]">args JSON:</span>
                 <input
                   value={routedArgsJson}
                   onChange={(e) => setRoutedArgsJson(e.target.value)}
-                  className="min-w-[220px] flex-1 rounded-lg border border-white/10 bg-black/50 px-2.5 py-1 text-white outline-none focus:border-[#38BDF8]/50"
+                  className="min-w-[220px] flex-1 rounded-md border border-white/[0.08] bg-black/30 px-2.5 py-1 text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-white/25"
                 />
               </div>
 
@@ -1859,18 +1847,18 @@ export function A2aMcpStudioWindow({
               {/* Honest Local MCP Server Probes */}
               {mcpCatalog.live_servers && (
                 <div className="border-t border-white/[0.07] pt-2 font-mono text-[9.5px]">
-                  <div className="mb-1 uppercase tracking-wider text-slate-500">Local MCP Daemons</div>
-                  <div className="flex flex-wrap gap-1">
+                  <div className="mb-1 uppercase tracking-wider text-[var(--dg-muted,#64748b)]">Local MCP Daemons</div>
+                  <div className="flex flex-wrap gap-2">
                     {Object.entries(mcpCatalog.live_servers).map(([name, info]) => (
                       <span
                         key={name}
-                        className={`rounded border px-1.5 py-0.5 ${
-                          info?.reachable
-                            ? 'border-sky-400/40 bg-sky-500/12 text-sky-200'
-                            : 'border-white/[0.09] bg-black/40 text-slate-400'
-                        }`}
+                        className="inline-flex items-center gap-1.5 text-[var(--dg-fg-dim,#94a3b8)]"
                       >
-                        {info?.reachable ? '●' : '○'} {name}
+                        <span
+                          className="inline-block h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: info?.reachable ? 'var(--dg-accent, #38bdf8)' : 'var(--dg-muted, #64748b)' }}
+                        />
+                        {name}
                       </span>
                     ))}
                   </div>
@@ -2036,8 +2024,8 @@ export function A2aMcpStudioWindow({
            ════════════════════════════════════════════════════════════════ */}
         {tab === 'shelf' && (
           <div className="space-y-4" data-a2a-panel="shelf">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3">
-              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-2">
+              <div className="flex flex-wrap items-center gap-5 font-mono text-[11px]">
                 {(
                   [
                     { id: 'packs' as const, label: `37 awpack Packs (${(shelfCatalog.packs || []).length})` },
@@ -2050,123 +2038,122 @@ export function A2aMcpStudioWindow({
                     type="button"
                     data-shelf-kind={item.id}
                     onClick={() => setShelfKind(item.id)}
-                    className={`rounded-full border px-3 py-1 transition ${
+                    className={`border-b-2 pb-1 transition-colors ${
                       shelfKind === item.id
-                        ? 'border-[#38BDF8]/60 bg-[#38BDF8]/18 font-semibold text-white'
-                        : 'border-white/10 bg-black/40 text-slate-400 hover:text-white'
+                        ? 'border-[var(--dg-accent,#38bdf8)] font-medium text-[var(--dg-fg,#f1f5f9)]'
+                        : 'border-transparent text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg-dim,#94a3b8)]'
                     }`}
                   >
                     {item.label}
                   </button>
                 ))}
               </div>
-              <div className="relative w-64">
-                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+              <div className="relative w-60">
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--dg-muted,#64748b)]" strokeWidth={1.6} />
                 <input
                   value={shelfQuery}
                   onChange={(e) => setShelfQuery(e.target.value)}
                   placeholder={`Filter ${shelfKind}…`}
-                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 py-1.5 pl-8 pr-2.5 font-mono text-[11px] text-white outline-none focus:border-[#38BDF8]/55"
+                  className="w-full rounded-md border border-white/[0.08] bg-black/30 py-1 pl-8 pr-2.5 font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-white/25"
                 />
               </div>
             </div>
 
             {shelfKind === 'packs' && (
-              <div className="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
-                {(shelfCatalog.packs || [])
-                  .filter(
-                    (p) =>
-                      !shelfQuery.trim() ||
-                      p.id.toLowerCase().includes(shelfQuery.trim().toLowerCase()) ||
-                      (p.summary || '').toLowerCase().includes(shelfQuery.trim().toLowerCase()),
-                  )
-                  .map((p) => (
-                    <div
-                      key={p.id}
-                      data-shelf-pack={p.id}
-                      className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#090F1B] p-3"
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-2 font-mono text-[10.5px]">
-                          <span className="font-bold text-white">{p.id}</span>
-                          <span className="rounded bg-[#38BDF8]/15 px-1.5 py-0.5 text-[9px] text-[#38BDF8]">
-                            v{p.version} · {p.tool_count ?? 0} tools
-                          </span>
+              <section
+                className="overflow-hidden rounded-lg border border-white/[0.07]"
+                style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 72%, transparent)' }}
+              >
+                <div className="grid divide-y divide-white/[0.06] md:grid-cols-2 md:divide-x">
+                  {(shelfCatalog.packs || [])
+                    .filter(
+                      (p) =>
+                        !shelfQuery.trim() ||
+                        p.id.toLowerCase().includes(shelfQuery.trim().toLowerCase()) ||
+                        (p.summary || '').toLowerCase().includes(shelfQuery.trim().toLowerCase()),
+                    )
+                    .map((p) => (
+                      <div
+                        key={p.id}
+                        data-shelf-pack={p.id}
+                        className="group flex items-start justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-white/[0.025]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 font-mono text-[11px]">
+                            <span className="font-medium text-[var(--dg-fg,#f1f5f9)]">{p.id}</span>
+                            <span className="text-[10px] text-[var(--dg-muted,#64748b)]">
+                              v{p.version} · {p.tool_count ?? 0} tools · {p.license}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 line-clamp-1 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">{p.summary}</p>
                         </div>
-                        <div className="mt-0.5 font-mono text-[9px] text-slate-400">
-                          {p.license} · {p.status}
-                        </div>
-                        <p className="mt-1.5 line-clamp-2 text-[11px] text-slate-300">{p.summary}</p>
-                      </div>
-                      <div className="mt-2.5 flex items-center gap-1.5 border-t border-white/[0.07] pt-2 font-mono text-[10px]">
                         <button
                           type="button"
                           disabled={busy === `shelf:packs:${p.id}`}
                           onClick={() => void handleShelfAction('packs', p.id, p.enabled ? 'disable' : 'enable')}
-                          className={`flex-1 rounded-lg border px-2 py-1 font-semibold ${
-                            p.enabled
-                              ? 'border-[#F5A642]/45 bg-[#F5A642]/12 text-[#F5A642]'
-                              : 'border-[#38BDF8]/45 bg-[#38BDF8]/15 text-[#38BDF8]'
-                          }`}
+                          className="shrink-0 font-mono text-[10.5px] transition-colors hover:underline"
+                          style={{ color: p.enabled ? 'var(--dg-warn, #f5a642)' : 'var(--dg-accent, #38bdf8)' }}
                         >
-                          {p.enabled ? 'Enabled · Disable' : 'Enable Pack'}
+                          {p.enabled ? 'Disable' : 'Enable'}
                         </button>
                       </div>
-                    </div>
-                  ))}
-              </div>
+                    ))}
+                </div>
+              </section>
             )}
 
             {shelfKind === 'skills' && (
-              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                {(shelfCatalog.skills || [])
-                  .filter(
-                    (s) =>
-                      !shelfQuery.trim() ||
-                      s.id.toLowerCase().includes(shelfQuery.trim().toLowerCase()) ||
-                      (s.description || '').toLowerCase().includes(shelfQuery.trim().toLowerCase()),
-                  )
-                  .map((s) => (
-                    <div
-                      key={s.id}
-                      data-shelf-skill={s.id}
-                      className="rounded-xl border border-white/[0.08] bg-[#090F1B] p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2 font-mono text-[10.5px]">
-                        <span className="font-bold text-[#38BDF8]">{s.id}</span>
-                        <span className="text-[9px] text-slate-400">awskill</span>
+              <section
+                className="overflow-hidden rounded-lg border border-white/[0.07]"
+                style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 72%, transparent)' }}
+              >
+                <div className="grid divide-y divide-white/[0.06] md:grid-cols-2 md:divide-x">
+                  {(shelfCatalog.skills || [])
+                    .filter(
+                      (s) =>
+                        !shelfQuery.trim() ||
+                        s.id.toLowerCase().includes(shelfQuery.trim().toLowerCase()) ||
+                        (s.description || '').toLowerCase().includes(shelfQuery.trim().toLowerCase()),
+                    )
+                    .map((s) => (
+                      <div key={s.id} data-shelf-skill={s.id} className="px-3.5 py-2.5">
+                        <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                          <span className="font-medium text-[var(--dg-accent,#38bdf8)]">{s.id}</span>
+                          <span className="text-[9.5px] text-[var(--dg-muted,#64748b)]">awskill</span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-1 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">{s.description}</p>
                       </div>
-                      <p className="mt-1 line-clamp-2 text-[11px] text-slate-300">{s.description}</p>
-                    </div>
-                  ))}
-              </div>
+                    ))}
+                </div>
+              </section>
             )}
 
             {shelfKind === 'bricks' && (
-              <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                {(shelfCatalog.bricks || [])
-                  .filter(
-                    (b) =>
-                      !shelfQuery.trim() ||
-                      b.id.toLowerCase().includes(shelfQuery.trim().toLowerCase()) ||
-                      (b.summary || '').toLowerCase().includes(shelfQuery.trim().toLowerCase()),
-                  )
-                  .map((b) => (
-                    <div
-                      key={b.id}
-                      data-shelf-brick={b.id}
-                      className="rounded-xl border border-white/[0.08] bg-[#090F1B] p-3"
-                    >
-                      <div className="flex items-center justify-between gap-2 font-mono text-[10.5px]">
-                        <span className="font-bold text-white">{b.id}</span>
-                        <span className="rounded bg-[#F5A642]/12 px-1.5 py-0.5 text-[9px] text-[#F5A642]">
-                          {b.layer || 'brick'} · {b.status || 'public'}
-                        </span>
+              <section
+                className="overflow-hidden rounded-lg border border-white/[0.07]"
+                style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 72%, transparent)' }}
+              >
+                <div className="grid divide-y divide-white/[0.06] md:grid-cols-2 md:divide-x">
+                  {(shelfCatalog.bricks || [])
+                    .filter(
+                      (b) =>
+                        !shelfQuery.trim() ||
+                        b.id.toLowerCase().includes(shelfQuery.trim().toLowerCase()) ||
+                        (b.summary || '').toLowerCase().includes(shelfQuery.trim().toLowerCase()),
+                    )
+                    .map((b) => (
+                      <div key={b.id} data-shelf-brick={b.id} className="px-3.5 py-2.5">
+                        <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                          <span className="font-medium text-[var(--dg-fg,#f1f5f9)]">{b.id}</span>
+                          <span className="text-[9.5px] text-[var(--dg-muted,#64748b)]">
+                            {b.layer || 'brick'} · {b.status || 'public'}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-1 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">{b.summary}</p>
                       </div>
-                      <p className="mt-1 line-clamp-2 text-[11px] text-slate-300">{b.summary}</p>
-                    </div>
-                  ))}
-              </div>
+                    ))}
+                </div>
+              </section>
             )}
           </div>
         )}

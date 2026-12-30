@@ -8,13 +8,35 @@
    Waybar `Hydra Desk` toggle pill, or Voice `"hydra desk"` / `"work mode"`).
 
    Organizes all 10 Occupy Hydra Heads + Autopilot + Work Basics around
-   Tom's 5 Business Jobs, with 1-click Open and 1-click `✨` Summon Agent UI
+   Tom's 5 Business Jobs, with 1-click Open and 1-click Summon Agent UI
    on every head and zero personal/consumer/spatial clutter.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import React, { useEffect, useState } from 'react'
 import type { DeployedProjectEntry } from './openaw-cloud-bridge'
-import { Briefcase, Sparkles, ArrowLeftRight, ShieldCheck, Activity, ExternalLink } from 'lucide-react'
+import {
+  Activity,
+  ArrowLeftRight,
+  BookOpen,
+  Bot,
+  Briefcase,
+  Database,
+  ExternalLink,
+  FileSignature,
+  Folder,
+  GitBranch,
+  Globe,
+  Headphones,
+  Lock,
+  MessageSquare,
+  Server,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Terminal,
+  Ticket,
+  Users,
+} from 'lucide-react'
 import type { BasicWindowId } from './uprize-basic-windows'
 import type { OccupySaasTab } from './occupysaas-suite-window'
 import type { A2aStudioTab } from './a2a-mcp-studio-window'
@@ -26,6 +48,31 @@ import {
   type NativeAppCatalogItem,
   type PlatformTierId,
 } from './platform-bridge'
+
+function HydraItemGlyph({ id, accent }: { id: string; accent: string }) {
+  const cls = 'h-3.5 w-3.5'
+  const style = { color: accent }
+  switch (id) {
+    case 'morning_brief': return <Sun className={cls} style={style} strokeWidth={1.6} />
+    case 'a2a_mcp_studio': return <Bot className={cls} style={style} strokeWidth={1.6} />
+    case 'server_manager': return <Server className={cls} style={style} strokeWidth={1.6} />
+    case 'salescompel': return <Briefcase className={cls} style={style} strokeWidth={1.6} />
+    case 'signxline': return <FileSignature className={cls} style={style} strokeWidth={1.6} />
+    case 'greetwell': return <Headphones className={cls} style={style} strokeWidth={1.6} />
+    case 'gidora': return <GitBranch className={cls} style={style} strokeWidth={1.6} />
+    case 'sophidora': return <BookOpen className={cls} style={style} strokeWidth={1.6} />
+    case 'servidora': return <Ticket className={cls} style={style} strokeWidth={1.6} />
+    case 'datawell': return <Activity className={cls} style={style} strokeWidth={1.6} />
+    case 'serenehr': return <Users className={cls} style={style} strokeWidth={1.6} />
+    case 'whisperwell': return <MessageSquare className={cls} style={style} strokeWidth={1.6} />
+    case 'zeroauthy': return <ShieldCheck className={cls} style={style} strokeWidth={1.6} />
+    case 'company_brain': return <Lock className={cls} style={style} strokeWidth={1.6} />
+    case 'files': return <Folder className={cls} style={style} strokeWidth={1.6} />
+    case 'terminal': return <Terminal className={cls} style={style} strokeWidth={1.6} />
+    case 'browser': return <Globe className={cls} style={style} strokeWidth={1.6} />
+    default: return <Database className={cls} style={style} strokeWidth={1.6} />
+  }
+}
 
 export interface HydraDeskRailApp {
   id: string
@@ -39,7 +86,7 @@ export interface HydraDeskRailApp {
     | { kind: 'basic'; windowId: BasicWindowId }
     | { kind: 'occupysaas'; tab: OccupySaasTab }
     | { kind: 'brain' }
-  /** Optional A2A agent id for 1-click `✨` Summon Agent UI */
+  /** Optional A2A agent id for 1-click Summon Agent UI */
   agentId?: string
   summonPrompt?: string
   isHydraHead?: boolean
@@ -61,8 +108,8 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         id: 'morning_brief',
         label: 'Morning Brief',
         sub: '60s T0/T1/T2 Control',
-        icon: '☀',
-        accent: '#F59E0B',
+        icon: '◎',
+        accent: '#F5A642',
         target: { kind: 'a2a_studio', tab: 'hydra' },
         agentId: 'hydra-ops-agent',
         summonPrompt: 'Summon the 60-Second Hydra Morning Brief cockpit with T1 batch approvals and T2 Decision Cards',
@@ -98,7 +145,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         id: 'salescompel',
         label: 'SalesCompel',
         sub: 'CRM & Pipeline',
-        icon: '💼',
+        icon: '◈',
         accent: '#38BDF8',
         target: { kind: 'basic', windowId: 'salescompel' },
         agentId: 'salescompel-agent',
@@ -109,8 +156,8 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         id: 'signxline',
         label: 'SignXLine',
         sub: 'eSignature & Vault',
-        icon: '✍',
-        accent: '#F59E0B',
+        icon: '◫',
+        accent: '#F5A642',
         target: { kind: 'occupysaas', tab: 'signxline' },
         agentId: 'signxline-agent',
         summonPrompt: 'Open a SignXLine contract envelope dispatch & audit status board',
@@ -120,7 +167,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         id: 'greetwell',
         label: 'Greetwell',
         sub: 'Support & $0 AI',
-        icon: '💬',
+        icon: '◉',
         accent: '#38BDF8',
         target: { kind: 'occupysaas', tab: 'greetwell' },
         agentId: 'greetwell-agent',
@@ -159,7 +206,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         id: 'servidora',
         label: 'Servidora',
         sub: 'ITSM & CMDB',
-        icon: '⚙',
+        icon: '▣',
         accent: '#38BDF8',
         target: { kind: 'occupysaas', tab: 'servidora' },
         agentId: 'servidora-agent',
@@ -187,7 +234,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         id: 'serenehr',
         label: 'SereneHR',
         sub: 'HR, PTO & ADA Vault',
-        icon: '♥',
+        icon: '◎',
         accent: '#EC4899',
         target: { kind: 'occupysaas', tab: 'serenehr' },
         agentId: 'serenehr-agent',
@@ -209,7 +256,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         id: 'zeroauthy',
         label: 'ZeroAuthy',
         sub: 'SSO, OIDC & MFA',
-        icon: '🛡',
+        icon: '◆',
         accent: '#38BDF8',
         target: { kind: 'basic', windowId: 'zeroauthy' },
         agentId: 'zeroauthy-agent',
@@ -226,7 +273,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         id: 'company_brain',
         label: 'Company Brain',
         sub: 'Org Knowledge Memory',
-        icon: '🔒',
+        icon: '◆',
         accent: '#38BDF8',
         target: { kind: 'brain' },
       },
@@ -234,7 +281,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         id: 'files',
         label: 'Files',
         sub: 'Workspace Files',
-        icon: '📁',
+        icon: '▤',
         accent: '#38BDF8',
         target: { kind: 'basic', windowId: 'files' },
       },
@@ -250,7 +297,7 @@ export const HYDRA_DESK_BUSINESS_GROUPS: readonly HydraDeskBusinessGroup[] = [
         id: 'browser',
         label: 'Browser',
         sub: 'Web Workspace',
-        icon: '🌐',
+        icon: '◎',
         accent: '#60A5FA',
         target: { kind: 'basic', windowId: 'browser' },
       },
@@ -269,13 +316,13 @@ export interface HydraDeskFkeySlotSpec {
 }
 
 export const HYDRA_DESK_FKEY_SLOTS: readonly HydraDeskFkeySlotSpec[] = [
-  { key: 'F1', id: 'hd_brief', icon: '☀', label: 'Morning Brief', hint: '60s Hydra Ops T0/T1/T2', accent: '#F59E0B', highlight: true },
+  { key: 'F1', id: 'hd_brief', icon: '◎', label: 'Morning Brief', hint: '60s Hydra Ops T0/T1/T2', accent: '#F5A642', highlight: true },
   { key: 'F2', id: 'hd_a2a', icon: '✦', label: 'A2A/MCP', hint: '16 Agents & 38 MCP Tools', accent: '#38BDF8' },
-  { key: 'F3', id: 'hd_hydra', icon: '✨', label: 'Summon Hydra', hint: 'Spawn @hydra Dynamic UI', accent: '#38BDF8' },
-  { key: 'F4', id: 'hd_crm', icon: '💼', label: 'SalesCompel', hint: 'Sovereign CRM & Pipeline', accent: '#38BDF8' },
-  { key: 'F5', id: 'hd_sign', icon: '✍', label: 'SignXLine', hint: 'eSignature Envelopes', accent: '#F59E0B' },
+  { key: 'F3', id: 'hd_hydra', icon: '◈', label: 'Summon Hydra', hint: 'Spawn @hydra Dynamic UI', accent: '#38BDF8' },
+  { key: 'F4', id: 'hd_crm', icon: '◈', label: 'SalesCompel', hint: 'Sovereign CRM & Pipeline', accent: '#38BDF8' },
+  { key: 'F5', id: 'hd_sign', icon: '◫', label: 'SignXLine', hint: 'eSignature Envelopes', accent: '#F5A642' },
   { key: 'F6', id: 'hd_gidora', icon: '⬡', label: 'Gidora', hint: 'Issues & Sprint Board', accent: '#6366F1' },
-  { key: 'F7', id: 'hd_greet', icon: '💬', label: 'Greetwell', hint: 'Support & $0 Local AI', accent: '#38BDF8' },
+  { key: 'F7', id: 'hd_greet', icon: '◉', label: 'Greetwell', hint: 'Support & $0 Local AI', accent: '#38BDF8' },
   { key: 'F8', id: 'hd_chat', icon: '◈', label: 'Whisperwell', hint: 'Team & Agent Streams', accent: '#38BDF8' },
   { key: 'F9', id: 'hd_server', icon: '▣', label: 'Server Mgr', hint: 'Roles, GPO & awpatch', accent: '#38BDF8' },
   { key: 'F10', id: 'hd_voice', icon: '◉', label: 'Voice Ops', hint: 'Hands-Free Business Ops', accent: '#38BDF8' },
@@ -428,41 +475,44 @@ export function HydraDeskRail({
     <aside
       data-hydra-desk-rail="true"
       aria-label="UprizeOS Hydra Desk 10-Headed Business Rail"
-      className="pointer-events-auto flex h-full w-[252px] shrink-0 flex-col border-r border-white/[0.08] bg-[#06090F]/96 text-slate-200 shadow-[8px_0_32px_rgba(0,0,0,0.6)] backdrop-blur-2xl"
+      style={{
+        background: 'color-mix(in srgb, var(--dg-bg-deep, #07080b) 94%, transparent)',
+        borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+        color: 'var(--dg-fg, #f1f5f9)',
+      }}
+      className="pointer-events-auto flex h-full w-[264px] shrink-0 flex-col border-r font-sans shadow-[16px_0_48px_rgba(0,0,0,0.68)] backdrop-blur-2xl"
     >
       {/* Header */}
-      <div className="border-b border-white/[0.08] px-3 py-2.5">
+      <div className="border-b border-white/[0.07] px-3.5 pt-3 pb-0">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <span className="flex h-6 w-6 items-center justify-center rounded-lg border border-sky-400/40 bg-sky-500/15 text-sky-300">
-              <Briefcase className="h-3.5 w-3.5" />
-            </span>
+          <div className="flex items-center gap-2">
+            <Briefcase className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
             <div>
-              <div className="font-mono text-[11px] font-bold tracking-wide text-white">
+              <div className="text-[13px] font-medium tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
                 Hydra Desk
               </div>
-              <div className="font-mono text-[9px] text-sky-300/85">
+              <div className="font-mono text-[9.5px] text-[var(--dg-muted,#64748b)]">
                 UprizeOS · 10-Headed Business
               </div>
             </div>
           </div>
-          <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[9px] text-slate-300">
+          <span className="font-mono text-[9.5px] text-[var(--dg-fg-dim,#94a3b8)]">
             org:{org}
           </span>
         </div>
 
         <div className="mt-2 flex items-center justify-between gap-1.5">
-          <span className="flex items-center gap-1 font-mono text-[9px] text-slate-400">
-            <ShieldCheck className="h-3 w-3 text-sky-400" />
+          <span className="flex items-center gap-1.5 font-mono text-[9.5px] text-[var(--dg-muted,#64748b)]">
+            <ShieldCheck className="h-3 w-3 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
             <span>Pure Business · {themeLabel}</span>
           </span>
           <button
             type="button"
             onClick={onSwitchToSpatial}
             title="Switch to AitherOS — Spatial UI + Living 1M Particles (Personal + Work Hybrid)"
-            className="flex items-center gap-1 rounded-md border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 transition hover:border-sky-400/55 hover:bg-sky-500/20 hover:text-white"
+            className="flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.02] px-1.5 py-0.5 font-mono text-[9.5px] text-slate-300 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white"
           >
-            <ArrowLeftRight className="h-2.5 w-2.5" />
+            <ArrowLeftRight className="h-2.5 w-2.5" strokeWidth={1.6} />
             <span>AitherOS</span>
           </button>
         </div>
@@ -470,7 +520,7 @@ export function HydraDeskRail({
         <div
           role="tablist"
           aria-label="App Catalog Categories"
-          className="mt-2 grid grid-cols-4 gap-1 rounded-lg border border-white/[0.08] bg-black/40 p-0.5 font-mono text-[9px]"
+          className="mt-2.5 grid grid-cols-4 gap-1 border-t border-white/[0.06] pt-1 font-mono text-[10px]"
         >
           {(
             [
@@ -486,10 +536,10 @@ export function HydraDeskRail({
               role="tab"
               aria-selected={catalogTab === t.id}
               onClick={() => setCatalogTab(t.id)}
-              className={`rounded-md px-1 py-1 font-semibold transition ${
+              className={`border-b-2 px-1 py-1.5 font-medium transition ${
                 catalogTab === t.id
-                  ? 'bg-sky-500/20 text-sky-200'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'border-[var(--dg-accent,#38bdf8)] text-[var(--dg-fg,#f1f5f9)]'
+                  : 'border-transparent text-[var(--dg-muted,#64748b)] hover:text-slate-200'
               }`}
             >
               {t.label}
@@ -679,11 +729,8 @@ export function HydraDeskRail({
                       className="flex min-w-0 flex-1 items-center gap-2 text-left"
                       title={`Open ${item.label} — ${item.sub}`}
                     >
-                      <span
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/[0.08] bg-black/40 text-xs"
-                        style={{ color: item.accent }}
-                      >
-                        {item.icon}
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/[0.07] bg-white/[0.02]">
+                        <HydraItemGlyph id={item.id} accent={item.accent} />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
@@ -715,9 +762,9 @@ export function HydraDeskRail({
                         onClick={() => onSummonAgentUi(item.agentId!, item.summonPrompt!)}
                         title={`Summon @${item.agentId} floating A2UI workspace`}
                         aria-label={`Summon ${item.label} Agent UI`}
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-sky-400/25 bg-sky-500/10 text-[11px] text-sky-200 transition hover:border-sky-300/60 hover:bg-sky-500/25 hover:text-white"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-transparent text-slate-500 transition hover:border-white/[0.12] hover:bg-white/[0.06] hover:text-[var(--dg-accent,#38bdf8)]"
                       >
-                        <Sparkles className="h-3 w-3" />
+                        <Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />
                       </button>
                     )}
                   </div>

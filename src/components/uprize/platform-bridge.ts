@@ -4218,6 +4218,18 @@ export const dispatchPlatformAction = (
     timeoutMs: 30000,
   })
 
+export const getDarkGlassTheme = () =>
+  platformFetch<{ ok?: boolean; preset?: string; presets?: string[]; available?: boolean }>(
+    '/api/theme',
+    { timeoutMs: 3000 },
+  )
+
+export const setDarkGlassTheme = (preset: string) =>
+  platformFetch<{ ok?: boolean; preset?: string; applied?: boolean }>(
+    '/api/theme',
+    { body: { preset }, timeoutMs: 4000 },
+  )
+
 // ═══════════════════════════════════════════════════════════════════════════
 // CANONICAL MASTER CATALOG CONSTANTS & HONEST STATIC PREVIEW BUILDERS
 // Grounded in /root/.aitheros/master_catalog.md (zero fabricated counts)
@@ -4737,7 +4749,7 @@ export const FLAGSHIP_10_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
     category: 'Flagship Agent',
     tiers: ['aitheros', 'uprizeos', 'fairies'],
     kind: 'flagship',
-    icon: '🧭',
+    icon: 'compass',
     exec_hint: 'awnix-atlas',
     running: false,
     service_unit: 'awnix-mission-control-server.service',
@@ -4752,7 +4764,7 @@ export const FLAGSHIP_10_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
     category: 'Flagship Agent',
     tiers: ['hearth', 'aitheros', 'fairies'],
     kind: 'flagship',
-    icon: '🎨',
+    icon: 'palette',
     exec_hint: 'awnix-iris',
     running: false,
     service_unit: 'awnix-mission-control-server.service',
@@ -4767,7 +4779,7 @@ export const FLAGSHIP_10_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
     category: 'Flagship Agent',
     tiers: ['hearth', 'aitheros', 'fairies'],
     kind: 'flagship',
-    icon: '📖',
+    icon: 'book-open',
     exec_hint: 'awnix-saga',
     running: false,
     service_unit: 'awnix-mission-control-server.service',
@@ -4782,7 +4794,7 @@ export const FLAGSHIP_10_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
     category: 'Flagship Agent',
     tiers: ['aitheros', 'fairies'],
     kind: 'flagship',
-    icon: '⚒',
+    icon: 'hammer',
     exec_hint: 'awnix-demi',
     running: false,
     service_unit: 'awnix-mission-control-server.service',
@@ -4797,7 +4809,7 @@ export const FLAGSHIP_10_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
     category: 'Flagship Agent',
     tiers: ['aitheros', 'uprizeos', 'fairies'],
     kind: 'flagship',
-    icon: '✒',
+    icon: 'feather',
     exec_hint: 'awnix-vera',
     running: false,
     service_unit: 'awnix-mission-control-server.service',
@@ -4812,7 +4824,7 @@ export const FLAGSHIP_10_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
     category: 'Flagship Agent',
     tiers: ['aitheros', 'uprizeos', 'fairies'],
     kind: 'flagship',
-    icon: '📡',
+    icon: 'radio',
     exec_hint: 'awnix-hera',
     running: false,
     service_unit: 'awnix-mission-control-server.service',
@@ -4827,7 +4839,7 @@ export const FLAGSHIP_10_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
     category: 'Flagship Studio',
     tiers: ['hearth', 'aitheros', 'fairies'],
     kind: 'flagship',
-    icon: '🎬',
+    icon: 'film',
     exec_hint: 'awnix-eusyra-studio',
     running: false,
     service_unit: 'awnix-mission-control-server.service',
@@ -4842,7 +4854,7 @@ export const FLAGSHIP_10_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
     category: 'Flagship Engine',
     tiers: ['aitheros', 'fairies'],
     kind: 'flagship',
-    icon: '⚛',
+    icon: 'atom',
     exec_hint: 'awnix-darkmatter-engine',
     running: false,
     service_unit: 'awnix-mission-control-server.service',
@@ -4857,7 +4869,7 @@ export const FLAGSHIP_10_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
     category: 'Flagship Game',
     tiers: ['hearth', 'fairies'],
     kind: 'flagship',
-    icon: '🎮',
+    icon: 'gamepad-2',
     exec_hint: 'awnix-darkmatters',
     running: false,
     service_unit: 'awnix-mission-control-server.service',
@@ -4872,7 +4884,7 @@ export const FLAGSHIP_10_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
     category: 'Flagship OSINT',
     tiers: ['aitheros', 'uprizeos', 'fairies'],
     kind: 'flagship',
-    icon: '🌐',
+    icon: 'globe',
     exec_hint: 'awnix-aithernet',
     running: false,
     service_unit: 'awnix-mission-control-server.service',
@@ -4883,15 +4895,15 @@ export const FLAGSHIP_10_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
 ]
 
 const STATIC_NATIVE_DESKTOP_APPS: readonly NativeAppCatalogItem[] = [
-  { id: 'awnix-strata-files', name: 'Files (Strata)', subtitle: 'Native file browser & workspace vault', category: 'Core OS', tiers: ['hearth', 'aitheros', 'uprizeos', 'fairies'], kind: 'native', icon: '▤', exec_hint: 'awnix-strata-files', running: false },
-  { id: 'aither-browser', name: 'AitherBrowser', subtitle: 'Untethered sovereign Chromium (:8132)', category: 'Core OS', tiers: ['hearth', 'aitheros', 'uprizeos', 'fairies'], kind: 'native', icon: '🌐', exec_hint: 'aither-browser', running: false },
-  { id: 'aither-mail', name: 'AitherMail', subtitle: 'Decision-Card-gated sovereign mail', category: 'Core OS', tiers: ['hearth', 'uprizeos'], kind: 'native', icon: '✉', exec_hint: 'aither-mail', running: false },
-  { id: 'aitherone', name: 'AitherOne Office Suite', subtitle: 'Docs, Sheets, Slides, Notebooks & Proposals', category: 'Productivity', tiers: ['hearth', 'aitheros', 'uprizeos', 'fairies'], kind: 'native', icon: '✎', exec_hint: 'aitherone', running: false },
-  { id: 'artcraft', name: 'ArtCraft', subtitle: 'Local 2D/3D image & asset editor', category: 'Creative', tiers: ['hearth', 'aitheros', 'fairies'], kind: 'native', icon: '◈', exec_hint: 'artcraft', running: false },
-  { id: 'aither-salescompel', name: 'SalesCompel CRM', subtitle: 'OccupySaaS Apache-2.0 CRM service', category: 'OccupySaaS', tiers: ['uprizeos', 'fairies'], kind: 'service', icon: '💼', exec_hint: 'systemctl --user status aither-salescompel', running: false, service_unit: 'aither-salescompel.service', service_active: false },
-  { id: 'aither-signxline', name: 'SignXLine eSign', subtitle: 'Sovereign HMAC-verified e-signatures', category: 'OccupySaaS', tiers: ['uprizeos', 'fairies'], kind: 'service', icon: '✍', exec_hint: 'systemctl --user status aither-signxline', running: false, service_unit: 'aither-signxline.service', service_active: false },
-  { id: 'aither-gidora', name: 'Gidora Tracker', subtitle: 'OccupySaaS issue & sprint tracker', category: 'OccupySaaS', tiers: ['uprizeos', 'fairies'], kind: 'service', icon: '⬡', exec_hint: 'systemctl --user status aither-gidora', running: false, service_unit: 'aither-gidora.service', service_active: false },
-  { id: 'aither-zeroauthy', name: 'ZeroAuthy OIDC', subtitle: 'Apache-2.0 Go OIDC/SAML/Passkey IdP', category: 'OccupySaaS', tiers: ['uprizeos', 'fairies'], kind: 'service', icon: '🛡', exec_hint: 'systemctl --user status aither-zeroauthy', running: false, service_unit: 'aither-zeroauthy.service', service_active: false },
+  { id: 'awnix-strata-files', name: 'Files (Strata)', subtitle: 'Native file browser & workspace vault', category: 'Core OS', tiers: ['hearth', 'aitheros', 'uprizeos', 'fairies'], kind: 'native', icon: 'folder', exec_hint: 'awnix-strata-files', running: false },
+  { id: 'aither-browser', name: 'AitherBrowser', subtitle: 'Untethered sovereign Chromium (:8132)', category: 'Core OS', tiers: ['hearth', 'aitheros', 'uprizeos', 'fairies'], kind: 'native', icon: 'globe', exec_hint: 'aither-browser', running: false },
+  { id: 'aither-mail', name: 'AitherMail', subtitle: 'Decision-Card-gated sovereign mail', category: 'Core OS', tiers: ['hearth', 'uprizeos'], kind: 'native', icon: 'mail', exec_hint: 'aither-mail', running: false },
+  { id: 'aitherone', name: 'AitherOne Office Suite', subtitle: 'Docs, Sheets, Slides, Notebooks & Proposals', category: 'Productivity', tiers: ['hearth', 'aitheros', 'uprizeos', 'fairies'], kind: 'native', icon: 'file-text', exec_hint: 'aitherone', running: false },
+  { id: 'artcraft', name: 'ArtCraft', subtitle: 'Local 2D/3D image & asset editor', category: 'Creative', tiers: ['hearth', 'aitheros', 'fairies'], kind: 'native', icon: 'palette', exec_hint: 'artcraft', running: false },
+  { id: 'aither-salescompel', name: 'SalesCompel CRM', subtitle: 'OccupySaaS Apache-2.0 CRM service', category: 'OccupySaaS', tiers: ['uprizeos', 'fairies'], kind: 'service', icon: 'briefcase', exec_hint: 'systemctl --user status aither-salescompel', running: false, service_unit: 'aither-salescompel.service', service_active: false },
+  { id: 'aither-signxline', name: 'SignXLine eSign', subtitle: 'Sovereign HMAC-verified e-signatures', category: 'OccupySaaS', tiers: ['uprizeos', 'fairies'], kind: 'service', icon: 'pen-tool', exec_hint: 'systemctl --user status aither-signxline', running: false, service_unit: 'aither-signxline.service', service_active: false },
+  { id: 'aither-gidora', name: 'Gidora Tracker', subtitle: 'OccupySaaS issue & sprint tracker', category: 'OccupySaaS', tiers: ['uprizeos', 'fairies'], kind: 'service', icon: 'git-branch', exec_hint: 'systemctl --user status aither-gidora', running: false, service_unit: 'aither-gidora.service', service_active: false },
+  { id: 'aither-zeroauthy', name: 'ZeroAuthy OIDC', subtitle: 'Apache-2.0 Go OIDC/SAML/Passkey IdP', category: 'OccupySaaS', tiers: ['uprizeos', 'fairies'], kind: 'service', icon: 'shield', exec_hint: 'systemctl --user status aither-zeroauthy', running: false, service_unit: 'aither-zeroauthy.service', service_active: false },
 ]
 
 const CURATED_ROUTED_MCP_TOOLS: readonly McpRoutedToolItem[] = [

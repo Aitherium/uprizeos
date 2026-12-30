@@ -240,8 +240,51 @@ const HISTORY_STORAGE_KEY = 'uprizeos:history:v1'
 const WELCOME_DISMISSED_KEY = 'uprizeos:welcome-pill-dismissed:v1'
 const SHELL_MODE_STORAGE_KEY = 'uprizeos:shell-mode:v1'
 const ACTIVE_TIER_STORAGE_KEY = 'uprizeos:active-tier:v1'
+const DARKGLASS_THEME_STORAGE_KEY = 'uprizeos:darkglass-theme:v1'
 const ACCENT_HEX = '#38BDF8'
 const SECONDARY_HEX = '#38BDF8'
+
+type DarkglassPresetId =
+  | 'aitherium-obsidian'
+  | 'aitherium-dark-glass'
+  | 'obsidian-blue'
+  | 'fairies-frost'
+  | 'midnight-violet'
+  | 'emerald-noir'
+  | 'hearth'
+  | 'daylight'
+
+const DARKGLASS_THEME_PRESETS: readonly {
+  id: DarkglassPresetId
+  label: string
+  short: string
+  swatch: string
+  accent: string
+  appearance: ThemePaletteId
+  desc: string
+}[] = [
+  { id: 'aitherium-obsidian', label: 'Aitherium Obsidian', short: 'Obsidian', swatch: '#07080B', accent: '#38BDF8', appearance: 'aither', desc: 'True Obsidian + Electric Blue' },
+  { id: 'aitherium-dark-glass', label: 'Dark Glass', short: 'Dark Glass', swatch: '#0C0E14', accent: '#38BDF8', appearance: 'aither', desc: 'Architectural frosted dark glass' },
+  { id: 'obsidian-blue', label: 'Obsidian Blue', short: 'Obsidian Blue', swatch: '#0A0E18', accent: '#38BDF8', appearance: 'aither', desc: 'Deep sapphire obsidian slate' },
+  { id: 'fairies-frost', label: 'Fairies Frost', short: 'Frost', swatch: '#0D1522', accent: '#7DD3FC', appearance: 'frost', desc: 'Arctic glacier glass + silver ice' },
+  { id: 'midnight-violet', label: 'Midnight Violet', short: 'Violet', swatch: '#110B21', accent: '#A855F7', appearance: 'aither', desc: 'Deep violet obsidian + orchid accent' },
+  { id: 'emerald-noir', label: 'Emerald Noir', short: 'Emerald', swatch: '#081713', accent: '#10B981', appearance: 'nixmas', desc: 'Pine obsidian + emerald hairline' },
+  { id: 'hearth', label: 'Hearth Amber', short: 'Hearth', swatch: '#07080B', accent: '#F5A642', appearance: 'hearth', desc: 'True Obsidian + warm amber candlelight' },
+  { id: 'daylight', label: 'Daylight', short: 'Daylight', swatch: '#F5F2EB', accent: '#0284C7', appearance: 'daylight', desc: 'Sunlit alabaster paper + crisp ink' },
+]
+
+function normalizeDarkglassPreset(raw: string | null | undefined): DarkglassPresetId {
+  const s = String(raw || '').trim().toLowerCase()
+  const match = DARKGLASS_THEME_PRESETS.find((p) => p.id === s)
+  if (match) return match.id
+  if (s === 'frost' || s === 'nordic') return 'fairies-frost'
+  if (s === 'daylight' || s === 'light') return 'daylight'
+  if (s === 'hearth' || s === 'warm') return 'hearth'
+  if (s === 'emerald' || s === 'nixmas' || s === 'forest') return 'emerald-noir'
+  if (s === 'violet' || s === 'purple') return 'midnight-violet'
+  if (s === 'blue' || s === 'aither-dark') return 'obsidian-blue'
+  return 'aitherium-obsidian'
+}
 
 const BASIC_TITLES: Record<BasicWindowId, string> = {
   browser: 'Browser',
@@ -433,23 +476,30 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const orbitCx = isPureBusinessUprize ? 48 : 48
   const orbitRx = isPureBusinessUprize ? 27.5 : 26.5
   const orbitRy = isPureBusinessUprize ? 34 : 31
-  // Initialize to 'aither' matching SSR so React hydration never mismatches (#418);
-  // actual URL/localStorage appearance hydrates immediately in mount useEffect below.
+  // Initialize to 'aither' / 'aitherium-obsidian' matching SSR so React hydration never mismatches (#418);
+  // actual URL/localStorage/loopback DarkGlass theme hydrates immediately in mount useEffect below.
   const [appearance, setAppearance] = useState<ThemePaletteId>('aither')
+  const [darkglassTheme, setDarkglassTheme] = useState<DarkglassPresetId>('aitherium-obsidian')
+  const activeDarkglassPreset = useMemo(
+    () => DARKGLASS_THEME_PRESETS.find((p) => p.id === darkglassTheme) ?? DARKGLASS_THEME_PRESETS[0],
+    [darkglassTheme],
+  )
   const effectiveAccentHex =
-    appearance === 'platinum'
-      ? '#E4E8F0'
-      : appearance === 'frost'
-        ? '#7DD3FC'
-        : appearance === 'hearth'
-          ? '#F5A642'
-          : appearance === 'obsidian'
-            ? '#E8B04A'
-            : appearance === 'nixmas'
-              ? '#F0C65A'
-              : appearance === 'daylight'
-                ? '#0284C7'
-                : '#38BDF8'
+    darkglassTheme !== 'aitherium-obsidian'
+      ? activeDarkglassPreset.accent
+      : appearance === 'platinum'
+        ? '#E4E8F0'
+        : appearance === 'frost'
+          ? '#7DD3FC'
+          : appearance === 'hearth'
+            ? '#F5A642'
+            : appearance === 'obsidian'
+              ? '#E8B04A'
+              : appearance === 'nixmas'
+                ? '#10B981'
+                : appearance === 'daylight'
+                  ? '#0284C7'
+                  : '#38BDF8'
   const [hydraOrg, setHydraOrg] = useState<string>('openaw')
   const [fairiesContext, setFairiesContext] = useState<{ q?: string; specialist?: string; from?: string }>({})
   const [hydraBriefCounts, setHydraBriefCounts] = useState<{ t1: number; t2: number }>({ t1: 0, t2: 0 })
@@ -667,8 +717,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         { id: 'fairies_cmd_research', label: 'Research Engine', hint: 'Deep Research · Lyra · Math · JEPA', icon: '◈', kind: 'prompt', prompt: 'Open FAIRIES Automated Research Engine console' },
         { id: 'fairies_cmd_personas', label: '62 Forge Personas', hint: '11 Divisions · 10 Flagship Apps', icon: '✦', kind: 'prompt', prompt: 'Open 62 Forge Agent Personas & Flagship Studios roster' },
         { id: 'fairies_cmd_silicon', label: 'Silicon Fabric', hint: 'RTX 5090 · DGX Spark · MicroSec', icon: '⬡', kind: 'prompt', prompt: 'Open FAIRIES Silicon & Fleet Fabric telemetry console' },
-        { id: 'fairies_swarm_beadspace', label: 'Swarms · BeadSpace', hint: 'Live multi-agent work universe', icon: '🐝', kind: 'prompt', prompt: 'Open Live Agents Working BeadSpace graph' },
-        { id: 'fairies_swarm_mcp', label: 'MCP-to-UI Studio', hint: '336 modules · 2,568 routed tools', icon: '⚙', kind: 'prompt', prompt: 'Open A2A & MCP-to-UI Studio' },
+        { id: 'fairies_swarm_beadspace', label: 'Swarms · BeadSpace', hint: 'Live multi-agent work universe', icon: '◈', kind: 'prompt', prompt: 'Open Live Agents Working BeadSpace graph' },
+        { id: 'fairies_swarm_mcp', label: 'MCP-to-UI Studio', hint: '336 modules · 2,568 routed tools', icon: '▣', kind: 'prompt', prompt: 'Open A2A & MCP-to-UI Studio' },
         { id: 'fairies_earth_expand', label: 'Planet Earth OSINT', hint: 'Interactive 3D OSINT globe', icon: '◎', kind: 'prompt', prompt: 'Expand interactive 3D Planet Earth OSINT Explorer' },
         { id: 'fairies_a30_open', label: 'a30.sh A2A', hint: 'Live A2A cluster & MCP bridge', icon: '↗', kind: 'prompt', prompt: 'Open a30.sh live A2A Engine inside FAIRIES' },
       ],
@@ -686,7 +736,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       children: [
         { id: 'fairies_cmd_research', label: 'Research Console', hint: 'Unified Deep Research + Brain', icon: '◈', kind: 'prompt', prompt: 'Open FAIRIES Research Engine' },
         { id: 'fairies_cmd_personas', label: 'Research Personas', hint: 'Lyra · Vera · Specialists', icon: '✦', kind: 'prompt', prompt: 'Browse 62 Forge Personas' },
-        { id: 'fairies_swarm_mcp', label: 'MCP Search Tools', hint: '2-hop routed Exa & ArXiv tools', icon: '⚙', kind: 'prompt', prompt: 'Open MCP-to-UI Studio' },
+        { id: 'fairies_swarm_mcp', label: 'MCP Search Tools', hint: '2-hop routed Exa & ArXiv tools', icon: '▣', kind: 'prompt', prompt: 'Open MCP-to-UI Studio' },
         { id: 'fairies_cmd_software', label: 'Harbor Benchmarks', hint: 'aitherbench & Math Swarm proofs', icon: '⚡', kind: 'prompt', prompt: 'Open FAIRIES Software Factory' },
         { id: 'fairies_a30_open', label: 'a30.sh A2A', hint: 'Cross-cluster A2A dispatch', icon: '↗', kind: 'prompt', prompt: 'Open a30.sh A2A' },
         { id: 'fairies_earth_expand', label: 'Planet Earth OSINT', hint: '3D geospatial intelligence', icon: '◎', kind: 'prompt', prompt: 'Expand Planet Earth OSINT' },
@@ -992,9 +1042,46 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     }
     if (typeof document === 'undefined') return
     document.documentElement.dataset.appearance = appearance
+    document.documentElement.dataset.darkglassTheme = darkglassTheme
     document.documentElement.dataset.osTier = activeOsTier
     try { window.localStorage.setItem('uprizeos:appearance:v2', appearance) } catch { /* ignore */ }
-  }, [appearance, activeOsTier])
+    try { window.localStorage.setItem(DARKGLASS_THEME_STORAGE_KEY, darkglassTheme) } catch { /* ignore */ }
+  }, [appearance, darkglassTheme, activeOsTier])
+
+  // Load canonical live DarkGlass stylesheet + active preset from awnix0 loopback bridge (zero localhost probing on public web)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return
+    try {
+      const saved = window.localStorage.getItem(DARKGLASS_THEME_STORAGE_KEY)
+      if (saved) {
+        const norm = normalizeDarkglassPreset(saved)
+        setDarkglassTheme(norm)
+        document.documentElement.dataset.darkglassTheme = norm
+      }
+    } catch { /* ignore */ }
+
+    if (!isPlatformBridgeAvailable()) return
+    if (!document.getElementById('dg-theme-css')) {
+      const link = document.createElement('link')
+      link.id = 'dg-theme-css'
+      link.rel = 'stylesheet'
+      link.href = '/api/theme/darkglass.css'
+      document.head.appendChild(link)
+    }
+    let cancelled = false
+    void fetch('/api/theme', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { ok?: boolean; preset?: string } | null) => {
+        if (cancelled || !data?.preset) return
+        const norm = normalizeDarkglassPreset(data.preset)
+        setDarkglassTheme(norm)
+        document.documentElement.dataset.darkglassTheme = norm
+      })
+      .catch(() => { /* graceful fallback to embedded globals.css tokens */ })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const emitParentTierChanged = useCallback(
     (tierId: 'homeos' | 'aitheros' | 'uprizeos' | 'fairies' | 'zen') => {
@@ -1243,11 +1330,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   const handleSelectTheme = useCallback(async (next: ThemePaletteId) => {
     lastLocalAppearanceSwitchRef.current = Date.now()
+    const mappedDg = normalizeDarkglassPreset(next)
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.appearance = next
+      document.documentElement.dataset.darkglassTheme = mappedDg
       document.documentElement.dataset.osTier = activeOsTier
     }
     setAppearance(next)
+    setDarkglassTheme(mappedDg)
     setThemePickerOpen(false)
     if (typeof window !== 'undefined' && window.self !== window.top && typeof window.parent?.postMessage === 'function') {
       try {
@@ -1255,6 +1345,33 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       } catch { /* ignore */ }
     }
     await switchNativeAppearance(next)
+  }, [activeOsTier])
+
+  const handleSelectDarkglassTheme = useCallback(async (preset: DarkglassPresetId) => {
+    lastLocalAppearanceSwitchRef.current = Date.now()
+    const meta = DARKGLASS_THEME_PRESETS.find((p) => p.id === preset) ?? DARKGLASS_THEME_PRESETS[0]
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.darkglassTheme = preset
+      document.documentElement.dataset.appearance = meta.appearance
+      document.documentElement.dataset.osTier = activeOsTier
+    }
+    setDarkglassTheme(preset)
+    setAppearance(meta.appearance)
+    setThemePickerOpen(false)
+    try { window.localStorage.setItem(DARKGLASS_THEME_STORAGE_KEY, preset) } catch { /* ignore */ }
+    if (typeof window !== 'undefined' && window.self !== window.top && typeof window.parent?.postMessage === 'function') {
+      try {
+        window.parent.postMessage({ type: 'uprize:theme', theme: preset }, '*')
+      } catch { /* ignore */ }
+    }
+    if (isPlatformBridgeAvailable()) {
+      void fetch('/api/theme', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preset }),
+      }).catch(() => { /* ignore */ })
+    }
+    await switchNativeAppearance(meta.appearance)
   }, [activeOsTier])
 
   // Subscribe to instant native OS tier switches (`uprize:tier` pushed by aither-desktop socket)
@@ -3771,7 +3888,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
       if (mcpUiOpen && mcpHotbarActions.length > 0) {
         const mcpSlots: AdaptiveSlot[] = mcpHotbarActions.slice(0, 6).map((act, idx) =>
-          mk(idx, `mcp_${idx}`, '⚙', String(act.label || act.actionName || `Action ${idx + 1}`).slice(0, 14), `MCP-UI: ${act.actionName || act.label}`, '#38BDF8', () => {
+          mk(idx, `mcp_${idx}`, '▣', String(act.label || act.actionName || `Action ${idx + 1}`).slice(0, 14), `MCP-UI: ${act.actionName || act.label}`, '#38BDF8', () => {
             window.dispatchEvent(
               new CustomEvent('uprize-mcp-hotbar', {
                 detail: { index: idx, actionName: act.actionName, label: act.label },
@@ -3786,7 +3903,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         mcpSlots.push(
           mk(6, 'mcp_close', '✕', 'Hide MCP-UI', 'Close MCP-UI card', '#F43F5E', () => setMcpUiOpen(false)),
           mk(7, 'mcp_ag', '✦', 'Agents Work', 'Workspace 2', '#A78BFA', () => selectWorkspace(2)),
-          mk(8, 'mcp_ent', '🏛', 'Enterprise', 'AitherIdentity & CRM', '#38BDF8', () => setBarLane('enterprise')),
+          mk(8, 'mcp_ent', '▣', 'Enterprise', 'AitherIdentity & CRM', '#38BDF8', () => setBarLane('enterprise')),
           mk(9, 'mcp_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice command (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
         )
         return { laneTitle: 'MCP-UI', subDeckLabel: 'PROJECTED', subDeckIndex: 0, subDeckCount: 2, slots: mcpSlots }
@@ -3828,10 +3945,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             mk(0, 'as_gen', '✦', 'New AI App', 'Generate dynamic AI app', ACCENT_HEX, () => { selectWorkspace(1); setTimeout(() => promptRef.current?.focus(), 40) }),
             mk(1, 'as_sb', '◎', 'Planet Earth', 'Enlarge 3D Globe', '#F97316', () => setEarthExpanded(true)),
             mk(2, 'as_sw', '✧', 'Swarm 1M', 'Workspace 1 — Swarm', ACCENT_HEX, () => selectWorkspace(1)),
-            mk(3, 'as_br', '🌐', 'Browser', 'Open Browser', '#38BDF8', () => openBasicWindow('browser')),
+            mk(3, 'as_br', '◎', 'Browser', 'Open Browser', '#38BDF8', () => openBasicWindow('browser')),
             mk(4, 'as_term', '>_', 'Terminal', 'Open Terminal', '#38BDF8', () => openBasicWindow('terminal')),
             mk(5, 'as_files', '▤', 'Files', 'Open Files', '#FACC15', () => openBasicWindow('files')),
-            mk(6, 'as_set', '⚙', 'Settings', 'System Settings', '#94A3B8', () => openBasicWindow('settings')),
+            mk(6, 'as_set', '◈', 'Settings', 'System Settings', '#94A3B8', () => openBasicWindow('settings')),
             mk(7, 'as_cop', '◈', 'Copilot', 'Toggle Copilot (Alt+C)', '#38BDF8', () => toggleCopilot(), copilotOpen),
             mk(8, 'as_rol', '▤', 'Rolodex', '3D Rolodex (Alt+R)', '#FACC15', () => toggleRolodex(true)),
             mk(9, 'as_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
@@ -3870,27 +3987,27 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       const isAudit = enterpriseSubIdx === 1
       const slots: AdaptiveSlot[] = isAudit
         ? [
-            mk(0, 'ent_workos2', '🏛', 'AitherIdentity', 'Enterprise Identity & SSO', '#38BDF8', () => openBasicWindow('workos'), true),
-            mk(1, 'ent_zero2', '🛡', 'ZeroAuthy', 'OIDC / SAML / MFA', '#38BDF8', () => openBasicWindow('zeroauthy')),
-            mk(2, 'ent_proton2', '🔐', 'Proton', 'Proton Sovereign Suite', '#8B5CF6', () => openBasicWindow('proton')),
-            mk(3, 'ent_crm2', '💼', 'SalesCompel', 'Open-Source CRM', '#38BDF8', () => openBasicWindow('salescompel')),
+            mk(0, 'ent_workos2', '▣', 'AitherIdentity', 'Enterprise Identity & SSO', '#38BDF8', () => openBasicWindow('workos'), true),
+            mk(1, 'ent_zero2', '◆', 'ZeroAuthy', 'OIDC / SAML / MFA', '#38BDF8', () => openBasicWindow('zeroauthy')),
+            mk(2, 'ent_proton2', '◆', 'Proton', 'Proton Sovereign Suite', '#8B5CF6', () => openBasicWindow('proton')),
+            mk(3, 'ent_crm2', '◈', 'SalesCompel', 'Open-Source CRM', '#38BDF8', () => openBasicWindow('salescompel')),
             mk(4, 'ent_sw100k', '⚡', 'Swarm100K', 'Edge WASM Triage (WS2)', '#38BDF8', () => selectWorkspace(2)),
-            mk(5, 'ent_quota', '📊', formatQuotaPillLabel(quotaSnap), 'AI Backends & Quota Telemetry', '#38BDF8', () => { setExtensionsTab('backends'); toggleExtensions(true) }),
-            mk(6, 'ent_brain', '🔒', 'Brain', 'Two-Tier Personal ↔ Company', '#A78BFA', () => toggleBrain(true)),
-            mk(7, 'ent_set', '⚙', 'OS Settings', 'Apply & Read-Back Controls', '#94A3B8', () => openBasicWindow('settings')),
+            mk(5, 'ent_quota', '◫', formatQuotaPillLabel(quotaSnap), 'AI Backends & Quota Telemetry', '#38BDF8', () => { setExtensionsTab('backends'); toggleExtensions(true) }),
+            mk(6, 'ent_brain', '◆', 'Brain', 'Two-Tier Personal ↔ Company', '#A78BFA', () => toggleBrain(true)),
+            mk(7, 'ent_set', '◈', 'OS Settings', 'Apply & Read-Back Controls', '#94A3B8', () => openBasicWindow('settings')),
             mk(8, 'ent_ctx', '◎', 'Context', 'Inspect Bounded Context', '#38BDF8', () => setBarLane('context')),
             mk(9, 'ent_v2', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
           ]
         : [
             mk(0, 'ent_server', '▣', 'Server Mgr', 'Roles, Solutions, Blueprints & GPO', '#38BDF8', () => openBasicWindow('server_manager'), true),
-            mk(1, 'ent_workos', '🏛', 'AitherIdentity', 'SSO, IAM, RBAC & Audit', '#38BDF8', () => openBasicWindow('workos')),
-            mk(2, 'ent_crm', '💼', 'CRM', 'SalesCompel Pipeline', '#38BDF8', () => openBasicWindow('salescompel')),
+            mk(1, 'ent_workos', '▣', 'AitherIdentity', 'SSO, IAM, RBAC & Audit', '#38BDF8', () => openBasicWindow('workos')),
+            mk(2, 'ent_crm', '◈', 'CRM', 'SalesCompel Pipeline', '#38BDF8', () => openBasicWindow('salescompel')),
             mk(3, 'ent_back', '⚡', 'Backends', 'Model Routing & Quotas', '#38BDF8', () => { setExtensionsTab('backends'); toggleExtensions(true) }),
             mk(4, 'ent_gen', '✦', 'Generate UI', 'Enterprise Command Board', ACCENT_HEX, () => void spawnOrUpdateDynamicUi('Build an interactive UprizeOS Enterprise Command Board with AitherIdentity posture, SalesCompel KPIs, and AI Quota status', { verb: 'finance' })),
-            mk(5, 'ent_xr', '🥽', 'XR Toggle', 'Toggle Spatial XR Deck', '#38BDF8', () => { if (!xrOptics.enabled) updateXrOptics({ enabled: true }); setXrHudOpen((v) => !v) }),
-            mk(6, 'ent_zero', '🛡', 'ZeroAuthy', 'OIDC / Passkeys / MFA', '#38BDF8', () => openBasicWindow('zeroauthy')),
-            mk(7, 'ent_prot', '🔐', 'Proton', 'Proton Sovereign Suite', '#8B5CF6', () => openBasicWindow('proton')),
-            mk(8, 'ent_oobe', '⚙', 'Server OOBE', '4-Step Server First-Boot Setup', '#38BDF8', () => setServerOobeOpen(true)),
+            mk(5, 'ent_xr', '◎', 'XR Toggle', 'Toggle Spatial XR Deck', '#38BDF8', () => { if (!xrOptics.enabled) updateXrOptics({ enabled: true }); setXrHudOpen((v) => !v) }),
+            mk(6, 'ent_zero', '◆', 'ZeroAuthy', 'OIDC / Passkeys / MFA', '#38BDF8', () => openBasicWindow('zeroauthy')),
+            mk(7, 'ent_prot', '◆', 'Proton', 'Proton Sovereign Suite', '#8B5CF6', () => openBasicWindow('proton')),
+            mk(8, 'ent_oobe', '▣', 'Server OOBE', '4-Step Server First-Boot Setup', '#38BDF8', () => setServerOobeOpen(true)),
             mk(9, 'ent_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
           ]
       return {
@@ -3904,15 +4021,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
     if (barLane === 'xr') {
       const slots: AdaptiveSlot[] = [
-        mk(0, 'xr_deck', '✋', xrHudOpen ? 'Hide XR Deck' : 'XR Deck', 'Toggle Spatial XR HUD', '#38BDF8', () => { if (!xrOptics.enabled) updateXrOptics({ enabled: true }); setXrHudOpen((v) => !v) }, xrHudOpen),
-        mk(1, 'xr_glass', '🥽', xrGlassMode ? 'XR Glass ON' : 'XR Glass', 'Optical-See-Through Mode', '#38BDF8', toggleXrGlassMode, xrGlassMode),
+        mk(0, 'xr_deck', '◈', xrHudOpen ? 'Hide XR Deck' : 'XR Deck', 'Toggle Spatial XR HUD', '#38BDF8', () => { if (!xrOptics.enabled) updateXrOptics({ enabled: true }); setXrHudOpen((v) => !v) }, xrHudOpen),
+        mk(1, 'xr_glass', '◎', xrGlassMode ? 'XR Glass ON' : 'XR Glass', 'Optical-See-Through Mode', '#38BDF8', toggleXrGlassMode, xrGlassMode),
         mk(2, 'xr_arc', '◫', '70° Arc', 'Arrange windows in spatial arc', '#38BDF8', () => spreadArcRef.current()),
         mk(3, 'xr_snap_l', '◧', 'Snap Left', 'Snap window left', '#38BDF8', () => executeXrRef.current('host.window.snap_left')),
         mk(4, 'xr_snap_r', '◨', 'Snap Right', 'Snap window right', '#38BDF8', () => executeXrRef.current('host.window.snap_right')),
         mk(5, 'xr_void', '◎', 'Void Focus', 'XR Void Focus backdrop', '#A78BFA', () => executeXrRef.current('xr.void_focus')),
-        mk(6, 'xr_earth', '🌍', '3D Earth', 'Planet Earth Globe (WS3)', '#F97316', () => selectWorkspace(3)),
+        mk(6, 'xr_earth', '◎', '3D Earth', 'Planet Earth Globe (WS3)', '#F97316', () => selectWorkspace(3)),
         mk(7, 'xr_ag', '✦', 'BeadSpace', 'Agents Working (WS2)', '#A78BFA', () => selectWorkspace(2)),
-        mk(8, 'xr_ctx', '📌', 'Context', 'Bounded Context Lane', '#38BDF8', () => setBarLane('context')),
+        mk(8, 'xr_ctx', '◆', 'Context', 'Bounded Context Lane', '#38BDF8', () => setBarLane('context')),
         mk(9, 'xr_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
       ]
       return {
@@ -3928,19 +4045,19 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       const isQuotaDeck = contextSubIdx === 1
       const slots: AdaptiveSlot[] = isQuotaDeck
         ? [
-            mk(0, 'ctx_q1', '📊', formatQuotaPillLabel(quotaSnap), 'Open Backends & Quota Drawer', '#38BDF8', () => { setExtensionsTab('backends'); toggleExtensions(true) }, true),
+            mk(0, 'ctx_q1', '◫', formatQuotaPillLabel(quotaSnap), 'Open Backends & Quota Drawer', '#38BDF8', () => { setExtensionsTab('backends'); toggleExtensions(true) }, true),
             mk(1, 'ctx_q2', '⚡', 'Local Only', 'Set routing_mode = local_only', '#38BDF8', () => executeUtteranceRef.current('local only mode', 'keyboard')),
             mk(2, 'ctx_q3', '⇄', 'Local First', 'Set routing_mode = local_first', '#38BDF8', () => executeUtteranceRef.current('local first mode', 'keyboard')),
-            mk(3, 'ctx_q4', '☁', 'Hybrid', 'Set routing_mode = hybrid_fusion', '#A78BFA', () => executeUtteranceRef.current('hybrid fusion mode', 'keyboard')),
-            mk(4, 'ctx_q5', '🐝', `Swarm (${quotaSnap.swarms.microswarm_runs})`, 'Open Microswarm & Edge Workers', '#38BDF8', () => selectWorkspace(2)),
-            mk(5, 'ctx_q6', '🛡', contextEnvelope.privacy_tier.slice(0, 12), 'Privacy Tier', '#38BDF8', () => pushDispatch('PRIVACY', `${contextEnvelope.privacy_tier} · scrubbed=${String(contextEnvelope.scrubbed)}`)),
-            mk(6, 'ctx_q7', '⚙', 'Settings', 'Voice & OS Controls', '#94A3B8', () => openBasicWindow('settings')),
-            mk(7, 'ctx_q8', '🏛', 'Enterprise', 'Enterprise Lane', '#38BDF8', () => setBarLane('enterprise')),
+            mk(3, 'ctx_q4', '◈', 'Hybrid', 'Set routing_mode = hybrid_fusion', '#A78BFA', () => executeUtteranceRef.current('hybrid fusion mode', 'keyboard')),
+            mk(4, 'ctx_q5', '⬡', `Swarm (${quotaSnap.swarms.microswarm_runs})`, 'Open Microswarm & Edge Workers', '#38BDF8', () => selectWorkspace(2)),
+            mk(5, 'ctx_q6', '◆', contextEnvelope.privacy_tier.slice(0, 12), 'Privacy Tier', '#38BDF8', () => pushDispatch('PRIVACY', `${contextEnvelope.privacy_tier} · scrubbed=${String(contextEnvelope.scrubbed)}`)),
+            mk(6, 'ctx_q7', '◈', 'Settings', 'Voice & OS Controls', '#94A3B8', () => openBasicWindow('settings')),
+            mk(7, 'ctx_q8', '▣', 'Enterprise', 'Enterprise Lane', '#38BDF8', () => setBarLane('enterprise')),
             mk(8, 'ctx_q9', '✦', 'Generate', 'Generate UI with Context', ACCENT_HEX, () => { setStaged(true); setTimeout(() => promptRef.current?.focus(), 40) }),
             mk(9, 'ctx_qv', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
           ]
         : [
-            mk(0, 'ctx_pin', '📌', contextEnvelope.pins.frozen ? 'Unpin Ctx' : 'Pin Context', 'Freeze/unfreeze active window in context', '#38BDF8', () => executeUtteranceRef.current(contextEnvelope.pins.frozen ? 'unpin context' : 'pin context', 'keyboard'), contextEnvelope.pins.frozen),
+            mk(0, 'ctx_pin', '◆', contextEnvelope.pins.frozen ? 'Unpin Ctx' : 'Pin Context', 'Freeze/unfreeze active window in context', '#38BDF8', () => executeUtteranceRef.current(contextEnvelope.pins.frozen ? 'unpin context' : 'pin context', 'keyboard'), contextEnvelope.pins.frozen),
             mk(1, 'ctx_clr', '⌫', 'Reset Ctx', 'Clear recent context steps (<=6)', '#F59E0B', () => executeUtteranceRef.current('clear context', 'keyboard')),
             mk(2, 'ctx_win', '◫', contextEnvelope.active_window.sensitive ? '[REDACTED]' : contextEnvelope.active_window.title.slice(0, 14), 'Active scrubbed window', contextEnvelope.active_window.sensitive ? '#F59E0B' : '#38BDF8', () => pushDispatch('CONTEXT', contextEnvelope.context_summary)),
             mk(3, 'ctx_steps', '☰', `${contextEnvelope.recent_steps.length}/6 Steps`, 'Bounded ring buffer depth', '#38BDF8', () => pushDispatch('CONTEXT', `${contextEnvelope.recent_steps.length}/6 steps · hash ${contextEnvelope.content_hash}`)),
@@ -3948,7 +4065,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             mk(5, 'ctx_drive', '◎', 'Drive w/ Ctx', 'Send context envelope to awdive', '#38BDF8', () => void dispatchDriveRef.current('toggle')),
             mk(6, 'ctx_gen', '✦', 'AI w/ Ctx', 'Generate UI using bounded context', ACCENT_HEX, () => void spawnOrUpdateDynamicUi(`Build workspace dashboard for ${contextEnvelope.active_window.app_id} (${contextEnvelope.active_verb})`, { verb: contextEnvelope.active_verb })),
             mk(7, 'ctx_ws2', '●', 'Swarm Ctx', 'Inspect Agent Swarm & Edge Workers', '#A78BFA', () => selectWorkspace(2)),
-            mk(8, 'ctx_set', '⚙', 'OS Ctrl', 'OS Configuration & Read-Back', '#94A3B8', () => openBasicWindow('settings')),
+            mk(8, 'ctx_set', '◈', 'OS Ctrl', 'OS Configuration & Read-Back', '#94A3B8', () => openBasicWindow('settings')),
             mk(9, 'ctx_v', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
           ]
       return {
@@ -4022,8 +4139,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         mk(1, 'fr_research', '◈', 'Research Engine', 'Deep Research · Lyra · Math · JEPA', '#A78BFA', () => openFairiesPlatformCommand('research')),
         mk(2, 'fr_personas', '✦', '62 Personas', '11 Forge Divisions & 10 Flagship Apps', '#F5A642', () => openFairiesPlatformCommand('personas')),
         mk(3, 'fr_silicon', '⬡', 'Silicon Fabric', 'RTX 5090 · DGX Spark · MicroSec', '#38BDF8', () => openFairiesPlatformCommand('silicon')),
-        mk(4, 'fr_swarms', '🐝', 'Swarms', 'Live BeadSpace & 62 Forge Agents', '#F59E0B', () => selectWorkspace(2)),
-        mk(5, 'fr_mcp', '⚙', 'MCP-to-UI', '336 Modules · 2,568 Routed Tools', '#38BDF8', () => {
+        mk(4, 'fr_swarms', '⬡', 'Swarms', 'Live BeadSpace & 62 Forge Agents', '#F5A642', () => selectWorkspace(2)),
+        mk(5, 'fr_mcp', '▣', 'MCP-to-UI', '336 Modules · 2,568 Routed Tools', '#38BDF8', () => {
           setA2aLaunchCmd({ nonce: Date.now(), tab: 'mcp', org: hydraOrg })
           openBasicWindow('a2a_studio')
         }),
@@ -4197,7 +4314,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         color: '#38BDF8',
         onDefault: () => toggleRolodex(true),
         children: [
-          { id: 'b-browser', label: 'Browser', hint: 'OS Window', icon: '🌐', onRun: () => openBasicWindow('browser') },
+          { id: 'b-browser', label: 'Browser', hint: 'OS Window', icon: '◎', onRun: () => openBasicWindow('browser') },
           { id: 'b-terminal', label: 'Terminal', hint: 'OS Window', icon: '>_', onRun: () => openBasicWindow('terminal') },
           { id: 'b-files', label: 'Files', hint: 'OS Window', icon: '▤', onRun: () => openBasicWindow('files') },
           { id: 'b-notes', label: 'Notes', hint: 'Dynamic AI', icon: '✎', onRun: () => void spawnOrUpdateDynamicUi('Open a clean personal notes, checklist, and quick-capture workspace', { verb: 'create' }) },
@@ -4251,7 +4368,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           { id: 'm-zen', label: 'Zen Mode', hint: 'Minimal UI', icon: '○', onRun: () => setShellMode('zen') },
           { id: 'm-work', label: 'Workspace', hint: 'Balanced', icon: '◫', onRun: () => setShellMode('workspace') },
           { id: 'm-power', label: 'Power Mode', hint: 'Full HUD', icon: '⚡', onRun: () => setShellMode('power') },
-          { id: 'm-tts', label: ttsEnabled ? 'Mute Voice' : 'Spoken TTS', hint: 'Audio', icon: '♪', onRun: () => setTtsEnabled((v) => !v) },
+          { id: 'm-tts', label: ttsEnabled ? 'Mute Voice' : 'Spoken TTS', hint: 'Audio', icon: '◈', onRun: () => setTtsEnabled((v) => !v) },
           { id: 'm-chords', label: 'Chord HUD', hint: 'Hold Alt', icon: '⌘', onRun: () => setAltHeld((v) => !v) },
         ],
       },
@@ -4260,13 +4377,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         index: 6,
         label: 'Settings',
         sub: 'System Prefs',
-        icon: '⚙',
+        icon: '◈',
         color: '#F97316',
         onDefault: () => openBasicWindow('settings'),
         children: [
           { id: 'set-srv', label: 'Server Mgr', hint: 'Roles & GPO', icon: '▣', onRun: () => openBasicWindow('server_manager') },
           { id: 'set-oobe', label: 'Server OOBE', hint: '4-Step Setup', icon: '✦', onRun: () => setServerOobeOpen(true) },
-          { id: 'set-os', label: 'Preferences', hint: 'OS Window', icon: '⚙', onRun: () => openBasicWindow('settings') },
+          { id: 'set-os', label: 'Preferences', hint: 'OS Window', icon: '◈', onRun: () => openBasicWindow('settings') },
           { id: 'set-tour', label: 'Orientation', hint: 'Alt+O', icon: '▲', onRun: () => openOnboarding('tour') },
           { id: 'set-occ', label: 'OccupySaaS', hint: 'ws_occupysaas', icon: '◎', onRun: () => openOnboarding('occupysaas') },
           { id: 'set-close', label: 'Close Window', hint: 'Alt+W', icon: '✕', onRun: closeTopWindow },
@@ -4712,7 +4829,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       }
       if (!dispatched && (action === 'toggle' || action === 'stop')) {
         const msg = errMsg || 'Local awdive (:9452) offline'
-        setDriveWhisperNote(`⚠ ${msg}`)
+        setDriveWhisperNote(`Drive: ${msg}`)
         pushDispatch('DRIVE ERR', msg)
         setTimeout(() => setDriveWhisperNote(''), 4000)
       }
@@ -4739,7 +4856,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       triggerVoice()
       return
     }
-    setDriveWhisperNote('🎙 Listening for Drive voice command…')
+    setDriveWhisperNote('Listening for Drive voice command…')
     pushDispatch('DRIVE', 'Voice barge-in toggled')
     firePulse()
     void dispatchDriveModeAction('voice').then((ok) => {
@@ -5166,7 +5283,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       return `◎ Driving · ${stepPart}${goalPart}`
     }
     if (awdiveStatus.listening) {
-      return '🎙 Drive Listening · Speak your request…'
+      return 'Drive Listening · Speak your request…'
     }
     return driveWhisperNote
   })()
@@ -5709,7 +5826,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                           onClick={() => selectWorkspace(2)}
                           className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2 py-1 text-[10.5px] font-medium text-slate-200 hover:border-sky-400/50"
                         >
-                          🐝 Swarms
+                          ⬡ Swarms
                         </button>
                         <button
                           type="button"
@@ -5747,7 +5864,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                           onClick={() => selectWorkspace(2)}
                           className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2 py-1 text-[10.5px] font-medium text-slate-200 hover:border-sky-400/50"
                         >
-                          🐝 Swarms
+                          ⬡ Swarms
                         </button>
                         <button
                           type="button"
@@ -5778,7 +5895,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                           onClick={() => selectWorkspace(2)}
                           className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2 py-1 text-[10.5px] font-medium text-slate-200 hover:border-sky-400/50"
                         >
-                          🐝 Swarms
+                          ⬡ Swarms
                         </button>
                         <button
                           type="button"
@@ -5986,7 +6103,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   onFoot: () => void spawnOrUpdateDynamicUi('Build a quarterly ARR forecast and weighted deal pipeline table', { verb: 'revenue' }),
                 },
                 operations: {
-                  kicker: '⚙ OPS & IT CONTEXT',
+                  kicker: '▣ OPS & IT CONTEXT',
                   badge: 'ITSM · SLO',
                   statA: ['Service Desk', 'Servidora', () => { setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'servidora', org: hydraOrg }); openBasicWindow('occupysaas') }],
                   statB: ['Sprints', 'Gidora', () => { setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'gidora', org: hydraOrg }); openBasicWindow('occupysaas') }],
@@ -6180,7 +6297,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                         onClick={() => selectWorkspace(2)}
                         className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-sky-400/50"
                       >
-                        🐝 Swarms
+                        ⬡ Swarms
                       </button>
                       <button
                         type="button"
@@ -6225,7 +6342,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                         onClick={() => selectWorkspace(2)}
                         className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-sky-400/50"
                       >
-                        🐝 Swarms
+                        ⬡ Swarms
                       </button>
                     </>
                   ) : (
@@ -6249,7 +6366,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                         onClick={() => selectWorkspace(2)}
                         className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-sky-400/50"
                       >
-                        🐝 Swarms
+                        ⬡ Swarms
                       </button>
                       <button
                         type="button"
@@ -6979,7 +7096,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         data-uprize-stage-pill="true"
         role="group"
         aria-label="4-Tier OS progression: HomeOS, AitherOS, UprizeOS, FAIRIES, Zen"
-        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+8px)] left-5 z-30 hidden items-center gap-0.5 rounded-full border border-sky-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
+        style={{
+          background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 88%, transparent)',
+          borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.08))',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 36px rgba(0,0,0,0.68)',
+        }}
+        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+8px)] left-5 z-30 hidden items-center gap-0.5 rounded-full border p-1 font-sans text-[11.5px] backdrop-blur-2xl md:flex"
       >
         <button
           type="button"
@@ -7070,28 +7192,33 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             data-uprize-appearance-btn="true"
             aria-expanded={themePickerOpen}
             onClick={() => setThemePickerOpen((v) => !v)}
-            title="Switch curated contrasting color theme across all 4 OS editions"
-            className="flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 font-medium text-slate-200 transition hover:bg-white/[0.10]"
+            title="Switch Aitherium DarkGlass theme across all 4 OS editions"
+            className="flex items-center gap-1.5 rounded-full border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 font-medium text-slate-200 transition hover:bg-white/[0.08]"
           >
             <span
               className="inline-block h-2.5 w-2.5 rounded-full border"
               style={{
-                backgroundColor: (CURATED_THEME_PALETTES.find((p) => p.id === appearance) ?? CURATED_THEME_PALETTES[0]).swatch,
-                borderColor: (CURATED_THEME_PALETTES.find((p) => p.id === appearance) ?? CURATED_THEME_PALETTES[0]).ring,
+                backgroundColor: activeDarkglassPreset.swatch,
+                borderColor: activeDarkglassPreset.accent,
               }}
               aria-hidden="true"
             />
-            <span>{(CURATED_THEME_PALETTES.find((p) => p.id === appearance) ?? CURATED_THEME_PALETTES[0]).short}</span>
+            <span>{activeDarkglassPreset.short}</span>
           </button>
           {themePickerOpen && (
             <div
               data-uprize-theme-popover="true"
               role="menu"
-              aria-label="Curated Color Themes"
-              className="absolute bottom-full left-0 mb-2 flex items-center gap-1 rounded-2xl border border-white/15 bg-[#06090F]/95 p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
+              aria-label="Aitherium DarkGlass Themes"
+              style={{
+                background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 94%, transparent)',
+                borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.10))',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), 0 20px 52px rgba(0,0,0,0.75)',
+              }}
+              className="absolute bottom-full left-0 mb-2 flex flex-wrap items-center gap-1 rounded-xl border p-1.5 backdrop-blur-2xl sm:flex-nowrap"
             >
-              {CURATED_THEME_PALETTES.map((pal) => {
-                const isSel = pal.id === appearance
+              {DARKGLASS_THEME_PRESETS.map((pal) => {
+                const isSel = pal.id === darkglassTheme
                 return (
                   <button
                     key={pal.id}
@@ -7100,16 +7227,16 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     aria-checked={isSel}
                     data-uprize-theme-opt={pal.id}
                     title={`${pal.label} — ${pal.desc}`}
-                    onClick={() => void handleSelectTheme(pal.id)}
+                    onClick={() => void handleSelectDarkglassTheme(pal.id)}
                     className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
                       isSel
-                        ? 'border border-sky-400/55 bg-sky-500/20 font-semibold text-sky-200'
-                        : 'border border-transparent text-slate-300 hover:bg-white/[0.08] hover:text-white'
+                        ? 'border border-white/20 bg-white/[0.10] font-semibold text-white'
+                        : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-white'
                     }`}
                   >
                     <span
                       className="inline-block h-2.5 w-2.5 rounded-full border"
-                      style={{ backgroundColor: pal.swatch, borderColor: pal.ring }}
+                      style={{ backgroundColor: pal.swatch, borderColor: pal.accent }}
                       aria-hidden="true"
                     />
                     <span>{pal.short}</span>
@@ -7128,7 +7255,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         data-uprize-platform-pill="true"
         role="group"
         aria-label="Context-adaptive compute, apps, and control actions"
-        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+8px)] right-5 z-30 hidden items-center gap-1 rounded-full border border-sky-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
+        style={{
+          background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 88%, transparent)',
+          borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.08))',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 36px rgba(0,0,0,0.68)',
+        }}
+        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+8px)] right-5 z-30 hidden items-center gap-1 rounded-full border p-1 font-sans text-[11.5px] backdrop-blur-2xl md:flex"
       >
         <button
           type="button"
@@ -7145,16 +7277,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           data-uprize-backend-pill="true"
           className={`rounded-full px-3 py-1 font-mono text-[11px] font-medium transition ${
             extensionsOpen && extensionsTab === 'backends'
-              ? 'border border-sky-400/55 bg-sky-500/20 font-semibold text-sky-200'
-              : backendSnap?.routing_mode === 'cloud_primary'
-                ? 'border border-sky-400/35 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20'
-                : backendSnap?.routing_mode === 'hybrid_fusion'
-                  ? 'border border-violet-400/35 bg-violet-500/10 text-violet-200 hover:bg-violet-500/20'
-                  : 'border border-sky-400/25 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20'
+              ? 'border border-white/20 bg-white/[0.10] font-semibold text-white'
+              : 'border border-white/[0.08] bg-white/[0.03] text-slate-200 hover:bg-white/[0.07]'
           }`}
         >
           {backendSnap?.routing_mode === 'cloud_primary'
-            ? '☁ Cloud'
+            ? '◈ Cloud'
             : backendSnap?.routing_mode === 'hybrid_fusion'
               ? '⇄ Hybrid'
               : backendSnap?.routing_mode === 'local_only'

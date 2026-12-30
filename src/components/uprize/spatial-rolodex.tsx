@@ -280,7 +280,14 @@ export function SpatialRolodex({
       }}
     >
       {/* Top Floating Deck Rail + Search + Add */}
-      <div className="mb-6 flex w-full max-w-[920px] flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.11] bg-[#06090F]/82 px-3 py-2 backdrop-blur-2xl shadow-2xl">
+      <div
+        style={{
+          background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 90%, transparent)',
+          borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.08))',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), 0 24px 64px rgba(0,0,0,0.72)',
+        }}
+        className="mb-6 flex w-full max-w-[920px] flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 backdrop-blur-2xl"
+      >
         <div className="flex flex-wrap items-center gap-1">
           {DECK_TABS.map((d) => {
             const active = d.id === activeDeck
@@ -446,10 +453,11 @@ export function SpatialRolodex({
                     transform: `translateX(${translateX}px) translateZ(${translateZ}px) rotateY(${rotateY}deg) scale(${scale})`,
                     opacity,
                     zIndex: 30 - abs * 5,
-                    borderColor: isCenter ? `${color}88` : 'rgba(255,255,255,0.10)',
-                    boxShadow: isCenter ? `0 24px 60px rgba(0,0,0,0.65), 0 0 36px ${color}24` : undefined,
+                    background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 90%, transparent)',
+                    borderColor: isCenter ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.07)',
+                    boxShadow: isCenter ? 'inset 0 1px 0 rgba(255,255,255,0.10), 0 28px 72px rgba(0,0,0,0.72)' : '0 14px 36px rgba(0,0,0,0.50)',
                   }}
-                  className="absolute flex h-[258px] w-[320px] cursor-pointer flex-col justify-between rounded-3xl border bg-[#070B12]/88 p-5 backdrop-blur-2xl transition-all duration-300"
+                  className="absolute flex h-[258px] w-[320px] cursor-pointer flex-col justify-between rounded-2xl border p-5 backdrop-blur-2xl transition-all duration-300"
                 >
                   {/* Card Top Bar */}
                   <div className="flex items-center justify-between">

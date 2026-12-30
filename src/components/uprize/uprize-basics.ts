@@ -41,7 +41,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     id: 'basic_browser',
     label: 'Browser',
     hint: 'Web browser window',
-    icon: '🌐',
+    icon: '◎',
     accent: '#38BDF8',
     basicWindowId: 'browser',
   },
@@ -65,7 +65,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     id: 'basic_notes',
     label: 'Notes',
     hint: 'AI scratchpad & tasks',
-    icon: '✎',
+    icon: '◫',
     accent: '#A78BFA',
     dynamicPrompt: 'Open a clean personal notes, checklist, and quick-capture workspace',
   },
@@ -73,7 +73,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     id: 'basic_settings',
     label: 'Settings',
     hint: 'System preferences',
-    icon: '⚙',
+    icon: '◈',
     accent: '#94A3B8',
     basicWindowId: 'settings',
   },
@@ -90,7 +90,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     id: 'basic_zeroauthy',
     label: 'ZeroAuthy',
     hint: 'OIDC / SAML / MFA IdP',
-    icon: '🛡',
+    icon: '◆',
     accent: '#38BDF8',
     basicWindowId: 'zeroauthy',
   },
@@ -98,7 +98,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     id: 'basic_salescompel',
     label: 'SalesCompel',
     hint: 'Open-source CRM',
-    icon: '💼',
+    icon: '◈',
     accent: '#38BDF8',
     basicWindowId: 'salescompel',
   },
@@ -106,7 +106,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     id: 'basic_proton',
     label: 'Proton Suite',
     hint: 'Sovereign Mail, Pass, Drive, VPN & Lumo',
-    icon: '🛡',
+    icon: '◆',
     accent: '#8B5CF6',
     basicWindowId: 'proton',
   },
@@ -114,7 +114,7 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     id: 'basic_workos',
     label: 'AitherIdentity',
     hint: 'Enterprise Identity, Trust & OccupySaaS Deploy',
-    icon: '🏛',
+    icon: '▣',
     accent: '#38BDF8',
     basicWindowId: 'workos',
   },
@@ -386,7 +386,7 @@ export function sanitizeVerbForUprize(verb: ActivityVerb): ActivityVerb {
   const basicByVerb: Record<string, ActivityNode[]> = {
     shop: [
       { id: 'up_app_shop_gen', label: 'Build Comparator', hint: 'Dynamic AI app', icon: '✦', kind: 'prompt', prompt: 'Generate an interactive product comparison matrix with filters and budget slider' },
-      { id: 'up_app_shop_br', label: 'Browser', hint: 'Web window', icon: '🌐', kind: 'app', appId: 'aitherbrowser' },
+      { id: 'up_app_shop_br', label: 'Browser', hint: 'Web window', icon: '◎', kind: 'app', appId: 'aitherbrowser' },
     ],
     create: [
       { id: 'up_app_create_art', label: 'ArtCraft', hint: 'Edit images', icon: '◈', kind: 'url', url: 'https://getartcraft.com/' },
@@ -394,7 +394,7 @@ export function sanitizeVerbForUprize(verb: ActivityVerb): ActivityVerb {
     ],
     research: [
       { id: 'up_app_res_gen', label: 'Research Canvas', hint: 'Dynamic AI dossier', icon: '◎', kind: 'prompt', prompt: 'Generate an interactive cited research workspace with claim verification and source notes' },
-      { id: 'up_app_res_br', label: 'Browser', hint: 'Inspect sources', icon: '🌐', kind: 'app', appId: 'aitherbrowser' },
+      { id: 'up_app_res_br', label: 'Browser', hint: 'Inspect sources', icon: '◎', kind: 'app', appId: 'aitherbrowser' },
     ],
     news: [
       { id: 'up_app_news_earth', label: 'Planet Earth', hint: '3D live globe', icon: '◎', kind: 'app', appId: 'shadowbroker' },
@@ -402,10 +402,10 @@ export function sanitizeVerbForUprize(verb: ActivityVerb): ActivityVerb {
     ],
     watch: [
       { id: 'up_app_watch_gen', label: 'Watch Queue', hint: 'Dynamic AI player', icon: '▶', kind: 'prompt', prompt: 'Generate an interactive Watch Queue app with live streams, watchlist filters, and resume' },
-      { id: 'up_app_watch_br', label: 'Browser', hint: 'Full web player', icon: '🌐', kind: 'app', appId: 'aitherbrowser' },
+      { id: 'up_app_watch_br', label: 'Browser', hint: 'Full web player', icon: '◎', kind: 'app', appId: 'aitherbrowser' },
     ],
     listen: [
-      { id: 'up_app_listen_gen', label: 'Audio Deck', hint: 'Dynamic AI mixer', icon: '♪', kind: 'prompt', prompt: 'Generate an interactive listening deck with focus soundscapes, podcasts, and mood sliders' },
+      { id: 'up_app_listen_gen', label: 'Audio Deck', hint: 'Dynamic AI mixer', icon: '◈', kind: 'prompt', prompt: 'Generate an interactive listening deck with focus soundscapes, podcasts, and mood sliders' },
     ],
     read: [
       { id: 'up_app_read_files', label: 'Files', hint: 'Local docs', icon: '▤', kind: 'app', appId: 'aitherone' },
@@ -413,7 +413,7 @@ export function sanitizeVerbForUprize(verb: ActivityVerb): ActivityVerb {
     ],
     fix: [
       { id: 'up_app_fix_term', label: 'Terminal', hint: 'Diagnostics shell', icon: '>_', kind: 'app', appId: 'terminal' },
-      { id: 'up_app_fix_gen', label: 'Debug Checklist', hint: 'Dynamic AI triage', icon: '⚙', kind: 'prompt', prompt: 'Generate an interactive troubleshooting and step-by-step fix checklist app' },
+      { id: 'up_app_fix_gen', label: 'Debug Checklist', hint: 'Dynamic AI triage', icon: '▣', kind: 'prompt', prompt: 'Generate an interactive troubleshooting and step-by-step fix checklist app' },
     ],
     locate: [
       { id: 'up_app_loc_earth', label: 'Planet Earth', hint: '3D Globe Explorer', icon: '◎', kind: 'app', appId: 'shadowbroker' },

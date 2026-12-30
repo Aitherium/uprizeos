@@ -213,18 +213,22 @@ test('Public static hosts never probe localhost across all new platform-bridge h
   }
 })
 
-test('FairiesResearchSoftwareWindow renders all 4 command tabs with real catalog data & preview badge', () => {
+test('FairiesResearchSoftwareWindow renders all 4 command tabs in Aitherium Engineering Dark Glass with zero emojis or pill-spam', () => {
   const swHtml = renderToStaticMarkup(React.createElement(FairiesResearchSoftwareWindow, { initialTab: 'software' }))
   assert.ok(swHtml.includes('data-fairies-platform-command="true"'))
   assert.ok(swHtml.includes('data-fairies-panel="software"'))
-  assert.ok(swHtml.includes('Static Preview · Connect awnix0 for live execution'))
+  assert.ok(swHtml.includes('data-fairies-kpi-strip="true"'))
+  assert.ok(swHtml.includes('preview · connect awnix0'))
   assert.ok(swHtml.includes('Spawn Harness'))
   assert.ok(swHtml.includes('Run Sovereign Fusion ($0)'))
   assert.ok(swHtml.includes('Trigger Wake'))
   assert.ok(swHtml.includes('Open Shell'))
   assert.ok(swHtml.includes('awsh (:8362)'))
-  assert.ok(swHtml.includes('336 MCP Modules'))
-  assert.ok(swHtml.includes('2,568 Tools'))
+  assert.ok(swHtml.includes('336 MCP'))
+  assert.ok(swHtml.includes('2,568'))
+  assert.ok(swHtml.includes('--dg-bg-deep'))
+  assert.ok(swHtml.includes('--dg-bg-surface'))
+  assert.equal(swHtml.includes('PREVIEW'), false, 'Must not stack repeated uppercase PREVIEW pill badges')
 
   const resHtml = renderToStaticMarkup(React.createElement(FairiesResearchSoftwareWindow, { initialTab: 'research' }))
   assert.ok(resHtml.includes('data-fairies-panel="research"'))
@@ -246,6 +250,7 @@ test('FairiesResearchSoftwareWindow renders all 4 command tabs with real catalog
   for (const p of FORGE_62_PERSONAS) {
     assert.ok(perHtml.includes(`data-forge-persona="${p.id}"`), `Missing persona ${p.id}`)
   }
+  assert.equal(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(perHtml), false, 'Zero cartoon emojis allowed in Personas/Flagship HTML')
 
   const silHtml = renderToStaticMarkup(React.createElement(FairiesResearchSoftwareWindow, { initialTab: 'silicon' }))
   assert.ok(silHtml.includes('data-fairies-panel="silicon"'))
@@ -256,6 +261,7 @@ test('FairiesResearchSoftwareWindow renders all 4 command tabs with real catalog
   assert.ok(silHtml.includes('awboot PXE'))
   assert.ok(silHtml.includes('Swarm100K'))
   assert.ok(silHtml.includes('AitherMicroSec Autonomous SOC (:8240)'))
+  assert.equal(silHtml.includes('PREVIEW'), false, 'Silicon tab must not stack repeated uppercase PREVIEW pill badges')
 })
 
 test('AgentWorkBeadspace surfaces 11 Forge divisions / 62 personas + Summon Persona + Open Platform Command', () => {
@@ -300,21 +306,34 @@ test('A2aMcpStudioWindow keeps non-acme default and upgrades MCP-to-UI Studio wi
   assert.ok(src.includes("initialOrg = 'aitherium'"), 'Must keep non-acme default in a2a-mcp-studio-window.tsx')
 })
 
-test('Law #0 policy compliance: zero banned teal/cyan hexes, zero WorkOS, zero STANDBY, LF-only endings', () => {
+test('Law #0 & Aitherium Engineering Dark Glass policy: zero emojis, --dg-* tokens, zero banned teal/cyan, zero WorkOS, zero STANDBY, LF-only', () => {
   const ownedFiles = [
     'src/components/uprize/platform-bridge.ts',
     'src/components/uprize/fairies-research-software-window.tsx',
     'src/components/uprize/agent-work-beadspace.tsx',
     'src/components/uprize/a2a-mcp-studio-window.tsx',
   ]
+  const uiFiles = [
+    'src/components/uprize/fairies-research-software-window.tsx',
+    'src/components/uprize/agent-work-beadspace.tsx',
+    'src/components/uprize/a2a-mcp-studio-window.tsx',
+  ]
   const bannedHexes = ['#4FD8DC', '#5EC9CC', '#0B7A83', '#A8FAFF', '#00E5FF', '#22D3EE', '#2DD4BF']
+  const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u
   for (const rel of ownedFiles) {
     const content = readOwned(rel)
     assert.equal(content.includes('\r\n'), false, `CRLF detected in ${rel}`)
+    assert.equal(emojiRe.test(content), false, `Cartoon emoji or dingbat found in ${rel}`)
     for (const hex of bannedHexes) {
       assert.equal(content.toUpperCase().includes(hex), false, `Banned teal/cyan ${hex} found in ${rel}`)
     }
     assert.equal(/WorkOS/.test(content), false, `Forbidden 'WorkOS' copy found in ${rel}`)
     assert.equal(/standby/i.test(content), false, `Forbidden 'standby' copy found in ${rel}`)
+  }
+  for (const rel of uiFiles) {
+    const content = readOwned(rel)
+    for (const tok of ['--dg-bg-deep', '--dg-bg-surface', '--dg-fg', '--dg-accent']) {
+      assert.ok(content.includes(tok), `Missing canonical DarkGlass CSS token ${tok} in ${rel}`)
+    }
   }
 })

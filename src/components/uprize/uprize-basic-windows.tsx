@@ -3077,16 +3077,16 @@ function BasicWindowFrame({
     )
 
   const clampPos = (rawX: number, rawY: number) => {
-    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 800
-    const elW = sectionRef.current?.offsetWidth ?? Math.min(win.w, Math.max(240, vw - 16))
-    const minVisible = Math.min(120, Math.floor(elW * 0.5))
-    const minX = Math.min(4, -(elW - minVisible))
-    const maxX = Math.max(4, vw - minVisible)
-    const maxY = Math.max(6, vh - 110)
+    const parentEl = sectionRef.current?.parentElement
+    const cw = parentEl?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280)
+    const ch = parentEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 800)
+    const elW = sectionRef.current?.offsetWidth ?? Math.min(win.w, Math.max(240, cw - 16))
+    const elH = sectionRef.current?.offsetHeight ?? Math.min(win.h, Math.max(200, ch - 16))
+    const maxX = Math.max(8, cw - elW - 8)
+    const maxY = Math.max(8, ch - Math.min(elH, 120) - 8)
     return {
-      x: Math.round(Math.max(minX, Math.min(maxX, rawX))),
-      y: Math.round(Math.max(4, Math.min(maxY, rawY))),
+      x: Math.round(Math.max(8, Math.min(maxX, rawX))),
+      y: Math.round(Math.max(8, Math.min(maxY, rawY))),
     }
   }
 
@@ -3113,12 +3113,14 @@ function BasicWindowFrame({
   }
 
   const boxStyle: React.CSSProperties = win.maximized
-    ? { left: 10, top: 8, right: 10, bottom: 10, zIndex: win.z }
+    ? { left: 8, top: 8, right: 8, bottom: 8, zIndex: win.z }
     : {
-        left: win.x,
-        top: win.y,
-        width: `min(${win.w}px, calc(100vw - 16px))`,
-        height: `min(${win.h}px, calc(100vh - 130px))`,
+        left: `min(${Math.max(8, win.x)}px, max(8px, calc(100% - min(${win.w}px, calc(100% - 16px)) - 8px)))`,
+        top: `min(${Math.max(8, win.y)}px, max(8px, calc(100% - min(${win.h}px, calc(100% - 16px)) - 8px)))`,
+        width: `min(${win.w}px, calc(100% - 16px))`,
+        height: `min(${win.h}px, calc(100% - 16px))`,
+        maxWidth: 'calc(100% - 16px)',
+        maxHeight: 'calc(100% - 16px)',
         zIndex: win.z,
       }
 
@@ -3179,7 +3181,7 @@ function BasicWindowFrame({
         style={{ touchAction: 'none' }}
         className="flex h-10 shrink-0 cursor-grab select-none touch-none items-center justify-between border-b border-white/[0.08] bg-[#0A0F1A]/95 px-3 active:cursor-grabbing"
       >
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden pr-2">
           {icon}
           <span className="truncate text-xs font-semibold text-white">
             {isCustomActive && win.customTitle ? win.customTitle : win.title}

@@ -32,6 +32,26 @@ import {
 } from '@/lib/model-router'
 import { ingestRateLimitHeaders, recordLocalModelUsage } from '@/lib/quota-telemetry'
 import type {
+  A2aAgentCard,
+  A2aAgentsResponse,
+  A2aDelegateResponse,
+  A2aHotbarAction,
+  A2aTaskEventResponse,
+  A2aTrustTier,
+  DataWellEvent,
+  DataWellMonitor,
+  GreetwellConversation,
+  HydraOpsBriefResponse,
+  HydraOpsPlaybookDef,
+  HydraOpsPlaybookResult,
+  McpUiCatalogResponse,
+  McpUiInvokeRequest,
+  McpUiInvokeResponse,
+  McpUiToolDef,
+  OccupySaasAppId,
+  SereneHrEmployee,
+  SereneHrOnboardingItem,
+  SereneHrPtoRequest,
   ServerBlockedAddon,
   ServerBlueprint,
   ServerBricksResponse,
@@ -46,6 +66,9 @@ import type {
   ServerPatchStatusResponse,
   ServerPlanRequest,
   ServerPlanResponse,
+  SovereignFoundationRole,
+  WhisperwellMessage,
+  WhisperwellStream,
 } from './platform-bridge'
 
 export interface GeneratedUiAction {
@@ -869,7 +892,9 @@ export interface ClientMcpUiProjection {
   tool: string
   surfaceId: string
   a2uiSource: string
+  a2ui_messages: Array<Record<string, unknown>>
   hotbar_actions: Array<{ key: string; id: string; label: string; actionName: string }>
+  tool_meta?: McpUiToolDef
 }
 
 /**
@@ -880,26 +905,67 @@ export interface ClientMcpUiProjection {
 export function buildClientMcpUiProjection(
   packRaw: string,
   toolRaw: string,
-  schema?: { properties?: Record<string, { type?: string; title?: string; description?: string; default?: unknown; enum?: string[] }> },
+  schema?: {
+    properties?: Record<
+      string,
+      {
+        type?: string
+        title?: string
+        description?: string
+        default?: unknown
+        enum?: string[]
+        minimum?: number
+        maximum?: number
+      }
+    >
+  },
+  opts?: { org?: string; trustTier?: A2aTrustTier },
 ): ClientMcpUiProjection {
   const pack = (packRaw || 'mcp-tool').trim().slice(0, 80) || 'mcp-tool'
   const tool = (toolRaw || `${pack}.run`).trim().slice(0, 80) || `${pack}.run`
-  const slug = tool.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'tool'
+  const catalogMatch = getStaticMcpUiCatalog(opts?.org || 'acme').tools?.find(
+    (t) => t.pack === pack && t.tool === tool,
+  )
+  const trustTier: A2aTrustTier = opts?.trustTier || catalogMatch?.trust_tier || 'T1'
+  const slug = `${pack}_${tool}`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'tool'
   const surfaceId = `mcp_${slug}`
   const props =
     schema?.properties && Object.keys(schema.properties).length > 0
       ? schema.properties
-      : {
-          query: { type: 'string', title: 'Query / Input', description: `Input for ${tool}` },
-          dry_run: { type: 'boolean', title: 'Dry run (preview first)', default: true },
-        }
+      : catalogMatch?.schema?.properties && Object.keys(catalogMatch.schema.properties).length > 0
+        ? catalogMatch.schema.properties
+        : {
+            query: { type: 'string', title: 'Query / Input', description: `Input for ${tool}` },
+            dry_run: { type: 'boolean', title: 'Dry run (preview first)', default: true },
+          }
 
   const components: Array<Record<string, unknown>> = [
-    { id: 'title', component: 'Text', variant: 'h2', text: `MCP Tool · ${tool}` },
-    { id: 'sub', component: 'Text', variant: 'caption', text: `Projected from ${pack} · A2UI v0.9 (client preview)` },
+    {
+      id: 'title',
+      component: 'Text',
+      variant: 'h2',
+      text: catalogMatch ? `${catalogMatch.title} (${pack}.${tool})` : `MCP Tool · ${tool}`,
+    },
+    {
+      id: 'sub',
+      component: 'Text',
+      variant: 'caption',
+      text: `${catalogMatch?.description || `Projected from ${pack}`} · Trust ${trustTier} · A2UI v0.9 (client preview)`,
+    },
   ]
-  const dataModel: Record<string, unknown> = { pack, tool }
+  const dataModel: Record<string, unknown> = { pack, tool, org: opts?.org || 'acme', trust_tier: trustTier }
   const childIds = ['title', 'sub']
+
+  if (trustTier === 'T2') {
+    components.push({
+      id: 't2_warn',
+      component: 'Text',
+      variant: 'caption',
+      text: '⚠ T2 FAIL-CLOSED GATE: Live mutation requires explicit confirm_t2 + Decision Card ID approval.',
+    })
+    childIds.push('t2_warn')
+  }
+
   let idx = 0
   for (const [fname, fmeta] of Object.entries(props).slice(0, 8)) {
     const cid = `f_${idx++}`
@@ -909,9 +975,14 @@ export function buildClientMcpUiProjection(
       dataModel[fname] = Boolean(fmeta?.default ?? false)
       components.push({ id: cid, component: 'CheckBox', label: lbl, value: { path: `/${fname}` } })
     } else if (Array.isArray(fmeta?.enum) && fmeta.enum.length > 0) {
-      const opts = fmeta.enum.slice(0, 12).map((v) => ({ label: String(v), value: String(v) }))
-      dataModel[fname] = String(fmeta.default ?? opts[0].value)
-      components.push({ id: cid, component: 'ChoicePicker', label: lbl, value: { path: `/${fname}` }, options: opts })
+      const optsList = fmeta.enum.slice(0, 12).map((v) => ({ label: String(v), value: String(v) }))
+      dataModel[fname] = String(fmeta.default ?? optsList[0].value)
+      components.push({ id: cid, component: 'ChoicePicker', label: lbl, value: { path: `/${fname}` }, options: optsList })
+    } else if ((ftype === 'number' || ftype === 'integer') && (fmeta?.minimum !== undefined || fmeta?.maximum !== undefined)) {
+      const min = Number(fmeta.minimum ?? 0)
+      const max = Number(fmeta.maximum ?? 100)
+      dataModel[fname] = Number(fmeta.default ?? min)
+      components.push({ id: cid, component: 'Slider', label: lbl, min, max, value: { path: `/${fname}` } })
     } else {
       dataModel[fname] = fmeta?.default != null ? String(fmeta.default) : ''
       components.push({
@@ -924,20 +995,33 @@ export function buildClientMcpUiProjection(
     }
     childIds.push(cid)
   }
+
   const ctxMap: Record<string, { path: string }> = {}
-  for (const k of Object.keys(dataModel).slice(0, 10)) {
+  for (const k of Object.keys(dataModel).slice(0, 12)) {
     ctxMap[k] = { path: `/${k}` }
   }
   components.push({
     id: 'btn_run',
     component: 'Button',
-    text: `Invoke ${tool}`,
-    action: { event: { name: 'mcp.invoke', context: ctxMap } },
+    text: trustTier === 'T2' ? `Preview / Gate ${tool} (T2)` : `Invoke ${tool}`,
+    action: { event: { name: 'mcp_invoke', context: ctxMap } },
   })
-  childIds.push('btn_run')
+  components.push({
+    id: 'btn_reset',
+    component: 'Button',
+    variant: 'secondary',
+    text: 'Dry-Run Inspect',
+    action: { event: { name: 'mcp_dry_run', context: ctxMap } },
+  })
+  components.push({
+    id: 'action_row',
+    component: 'Row',
+    children: ['btn_run', 'btn_reset'],
+  })
+  childIds.push('action_row')
   components.unshift({ id: 'root', component: 'Column', children: childIds })
 
-  const messages = [
+  const messages: Array<Record<string, unknown>> = [
     {
       version: 'v0.9',
       createSurface: {
@@ -955,12 +1039,17 @@ export function buildClientMcpUiProjection(
     tool,
     surfaceId,
     a2uiSource: messages.map((m) => JSON.stringify(m)).join('\n'),
-    hotbar_actions: [{ key: 'F1', id: 'btn_run', label: `Run ${tool}`, actionName: 'mcp.invoke' }],
+    a2ui_messages: messages,
+    hotbar_actions: [
+      { key: 'F1', id: 'btn_run', label: `Run ${tool}`, actionName: 'mcp_invoke' },
+      { key: 'F2', id: 'btn_reset', label: 'Dry-Run', actionName: 'mcp_dry_run' },
+    ],
+    tool_meta: catalogMatch,
   }
 }
 
 export interface OccupySaasStaticPreviewApp {
-  id: 'zeroauthy' | 'salescompel' | 'gidora' | 'signxline' | 'sophidora' | 'servidora'
+  id: OccupySaasAppId
   name: string
   replaces: string
   category: string
@@ -968,12 +1057,14 @@ export interface OccupySaasStaticPreviewApp {
   accent: string
   summary: string
   repo: string
+  agentId: string
+  defaultMcpTool: { pack: string; tool: string }
 }
 
 export interface OccupySaasStaticPreviewState {
   mode: 'static_preview'
   apps: readonly OccupySaasStaticPreviewApp[]
-  bundles: ReadonlyArray<{ id: string; name: string; description: string; apps: string[] }>
+  bundles: ReadonlyArray<{ id: string; name: string; description: string; apps: OccupySaasAppId[] }>
   engines: ReadonlyArray<{ id: string; label: string; summary: string }>
 }
 
@@ -981,15 +1072,22 @@ export function getOccupySaasStaticPreview(): OccupySaasStaticPreviewState {
   return {
     mode: 'static_preview',
     apps: [
-      { id: 'zeroauthy', name: 'ZeroAuthy', replaces: 'Auth0 / Okta', category: 'Identity & SSO', port: 8443, accent: '#10B981', summary: 'OpenID Certified OIDC, SAML 2.0, Passkeys, MFA & SCIM', repo: 'https://github.com/occupysaas/zeroauthy' },
-      { id: 'salescompel', name: 'SalesCompel', replaces: 'Salesforce CRM', category: 'Revenue & CRM', port: 8080, accent: '#38BDF8', summary: 'Salesforce API-compatible accounts, deals & pipeline', repo: 'https://github.com/occupysaas/salescompel' },
-      { id: 'gidora', name: 'Gidora', replaces: 'Jira Cloud', category: 'Engineering & Issues', port: 8084, accent: '#60A5FA', summary: 'Jira Cloud REST API projects, sprints, boards & automation', repo: 'https://github.com/occupysaas/gidora' },
-      { id: 'signxline', name: 'SignXLine', replaces: 'DocuSign eSignature', category: 'Legal & eSignature', port: 8444, accent: '#F59E0B', summary: 'DocuSign REST v2.1 wire-compatible signing & PDF seals', repo: 'https://github.com/occupysaas/signxline' },
-      { id: 'sophidora', name: 'Sophidora', replaces: 'Confluence Wiki', category: 'Knowledge & Docs', port: 8086, accent: '#A78BFA', summary: 'Confluence-compatible versioned team wiki & XML import', repo: 'https://github.com/occupysaas/sophidora' },
-      { id: 'servidora', name: 'Servidora', replaces: 'ServiceNow ITSM', category: 'IT Service Desk', port: 8088, accent: '#34D399', summary: 'ServiceNow Table API IT service desk, incidents & CMDB', repo: 'https://github.com/occupysaas/servidora' },
+      { id: 'zeroauthy', name: 'ZeroAuthy', replaces: 'Auth0 / Okta', category: 'Identity & SSO', port: 8443, accent: '#10B981', summary: 'OpenID Certified OIDC, SAML 2.0, Passkeys, MFA & SCIM', repo: 'https://github.com/occupysaas/zeroauthy', agentId: 'zeroauthy-agent', defaultMcpTool: { pack: 'zeroauthy', tool: 'session.inspect' } },
+      { id: 'salescompel', name: 'SalesCompel', replaces: 'Salesforce CRM', category: 'Revenue & CRM', port: 8080, accent: '#38BDF8', summary: 'Salesforce API-compatible accounts, deals & pipeline', repo: 'https://github.com/occupysaas/salescompel', agentId: 'salescompel-agent', defaultMcpTool: { pack: 'salescompel', tool: 'deals.list' } },
+      { id: 'gidora', name: 'Gidora', replaces: 'Jira Cloud', category: 'Engineering & Issues', port: 8084, accent: '#60A5FA', summary: 'Jira Cloud REST API projects, sprints, boards & automation', repo: 'https://github.com/occupysaas/gidora', agentId: 'gidora-agent', defaultMcpTool: { pack: 'gidora', tool: 'issues.list' } },
+      { id: 'signxline', name: 'SignXLine', replaces: 'DocuSign eSignature', category: 'Legal & eSignature', port: 8444, accent: '#F59E0B', summary: 'DocuSign REST v2.1 wire-compatible signing & PDF seals', repo: 'https://github.com/occupysaas/signxline', agentId: 'signxline-agent', defaultMcpTool: { pack: 'signxline', tool: 'envelopes.list' } },
+      { id: 'sophidora', name: 'Sophidora', replaces: 'Confluence Wiki', category: 'Knowledge & Docs', port: 8086, accent: '#A78BFA', summary: 'Confluence-compatible versioned team wiki & XML import', repo: 'https://github.com/occupysaas/sophidora', agentId: 'sophidora-agent', defaultMcpTool: { pack: 'sophidora', tool: 'pages.list' } },
+      { id: 'servidora', name: 'Servidora', replaces: 'ServiceNow ITSM', category: 'IT Service Desk', port: 8088, accent: '#34D399', summary: 'ServiceNow Table API IT service desk, incidents & CMDB', repo: 'https://github.com/occupysaas/servidora', agentId: 'servidora-agent', defaultMcpTool: { pack: 'servidora', tool: 'incidents.list' } },
+      { id: 'serenehr', name: 'SereneHR', replaces: 'BambooHR', category: 'HR & People Ops', port: 8089, accent: '#EC4899', summary: 'BambooHR-compatible employee directory, PTO, reviews, onboarding & segregated ADA medical vault', repo: 'https://github.com/occupysaas/serenehr', agentId: 'serenehr-agent', defaultMcpTool: { pack: 'serenehr', tool: 'employees.list' } },
+      { id: 'whisperwell', name: 'Whisperwell', replaces: 'Slack / Zulip', category: 'Team Messaging', port: 8091, accent: '#22D3EE', summary: 'Zulip /api/v1/* team & agent rooms over hosted AitherRelay + AitherMesh wire', repo: 'https://github.com/Aitherium/whisperwell-mobile', agentId: 'whisperwell-agent', defaultMcpTool: { pack: 'whisperwell', tool: 'streams.list' } },
+      { id: 'greetwell', name: 'Greetwell', replaces: 'Intercom / Fin', category: 'Customer Support', port: 8093, accent: '#14B8A6', summary: 'Intercom-compatible shared inbox, website chat widget, help center & $0.00/resolution local AI (SalesCompel + Gidora + Sophidora linked)', repo: 'https://github.com/occupysaas/greetwell', agentId: 'greetwell-agent', defaultMcpTool: { pack: 'greetwell', tool: 'conversations.list' } },
+      { id: 'datawell', name: 'DataWell', replaces: 'Datadog', category: 'Observability & Data', port: 8095, accent: '#8B5CF6', summary: 'Datadog-compatible metrics, logs, OTLP traces, SLO monitors & Chronicle .anb replay receipts across all 10 Hydra heads', repo: 'https://github.com/occupysaas/datawell', agentId: 'datawell-agent', defaultMcpTool: { pack: 'datawell', tool: 'monitors.list' } },
     ],
     bundles: [
-      { id: 'full-suite', name: 'Full OccupySaaS WorkOS (All 6)', description: 'Identity, CRM, Jira Issues, DocuSign eSign, Wiki & ITSM', apps: ['zeroauthy', 'salescompel', 'gidora', 'signxline', 'sophidora', 'servidora'] },
+      { id: 'occupy-hydra-10', name: 'Full 10-Headed Occupy Hydra Suite', description: 'All 10 Heads: ZeroAuthy, SalesCompel, Gidora, SignXLine, Sophidora, Servidora, SereneHR, Whisperwell, Greetwell & DataWell', apps: ['zeroauthy', 'salescompel', 'gidora', 'signxline', 'sophidora', 'servidora', 'serenehr', 'whisperwell', 'greetwell', 'datawell'] },
+      { id: 'occupy-hydra-8', name: 'Occupy Hydra 8-Head Core', description: 'ZeroAuthy, SalesCompel, Gidora, SignXLine, Sophidora, Servidora, SereneHR & Whisperwell', apps: ['zeroauthy', 'salescompel', 'gidora', 'signxline', 'sophidora', 'servidora', 'serenehr', 'whisperwell'] },
+      { id: 'full-suite', name: 'Full OccupySaaS WorkOS (Core 6)', description: 'Identity, CRM, Jira Issues, DocuSign eSign, Wiki & ITSM', apps: ['zeroauthy', 'salescompel', 'gidora', 'signxline', 'sophidora', 'servidora'] },
+      { id: 'people-comms', name: 'People Ops & Team Comms Stack', description: 'ZeroAuthy SSO + SereneHR + Whisperwell + SignXLine Offer Signing', apps: ['zeroauthy', 'serenehr', 'whisperwell', 'signxline'] },
       { id: 'revenue-ops', name: 'Revenue & Contracts Stack', description: 'ZeroAuthy SSO + SalesCompel CRM + SignXLine eSignature', apps: ['zeroauthy', 'salescompel', 'signxline'] },
       { id: 'engineering-ops', name: 'Engineering & Knowledge Stack', description: 'ZeroAuthy SSO + Gidora Issues + Sophidora Team Wiki', apps: ['zeroauthy', 'gidora', 'sophidora'] },
       { id: 'it-ops', name: 'IT Service & Operations Stack', description: 'ZeroAuthy SSO + Servidora ITSM + Gidora + Sophidora KB', apps: ['zeroauthy', 'servidora', 'gidora', 'sophidora'] },
@@ -1313,6 +1411,98 @@ export function getServerManagerStaticCatalog(
       url: `https://desk.${internalDomain}`,
     },
     {
+      id: 'hr-serenehr',
+      name: 'SereneHR',
+      replaces: 'BambooHR',
+      category: 'HR & People Ops',
+      subdomain: 'hr',
+      port: 8089,
+      scheme: 'http',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      license: 'core',
+      entitled: true,
+      ram_mb: 384,
+      disk_gb: 4,
+      aw_bricks: ['awiam', 'awbac', 'awdit', 'awseal', 'awclassify'],
+      occupysaas_id: 'serenehr',
+      summary: 'Apache-2.0 BambooHR-compatible employee directory, PTO, onboarding & segregated ADA medical vault.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://hr.${internalDomain}`,
+    },
+    {
+      id: 'chat-whisperwell',
+      name: 'Whisperwell',
+      replaces: 'Slack / Zulip',
+      category: 'Team Messaging',
+      subdomain: 'chat',
+      port: 8091,
+      scheme: 'http',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      license: 'core',
+      entitled: true,
+      ram_mb: 384,
+      disk_gb: 4,
+      aw_bricks: ['awrelay', 'awdit', 'awlert', 'awdesk'],
+      occupysaas_id: 'whisperwell',
+      summary: 'Apache-2.0 Zulip /api/v1/* team & agent messaging rooms over AitherRelay + AitherMesh wire.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://chat.${internalDomain}`,
+    },
+    {
+      id: 'support-greetwell',
+      name: 'Greetwell',
+      replaces: 'Intercom / Fin',
+      category: 'Customer Support',
+      subdomain: 'support',
+      port: 8093,
+      scheme: 'http',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      license: 'core',
+      entitled: true,
+      ram_mb: 384,
+      disk_gb: 4,
+      aw_bricks: ['awrouter', 'awmail', 'awrelay', 'awbrain', 'awdit'],
+      occupysaas_id: 'greetwell',
+      summary: 'Apache-2.0 Intercom-compatible shared inbox, website chat widget, help center & $0.00/resolution local AI.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://support.${internalDomain}`,
+    },
+    {
+      id: 'obs-datawell',
+      name: 'DataWell',
+      replaces: 'Datadog',
+      category: 'Observability & Data',
+      subdomain: 'data',
+      port: 8095,
+      scheme: 'http',
+      health_path: '/healthz',
+      requires_roles: ['zeroauthy-dc', 'ingress-caddy'],
+      license: 'core',
+      entitled: true,
+      ram_mb: 512,
+      disk_gb: 10,
+      aw_bricks: ['awdit', 'awseal', 'awlert', 'awtoll', 'awstorage', 'awrecover'],
+      occupysaas_id: 'datawell',
+      summary: 'Apache-2.0 Datadog-compatible metrics, logs, OTLP traces, SLO monitors & Chronicle .anb replay receipts.',
+      exposure: 'private',
+      status: 'preview',
+      deployed: false,
+      healthy: false,
+      url: `https://data.${internalDomain}`,
+    },
+    {
       id: 'community-discourse',
       name: 'Discourse',
       replaces: 'Community / Forum',
@@ -1542,6 +1732,7 @@ export function getServerManagerStaticCatalog(
     core_roles: coreRoles,
     solutions,
     blueprints,
+    sovereign_foundation_roles: getStaticSovereignFoundationRoles(),
     oobe,
   }
 }
@@ -2079,5 +2270,2028 @@ export function computeServerPlanPreview(
     aw_bricks_activated: [...brickSet],
     caddyfile_preview,
     would_actions,
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+// A2A/1.0 · MCP-TO-UI (31 TOOLS) · HYDRA OPS MORNING BRIEF · SERENEHR · WHISPERWELL
+// Honest Static Preview & Deterministic A2UI v0.9 Synthesis (Zero Faked Live Execution)
+// ═══════════════════════════════════════════════════════════════════════════
+
+export const A2UI_BASIC_CATALOG_URL =
+  'https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json'
+
+export function getStaticSovereignFoundationRoles(): SovereignFoundationRole[] {
+  return [
+    {
+      id: 'ai-governance',
+      name: 'AI Governance',
+      summary: 'Trust-tier policy floors (T0/T1/T2), spend permits, context metering & immutable awdit decision receipts.',
+      plane2_isolated: false,
+      aw_bricks: ['awgov', 'awpermit', 'awtoll', 'awdecide', 'awdit'],
+      status: 'preview',
+    },
+    {
+      id: 'secure-networking',
+      name: 'Secure Networking',
+      summary: 'Fail-closed egress firewall, split-horizon Caddy TLS, AitherMesh WireGuard & zero-port-forward AitherTunnel.',
+      plane2_isolated: false,
+      aw_bricks: ['awwall', 'awtunnel', 'awport', 'awrelay'],
+      status: 'preview',
+    },
+    {
+      id: 'secure-storage',
+      name: 'Secure Storage',
+      summary: 'S3-compatible AitherStrata buckets, PII/ADA classification gates, encrypted artifact sharing & atomic snapshots.',
+      plane2_isolated: false,
+      aw_bricks: ['awstorage', 'awclassify', 'awshare', 'awrecover'],
+      status: 'preview',
+    },
+    {
+      id: 'secure-secrets',
+      name: 'Secure Secrets (Plane-2 Isolated)',
+      summary: 'Hardware-backed Plane-2 vault isolation, Ed25519 awseal signing keys, zero-plaintext secret brokering & OIDC minting.',
+      plane2_isolated: true,
+      aw_bricks: ['awseal', 'awiam', 'awbac', 'awdit'],
+      status: 'preview',
+    },
+  ]
+}
+
+export function getStaticA2aAgents(orgInput = 'acme'): A2aAgentsResponse {
+  const org = normalizeOrgSlug(orgInput)
+  const agents: A2aAgentCard[] = [
+    // 5 Core Spirits
+    {
+      id: 'atlas',
+      handle: '@atlas',
+      name: 'Atlas · Sovereign Coordinator',
+      role: 'Multi-Agent Orchestrator & Blueprint Planner',
+      category: 'spirit',
+      hydra_head: null,
+      accent: '#00E5FF',
+      description: 'Coordinates multi-agent task DAGs, cross-head handoffs, and UprizeOS Server Manager blueprints.',
+      capabilities: ['a2a-routing', 'a2ui-v0.9', 'blueprint-planning', 'handoff-orchestration'],
+      mcp_tools: ['uprize-server.blueprint.plan', 'uprize-server.bricks.status', 'hydra-ops.brief.get'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T1',
+      suggested_prompts: [
+        'Build an executive control tower across all 8 Occupy Hydra heads',
+        'Plan a Small Business in a Box deployment for our org',
+      ],
+      handoff_targets: ['hydra', 'hydra-ops-agent', 'salescompel-agent', 'serenehr-agent'],
+      status: 'ready',
+    },
+    {
+      id: 'demi',
+      handle: '@demi',
+      name: 'Demi · Builder & UI Synthesizer',
+      role: 'Dynamic A2UI v0.9 App & Patch Builder',
+      category: 'spirit',
+      hydra_head: null,
+      accent: '#F472B6',
+      description: 'Compiles on-demand interactive A2UI v0.9 surfaces, MCP tool panels, and verified awpatch bundles.',
+      capabilities: ['a2ui-v0.9', 'mcp-projection', 'awpatch-verify', 'workspace-synthesis'],
+      mcp_tools: ['uprize-server.awpatch.status', 'uprize-server.awpatch.verify', 'gidora.issues.create'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T1',
+      suggested_prompts: [
+        'Synthesize a live patch verification & rollback cockpit',
+        'Create a sprint engineering triage surface linked to Gidora',
+      ],
+      handoff_targets: ['gidora-agent', 'servidora-agent', 'sophidora-agent', 'atlas'],
+      status: 'ready',
+    },
+    {
+      id: 'lyra',
+      handle: '@lyra',
+      name: 'Lyra · Research & Knowledge Spirit',
+      role: 'Company Brain & Cited Synthesis',
+      category: 'spirit',
+      hydra_head: null,
+      accent: '#A78BFA',
+      description: 'Synthesizes cited dossiers, post-incident KB runbooks, and cross-app Company Brain intelligence.',
+      capabilities: ['deep-research', 'kb-synthesis', 'a2ui-v0.9', 'citation-audit'],
+      mcp_tools: ['sophidora.pages.list', 'sophidora.pages.create', 'whisperwell.messages.list'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T0',
+      suggested_prompts: [
+        'Draft a Sophidora postmortem runbook with action checklist',
+        'Summarize recent engineering updates across Wiki & Whisperwell',
+      ],
+      handoff_targets: ['sophidora-agent', 'whisperwell-agent', 'atlas'],
+      status: 'ready',
+    },
+    {
+      id: 'iris',
+      handle: '@iris',
+      name: 'Iris · Visual & Experience Spirit',
+      role: 'Spatial HUD & Media Surface Designer',
+      category: 'spirit',
+      hydra_head: null,
+      accent: '#F59E0B',
+      description: 'Designs executive dashboards, customer portals, and visual review workspaces with live telemetry.',
+      capabilities: ['visual-a2ui', 'dashboard-layout', 'brand-polish', 'a2ui-v0.9'],
+      mcp_tools: ['salescompel.deals.list', 'signxline.envelopes.list', 'whisperwell.streams.list'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T0',
+      suggested_prompts: [
+        'Design an executive quarterly revenue & signing readiness dashboard',
+        'Build a customer onboarding portal view',
+      ],
+      handoff_targets: ['salescompel-agent', 'signxline-agent', 'demi'],
+      status: 'ready',
+    },
+    {
+      id: 'hydra',
+      handle: '@hydra',
+      name: 'Hydra · 10-Headed Suite Coordinator',
+      role: 'Occupy Hydra Cross-App Fabric Spirit',
+      category: 'spirit',
+      hydra_head: 'all',
+      accent: '#10B981',
+      description: 'Spans all 10 Apache-2.0 Occupy Hydra heads to coordinate Hire→Onboard, Deal→Delivery, Ticket→Resolution, and Incident→KB chains.',
+      capabilities: ['10-head-orchestration', 'cross-app-handoff', 'a2ui-v0.9', 'playbook-dispatch'],
+      mcp_tools: ['hydra-ops.brief.get', 'hydra-ops.playbook.run', 'zeroauthy.oidc.wire'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T1',
+      suggested_prompts: [
+        'Open a live 10-headed Occupy Hydra health & workflow command deck',
+        'Preview the Hire-to-Onboard cross-app playbook',
+      ],
+      handoff_targets: ['hydra-ops-agent', 'serenehr-agent', 'salescompel-agent', 'servidora-agent', 'greetwell-agent', 'datawell-agent'],
+      status: 'ready',
+    },
+    // 8 Occupy Hydra Head Agents
+    {
+      id: 'zeroauthy-agent',
+      handle: '@zeroauthy-agent',
+      name: 'ZeroAuthy Identity Agent',
+      role: 'OIDC · SAML · MFA · Workstation Join',
+      category: 'hydra_head',
+      hydra_head: 'zeroauthy',
+      accent: '#10B981',
+      description: 'Manages ZeroAuthy SSO sessions, OIDC client wiring, passkey policy, and 1-Code Workstation Join.',
+      capabilities: ['oidc-wire', 'session-inspect', 'scim-sync', 'a2ui-v0.9'],
+      mcp_tools: ['zeroauthy.session.inspect', 'zeroauthy.oidc.wire', 'uprize-server.join_code.create'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T2',
+      suggested_prompts: [
+        'Inspect active ZeroAuthy OIDC sessions and issuer posture',
+        'Wire OIDC SSO across all 8 Occupy Hydra heads',
+      ],
+      handoff_targets: ['serenehr-agent', 'servidora-agent', 'hydra-ops-agent'],
+      status: 'ready',
+    },
+    {
+      id: 'salescompel-agent',
+      handle: '@salescompel-agent',
+      name: 'SalesCompel Revenue Agent',
+      role: 'CRM Pipeline · Deals · Deal→Sign Handoff',
+      category: 'hydra_head',
+      hydra_head: 'salescompel',
+      accent: '#38BDF8',
+      description: 'Operates SalesCompel deals, forecasts, and hands off closed-won opportunities straight to SignXLine.',
+      capabilities: ['crm-pipeline', 'deal-to-sign', 'forecast-ui', 'a2ui-v0.9'],
+      mcp_tools: ['salescompel.deals.list', 'salescompel.deals.create', 'salescompel.deal.to_sign'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T1',
+      suggested_prompts: [
+        'Show live Q4 pipeline and convert top deal to SignXLine MSA',
+        'Create a new enterprise deal intake surface',
+      ],
+      handoff_targets: ['signxline-agent', 'gidora-agent', 'whisperwell-agent'],
+      status: 'ready',
+    },
+    {
+      id: 'gidora-agent',
+      handle: '@gidora-agent',
+      name: 'Gidora Engineering Agent',
+      role: 'Jira-Compatible Issues · Sprints · Delivery',
+      category: 'hydra_head',
+      hydra_head: 'gidora',
+      accent: '#60A5FA',
+      description: 'Creates sprint issues, kickoff boards, and tracks escalated P1 incidents from Servidora.',
+      capabilities: ['sprint-boards', 'issue-triage', 'delivery-kickoff', 'a2ui-v0.9'],
+      mcp_tools: ['gidora.issues.list', 'gidora.issues.create'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T1',
+      suggested_prompts: [
+        'Open an interactive Gidora sprint issue creator & board view',
+        'Spin up customer delivery kickoff tickets',
+      ],
+      handoff_targets: ['sophidora-agent', 'whisperwell-agent', 'demi'],
+      status: 'ready',
+    },
+    {
+      id: 'signxline-agent',
+      handle: '@signxline-agent',
+      name: 'SignXLine eSignature Agent',
+      role: 'Envelopes · Cryptographic PDF Seals · awdit',
+      category: 'hydra_head',
+      hydra_head: 'signxline',
+      accent: '#F59E0B',
+      description: 'Drafts, sends, and cryptographically seals MSAs, offer letters, and NDAs with SHA-256 awdit receipts.',
+      capabilities: ['envelope-dispatch', 'awseal-signing', 'offer-letters', 'a2ui-v0.9'],
+      mcp_tools: ['signxline.envelopes.list', 'signxline.envelopes.create', 'signxline.envelopes.sign'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T1',
+      suggested_prompts: [
+        'Review pending eSignature envelopes and seal ready agreements',
+        'Send an executive MSA envelope linked to SalesCompel',
+      ],
+      handoff_targets: ['gidora-agent', 'serenehr-agent', 'whisperwell-agent'],
+      status: 'ready',
+    },
+    {
+      id: 'sophidora-agent',
+      handle: '@sophidora-agent',
+      name: 'Sophidora Knowledge Agent',
+      role: 'Confluence-Compatible Wiki · Runbooks · KB',
+      category: 'hydra_head',
+      hydra_head: 'sophidora',
+      accent: '#A78BFA',
+      description: 'Publishes versioned engineering runbooks, onboarding guides, and post-incident KB articles.',
+      capabilities: ['wiki-publish', 'runbook-authoring', 'nexus-indexing', 'a2ui-v0.9'],
+      mcp_tools: ['sophidora.pages.list', 'sophidora.pages.create'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T0',
+      suggested_prompts: [
+        'Open a Sophidora runbook composer for incident remediation',
+        'List all ENG & OPS wiki documentation spaces',
+      ],
+      handoff_targets: ['lyra', 'whisperwell-agent', 'servidora-agent'],
+      status: 'ready',
+    },
+    {
+      id: 'servidora-agent',
+      handle: '@servidora-agent',
+      name: 'Servidora ITSM Agent',
+      role: 'IT Service Desk · Incidents · Laptop Provisioning',
+      category: 'hydra_head',
+      hydra_head: 'servidora',
+      accent: '#34D399',
+      description: 'Triages P1–P4 incidents, provisions employee hardware tickets, and escalates root causes to Gidora.',
+      capabilities: ['incident-triage', 'gidora-escalation', 'hardware-requests', 'a2ui-v0.9'],
+      mcp_tools: ['servidora.incidents.list', 'servidora.incidents.create', 'servidora.incidents.escalate_gidora'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T1',
+      suggested_prompts: [
+        'Open an interactive P1 incident triage & Gidora escalation console',
+        'Provision IT onboarding equipment ticket for new hire',
+      ],
+      handoff_targets: ['gidora-agent', 'sophidora-agent', 'hydra-ops-agent'],
+      status: 'ready',
+    },
+    {
+      id: 'serenehr-agent',
+      handle: '@serenehr-agent',
+      name: 'SereneHR People Ops Agent',
+      role: 'Directory · PTO · Onboarding · ADA Vault Guard',
+      category: 'hydra_head',
+      hydra_head: 'serenehr',
+      accent: '#EC4899',
+      description: 'Manages BambooHR-compatible directory, PTO approvals, onboarding checklists, and strict ADA vault isolation.',
+      capabilities: ['employee-onboarding', 'pto-workflow', 'ada-vault-isolation', 'a2ui-v0.9'],
+      mcp_tools: ['serenehr.employees.list', 'serenehr.employees.create', 'serenehr.pto.request', 'serenehr.onboarding.list'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T1',
+      suggested_prompts: [
+        'Launch a new-hire onboarding surface with ADA vault isolation check',
+        'Review pending PTO requests and team onboarding checklist',
+      ],
+      handoff_targets: ['zeroauthy-agent', 'servidora-agent', 'whisperwell-agent', 'signxline-agent'],
+      status: 'ready',
+    },
+    {
+      id: 'whisperwell-agent',
+      handle: '@whisperwell-agent',
+      name: 'Whisperwell Comms Agent',
+      role: 'Zulip /api/v1/* Streams · Agent Rooms · Briefs',
+      category: 'hydra_head',
+      hydra_head: 'whisperwell',
+      accent: '#22D3EE',
+      description: 'Broadcasts cross-app updates, Morning Brief digests, and incident alerts into Whisperwell rooms.',
+      capabilities: ['stream-broadcast', 'zulip-api-v1', 'morning-brief-post', 'a2ui-v0.9'],
+      mcp_tools: ['whisperwell.streams.list', 'whisperwell.messages.list', 'whisperwell.messages.post'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T0',
+      suggested_prompts: [
+        'Compose and broadcast a status digest to #ops-events',
+        'Inspect active Whisperwell streams and agent room threads',
+      ],
+      handoff_targets: ['hydra-ops-agent', 'sophidora-agent', 'atlas'],
+      status: 'ready',
+    },
+    {
+      id: 'greetwell-agent',
+      handle: '@greetwell-agent',
+      name: 'Greetwell Support Agent',
+      role: 'Shared Inbox · $0.00 Local AI · Gidora Escalation',
+      category: 'hydra_head',
+      hydra_head: 'greetwell',
+      accent: '#14B8A6',
+      description: 'Resolves Intercom-compatible customer conversations at $0.00/resolution using local AI + SalesCompel/Sophidora context, or escalates bugs to Gidora.',
+      capabilities: ['shared-inbox', 'zero-dollar-ai-reply', 'gidora-bug-escalation', 'a2ui-v0.9'],
+      mcp_tools: [
+        'greetwell.conversations.list',
+        'greetwell.conversations.create',
+        'greetwell.conversations.ai_resolve',
+        'greetwell.escalate_gidora',
+      ],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T1',
+      suggested_prompts: [
+        'Triage open Greetwell customer inbox with $0.00 local AI drafts',
+        'Escalate billing webhook bug to Gidora and log Chronicle .anb receipt',
+      ],
+      handoff_targets: ['sophidora-agent', 'gidora-agent', 'salescompel-agent', 'datawell-agent'],
+      status: 'ready',
+    },
+    {
+      id: 'datawell-agent',
+      handle: '@datawell-agent',
+      name: 'DataWell Observability Agent',
+      role: 'Metrics · OTLP Traces · SLO Monitors · Chronicle .anb',
+      category: 'hydra_head',
+      hydra_head: 'datawell',
+      accent: '#8B5CF6',
+      description: 'Monitors SLO burn rates, logs, OTLP traces, and Chronicle .anb cryptographically sealed replay receipts across all 10 Hydra heads.',
+      capabilities: ['slo-monitors', 'otlp-telemetry', 'chronicle-anb-receipts', 'a2ui-v0.9'],
+      mcp_tools: ['datawell.monitors.list', 'datawell.monitors.create', 'datawell.events.ingest'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T0',
+      suggested_prompts: [
+        'Open a 10-head SLO monitor & Chronicle .anb replay receipt cockpit',
+        'Create a P99 latency SLO monitor for Greetwell & SalesCompel',
+      ],
+      handoff_targets: ['servidora-agent', 'hydra-ops-agent', 'whisperwell-agent'],
+      status: 'ready',
+    },
+    // 1 Autopilot Agent
+    {
+      id: 'hydra-ops-agent',
+      handle: '@hydra-ops-agent',
+      name: 'Hydra Ops Autopilot',
+      role: '60s Morning Brief · T0/T1/T2 Gates · Earned Autonomy',
+      category: 'autopilot',
+      hydra_head: 'hydra-ops',
+      accent: '#10B981',
+      description: 'Executes autonomous T0 tasks with rollback receipts, queues T1 Morning Brief batches, and enforces fail-closed T2 Decision Cards.',
+      capabilities: ['morning-brief', 't1-batch-approve', 't2-fail-closed', 'earned-autonomy', 'receipt-rollback'],
+      mcp_tools: ['hydra-ops.brief.get', 'hydra-ops.t1.approve_all', 'hydra-ops.playbook.run', 'hydra-ops.receipt.rollback'],
+      a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
+      trust_tier_floor: 'T2',
+      suggested_prompts: [
+        'Render the 60-Second Morning Brief with 1-click T1 Approve All',
+        'Preview CVE-to-Patch (Hard T2) with awpatch verification gate',
+      ],
+      handoff_targets: ['hydra', 'zeroauthy-agent', 'serenehr-agent', 'servidora-agent'],
+      status: 'ready',
+    },
+  ]
+
+  return {
+    ok: true,
+    protocol: 'a2a/1.0',
+    a2ui_version: 'v0.9',
+    catalog_id: A2UI_BASIC_CATALOG_URL,
+    org,
+    agents,
+  }
+}
+
+export function getStaticMcpUiCatalog(orgInput = 'acme'): McpUiCatalogResponse {
+  const org = normalizeOrgSlug(orgInput)
+  const tools: McpUiToolDef[] = [
+    // zeroauthy (2)
+    {
+      pack: 'zeroauthy',
+      tool: 'session.inspect',
+      title: 'Inspect ZeroAuthy Session',
+      description: 'Inspect current OIDC issuer, PKCE state, passkey posture & active session claims.',
+      hydra_head: 'zeroauthy',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'zeroauthy-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          org: { type: 'string', title: 'Organization', default: org },
+          include_jwks: { type: 'boolean', title: 'Include JWKS fingerprint', default: true },
+        },
+      },
+    },
+    {
+      pack: 'zeroauthy',
+      tool: 'oidc.wire',
+      title: 'Wire OIDC Across Occupy Hydra',
+      description: 'Generate OIDC client registrations & ZeroAuthy SSO bindings for all selected Hydra heads.',
+      hydra_head: 'zeroauthy',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'zeroauthy-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          org: { type: 'string', title: 'Organization', default: org },
+          issuer: { type: 'string', title: 'OIDC Issuer URL', default: 'https://127.0.0.1:8443' },
+          dry_run: { type: 'boolean', title: 'Dry-run preview', default: true },
+        },
+        required: ['org'],
+      },
+    },
+    // salescompel (3)
+    {
+      pack: 'salescompel',
+      tool: 'deals.list',
+      title: 'List CRM Deals Pipeline',
+      description: 'List active SalesCompel deals filtered by pipeline stage.',
+      hydra_head: 'salescompel',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'salescompel-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          stage: {
+            type: 'string',
+            title: 'Stage Filter',
+            enum: ['all', 'prospecting', 'qualification', 'proposal', 'negotiation', 'closed_won'],
+            default: 'all',
+          },
+          limit: { type: 'integer', title: 'Max Deals', minimum: 1, maximum: 50, default: 15 },
+        },
+      },
+    },
+    {
+      pack: 'salescompel',
+      tool: 'deals.create',
+      title: 'Create CRM Deal',
+      description: 'Record a new opportunity in SalesCompel CRM with audit trail.',
+      hydra_head: 'salescompel',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'salescompel-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', title: 'Deal Name', description: 'e.g. Acme Enterprise Annual License' },
+          account_name: { type: 'string', title: 'Account Name', default: 'Acme Corp' },
+          amount: { type: 'number', title: 'Deal Amount (USD)', default: 48000 },
+          stage: {
+            type: 'string',
+            title: 'Stage',
+            enum: ['prospecting', 'qualification', 'proposal', 'negotiation', 'closed_won'],
+            default: 'proposal',
+          },
+        },
+        required: ['name'],
+      },
+    },
+    {
+      pack: 'salescompel',
+      tool: 'deal.to_sign',
+      title: 'Convert Deal → SignXLine MSA',
+      description: 'Generate a linked SignXLine eSignature MSA envelope from a SalesCompel deal.',
+      hydra_head: 'salescompel',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'salescompel-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          deal_id: { type: 'string', title: 'Deal ID', default: 'deal_acme_ent' },
+          recipient_name: { type: 'string', title: 'Signer Name', default: 'Dana Chen' },
+          recipient_email: { type: 'string', title: 'Signer Email', default: 'dana@acme.internal' },
+        },
+        required: ['deal_id'],
+      },
+    },
+    // gidora (2)
+    {
+      pack: 'gidora',
+      tool: 'issues.list',
+      title: 'List Gidora Sprint Issues',
+      description: 'Query Jira-compatible Gidora issues by project and workflow status.',
+      hydra_head: 'gidora',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'gidora-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          project: { type: 'string', title: 'Project Key', default: 'WORKOS' },
+          status: { type: 'string', title: 'Status', enum: ['all', 'todo', 'in_progress', 'in_review', 'done'], default: 'all' },
+        },
+      },
+    },
+    {
+      pack: 'gidora',
+      tool: 'issues.create',
+      title: 'Create Gidora Issue',
+      description: 'Create a tracked engineering task, bug, or kickoff item in Gidora.',
+      hydra_head: 'gidora',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'gidora-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          project: { type: 'string', title: 'Project Key', default: 'WORKOS' },
+          title: { type: 'string', title: 'Issue Summary', description: 'Short actionable engineering summary' },
+          priority: { type: 'string', title: 'Priority', enum: ['critical', 'high', 'medium', 'low'], default: 'high' },
+          issue_type: { type: 'string', title: 'Type', enum: ['task', 'bug', 'story', 'incident'], default: 'task' },
+        },
+        required: ['title'],
+      },
+    },
+    // signxline (3)
+    {
+      pack: 'signxline',
+      tool: 'envelopes.list',
+      title: 'List eSignature Envelopes',
+      description: 'List SignXLine contracts, offers, and SHA-256 seal statuses.',
+      hydra_head: 'signxline',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'signxline-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          status: { type: 'string', title: 'Status Filter', enum: ['all', 'draft', 'sent', 'viewed', 'signed'], default: 'all' },
+        },
+      },
+    },
+    {
+      pack: 'signxline',
+      tool: 'envelopes.create',
+      title: 'Send eSignature Envelope',
+      description: 'Create and dispatch a SignXLine agreement envelope logged to awdit.',
+      hydra_head: 'signxline',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'signxline-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', title: 'Agreement Title', default: 'Master Services Agreement' },
+          recipient_name: { type: 'string', title: 'Recipient Name', default: 'Jordan Patel' },
+          recipient_email: { type: 'string', title: 'Recipient Email', default: 'jordan@acme.internal' },
+        },
+        required: ['title', 'recipient_email'],
+      },
+    },
+    {
+      pack: 'signxline',
+      tool: 'envelopes.sign',
+      title: 'Sign & Cryptographically Seal Envelope',
+      description: 'Mark an envelope signed and emit an immutable SHA-256 + awseal audit receipt.',
+      hydra_head: 'signxline',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'signxline-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          envelope_id: { type: 'string', title: 'Envelope ID', default: 'env_1001' },
+          signer_note: { type: 'string', title: 'Verification Note', default: 'Verified via ZeroAuthy OIDC' },
+        },
+        required: ['envelope_id'],
+      },
+    },
+    // sophidora (2)
+    {
+      pack: 'sophidora',
+      tool: 'pages.list',
+      title: 'List Sophidora Wiki Pages',
+      description: 'Browse versioned Confluence-compatible runbooks and docs by space.',
+      hydra_head: 'sophidora',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'sophidora-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          space_key: { type: 'string', title: 'Space Key', default: 'ENG' },
+        },
+      },
+    },
+    {
+      pack: 'sophidora',
+      tool: 'pages.create',
+      title: 'Publish Wiki Page / Runbook',
+      description: 'Publish a Markdown page in Sophidora and optionally index into Company Brain.',
+      hydra_head: 'sophidora',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'sophidora-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          space_key: { type: 'string', title: 'Space Key', default: 'OPS' },
+          title: { type: 'string', title: 'Page Title', default: 'Post-Incident Runbook' },
+          body_markdown: { type: 'string', title: 'Markdown Body', default: '# Summary\n\nVerified mitigation steps.' },
+        },
+        required: ['title'],
+      },
+    },
+    // servidora (3)
+    {
+      pack: 'servidora',
+      tool: 'incidents.list',
+      title: 'List ITSM Incidents',
+      description: 'Inspect active ServiceNow-compatible incidents in Servidora.',
+      hydra_head: 'servidora',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'servidora-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          state: { type: 'string', title: 'State', enum: ['all', 'new', 'in_progress', 'resolved'], default: 'all' },
+        },
+      },
+    },
+    {
+      pack: 'servidora',
+      tool: 'incidents.create',
+      title: 'File ITSM Incident',
+      description: 'Create a tracked IT Service Desk incident in Servidora.',
+      hydra_head: 'servidora',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'servidora-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          short_description: { type: 'string', title: 'Short Description', description: 'Describe the outage or IT request' },
+          priority: { type: 'string', title: 'Priority', enum: ['P1', 'P2', 'P3', 'P4'], default: 'P2' },
+          category: { type: 'string', title: 'Category', default: 'infrastructure' },
+        },
+        required: ['short_description'],
+      },
+    },
+    {
+      pack: 'servidora',
+      tool: 'incidents.escalate_gidora',
+      title: 'Escalate Incident → Gidora',
+      description: 'Create a linked engineering bug in Gidora from an active Servidora incident.',
+      hydra_head: 'servidora',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'servidora-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          incident_id: { type: 'string', title: 'Incident ID', default: 'inc_1001' },
+          project: { type: 'string', title: 'Gidora Project', default: 'ITSM' },
+        },
+        required: ['incident_id'],
+      },
+    },
+    // serenehr (4)
+    {
+      pack: 'serenehr',
+      tool: 'employees.list',
+      title: 'List SereneHR Directory',
+      description: 'List employees with ADA medical vault isolation indicators (no PHI/medical fields exposed).',
+      hydra_head: 'serenehr',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'serenehr-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          org: { type: 'string', title: 'Organization', default: org },
+          department: { type: 'string', title: 'Department Filter', default: '' },
+        },
+      },
+    },
+    {
+      pack: 'serenehr',
+      tool: 'employees.create',
+      title: 'Add Employee (SereneHR)',
+      description: 'Enroll a new team member in SereneHR with segregated ADA vault isolation enabled.',
+      hydra_head: 'serenehr',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'serenehr-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', title: 'Full Name', default: 'Avery Lin' },
+          email: { type: 'string', title: 'Work Email', default: `avery@${org}.internal` },
+          role: { type: 'string', title: 'Job Title', default: 'Staff Platform Engineer' },
+          department: { type: 'string', title: 'Department', default: 'Engineering' },
+          start_date: { type: 'string', title: 'Start Date', default: '2027-01-12' },
+          ada_vault_isolated: { type: 'boolean', title: 'Segregated ADA Medical Vault', default: true },
+        },
+        required: ['name', 'email', 'role'],
+      },
+    },
+    {
+      pack: 'serenehr',
+      tool: 'pto.request',
+      title: 'Submit PTO Request',
+      description: 'File an employee PTO request in SereneHR for manager approval.',
+      hydra_head: 'serenehr',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'serenehr-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          employee_id: { type: 'string', title: 'Employee ID', default: 'EMP-1001' },
+          start_date: { type: 'string', title: 'Start Date', default: '2027-01-18' },
+          end_date: { type: 'string', title: 'End Date', default: '2027-01-20' },
+          reason: { type: 'string', title: 'Reason / Type', default: 'Annual Leave' },
+        },
+        required: ['employee_id', 'start_date', 'end_date'],
+      },
+    },
+    {
+      pack: 'serenehr',
+      tool: 'onboarding.list',
+      title: 'Inspect Onboarding Checklist',
+      description: 'Review cross-head onboarding tasks across SereneHR, ZeroAuthy, Servidora & Whisperwell.',
+      hydra_head: 'serenehr',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'serenehr-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          org: { type: 'string', title: 'Organization', default: org },
+        },
+      },
+    },
+    // whisperwell (3)
+    {
+      pack: 'whisperwell',
+      tool: 'streams.list',
+      title: 'List Whisperwell Streams',
+      description: 'Inspect active Zulip /api/v1/* team and agent channels.',
+      hydra_head: 'whisperwell',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'whisperwell-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          org: { type: 'string', title: 'Organization', default: org },
+        },
+      },
+    },
+    {
+      pack: 'whisperwell',
+      tool: 'messages.list',
+      title: 'Read Whisperwell Stream Messages',
+      description: 'Fetch recent messages from a Whisperwell stream.',
+      hydra_head: 'whisperwell',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'whisperwell-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          stream: { type: 'string', title: 'Stream Name', enum: ['#ops-events', '#morning-brief', '#engineering'], default: '#ops-events' },
+        },
+      },
+    },
+    {
+      pack: 'whisperwell',
+      tool: 'messages.post',
+      title: 'Post Whisperwell Message',
+      description: 'Broadcast a message to a Whisperwell team/agent stream over AitherRelay.',
+      hydra_head: 'whisperwell',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'whisperwell-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          stream: { type: 'string', title: 'Stream', enum: ['#ops-events', '#morning-brief', '#engineering'], default: '#ops-events' },
+          topic: { type: 'string', title: 'Topic', default: 'hydra-update' },
+          content: { type: 'string', title: 'Message Content', default: 'All 8 Occupy Hydra heads checked green.' },
+        },
+        required: ['stream', 'content'],
+      },
+    },
+    // greetwell (4)
+    {
+      pack: 'greetwell',
+      tool: 'conversations.list',
+      title: 'List Greetwell Shared Inbox',
+      description: 'Inspect customer conversations, channel sources & $0.00 local AI resolution posture.',
+      hydra_head: 'greetwell',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'greetwell-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          org: { type: 'string', title: 'Organization', default: org },
+          status: { type: 'string', title: 'Status Filter', enum: ['all', 'open', 'ai_resolved', 'escalated'], default: 'all' },
+        },
+      },
+    },
+    {
+      pack: 'greetwell',
+      tool: 'conversations.create',
+      title: 'Open Customer Support Thread',
+      description: 'Create an Intercom-compatible inbound conversation from website widget or email.',
+      hydra_head: 'greetwell',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'greetwell-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          customer_name: { type: 'string', title: 'Customer Name', default: 'Taylor Kim' },
+          customer_email: { type: 'string', title: 'Customer Email', default: 'taylor@customer.example' },
+          subject: { type: 'string', title: 'Subject', default: 'SAML SSO login redirect question' },
+          channel: { type: 'string', title: 'Channel', enum: ['widget', 'email', 'in_app'], default: 'widget' },
+          priority: { type: 'string', title: 'Priority', enum: ['low', 'normal', 'high', 'urgent'], default: 'normal' },
+          message: { type: 'string', title: 'Initial Message', default: 'How do we configure ZeroAuthy SAML metadata?' },
+        },
+        required: ['customer_name', 'customer_email', 'subject'],
+      },
+    },
+    {
+      pack: 'greetwell',
+      tool: 'conversations.ai_resolve',
+      title: '$0.00 Local AI Resolution Reply',
+      description: 'Draft and send a $0.00/resolution local AI answer grounded in SalesCompel & Sophidora KB.',
+      hydra_head: 'greetwell',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'greetwell-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          conversation_id: { type: 'string', title: 'Conversation ID', default: 'gw_conv_1001' },
+          use_sophidora_kb: { type: 'boolean', title: 'Ground in Sophidora KB + SalesCompel', default: true },
+        },
+        required: ['conversation_id'],
+      },
+    },
+    {
+      pack: 'greetwell',
+      tool: 'escalate_gidora',
+      title: 'Escalate Customer Bug → Gidora',
+      description: 'Create a linked engineering bug in Gidora from a Greetwell conversation and record DataWell receipt.',
+      hydra_head: 'greetwell',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'greetwell-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          conversation_id: { type: 'string', title: 'Conversation ID', default: 'gw_conv_1002' },
+          project: { type: 'string', title: 'Gidora Project', default: 'SUPP' },
+          summary: { type: 'string', title: 'Bug Summary', default: 'Customer-reported webhook retry timeout' },
+        },
+        required: ['conversation_id'],
+      },
+    },
+    // datawell (3)
+    {
+      pack: 'datawell',
+      tool: 'monitors.list',
+      title: 'List DataWell SLO Monitors',
+      description: 'Inspect Datadog-compatible SLO monitors, burn rates & head health across all 10 Hydra heads.',
+      hydra_head: 'datawell',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'datawell-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          org: { type: 'string', title: 'Organization', default: org },
+          target_head: { type: 'string', title: 'Target Head', default: 'all' },
+        },
+      },
+    },
+    {
+      pack: 'datawell',
+      tool: 'monitors.create',
+      title: 'Create DataWell SLO Monitor',
+      description: 'Define a new OTLP latency, error-rate or receipt SLO monitor with awlert routing.',
+      hydra_head: 'datawell',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'datawell-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', title: 'Monitor Name', default: 'Greetwell Local AI Latency < 250ms' },
+          query: { type: 'string', title: 'Metric Query', default: 'p99(greetwell.ai_resolve.ms)' },
+          threshold: { type: 'number', title: 'Alert Threshold', default: 250 },
+          severity: { type: 'string', title: 'Severity', enum: ['info', 'warning', 'critical'], default: 'warning' },
+          target_head: { type: 'string', title: 'Target Head', default: 'greetwell' },
+        },
+        required: ['name', 'query', 'threshold'],
+      },
+    },
+    {
+      pack: 'datawell',
+      tool: 'events.ingest',
+      title: 'Ingest DataWell Event + .anb Receipt',
+      description: 'Emit an OTLP metric/event and bind a Chronicle .anb cryptographic replay receipt.',
+      hydra_head: 'datawell',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'datawell-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          source_head: { type: 'string', title: 'Source Head', default: 'greetwell' },
+          metric_or_event: { type: 'string', title: 'Metric or Event Name', default: 'ticket.ai_resolved' },
+          value: { type: 'number', title: 'Numeric Value', default: 1 },
+          severity: { type: 'string', title: 'Severity', enum: ['info', 'warning', 'critical'], default: 'info' },
+          receipt_id: { type: 'string', title: 'Chronicle Receipt ID', default: 'anb_rcpt_1001' },
+        },
+        required: ['source_head', 'metric_or_event'],
+      },
+    },
+    // hydra-ops (4)
+    {
+      pack: 'hydra-ops',
+      tool: 'brief.get',
+      title: 'Fetch 60s Morning Brief',
+      description: 'Read pending T1 batch items, T2 Decision Cards, T0 receipts & Earned Autonomy meters.',
+      hydra_head: 'hydra-ops',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'hydra-ops-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          org: { type: 'string', title: 'Organization', default: org },
+        },
+      },
+    },
+    {
+      pack: 'hydra-ops',
+      tool: 't1.approve_all',
+      title: 'Approve All Pending T1 Brief Cards',
+      description: 'Approve all queued T1 autonomous recommendations and update Earned Autonomy scores.',
+      hydra_head: 'hydra-ops',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'hydra-ops-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          org: { type: 'string', title: 'Organization', default: org },
+        },
+      },
+    },
+    {
+      pack: 'hydra-ops',
+      tool: 'playbook.run',
+      title: 'Execute Cross-App Hydra Playbook',
+      description: 'Run any of the 5 cross-app playbooks (Hard T2 playbooks enforce fail-closed Decision Card gate).',
+      hydra_head: 'hydra-ops',
+      trust_tier: 'T2',
+      requires_approval: true,
+      agent_id: 'hydra-ops-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          playbook_id: {
+            type: 'string',
+            title: 'Playbook',
+            enum: [
+          'hire_to_onboard',
+          'terminate_kill_switch',
+          'deal_to_delivery',
+          'incident_to_kb',
+          'cve_to_patch',
+          'ticket_to_resolution',
+        ],
+            default: 'hire_to_onboard',
+          },
+          subject: { type: 'string', title: 'Subject / Target', default: 'New Hire / Incident / Deal' },
+          dry_run: { type: 'boolean', title: 'Dry-run preview first', default: true },
+        },
+        required: ['playbook_id'],
+      },
+    },
+    {
+      pack: 'hydra-ops',
+      tool: 'receipt.rollback',
+      title: '1-Click Rollback Receipt',
+      description: 'Revert a reversible T0/T1 receipt and emit an immutable awdit rollback record.',
+      hydra_head: 'hydra-ops',
+      trust_tier: 'T1',
+      requires_approval: false,
+      agent_id: 'hydra-ops-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          receipt_id: { type: 'string', title: 'Receipt ID', default: 'rcpt_t0_1001' },
+        },
+        required: ['receipt_id'],
+      },
+    },
+    // uprize-server (5)
+    {
+      pack: 'uprize-server',
+      tool: 'awpatch.status',
+      title: 'Inspect awpatch WSUS Status',
+      description: 'Check local Ed25519 awseal verification, active rule bundle & rollback snapshots.',
+      hydra_head: 'uprize-server',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'demi',
+      schema: {
+        type: 'object',
+        properties: {
+          org: { type: 'string', title: 'Organization', default: org },
+        },
+      },
+    },
+    {
+      pack: 'uprize-server',
+      tool: 'awpatch.verify',
+      title: 'Verify Cryptographic Patch Bundle',
+      description: 'Verify Ed25519 awseal signature and RED->PATCH->GREEN proof receipts before rollout.',
+      hydra_head: 'uprize-server',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'demi',
+      schema: {
+        type: 'object',
+        properties: {
+          require_red_patch_green: { type: 'boolean', title: 'Require RED->PATCH->GREEN proof', default: true },
+        },
+      },
+    },
+    {
+      pack: 'uprize-server',
+      tool: 'bricks.status',
+      title: 'Inspect Sovereign aw* Bricks',
+      description: 'Check installed status of portable aw* security, storage & governance bricks.',
+      hydra_head: 'uprize-server',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'atlas',
+      schema: {
+        type: 'object',
+        properties: {
+          filter: { type: 'string', title: 'Brick Prefix Filter', default: 'aw' },
+        },
+      },
+    },
+    {
+      pack: 'uprize-server',
+      tool: 'join_code.create',
+      title: 'Mint 1-Code Workstation Join Token',
+      description: 'Issue a time-bound UPRIZE-ORG-XXXX-XXXX workstation domain join code.',
+      hydra_head: 'uprize-server',
+      trust_tier: 'T2',
+      requires_approval: true,
+      agent_id: 'zeroauthy-agent',
+      schema: {
+        type: 'object',
+        properties: {
+          label: { type: 'string', title: 'Workstation Label', default: 'Engineering Laptop Batch' },
+          ttl_minutes: { type: 'integer', title: 'TTL (Minutes)', minimum: 10, maximum: 1440, default: 60 },
+          max_uses: { type: 'integer', title: 'Max Uses', minimum: 1, maximum: 50, default: 5 },
+          include_mesh: { type: 'boolean', title: 'Enroll in AitherMesh', default: true },
+        },
+        required: ['label'],
+      },
+    },
+    {
+      pack: 'uprize-server',
+      tool: 'blueprint.plan',
+      title: 'Dry-Run Server Blueprint Plan',
+      description: 'Resolve core roles, Occupy Hydra solutions, RAM/Disk footprint & split-horizon Caddyfile.',
+      hydra_head: 'uprize-server',
+      trust_tier: 'T0',
+      requires_approval: false,
+      agent_id: 'atlas',
+      schema: {
+        type: 'object',
+        properties: {
+          blueprint_id: {
+            type: 'string',
+            title: 'Blueprint',
+            enum: ['smb-in-a-box', 'engineering-agency', 'creative-studio', 'it-compliance-core'],
+            default: 'smb-in-a-box',
+          },
+          internal_domain: { type: 'string', title: 'Internal Domain', default: `${org}.internal` },
+        },
+        required: ['blueprint_id'],
+      },
+    },
+  ]
+
+  const packs = Array.from(new Set(tools.map((t) => t.pack)))
+  return {
+    ok: true,
+    org,
+    tools,
+    packs,
+    live_servers: {
+      gobbonet: { reachable: false, url: 'http://127.0.0.1:4196', status: 'preview', detail: 'Requires local :47940 loopback bridge' },
+      artcraft: { reachable: false, url: 'http://127.0.0.1:12345', status: 'preview', detail: 'Requires local :47940 loopback bridge' },
+      aitherone: { reachable: false, url: 'http://127.0.0.1:8224', status: 'preview', detail: 'Requires local :47940 loopback bridge' },
+      gateway: { reachable: false, url: 'http://127.0.0.1:8182', status: 'preview', detail: 'Requires local :47940 loopback bridge' },
+    },
+  }
+}
+
+export interface McpInvokeGateDecision {
+  allowed: boolean
+  org: string
+  trustTier: A2aTrustTier
+  requiresApproval: boolean
+  suggestedCardId?: string
+  reason?: string
+}
+
+/**
+ * Shared fail-closed client authorization & T2 approval gate enforced identically
+ * before BOTH live `:47940` invocation AND offline static-preview fallback.
+ * Normalizes tenant `org` slug and blocks unapproved non-dry-run T2 actions.
+ */
+export function evaluateMcpInvokeGate(
+  pack: string,
+  tool: string,
+  args: Record<string, unknown> = {},
+  opts: { org?: string; dryRun?: boolean; confirmT2?: boolean; approvalCardId?: string } = {},
+): McpInvokeGateDecision {
+  const org = normalizeOrgSlug(opts.org || (typeof args.org === 'string' ? args.org : 'acme'))
+  const catalog = getStaticMcpUiCatalog(org)
+  const meta = catalog.tools?.find((t) => t.pack === pack && t.tool === tool)
+  const trustTier: A2aTrustTier = meta?.trust_tier || 'T1'
+  const isDry = opts.dryRun === true || args?.dry_run === true
+  const isHardT2Playbook =
+    pack === 'hydra-ops' &&
+    tool === 'playbook.run' &&
+    ['terminate_kill_switch', 'cve_to_patch'].includes(String(args?.playbook_id || ''))
+  const requiresApproval =
+    !isDry &&
+    (isHardT2Playbook ||
+      (trustTier === 'T2' && !(pack === 'hydra-ops' && tool === 'playbook.run')))
+
+  if (requiresApproval && !(opts.confirmT2 === true && String(opts.approvalCardId || '').trim())) {
+    const suggestedCardId = `DC-${pack.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6)}-${Date.now().toString(36).slice(-4).toUpperCase()}`
+    return {
+      allowed: false,
+      org,
+      trustTier: 'T2',
+      requiresApproval: true,
+      suggestedCardId,
+      reason: `Fail-closed T2 safety gate (org=${org}): ${pack}.${tool} requires confirm_t2=true and an explicit Decision Card ID (${suggestedCardId}).`,
+    }
+  }
+  return {
+    allowed: true,
+    org,
+    trustTier,
+    requiresApproval: false,
+  }
+}
+
+export type HydraSceneResolution =
+  | { kind: 'a2a_studio'; tab: 'a2a' | 'mcp' | 'hydra'; org: string; scope: 'hydra-control-plane' }
+  | { kind: 'occupysaas'; tab: 'serenehr' | 'whisperwell' | 'greetwell' | 'datawell'; org: string; scope: 'occupy-hydra-head' }
+  | { kind: 'hydra_desk'; org: string; scope: 'hydra-desk-shell' }
+
+/**
+ * Deterministic, tenant-scoped Hydra & Hydra Desk scene router.
+ *  - `hydra-desk` / `hydra_desk` / `workos-mode` (alias)        -> enters pure-business Hydra Desk mode (`shellMode: 'hydra'`)
+ *  - `a2a` / `mcp-ui` / `hydra` / `hydra-ops` / `morning-brief` -> opens `a2a_studio` (Control Plane & 60s Brief)
+ *  - `serenehr` / `whisperwell` / `greetwell` / `datawell`      -> opens `occupysaas` focused to that Hydra head
+ * All routes sanitize and bind an explicit tenant `org` slug before dispatch.
+ */
+export function resolveHydraSceneRoute(rawScene: string, rawOrg?: string | null): HydraSceneResolution | null {
+  const k = String(rawScene || '').trim().toLowerCase()
+  const org = normalizeOrgSlug(rawOrg || 'acme')
+  if (k === 'hydra-desk' || k === 'hydra_desk' || k === 'workos-mode' || k === 'workos_mode' || k === 'hydra-workos') {
+    return { kind: 'hydra_desk', org, scope: 'hydra-desk-shell' }
+  }
+  if (k === 'a2a' || k === 'a2a-studio' || k === 'a2a_studio') {
+    return { kind: 'a2a_studio', tab: 'a2a', org, scope: 'hydra-control-plane' }
+  }
+  if (k === 'mcp-ui' || k === 'mcp' || k === 'mcp-studio') {
+    return { kind: 'a2a_studio', tab: 'mcp', org, scope: 'hydra-control-plane' }
+  }
+  if (k === 'hydra' || k === 'hydra-ops' || k === 'morning-brief') {
+    return { kind: 'a2a_studio', tab: 'hydra', org, scope: 'hydra-control-plane' }
+  }
+  if (k === 'serenehr' || k === 'whisperwell' || k === 'greetwell' || k === 'datawell') {
+    return { kind: 'occupysaas', tab: k, org, scope: 'occupy-hydra-head' }
+  }
+  return null
+}
+
+export function buildClientMcpUiInvokePreview(req: McpUiInvokeRequest): McpUiInvokeResponse {
+  const gate = evaluateMcpInvokeGate(req.pack, req.tool, req.arguments || {}, {
+    org: req.org,
+    dryRun: req.dry_run,
+    confirmT2: req.confirm_t2,
+    approvalCardId: req.approval_card_id,
+  })
+  const org = gate.org
+  const trustTier: A2aTrustTier = gate.trustTier
+
+  if (!gate.allowed) {
+    const cardId = gate.suggestedCardId || `DC-${req.pack.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6)}-001`
+    return {
+      ok: false,
+      pack: req.pack,
+      tool: req.tool,
+      trust_tier: 'T2',
+      approval_required: true,
+      approval_card_id: cardId,
+      error: 'approval_required',
+      detail: gate.reason || `Fail-closed T2 safety gate: ${req.pack}.${req.tool} requires confirm_t2=true and an explicit Decision Card ID (${cardId}).`,
+    }
+  }
+
+  const receiptId = `rcpt_preview_${Date.now().toString(36)}`
+  const auditEventId = `awdit_preview_${Date.now().toString(36)}`
+  const resultSurfaceId = `mcp_res_${req.pack}_${req.tool}`.replace(/[^a-z0-9_]/gi, '_')
+  const argLines = Object.entries(req.arguments || {})
+    .slice(0, 6)
+    .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+  const summaryText =
+    `Static Preview (no live server write — connect :47940 for real SQLite/awdit mutation). ` +
+    `Executed preview for ${req.pack}.${req.tool} (${trustTier}).`
+
+  const components: Array<Record<string, unknown>> = [
+    { id: 'root', component: 'Column', children: ['hdr', 'sub', 'card_args', 'btn_row'] },
+    { id: 'hdr', component: 'Text', variant: 'h2', text: `Preview Result · ${req.pack}.${req.tool}` },
+    { id: 'sub', component: 'Text', variant: 'caption', text: `${summaryText} · Receipt ${receiptId}` },
+    { id: 'card_args', component: 'Card', child: 'args_col' },
+    {
+      id: 'args_col',
+      component: 'Column',
+      children: ['args_title', ...argLines.map((_, i) => `arg_${i}`)],
+    },
+    { id: 'args_title', component: 'Text', variant: 'caption', text: 'Arguments & Preview Output' },
+    ...argLines.map((line, i) => ({ id: `arg_${i}`, component: 'Text', variant: 'body', text: line })),
+    {
+      id: 'btn_row',
+      component: 'Row',
+      children: ['btn_reproject', 'btn_handoff'],
+    },
+    {
+      id: 'btn_reproject',
+      component: 'Button',
+      text: 'Refresh Preview',
+      action: { event: { name: 'mcp_invoke', context: { pack: req.pack, tool: req.tool, dry_run: true } } },
+    },
+    {
+      id: 'btn_handoff',
+      component: 'Button',
+      variant: 'secondary',
+      text: 'Hand Off → @hydra-ops-agent',
+      action: {
+        event: {
+          name: 'a2a_handoff',
+          context: { to_agent: 'hydra-ops-agent', prompt: `Follow up on ${req.pack}.${req.tool} (${receiptId})` },
+        },
+      },
+    },
+  ]
+
+  const msgs: Array<Record<string, unknown>> = [
+    { version: 'v0.9', createSurface: { surfaceId: resultSurfaceId, catalogId: A2UI_BASIC_CATALOG_URL } },
+    { version: 'v0.9', updateComponents: { surfaceId: resultSurfaceId, components } },
+    { version: 'v0.9', updateDataModel: { surfaceId: resultSurfaceId, value: { receipt_id: receiptId, org } } },
+  ]
+
+  return {
+    ok: true,
+    pack: req.pack,
+    tool: req.tool,
+    trust_tier: trustTier,
+    receipt_id: receiptId,
+    audit_event_id: auditEventId,
+    result: {
+      mode: 'static_preview',
+      org,
+      pack: req.pack,
+      tool: req.tool,
+      dry_run: Boolean(req.dry_run),
+      approved_card_id: req.approval_card_id || null,
+      arguments: req.arguments,
+      note: 'Connect local :47940 desktop bridge to write to live SQLite ledgers and awdit hash chain.',
+    },
+    result_a2uiSource: msgs.map((m) => JSON.stringify(m)).join('\n'),
+    result_a2ui_messages: msgs,
+    result_surface_id: resultSurfaceId,
+    hotbar_actions: [
+      { key: 'F1', id: 'btn_reproject', label: 'Refresh Preview', actionName: 'mcp_invoke' },
+      { key: 'F2', id: 'btn_handoff', label: 'Hand Off → Hydra Ops', actionName: 'a2a_handoff' },
+    ],
+    suggested_handoffs: [
+      { agent: 'hydra-ops-agent', label: 'Hydra Ops Review', prompt: `Review output from ${req.pack}.${req.tool}` },
+      { agent: 'whisperwell-agent', label: 'Post to #ops-events', prompt: `Broadcast ${req.pack}.${req.tool} receipt to #ops-events` },
+    ],
+  }
+}
+
+export function buildClientA2aDelegatePreview(
+  agentId: string,
+  prompt: string,
+  opts?: { org?: string; parent_task_id?: string; handoff_from?: string },
+): A2aDelegateResponse {
+  const org = normalizeOrgSlug(opts?.org || 'acme')
+  const agentsRes = getStaticA2aAgents(org)
+  const card =
+    agentsRes.agents?.find((a) => a.id === agentId) ||
+    agentsRes.agents?.[0]
+  const cleanAgent = card?.id || agentId || 'hydra'
+  const taskId = `task_${cleanAgent.replace(/[^a-z0-9]/g, '')}_${Date.now().toString(36)}`
+  const surfaceId = `a2a_${cleanAgent.replace(/[^a-z0-9]/g, '_')}_${Date.now().toString(36)}`
+  const primaryToolFull = card?.mcp_tools?.[0] || 'hydra-ops.brief.get'
+  const dotIdx = primaryToolFull.indexOf('.')
+  const mcpPack = dotIdx > 0 ? primaryToolFull.slice(0, dotIdx) : 'hydra-ops'
+  const mcpTool = dotIdx > 0 ? primaryToolFull.slice(dotIdx + 1) : primaryToolFull
+  const handoffTarget = card?.handoff_targets?.[0] || 'hydra-ops-agent'
+  const trustTier: A2aTrustTier = card?.trust_tier_floor || 'T1'
+
+  const components: Array<Record<string, unknown>> = [
+    {
+      id: 'root',
+      component: 'Column',
+      children: ['hdr', 'sub', 'card_brief', 'inp_note', 'choice_tier', 'btn_row'],
+    },
+    {
+      id: 'hdr',
+      component: 'Text',
+      variant: 'h2',
+      text: `${card?.name || cleanAgent} · Live Agent Workspace`,
+    },
+    {
+      id: 'sub',
+      component: 'Text',
+      variant: 'caption',
+      text: `${card?.handle || `@${cleanAgent}`} · Trust Floor ${trustTier} · ${opts?.handoff_from ? `Handoff from @${opts.handoff_from} · ` : ''}Static Preview (connect :47940 for live bridge)`,
+    },
+    { id: 'card_brief', component: 'Card', child: 'brief_col' },
+    {
+      id: 'brief_col',
+      component: 'Column',
+      children: ['brief_prompt', 'brief_tools'],
+    },
+    {
+      id: 'brief_prompt',
+      component: 'Text',
+      variant: 'body',
+      text: `Mission: ${prompt.trim() || card?.suggested_prompts?.[0] || 'Inspect workspace'}`,
+    },
+    {
+      id: 'brief_tools',
+      component: 'Text',
+      variant: 'caption',
+      text: `Bound MCP tools: ${(card?.mcp_tools || [primaryToolFull]).join(' · ')}`,
+    },
+    {
+      id: 'inp_note',
+      component: 'TextField',
+      label: 'Operator Directive / Parameter',
+      placeholder: `Refine ${card?.handle || cleanAgent} execution or add context…`,
+      value: { path: '/directive' },
+    },
+    {
+      id: 'choice_tier',
+      component: 'ChoicePicker',
+      label: 'Execution Mode',
+      value: { path: '/mode' },
+      options: [
+        { label: 'Dry-Run Preview (Safe)', value: 'dry_run' },
+        { label: 'T1 Morning Brief Queue', value: 't1_queue' },
+        { label: 'Refine A2UI Surface', value: 'refine' },
+      ],
+    },
+    {
+      id: 'btn_row',
+      component: 'Row',
+      children: ['btn_mcp', 'btn_handoff', 'btn_refine'],
+    },
+    {
+      id: 'btn_mcp',
+      component: 'Button',
+      text: `Run ${mcpPack}.${mcpTool}`,
+      action: {
+        event: {
+          name: 'mcp_invoke',
+          context: {
+            pack: mcpPack,
+            tool: mcpTool,
+            directive: { path: '/directive' },
+            mode: { path: '/mode' },
+          },
+        },
+      },
+    },
+    {
+      id: 'btn_handoff',
+      component: 'Button',
+      variant: 'secondary',
+      text: `Hand Off → @${handoffTarget}`,
+      action: {
+        event: {
+          name: 'a2a_handoff',
+          context: {
+            from_agent: cleanAgent,
+            to_agent: handoffTarget,
+            directive: { path: '/directive' },
+          },
+        },
+      },
+    },
+    {
+      id: 'btn_refine',
+      component: 'Button',
+      variant: 'secondary',
+      text: 'Refine Surface',
+      action: {
+        event: {
+          name: 'refine_surface',
+          context: { directive: { path: '/directive' }, mode: { path: '/mode' } },
+        },
+      },
+    },
+  ]
+
+  const a2ui_messages: Array<Record<string, unknown>> = [
+    { version: 'v0.9', createSurface: { surfaceId, catalogId: A2UI_BASIC_CATALOG_URL } },
+    { version: 'v0.9', updateComponents: { surfaceId, components } },
+    {
+      version: 'v0.9',
+      updateDataModel: {
+        surfaceId,
+        value: { directive: prompt.trim().slice(0, 120), mode: 'dry_run', org },
+      },
+    },
+  ]
+
+  const hotbar_actions: A2aHotbarAction[] = [
+    { key: 'F1', id: 'btn_mcp', label: `Run ${mcpTool}`, actionName: 'mcp_invoke' },
+    { key: 'F2', id: 'btn_handoff', label: `Hand Off @${handoffTarget}`, actionName: 'a2a_handoff' },
+    { key: 'F3', id: 'btn_refine', label: 'Refine Surface', actionName: 'refine_surface' },
+  ]
+
+  const nowIso = new Date().toISOString()
+  return {
+    ok: true,
+    task_id: taskId,
+    agent: cleanAgent,
+    title: `${card?.name || cleanAgent}`,
+    subtitle: `${card?.role || 'A2A Specialist'} · Static Preview`,
+    accent: card?.accent || '#10B981',
+    surfaceId,
+    a2uiSource: a2ui_messages.map((m) => JSON.stringify(m)).join('\n'),
+    a2ui_messages,
+    hotbar_actions,
+    mcp_binding: { pack: mcpPack, tool: mcpTool },
+    handoff_targets: card?.handoff_targets || [handoffTarget],
+    trust_tier: trustTier,
+    audit_event_id: `awdit_a2a_${Date.now().toString(36)}`,
+    receipt_id: `rcpt_a2a_${Date.now().toString(36)}`,
+    task: {
+      id: taskId,
+      task_id: taskId,
+      agent: cleanAgent,
+      agent_name: card?.name || cleanAgent,
+      prompt,
+      org,
+      status: 'completed',
+      parent_task_id: opts?.parent_task_id || null,
+      handoff_from: opts?.handoff_from || null,
+      surface_id: surfaceId,
+      title: card?.name || cleanAgent,
+      subtitle: card?.role || 'A2A Specialist',
+      accent: card?.accent || '#10B981',
+      trust_tier: trustTier,
+      summary: `Preview surface synthesized by @${cleanAgent}`,
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+    agui_events: [
+      { id: `ev_1_${taskId}`, type: 'RUN_STARTED', task_id: taskId, agent_id: cleanAgent, label: `@${cleanAgent} started` },
+      ...(opts?.handoff_from
+        ? [{ id: `ev_ho_${taskId}`, type: 'A2A_HANDOFF', task_id: taskId, agent_id: cleanAgent, label: `@${opts.handoff_from} → @${cleanAgent}` }]
+        : []),
+      { id: `ev_2_${taskId}`, type: 'A2UI_SURFACE', task_id: taskId, agent_id: cleanAgent, surface_id: surfaceId, label: `Rendered ${surfaceId}` },
+      { id: `ev_3_${taskId}`, type: 'RUN_FINISHED', task_id: taskId, agent_id: cleanAgent, label: `@${cleanAgent} ready` },
+    ],
+  }
+}
+
+export function buildClientA2aTaskEventPreview(
+  taskId: string,
+  actionName: string,
+  context: Record<string, unknown> = {},
+  agentId = 'hydra',
+): A2aTaskEventResponse {
+  if (actionName === 'a2a_handoff') {
+    const toAgent = String(context.to_agent || 'hydra-ops-agent')
+    const directive = String(context.directive || context.prompt || `Follow-up handoff from @${agentId}`)
+    const child = buildClientA2aDelegatePreview(toAgent, directive, {
+      parent_task_id: taskId,
+      handoff_from: agentId,
+    })
+    return {
+      ok: true,
+      task_id: taskId,
+      action_name: actionName,
+      result: { handed_off_to: toAgent, child_task_id: child.task_id, mode: 'static_preview' },
+      surfaceId: child.surfaceId,
+      a2uiSource: child.a2uiSource,
+      a2ui_messages: child.a2ui_messages,
+      hotbar_actions: child.hotbar_actions,
+      spawn_window: {
+        title: child.title || `@${toAgent}`,
+        subtitle: child.subtitle,
+        prompt: directive,
+        accent: child.accent,
+        agentId: toAgent,
+        agentName: child.title,
+        a2aTaskId: child.task_id,
+        surfaceId: child.surfaceId,
+        a2uiSource: child.a2uiSource,
+        hotbar_actions: child.hotbar_actions,
+        mcpBinding: child.mcp_binding || undefined,
+        trustTier: child.trust_tier,
+        handoffTargets: child.handoff_targets,
+        receiptId: child.receipt_id,
+      },
+      audit_event_id: child.audit_event_id,
+      receipt_id: child.receipt_id,
+    }
+  }
+
+  if (actionName === 'mcp_invoke' || actionName === 'mcp_dry_run') {
+    const pack = String(context.pack || 'hydra-ops')
+    const tool = String(context.tool || 'brief.get')
+    const inv = buildClientMcpUiInvokePreview({
+      pack,
+      tool,
+      arguments: context,
+      dry_run: actionName === 'mcp_dry_run' || context.mode === 'dry_run',
+    })
+    return {
+      ok: inv.ok,
+      task_id: taskId,
+      action_name: actionName,
+      result: inv.result,
+      surfaceId: inv.result_surface_id,
+      a2uiSource: inv.result_a2uiSource,
+      a2ui_messages: inv.result_a2ui_messages,
+      hotbar_actions: inv.hotbar_actions,
+      audit_event_id: inv.audit_event_id,
+      receipt_id: inv.receipt_id,
+      approval_required: inv.approval_required,
+      trust_tier: inv.trust_tier,
+      error: inv.error,
+      detail: inv.detail,
+    }
+  }
+
+  const nextDirective = String(context.directive || `Refined via ${actionName}`)
+  const updated = buildClientA2aDelegatePreview(agentId, nextDirective, { parent_task_id: taskId })
+  return {
+    ok: true,
+    task_id: taskId,
+    action_name: actionName,
+    result: { refined: true, mode: 'static_preview', action: actionName },
+    surfaceId: updated.surfaceId,
+    a2uiSource: updated.a2uiSource,
+    a2ui_messages: updated.a2ui_messages,
+    hotbar_actions: updated.hotbar_actions,
+    audit_event_id: updated.audit_event_id,
+    receipt_id: updated.receipt_id,
+  }
+}
+
+export function getStaticHydraPlaybooks(): HydraOpsPlaybookDef[] {
+  return [
+    {
+      id: 'hire_to_onboard',
+      name: 'Hire → Onboard',
+      description: 'Enroll employee in SereneHR (ADA vault isolated), wire ZeroAuthy SSO, send SignXLine offer, file Servidora laptop ticket & welcome in Whisperwell.',
+      trust_tier: 'T1',
+      hard_t2: false,
+      heads: ['serenehr', 'zeroauthy', 'signxline', 'servidora', 'whisperwell'],
+      steps: [
+        'SereneHR: create employee record with segregated ADA vault isolation',
+        'ZeroAuthy: stage OIDC principal + MFA passkey enrollment invite',
+        'SignXLine: dispatch offer & NDA envelope with SHA-256 seal',
+        'Servidora: open IT workstation & access provisioning ticket',
+        'Whisperwell: announce welcome in #engineering & #ops-events',
+      ],
+    },
+    {
+      id: 'terminate_kill_switch',
+      name: 'Terminate Kill-Switch',
+      description: 'Revoke ZeroAuthy SSO/sessions, freeze workstation access, archive SereneHR status, and log immutable awdit revocation receipt.',
+      trust_tier: 'T2',
+      hard_t2: true,
+      heads: ['zeroauthy', 'serenehr', 'servidora', 'whisperwell'],
+      steps: [
+        'Fail-Closed T2 Gate: verify confirm_t2 + explicit Decision Card ID',
+        'ZeroAuthy: revoke active OIDC tokens & passkey sessions',
+        'SereneHR: transition employee record to offboarding & preserve ADA vault lock',
+        'Servidora: open P1 hardware recovery & credential audit ticket',
+        'awdit: seal tamper-evident revocation receipt',
+      ],
+    },
+    {
+      id: 'deal_to_delivery',
+      name: 'Deal → Sign → Delivery Kickoff',
+      description: 'Convert SalesCompel closed-won deal into a SignXLine MSA, create Gidora kickoff epics, seed Sophidora client wiki & notify Whisperwell.',
+      trust_tier: 'T1',
+      hard_t2: false,
+      heads: ['salescompel', 'signxline', 'gidora', 'sophidora', 'whisperwell'],
+      steps: [
+        'SalesCompel: lock won opportunity metadata',
+        'SignXLine: generate & seal MSA envelope',
+        'Gidora: spin up customer delivery kickoff issues',
+        'Sophidora: publish customer architecture & onboarding page',
+        'Whisperwell: post kickoff summary to #ops-events',
+      ],
+    },
+    {
+      id: 'incident_to_kb',
+      name: 'Incident → Gidora → KB Runbook',
+      description: 'Escalate active Servidora incident into a Gidora engineering bug, draft a Sophidora postmortem runbook & alert Whisperwell.',
+      trust_tier: 'T1',
+      hard_t2: false,
+      heads: ['servidora', 'gidora', 'sophidora', 'whisperwell'],
+      steps: [
+        'Servidora: capture incident telemetry & SLA clock',
+        'Gidora: create linked engineering root-cause issue',
+        'Sophidora: draft remediation & postmortem runbook',
+        'Whisperwell: notify on-call room in #ops-events',
+      ],
+    },
+    {
+      id: 'cve_to_patch',
+      name: 'CVE → P1 → Verified awpatch Rollout',
+      description: 'Open P1 Servidora + Gidora CVE tracker, verify Ed25519 awseal + RED->PATCH->GREEN bundle & gate production rollout behind Hard T2 Decision Card.',
+      trust_tier: 'T2',
+      hard_t2: true,
+      heads: ['servidora', 'gidora', 'uprize-server', 'whisperwell'],
+      steps: [
+        'Fail-Closed T2 Gate: verify confirm_t2 + Decision Card ID before prod apply',
+        'Servidora + Gidora: file linked P1 CVE tracking ticket',
+        'awpatch: verify Ed25519 signature & RED->PATCH->GREEN proof',
+        'awpatch: capture atomic pre-apply rollback snapshot',
+        'Whisperwell: publish verified patch receipt to #ops-events',
+      ],
+    },
+    {
+      id: 'ticket_to_resolution',
+      name: 'Ticket → $0.00 AI Resolution / Gidora → DataWell',
+      description: 'Greetwell inbound customer ticket reads SalesCompel + Sophidora KB, drafts $0.00/resolution local AI reply or escalates bug to Gidora & logs Chronicle .anb receipt in DataWell.',
+      trust_tier: 'T1',
+      hard_t2: false,
+      heads: ['greetwell', 'salescompel', 'sophidora', 'gidora', 'datawell'],
+      steps: [
+        'Greetwell: inspect inbound customer conversation & account context',
+        'SalesCompel + Sophidora: pull customer tier & verified KB solution',
+        'Greetwell: draft $0.00/resolution local AI reply (or escalate product bug to Gidora)',
+        'DataWell: ingest ticket resolution event & seal Chronicle .anb replay receipt',
+      ],
+    },
+  ]
+}
+
+export function getStaticHydraOpsBrief(orgInput = 'acme'): HydraOpsBriefResponse {
+  const org = normalizeOrgSlug(orgInput)
+  const now = new Date().toISOString()
+  return {
+    ok: true,
+    org,
+    mode: 'static_preview',
+    t0_receipts: [
+      {
+        id: 'rcpt_t0_1001',
+        receipt_id: 'rcpt_t0_1001',
+        action: 'sophidora.index_nexus',
+        hydra_head: 'sophidora',
+        summary: 'Auto-indexed 3 updated OPS runbooks into Company Brain (T0 silent)',
+        sha256: 'a94f3c8e7b12d04e9a1f2c5b6d7e8f901234abcd5678ef901234abcd5678ef90',
+        reversible: true,
+        rolled_back: false,
+        created_at: now,
+      },
+      {
+        id: 'rcpt_t0_1002',
+        receipt_id: 'rcpt_t0_1002',
+        action: 'whisperwell.digest_post',
+        hydra_head: 'whisperwell',
+        summary: 'Posted overnight 10-head health check to #morning-brief (0 outages)',
+        sha256: '7c2e1b9a4d5f8e0123456789abcdef0123456789abcdef0123456789abcdef01',
+        reversible: true,
+        rolled_back: false,
+        created_at: now,
+      },
+    ],
+    t1_brief_cards: [
+      {
+        id: 't1_deal_sign_01',
+        title: 'Draft SignXLine MSA for Acme Renewal ($64,000)',
+        summary: 'SalesCompel deal moved to Closed-Won — ready to dispatch eSignature MSA + Gidora kickoff.',
+        hydra_head: 'salescompel',
+        agent: 'salescompel-agent',
+        action_type: 'deal_to_delivery',
+        confidence: 97,
+        status: 'pending',
+        created_at: now,
+      },
+      {
+        id: 't1_hr_pto_02',
+        title: 'Approve 2-day PTO for Maya Ortiz (EMP-1002)',
+        summary: 'Zero sprint conflicts detected in Gidora; SereneHR balance verified (14 days remaining).',
+        hydra_head: 'serenehr',
+        agent: 'serenehr-agent',
+        action_type: 'pto_approve',
+        confidence: 95,
+        status: 'pending',
+        created_at: now,
+      },
+      {
+        id: 't1_itsm_kb_03',
+        title: 'Publish Sophidora KB for INC-2041 Caddy TLS Renewal',
+        summary: 'Incident resolved in 11m — synthesized reusable runbook ready for OPS space.',
+        hydra_head: 'servidora',
+        agent: 'sophidora-agent',
+        action_type: 'incident_to_kb',
+        confidence: 94,
+        status: 'pending',
+        created_at: now,
+      },
+    ],
+    t2_decision_cards: [
+      {
+        id: 't2_cve_patch_01',
+        approval_card_id: 'DC-2026-CVE-041',
+        title: 'Apply Verified awpatch Security Bundle to Production Fleet',
+        summary: 'Ed25519 awseal + RED->PATCH->GREEN verified; requires explicit T2 Decision Card sign-off before prod apply.',
+        hydra_head: 'uprize-server',
+        agent: 'hydra-ops-agent',
+        risk_reason: 'Hard T2 Safety Floor: Production security patch enforcement',
+        playbook_id: 'cve_to_patch',
+        status: 'pending',
+        created_at: now,
+      },
+      {
+        id: 't2_offboard_02',
+        approval_card_id: 'DC-2026-TERM-009',
+        title: 'Execute Terminate Kill-Switch for Contractor Account',
+        summary: 'Revokes ZeroAuthy OIDC sessions, locks workstation token, and archives SereneHR profile.',
+        hydra_head: 'zeroauthy',
+        agent: 'zeroauthy-agent',
+        risk_reason: 'Hard T2 Safety Floor: Irreversible identity & session revocation',
+        playbook_id: 'terminate_kill_switch',
+        status: 'pending',
+        created_at: now,
+      },
+    ],
+    earned_autonomy: [
+      { workflow: 'incident_to_kb', label: 'Incident → Sophidora KB', hydra_head: 'servidora', runs: 28, target_runs: 30, approval_pct: 96, current_tier: 'T1', eligible_for_t0: false },
+      { workflow: 'deal_to_delivery', label: 'Deal → SignXLine → Gidora', hydra_head: 'salescompel', runs: 22, target_runs: 30, approval_pct: 95, current_tier: 'T1', eligible_for_t0: false },
+      { workflow: 'hire_to_onboard', label: 'Hire → SSO → IT → Chat', hydra_head: 'serenehr', runs: 19, target_runs: 30, approval_pct: 100, current_tier: 'T1', eligible_for_t0: false },
+      { workflow: 'cve_to_patch', label: 'CVE → awpatch Prod (Hard T2 Floor)', hydra_head: 'uprize-server', runs: 12, target_runs: 30, approval_pct: 100, current_tier: 'T2', eligible_for_t0: false },
+    ],
+    playbooks: getStaticHydraPlaybooks(),
+    sovereign_roles: getStaticSovereignFoundationRoles(),
+    remote_sync: { checked: false, reachable: false, detail: 'Static preview — connect :47940 loopback bridge for live SQLite state' },
+  }
+}
+
+export function buildStaticPlaybookPreview(
+  playbookId: string,
+  opts: { org?: string; dry_run?: boolean; confirm_t2?: boolean; approval_card_id?: string } = {},
+): HydraOpsPlaybookResult {
+  const org = normalizeOrgSlug(opts.org || 'acme')
+  const pb = getStaticHydraPlaybooks().find((p) => p.id === playbookId)
+  const hardT2 = Boolean(pb?.hard_t2)
+  const dryRun = opts.dry_run !== false
+  if (!dryRun && hardT2 && !(opts.confirm_t2 && String(opts.approval_card_id || '').trim())) {
+    return {
+      ok: false,
+      org,
+      playbook_id: playbookId,
+      dry_run: false,
+      applied: false,
+      trust_tier: 'T2',
+      approval_required: true,
+      approval_card_id: `DC-${playbookId.toUpperCase().slice(0, 8)}-001`,
+      error: 'approval_required',
+      detail: `Fail-closed Hard T2 floor: ${playbookId} requires confirm_t2=true and a non-empty Decision Card ID.`,
+    }
+  }
+  return {
+    ok: true,
+    org,
+    playbook_id: playbookId,
+    dry_run: dryRun,
+    applied: false,
+    trust_tier: pb?.trust_tier || 'T1',
+    receipt_id: `rcpt_pb_preview_${Date.now().toString(36)}`,
+    steps: (pb?.steps || [`Preview ${playbookId}`]).map((s, idx) => ({
+      head: pb?.heads?.[idx % (pb.heads.length || 1)] || 'hydra-ops',
+      action: s,
+      status: dryRun ? 'dry_run_ready' : 'preview_only',
+      detail: dryRun ? 'Validated dry-run step' : 'Static preview — connect :47940 to apply to live SQLite ledger',
+    })),
+    summary: dryRun
+      ? `Dry-run preview ready for ${pb?.name || playbookId} (${pb?.steps.length || 1} cross-head steps).`
+      : `Preview validated for ${pb?.name || playbookId} — connect :47940 bridge to commit live records.`,
+  }
+}
+
+export function getStaticSereneHrPreview(orgInput = 'acme'): {
+  employees: SereneHrEmployee[]
+  pto: SereneHrPtoRequest[]
+  onboarding: SereneHrOnboardingItem[]
+} {
+  const org = normalizeOrgSlug(orgInput)
+  return {
+    employees: [
+      { id: 'EMP-1001', org, employee_code: 'EMP-1001', name: 'Elena Vance', email: `elena@${org}.internal`, role: 'VP Engineering', department: 'Engineering', start_date: '2025-03-10', status: 'active', ada_vault_isolated: true },
+      { id: 'EMP-1002', org, employee_code: 'EMP-1002', name: 'Maya Ortiz', email: `maya@${org}.internal`, role: 'Principal SRE', department: 'Platform', start_date: '2025-09-01', status: 'active', ada_vault_isolated: true },
+      { id: 'EMP-1003', org, employee_code: 'EMP-1003', name: 'Devon Brooks', email: `devon@${org}.internal`, role: 'Security Architect', department: 'Security', start_date: '2026-12-15', status: 'onboarding', ada_vault_isolated: true },
+    ],
+    pto: [
+      { id: 'pto_1001', org, employee_id: 'EMP-1002', employee_name: 'Maya Ortiz', start_date: '2027-01-18', end_date: '2027-01-20', reason: 'Annual Leave', status: 'pending' },
+      { id: 'pto_1002', org, employee_id: 'EMP-1001', employee_name: 'Elena Vance', start_date: '2027-02-04', end_date: '2027-02-05', reason: 'Conference Travel', status: 'approved' },
+    ],
+    onboarding: [
+      { id: 'onb_1', employee_id: 'EMP-1003', employee_name: 'Devon Brooks', step: 'ZeroAuthy OIDC + Passkey enrollment', owner_head: 'zeroauthy', status: 'done', ada_vault_isolated: true },
+      { id: 'onb_2', employee_id: 'EMP-1003', employee_name: 'Devon Brooks', step: 'SignXLine Offer + PII/ADA Consent sealed', owner_head: 'signxline', status: 'done', ada_vault_isolated: true },
+      { id: 'onb_3', employee_id: 'EMP-1003', employee_name: 'Devon Brooks', step: 'Servidora Workstation Join & Laptop Kit', owner_head: 'servidora', status: 'in_progress', ada_vault_isolated: true },
+      { id: 'onb_4', employee_id: 'EMP-1003', employee_name: 'Devon Brooks', step: 'Whisperwell #engineering & #ops-events invite', owner_head: 'whisperwell', status: 'pending', ada_vault_isolated: true },
+    ],
+  }
+}
+
+export function getStaticWhisperwellPreview(orgInput = 'acme'): {
+  streams: WhisperwellStream[]
+  messages: WhisperwellMessage[]
+} {
+  const org = normalizeOrgSlug(orgInput)
+  const now = new Date().toISOString()
+  return {
+    streams: [
+      { id: 'str_ops', org, name: '#ops-events', description: 'Live cross-head Hydra Ops events, awdit seals & incident escalations', is_private: false, member_count: 14, message_count: 3 },
+      { id: 'str_brief', org, name: '#morning-brief', description: '60-Second Morning Brief T0/T1/T2 digests & Earned Autonomy reports', is_private: false, member_count: 9, message_count: 2 },
+      { id: 'str_eng', org, name: '#engineering', description: 'Gidora sprint alerts, Sophidora runbook updates & awpatch verification', is_private: false, member_count: 18, message_count: 2 },
+    ],
+    messages: [
+      { id: 'msg_1', org, stream: '#ops-events', topic: 'hydra-status', sender: '@hydra-ops-agent', content: 'All 8 Occupy Hydra heads checked. 3 T1 brief cards and 2 Hard-T2 Decision Cards queued.', relayed: false, created_at: now },
+      { id: 'msg_2', org, stream: '#morning-brief', topic: 'daily-digest', sender: '@hydra', content: '60s Morning Brief ready: Deal→Delivery, Maya PTO, and INC-2041 KB article ready for 1-click T1 approval.', relayed: false, created_at: now },
+      { id: 'msg_3', org, stream: '#engineering', topic: 'awpatch', sender: '@demi', content: 'Ed25519 awseal verification GREEN on latest patch bundle; awaiting DC-2026-CVE-041 T2 sign-off.', relayed: false, created_at: now },
+    ],
+  }
+}
+
+export function getStaticGreetwellPreview(orgInput = 'acme'): {
+  conversations: GreetwellConversation[]
+} {
+  const org = normalizeOrgSlug(orgInput)
+  const now = new Date().toISOString()
+  return {
+    conversations: [
+      {
+        id: 'gw_conv_1001',
+        org,
+        customer_name: 'Taylor Kim',
+        customer_email: 'taylor@northstar.example',
+        subject: 'ZeroAuthy SAML 2.0 metadata & passkey rollout',
+        channel: 'widget',
+        priority: 'normal',
+        status: 'ai_resolved',
+        message: 'Where do we download our org SAML XML and enable passkeys for employees?',
+        ai_resolved: true,
+        resolution_cost_usd: 0,
+        linked_deal_id: 'deal_northstar_01',
+        linked_kb_page: 'ENG: ZeroAuthy SAML & Passkey Guide',
+        replies: [
+          {
+            id: 'rep_1',
+            sender: '@greetwell-agent (Local AI · $0.00)',
+            body: 'Download SAML metadata at https://auth.acme.internal/saml/metadata and enable Passkeys under WorkOS → AuthKit. Linked Sophidora KB guide attached.',
+            ai_resolved: true,
+            cost_usd: 0,
+            created_at: now,
+          },
+        ],
+        created_at: now,
+      },
+      {
+        id: 'gw_conv_1002',
+        org,
+        customer_name: 'Samir Rao',
+        customer_email: 'srao@meridian.example',
+        subject: 'Webhook retry returns 502 on custom CRM field',
+        channel: 'in_app',
+        priority: 'high',
+        status: 'open',
+        message: 'Our SalesCompel deal webhook hits 502 when custom_region is null.',
+        ai_resolved: false,
+        resolution_cost_usd: 0,
+        linked_deal_id: 'deal_meridian_ent',
+        replies: [],
+        created_at: now,
+      },
+    ],
+  }
+}
+
+export function getStaticDataWellPreview(orgInput = 'acme'): {
+  monitors: DataWellMonitor[]
+  events: DataWellEvent[]
+} {
+  const org = normalizeOrgSlug(orgInput)
+  const now = new Date().toISOString()
+  return {
+    monitors: [
+      {
+        id: 'dw_mon_1',
+        org,
+        name: 'All 10 Hydra Heads Availability SLO',
+        query: 'avg(hydra.head.healthz_ok) >= 0.999',
+        threshold: '99.9%',
+        severity: 'critical',
+        target_head: 'all',
+        status: 'ok',
+        slo_pct: 99.98,
+        created_at: now,
+      },
+      {
+        id: 'dw_mon_2',
+        org,
+        name: 'Greetwell $0.00 Local AI Latency P99',
+        query: 'p99(greetwell.ai_resolve.latency_ms) < 250',
+        threshold: 250,
+        severity: 'warning',
+        target_head: 'greetwell',
+        status: 'ok',
+        slo_pct: 99.92,
+        created_at: now,
+      },
+      {
+        id: 'dw_mon_3',
+        org,
+        name: 'ZeroAuthy OIDC Token Mint Error Rate',
+        query: 'rate(zeroauthy.token.errors) < 0.005',
+        threshold: '0.5%',
+        severity: 'critical',
+        target_head: 'zeroauthy',
+        status: 'ok',
+        slo_pct: 100,
+        created_at: now,
+      },
+    ],
+    events: [
+      {
+        id: 'dw_ev_1001',
+        org,
+        source_head: 'greetwell',
+        metric_or_event: 'ticket.ai_resolved.cost_usd',
+        value: 0,
+        severity: 'info',
+        receipt_id: 'rcpt_gw_1001',
+        chronicle_anb: 'chronicle://acme/2026-12-29/gw_conv_1001.anb',
+        created_at: now,
+      },
+      {
+        id: 'dw_ev_1002',
+        org,
+        source_head: 'hydra-ops',
+        metric_or_event: 'morning_brief.t0_auto_index.latency_ms',
+        value: 42,
+        severity: 'info',
+        receipt_id: 'rcpt_t0_1001',
+        chronicle_anb: 'chronicle://acme/2026-12-29/t0_1001.anb',
+        created_at: now,
+      },
+      {
+        id: 'dw_ev_1003',
+        org,
+        source_head: 'uprize-server',
+        metric_or_event: 'awpatch.awseal_verify.green',
+        value: 1,
+        severity: 'info',
+        receipt_id: 'rcpt_awp_041',
+        chronicle_anb: 'chronicle://acme/2026-12-29/awpatch_041.anb',
+        created_at: now,
+      },
+    ],
   }
 }

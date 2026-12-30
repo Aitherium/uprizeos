@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
+  Bot,
   Briefcase,
   Check,
   Copy,
@@ -59,8 +60,9 @@ import { invokeNativeSpatial, isNativeSpatialDesktop } from './native-bridge'
 import { resolveBasicAppUrl } from './uprize-basics'
 import { A2uiBlock } from '../a2ui/a2ui-block'
 import { EnterpriseWorkOsWindow } from './enterprise-workos-window'
-import { OccupySaasSuiteWindow } from './occupysaas-suite-window'
+import { OccupySaasSuiteWindow, type OccupySaasLaunchCommand } from './occupysaas-suite-window'
 import { ServerManagerWindow, type ServerManagerLaunchCommand } from './server-manager-window'
+import { A2aMcpStudioWindow, type A2aMcpStudioLaunchCommand } from './a2a-mcp-studio-window'
 import {
   createAitherOneProposal,
   createDeal,
@@ -91,6 +93,7 @@ import {
   updateDeal,
   updateProtonSetting,
   type Account,
+  type A2aSpawnWindowSpec,
   type Deal,
   type EnterpriseStatus,
   type OidcDiscovery,
@@ -103,7 +106,7 @@ import {
 
 export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
 
-export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos' | 'occupysaas' | 'server_manager'
+export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos' | 'occupysaas' | 'server_manager' | 'a2a_studio'
 
 export interface BasicWindowCustomSnapshot {
   html: string
@@ -206,8 +209,13 @@ export interface BasicWindowHostProps {
   onChangeScene: (s: AetherSceneId) => void
   onToggleTts: () => void
   serverLaunchCommand?: ServerManagerLaunchCommand | null
+  a2aLaunchCommand?: A2aMcpStudioLaunchCommand | null
+  occupySaasLaunchCommand?: OccupySaasLaunchCommand | null
   onOpenServerOobe?: () => void
   onOpenBasicWindow?: (id: BasicWindowId, url?: string) => void
+  onSpawnAgentWindow?: (spec: A2aSpawnWindowSpec) => void
+  onSummonAgentUi?: (agentId: string, prompt: string) => void
+  onOpenMcpTool?: (pack: string, tool: string) => void
 }
 
 const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
@@ -219,8 +227,9 @@ const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
   salescompel: ['Deal funnel & forecast chart', 'Lead triage kanban', 'Quarterly KPI board'],
   proton: ['SoD & escrow compliance audit', 'Encrypted mail triage deck', 'Lumo AI zero-log workspace'],
   workos: ['Executive SOC2 & audit summary', 'SSO & domain readiness matrix', 'RBAC policy simulator'],
-  occupysaas: ['Full 6-app suite topology & SSO graph', 'Revenue-to-eSignature funnel board', 'ITSM-to-Jira incident escalation cockpit'],
+  occupysaas: ['Full 10-headed Occupy Hydra topology & SSO graph', 'Revenue-to-eSignature funnel board', 'Hire-to-Onboard HR & IT cockpit'],
   server_manager: ['Server capacity & RAM/Disk gauge', 'Split-horizon Caddy TLS topology map', 'Workstation GPO compliance matrix'],
+  a2a_studio: ['16-agent A2A handoff topology', 'Live MCP tool telemetry grid', '60s Morning Brief executive board'],
 }
 
 function BrowserBody({
@@ -1046,19 +1055,19 @@ function SettingsBody({
 
       <div>
         <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">Shell Mode</div>
-        <div className="grid grid-cols-3 gap-2">
-          {(['zen', 'workspace', 'power'] as const).map((m) => (
+        <div className="grid grid-cols-4 gap-2">
+          {(['hydra', 'workspace', 'zen', 'power'] as const).map((m) => (
             <button
               key={m}
               type="button"
               onClick={() => onChangeShellMode(m)}
-              className={`rounded-xl border px-3 py-2 text-left capitalize transition ${
+              className={`rounded-xl border px-3 py-2 text-left transition ${
                 shellMode === m
                   ? 'border-emerald-400/60 bg-emerald-500/15 font-semibold text-white'
                   : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
               }`}
             >
-              {m}
+              {m === 'hydra' ? 'Hydra Desk' : m.charAt(0).toUpperCase() + m.slice(1)}
             </button>
           ))}
         </div>
@@ -3055,6 +3064,8 @@ function BasicWindowFrame({
       <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
     ) : win.id === 'server_manager' ? (
       <Server className="h-3.5 w-3.5 text-emerald-400" />
+    ) : win.id === 'a2a_studio' ? (
+      <Bot className="h-3.5 w-3.5 text-cyan-400" />
     ) : (
       <Settings className="h-3.5 w-3.5 text-slate-300" />
     )
@@ -3427,8 +3438,13 @@ export function UprizeBasicWindowHost({
   onChangeScene,
   onToggleTts,
   serverLaunchCommand,
+  a2aLaunchCommand,
+  occupySaasLaunchCommand,
   onOpenServerOobe,
   onOpenBasicWindow,
+  onSpawnAgentWindow,
+  onSummonAgentUi,
+  onOpenMcpTool,
 }: BasicWindowHostProps) {
   const visible = windows.filter((w) => !w.minimized)
   if (visible.length === 0) return null
@@ -3488,12 +3504,27 @@ export function UprizeBasicWindowHost({
           {win.id === 'occupysaas' && (
             <OccupySaasSuiteWindow
               accentHex={accentHex}
+              launchCommand={occupySaasLaunchCommand}
               onOpenWindow={
                 onOpenBasicWindow
                   ? (target) => onOpenBasicWindow(target)
                   : undefined
               }
               onGenerateFromText={onGenerateFromText}
+              onSummonAgentUi={onSummonAgentUi}
+              onOpenMcpTool={onOpenMcpTool}
+            />
+          )}
+          {win.id === 'a2a_studio' && (
+            <A2aMcpStudioWindow
+              accentHex={accentHex}
+              launchCommand={a2aLaunchCommand}
+              onSpawnAgentWindow={onSpawnAgentWindow}
+              onOpenWindow={
+                onOpenBasicWindow
+                  ? (target) => onOpenBasicWindow(target)
+                  : undefined
+              }
             />
           )}
           {win.id === 'server_manager' && (

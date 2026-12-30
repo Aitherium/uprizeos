@@ -46,7 +46,7 @@ import {
 } from '@/lib/local-node-optin'
 
 export type UprizeWorkspaceId = 1 | 2 | 3 | 4
-export type UprizeShellMode = 'zen' | 'workspace' | 'power'
+export type UprizeShellMode = 'hydra' | 'zen' | 'workspace' | 'power'
 
 export interface WaybarWindowTab {
   id: string
@@ -108,6 +108,7 @@ export interface WaybarTopBarProps {
   onOpenBackends?: () => void
   onOpenServerManager?: () => void
   onOpenServerOobe?: () => void
+  onOpenA2aStudio?: () => void
 }
 
 const WORKSPACES: readonly { id: UprizeWorkspaceId; title: string }[] = [
@@ -169,6 +170,7 @@ export function WaybarTopBar({
   onOpenBackends,
   onOpenServerManager,
   onOpenServerOobe,
+  onOpenA2aStudio,
 }: WaybarTopBarProps) {
   const [sysOpen, setSysOpen] = useState(false)
   const [modeOpen, setModeOpen] = useState(false)
@@ -209,7 +211,13 @@ export function WaybarTopBar({
   }
 
   const modeLabel =
-    shellMode === 'zen' ? 'Zen' : shellMode === 'power' ? 'Power' : 'Workspace'
+    shellMode === 'hydra'
+      ? 'Hydra Desk'
+      : shellMode === 'zen'
+        ? 'Zen'
+        : shellMode === 'power'
+          ? 'Power'
+          : 'Workspace'
 
   return (
     <header
@@ -263,6 +271,22 @@ export function WaybarTopBar({
                     <span>Server Manager</span>
                   </span>
                   <span className="text-[9px] text-emerald-300/80">Roles</span>
+                </button>
+              )}
+              {onOpenA2aStudio && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSysOpen(false)
+                    onOpenA2aStudio()
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/15"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Bot className="h-3 w-3 text-cyan-300" />
+                    <span>A2A · MCP Studio</span>
+                  </span>
+                  <span className="text-[9px] text-cyan-300/80">Hydra</span>
                 </button>
               )}
               {onOpenServerOobe && (
@@ -416,6 +440,39 @@ export function WaybarTopBar({
               <span className="hidden xl:inline">Server</span>
             </button>
           )}
+          {onOpenA2aStudio && (
+            <button
+              type="button"
+              data-waybar-a2a-studio="true"
+              onClick={onOpenA2aStudio}
+              title="A2A/1.0 · MCP-to-UI Studio · 10-Headed Occupy Hydra & 60s Morning Brief"
+              className="mr-0.5 flex h-[24px] items-center gap-1 rounded-md border border-cyan-400/40 bg-cyan-500/14 px-2 text-[10px] font-semibold text-cyan-200 transition hover:border-cyan-300/65 hover:bg-cyan-500/24"
+            >
+              <Bot className="h-3 w-3 text-cyan-300" />
+              <span className="hidden lg:inline">A2A · MCP</span>
+            </button>
+          )}
+          <button
+            type="button"
+            data-waybar-hydra-desk-toggle="true"
+            aria-pressed={shellMode === 'hydra'}
+            onClick={() => onSelectShellMode(shellMode === 'hydra' ? 'workspace' : 'hydra')}
+            title={
+              shellMode === 'hydra'
+                ? 'Active: Hydra Desk — Pure Business 10-Headed Hydra Mode (Click to switch to Spatial Workspace)'
+                : 'Switch to Hydra Desk — Calm Matte Obsidian 10-Headed Business Mode (zero spatial clutter)'
+            }
+            className={`mr-0.5 flex h-[24px] items-center gap-1 rounded-md border px-2 text-[10px] font-semibold transition ${
+              shellMode === 'hydra'
+                ? 'border-emerald-400/65 bg-emerald-500/22 text-emerald-100 shadow-[0_0_10px_rgba(16,185,129,0.28)]'
+                : 'border-amber-400/35 bg-amber-500/12 text-amber-200 hover:border-amber-300/60 hover:bg-amber-500/22'
+            }`}
+          >
+            <span>Hydra Desk</span>
+            {shellMode === 'hydra' && (
+              <span className="hidden text-[9px] text-emerald-300/80 xl:inline">↔ Spatial</span>
+            )}
+          </button>
           <button
             type="button"
             onClick={onOpenFiles}
@@ -488,15 +545,15 @@ export function WaybarTopBar({
               setModeOpen((v) => !v)
             }}
             className="flex h-[24px] items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#111622] px-2 text-[11px] text-slate-200 transition hover:border-white/20 hover:text-white"
-            title="Switch Zen / Workspace / Power Mode"
+            title="Switch Hydra Desk / Workspace / Zen / Power Mode"
           >
             <LayoutGrid className="h-3 w-3 text-slate-400" />
             <span>{modeLabel}</span>
             <ChevronDown className="h-2.5 w-2.5 text-slate-500" />
           </button>
           {modeOpen && (
-            <div className="absolute left-0 top-[30px] z-[65] w-44 rounded-xl border border-white/[0.12] bg-[#070B12]/96 p-1 shadow-2xl backdrop-blur-2xl">
-              {(['zen', 'workspace', 'power'] as const).map((m) => (
+            <div className="absolute left-0 top-[30px] z-[65] w-52 rounded-xl border border-white/[0.12] bg-[#070B12]/96 p-1 shadow-2xl backdrop-blur-2xl">
+              {(['hydra', 'workspace', 'zen', 'power'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
@@ -504,15 +561,23 @@ export function WaybarTopBar({
                     onSelectShellMode(m)
                     setModeOpen(false)
                   }}
-                  className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] capitalize ${
+                  className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] ${
                     m === shellMode
                       ? 'bg-white/[0.10] font-semibold text-white'
                       : 'text-slate-300 hover:bg-white/[0.06]'
                   }`}
                 >
-                  <span>{m}</span>
+                  <span className={m === 'hydra' ? 'font-semibold text-emerald-300' : 'capitalize'}>
+                    {m === 'hydra' ? 'Hydra Desk' : m}
+                  </span>
                   <span className="text-[9px] text-slate-500">
-                    {m === 'zen' ? 'Clean' : m === 'power' ? 'Dense' : 'Default'}
+                    {m === 'hydra'
+                      ? 'Pure Business'
+                      : m === 'zen'
+                        ? 'Clean'
+                        : m === 'power'
+                          ? 'Dense'
+                          : 'Spatial'}
                   </span>
                 </button>
               ))}

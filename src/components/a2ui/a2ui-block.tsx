@@ -12,8 +12,12 @@ import {
   absolutePath, buildAction, failedChecks, getAt, isPathRef, load, resolve, resolveText,
 } from '@/lib/a2ui/protocol'
 import { encodeEvent } from '@/lib/a2ui/chat'
-import { platformFetch } from '@/components/uprize/platform-bridge'
-import { buildClientMcpUiProjection } from '@/components/uprize/static-client-fallback'
+import { invokeMcpUiTool, platformFetch, type McpUiInvokeResponse } from '@/components/uprize/platform-bridge'
+import {
+  buildClientMcpUiInvokePreview,
+  buildClientMcpUiProjection,
+  evaluateMcpInvokeGate,
+} from '@/components/uprize/static-client-fallback'
 
 export interface A2uiBlockProps {
   source: string
@@ -260,6 +264,7 @@ function TabsView({ c, ...p }: NodeProps & { c: A2uiComponent }) {
 export interface McpUiProjectorProps {
   pack?: string
   toolName?: string
+  org?: string
   schema?: Record<string, unknown>
   accentHex?: string
   autoProject?: boolean
@@ -275,6 +280,7 @@ export interface McpUiProjectorProps {
 export function McpUiProjectorCard({
   pack: initialPack = 'salescompel',
   toolName: initialTool = 'deals.list',
+  org: initialOrg = 'acme',
   schema,
   accentHex = '#10B981',
   autoProject = false,
@@ -287,12 +293,115 @@ export function McpUiProjectorCard({
   const [via, setVia] = useState('')
   const [hotbar, setHotbar] = useState<Array<{ key?: string; label?: string; actionName?: string }>>([])
   const [loading, setLoading] = useState(false)
+  const [invoking, setInvoking] = useState(false)
   const [lastEvent, setLastEvent] = useState('')
+  const [invokeResult, setInvokeResult] = useState<McpUiInvokeResponse | null>(null)
+  const [t2Pending, setT2Pending] = useState<{
+    args: Record<string, unknown>
+    cardId: string
+    reason: string
+  } | null>(null)
+  const [t2Confirm, setT2Confirm] = useState(false)
+  const [t2CardId, setT2CardId] = useState('')
   const [error, setError] = useState('')
+
+  const activeGatePreview = evaluateMcpInvokeGate(pack, tool, {}, { org: initialOrg, dryRun: true })
+
+  const executeInvoke = useCallback(
+    async (
+      args: Record<string, unknown>,
+      opts: { org?: string; dryRun?: boolean; confirmT2?: boolean; approvalCardId?: string } = {},
+    ) => {
+      setError('')
+      const cleanArgs: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(args || {})) {
+        if (k !== 'pack' && k !== 'tool' && k !== 'trust_tier') cleanArgs[k] = v
+      }
+
+      // Fail-closed client authorization & T2 approval pre-gate (enforced identically on live & offline paths)
+      const gate = evaluateMcpInvokeGate(pack, tool, cleanArgs, {
+        org: opts.org ?? initialOrg,
+        dryRun: opts.dryRun,
+        confirmT2: opts.confirmT2,
+        approvalCardId: opts.approvalCardId,
+      })
+      if (!gate.allowed) {
+        const cid = gate.suggestedCardId || `DC-${pack.toUpperCase().slice(0, 6)}-001`
+        setT2Pending({
+          args: cleanArgs,
+          cardId: cid,
+          reason: gate.reason || `Fail-closed T2 gate: ${pack}.${tool} requires confirm_t2 + Decision Card ID.`,
+        })
+        setT2CardId(cid)
+        setT2Confirm(false)
+        setLastEvent(`Approval required (${cid})`)
+        return
+      }
+
+      setInvoking(true)
+      try {
+        const res = await invokeMcpUiTool({
+          pack,
+          tool,
+          org: gate.org,
+          arguments: cleanArgs,
+          dry_run: opts.dryRun,
+          confirm_t2: opts.confirmT2,
+          approval_card_id: opts.approvalCardId,
+        })
+        const data = res.offline
+          ? buildClientMcpUiInvokePreview({
+              pack,
+              tool,
+              org: gate.org,
+              arguments: cleanArgs,
+              dry_run: opts.dryRun,
+              confirm_t2: opts.confirmT2,
+              approval_card_id: opts.approvalCardId,
+            })
+          : res.data
+
+        if (res.status === 403 || data?.approval_required || data?.error === 'approval_required') {
+          const cid = data?.approval_card_id || `DC-${pack.toUpperCase().slice(0, 6)}-001`
+          setT2Pending({
+            args: cleanArgs,
+            cardId: cid,
+            reason: data?.detail || `Fail-closed T2 gate: ${pack}.${tool} requires confirm_t2 + Decision Card ID.`,
+          })
+          setT2CardId(cid)
+          setT2Confirm(false)
+          setLastEvent(`Approval required (${cid})`)
+          return
+        }
+        setT2Pending(null)
+        setInvokeResult(data)
+        if (!res.offline && !res.ok) {
+          const errMsg = res.error || data?.detail || data?.error || `Invocation failed for ${pack}.${tool}`
+          setError(errMsg)
+          setLastEvent(`Invoke error: ${errMsg}`)
+        } else {
+          setLastEvent(
+            res.offline
+              ? `Preview invoked ${pack}.${tool} [org=${gate.org}] (${data.receipt_id || 'preview'})`
+              : `Live invoked ${pack}.${tool} [org=${gate.org}] · receipt ${data.receipt_id || data.audit_event_id || 'ok'}`,
+          )
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : `Failed to invoke ${pack}.${tool}`
+        setError(msg)
+        setLastEvent(`Invoke error: ${msg}`)
+      } finally {
+        setInvoking(false)
+      }
+    },
+    [initialOrg, pack, tool],
+  )
 
   const project = useCallback(async (pName = pack, tName = tool) => {
     setLoading(true)
     setError('')
+    setInvokeResult(null)
+    setT2Pending(null)
     try {
       const res = await platformFetch<{
         ok?: boolean
@@ -303,7 +412,7 @@ export function McpUiProjectorCard({
         error?: string
       }>('/api/mcp-ui/project', {
         method: 'POST',
-        body: { pack: pName, tool_name: tName, skin: 'uprizeos', ...(schema ? { schema } : {}) },
+        body: { pack: pName, tool: tName, tool_name: tName, skin: 'uprizeos', ...(schema ? { schema } : {}) },
         timeoutMs: 10000,
       })
       const data = res.data || {}
@@ -350,7 +459,7 @@ export function McpUiProjectorCard({
 
   const triggerHotbarAction = useCallback(
     (act: { key?: string; label?: string; actionName?: string }) => {
-      const actionName = String(act.actionName || act.label || 'mcp_action')
+      const actionName = String(act.actionName || act.label || 'mcp_invoke')
       const label = String(act.label || act.actionName || 'Action')
       const msg: ActionMessage = {
         action: {
@@ -361,10 +470,11 @@ export function McpUiProjectorCard({
           context: { pack, tool, key: act.key || 'F1' },
         },
       }
-      setLastEvent(`Dispatched: ${label} (${actionName})`)
+      setLastEvent(`Invoking ${label} (${actionName})…`)
       onActionResult?.(`${label} (${actionName})`, msg)
+      void executeInvoke({}, { dryRun: actionName === 'mcp_dry_run' })
     },
-    [onActionResult, pack, tool],
+    [executeInvoke, onActionResult, pack, tool],
   )
 
   useEffect(() => {
@@ -398,11 +508,19 @@ export function McpUiProjectorCard({
             Synthesizes interactive forms &amp; F1–F10 hotbar actions from any awpack / MCP tool schema
           </div>
         </div>
-        {via && (
-          <span className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] text-emerald-200">
-            {via}
+        <div className="flex items-center gap-1.5">
+          <span
+            data-mcp-policy-badge="true"
+            className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-slate-300"
+          >
+            org:{activeGatePreview.org} · {activeGatePreview.trustTier}
           </span>
-        )}
+          {via && (
+            <span className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] text-emerald-200">
+              {via}
+            </span>
+          )}
+        </div>
       </div>
       <div className="mb-2.5 flex flex-wrap gap-1.5">
         <input
@@ -432,10 +550,68 @@ export function McpUiProjectorCard({
         <A2uiBlock
           source={source}
           onEvent={(txt, msg) => {
-            setLastEvent(`Dispatched: ${txt.slice(0, 120)}`)
+            setLastEvent(`Invoking ${pack}.${tool}…`)
             onActionResult?.(txt, msg)
+            if ('action' in msg) {
+              const ctx = (msg.action.context || {}) as Record<string, unknown>
+              void executeInvoke(ctx, { dryRun: msg.action.name === 'mcp_dry_run' })
+            }
           }}
         />
+      )}
+      {t2Pending && (
+        <div
+          data-mcp-t2-inline-gate="true"
+          className="mt-2 space-y-1.5 rounded-xl border border-rose-400/45 bg-rose-500/12 p-2.5 font-mono text-[10px] text-rose-100"
+        >
+          <div className="font-bold">T2 Decision Card Gate (HTTP 403 fail-closed)</div>
+          <div className="text-rose-200/90">{t2Pending.reason}</div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              value={t2CardId}
+              onChange={(e) => setT2CardId(e.target.value)}
+              placeholder={t2Pending.cardId}
+              className="w-36 rounded border border-rose-400/40 bg-black/50 px-2 py-1 text-white outline-none"
+            />
+            <label className="flex cursor-pointer items-center gap-1">
+              <input
+                type="checkbox"
+                checked={t2Confirm}
+                onChange={(e) => setT2Confirm(e.target.checked)}
+              />
+              <span>confirm_t2</span>
+            </label>
+            <button
+              type="button"
+              disabled={!t2Confirm || !t2CardId.trim() || invoking}
+              onClick={() =>
+                void executeInvoke(t2Pending.args, {
+                  dryRun: false,
+                  confirmT2: true,
+                  approvalCardId: t2CardId.trim(),
+                })
+              }
+              className="rounded border border-rose-400/50 bg-rose-500/25 px-2 py-1 font-bold text-white disabled:opacity-40"
+            >
+              Approve &amp; Run
+            </button>
+          </div>
+        </div>
+      )}
+      {invokeResult?.result_a2uiSource && (
+        <div
+          data-mcp-panel-result="true"
+          className="mt-2 rounded-xl border border-emerald-400/30 bg-emerald-500/[0.06] p-2"
+        >
+          <div className="mb-1 flex items-center justify-between font-mono text-[9.5px] text-emerald-300">
+            <span>Result Surface · {invokeResult.pack}.{invokeResult.tool}</span>
+            {invokeResult.receipt_id && <span>receipt: {invokeResult.receipt_id}</span>}
+          </div>
+          <A2uiBlock
+            source={invokeResult.result_a2uiSource}
+            onEvent={(txt, msg) => onActionResult?.(txt, msg)}
+          />
+        </div>
       )}
       {hotbar.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2 font-mono text-[10px]">
@@ -444,15 +620,18 @@ export function McpUiProjectorCard({
             <button
               key={i}
               type="button"
+              disabled={invoking}
               onClick={() => triggerHotbarAction(h)}
-              className="rounded border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-200 transition hover:bg-emerald-500/20"
+              className="rounded border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-45"
             >
               {h.key || `F${i + 1}`} · {h.label || h.actionName}
             </button>
           ))}
         </div>
       )}
-      {lastEvent && <div className="mt-1.5 font-mono text-[10px] text-emerald-300">{lastEvent}</div>}
+      {lastEvent && <div className="mt-1.5 font-mono text-[10px] text-emerald-300">{invoking ? 'Invoking… ' : ''}{lastEvent}</div>}
     </div>
   )
 }
+
+export const McpUiPanel = McpUiProjectorCard

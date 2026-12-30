@@ -31,7 +31,7 @@ export type ShellIntent =
   | { kind: 'window_action'; action: 'close' | 'maximize' | 'minimize' | 'show_desktop' }
   | { kind: 'focus_agent'; agent: string | null }
   | { kind: 'swarm'; action: 'density_1m' | 'density_524k' | 'density_262k' | 'morph' | 'sculpt' }
-  | { kind: 'shell_mode'; mode: 'zen' | 'workspace' | 'power' }
+  | { kind: 'shell_mode'; mode: 'hydra' | 'zen' | 'workspace' | 'power' }
   | { kind: 'pin_task'; title: string }
   | { kind: 'trigger_slot'; index: number }
   | { kind: 'select_verb'; verbId: string }
@@ -55,6 +55,23 @@ export type ShellIntent =
       blueprintId?: string
       itemId?: string
       exposureMode?: 'private' | 'public-acme' | 'public-tunnel'
+      dryRunOnly: true
+      label: string
+    }
+  | {
+      kind: 'hydra_copilot'
+      action:
+        | 'open_a2a_studio'
+        | 'open_mcp_studio'
+        | 'open_hydra_brief'
+        | 'summon_agent'
+        | 'project_mcp_ui'
+        | 'run_playbook_preview'
+      tab: 'a2a' | 'mcp' | 'hydra'
+      agentId?: string
+      pack?: string
+      tool?: string
+      playbookId?: string
       dryRunOnly: true
       label: string
     }
@@ -142,14 +159,21 @@ export function parseShellCommand(raw: string): ShellIntent {
     return { kind: 'workspace', index: Number(wsMatch[1]) as 1 | 2 | 3 | 4 }
   }
 
-  // Shell density modes
+  // Shell density & Hydra Desk pure-business modes (`workos` accepted as alias -> `hydra`)
+  if (
+    /^(?:hydra\s+desk(?:\s+mode)?|hydra\s+mode|hydra\s+work\s+mode|work\s+mode|workos\s+mode|business\s+mode|(?:enter|switch\s+to|enable)\s+(?:hydra\s+desk|hydra\s+mode|workos)(?:\s+mode)?)$/.test(
+      lower,
+    )
+  ) {
+    return { kind: 'shell_mode', mode: 'hydra' }
+  }
   if (/^(?:zen\s+mode|enter\s+zen|minimal\s+mode)$/.test(lower)) {
     return { kind: 'shell_mode', mode: 'zen' }
   }
   if (/^(?:power\s+mode|power\s+user|full\s+mode)$/.test(lower)) {
     return { kind: 'shell_mode', mode: 'power' }
   }
-  if (/^(?:normal\s+mode|workspace\s+mode|standard\s+mode)$/.test(lower)) {
+  if (/^(?:normal\s+mode|workspace\s+mode|standard\s+mode|spatial\s+mode|exit\s+hydra\s+desk|exit\s+workos)$/.test(lower)) {
     return { kind: 'shell_mode', mode: 'workspace' }
   }
 
@@ -371,7 +395,105 @@ export function parseShellCommand(raw: string): ShellIntent {
     }
   }
 
-  if (/^(?:open|launch|show|deploy)?\s*(?:occupy\s*saas|business\s+suite|suite|gidora|jira|signxline|sign\s*x\s*line|docusign|esign|sophidora|confluence|wiki|servidora|servicenow|itsm)$/.test(lower)) {
+  // ── Voice A2A · MCP-to-UI · Hydra Ops Autopilot Intents (ALWAYS dryRunOnly: true!) ──
+  if (/^(?:open|launch|show)\s+(?:the\s+)?(?:a2a(?:\s+studio|\s+agents)?|agent\s+studio|a2a\s+mcp(?:\s+studio)?)$|^a2a\s+studio$/.test(lower)) {
+    return {
+      kind: 'hydra_copilot',
+      action: 'open_a2a_studio',
+      tab: 'a2a',
+      dryRunOnly: true,
+      label: 'A2A & Dynamic UI Studio',
+    }
+  }
+  if (/^(?:open|launch|show)\s+(?:the\s+)?(?:mcp(?:\s+to\s+ui|\s*-to-\s*ui)?\s+studio|mcp\s+studio|mcp\s+catalog)$|^mcp\s+studio$/.test(lower)) {
+    return {
+      kind: 'hydra_copilot',
+      action: 'open_mcp_studio',
+      tab: 'mcp',
+      dryRunOnly: true,
+      label: 'MCP-to-UI Studio',
+    }
+  }
+  if (/^(?:open|launch|show)\s+(?:the\s+)?(?:hydra(?:\s+ops)?(?:\s+morning)?\s+brief|morning\s+brief|hydra\s+ops(?:\s+autopilot)?)$|^(?:hydra\s+)?morning\s+brief$/.test(lower)) {
+    return {
+      kind: 'hydra_copilot',
+      action: 'open_hydra_brief',
+      tab: 'hydra',
+      dryRunOnly: true,
+      label: 'Hydra Ops Morning Brief',
+    }
+  }
+  const summonAgentMatch = lower.match(
+    /^summon\s+@?([a-z0-9][a-z0-9\s_-]{1,28}?)(?:\s+agent(?:\s+ui)?|\s+ui)?$/,
+  )
+  if (summonAgentMatch) {
+    const rawAgent = summonAgentMatch[1].trim().replace(/\s+/g, '-')
+    const resolveA2aAgentId = (token: string): string => {
+      if (['atlas', 'demi', 'lyra', 'iris', 'hydra'].includes(token)) return token
+      if (token.endsWith('-agent')) return token
+      if (/^(?:hydra-ops|hydraops|autopilot|morning-brief|ops)$/.test(token)) return 'hydra-ops-agent'
+      if (/^(?:zeroauthy|auth|sso|identity)$/.test(token)) return 'zeroauthy-agent'
+      if (/^(?:salescompel|crm|sales)$/.test(token)) return 'salescompel-agent'
+      if (/^(?:gidora|jira|issues)$/.test(token)) return 'gidora-agent'
+      if (/^(?:signxline|docusign|esign|sign)$/.test(token)) return 'signxline-agent'
+      if (/^(?:sophidora|confluence|wiki|kb)$/.test(token)) return 'sophidora-agent'
+      if (/^(?:servidora|servicenow|itsm|desk)$/.test(token)) return 'servidora-agent'
+      if (/^(?:serenehr|serene-hr|bamboohr|hr|people)$/.test(token)) return 'serenehr-agent'
+      if (/^(?:whisperwell|zulip|chat|comms)$/.test(token)) return 'whisperwell-agent'
+      if (/^(?:greetwell|intercom|support|inbox)$/.test(token)) return 'greetwell-agent'
+      if (/^(?:datawell|datadog|observability|telemetry|chronicle)$/.test(token)) return 'datawell-agent'
+      return `${token}-agent`
+    }
+    const agentId = resolveA2aAgentId(rawAgent)
+    return {
+      kind: 'hydra_copilot',
+      action: 'summon_agent',
+      tab: 'a2a',
+      agentId,
+      dryRunOnly: true,
+      label: `Summon @${agentId} UI`,
+    }
+  }
+  const projectMcpMatch = lower.match(
+    /^(?:project|build|render)\s+(?:mcp(?:\s*-?to-?\s*ui|\s+ui)?\s+(?:for\s+)?|tool\s+ui\s+(?:for\s+)?)([a-z0-9_-]{2,24})[\s./:]+([a-z0-9._-]{2,40})$/,
+  )
+  if (projectMcpMatch) {
+    const pack = projectMcpMatch[1].trim()
+    const tool = projectMcpMatch[2].trim()
+    return {
+      kind: 'hydra_copilot',
+      action: 'project_mcp_ui',
+      tab: 'mcp',
+      pack,
+      tool,
+      dryRunOnly: true,
+      label: `Project MCP UI: ${pack}.${tool}`,
+    }
+  }
+  const playbookMatch = lower.match(
+    /^(?:run|preview|execute|start|trigger)\s+(?:the\s+)?(?:hydra\s+)?(hire\s+to\s+onboard|hire_to_onboard|terminate\s+kill[- ]?switch|terminate_kill_switch|deal\s+to\s+delivery|deal_to_delivery|incident\s+to\s+kb|incident_to_kb|cve\s+to\s+patch|cve_to_patch|ticket\s+to\s+resolution|ticket_to_resolution)(?:\s+playbook)?$/,
+  )
+  if (playbookMatch) {
+    const rawPb = playbookMatch[1].replace(/[\s-]+/g, '_')
+    const pbLabelMap: Record<string, string> = {
+      hire_to_onboard: 'Hire → Onboard',
+      terminate_kill_switch: 'Terminate Kill-Switch (Hard T2)',
+      deal_to_delivery: 'Deal → Sign → Delivery',
+      incident_to_kb: 'Incident → KB',
+      cve_to_patch: 'CVE → awpatch (Hard T2)',
+      ticket_to_resolution: 'Ticket → $0.00 AI / Gidora → DataWell',
+    }
+    return {
+      kind: 'hydra_copilot',
+      action: 'run_playbook_preview',
+      tab: 'hydra',
+      playbookId: rawPb,
+      dryRunOnly: true,
+      label: `Dry-Run Playbook: ${pbLabelMap[rawPb] || rawPb}`,
+    }
+  }
+
+  if (/^(?:open|launch|show|deploy)?\s*(?:occupy\s*saas|occupy\s*hydra|business\s+suite|suite|gidora|jira|signxline|sign\s*x\s*line|docusign|esign|sophidora|confluence|wiki|servidora|servicenow|itsm|serene\s*hr|bamboohr|whisperwell|zulip|greetwell|intercom|datawell|datadog)$/.test(lower)) {
     return { kind: 'open_app', appId: 'occupysaas', label: 'OccupySaaS Business Suite' }
   }
 
@@ -480,6 +602,12 @@ export function parseShellCommand(raw: string): ShellIntent {
       'help',
       'awpatch',
       'patches',
+      'serenehr',
+      'whisperwell',
+      'greetwell',
+      'datawell',
+      'a2a',
+      'mcp',
     ].includes(focusAgentMatch[1])
   ) {
     return { kind: 'focus_agent', agent: focusAgentMatch[1] === 'all' ? null : focusAgentMatch[1] }

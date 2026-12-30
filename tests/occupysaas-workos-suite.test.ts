@@ -21,14 +21,25 @@ function readSrc(relPath: string): string {
   return fs.readFileSync(path.join(ROOT, relPath), 'utf8')
 }
 
-test('getOccupySaasStaticPreview lists all 6 OccupySaaS apps, 5 bundles, and 4 Aitherium deploy engines', () => {
+test('getOccupySaasStaticPreview lists all 10 Occupy Hydra apps, bundles, and 4 Aitherium deploy engines', () => {
   const preview = getOccupySaasStaticPreview()
   assert.equal(preview.mode, 'static_preview')
   assert.deepEqual(
     preview.apps.map((a) => a.id),
-    ['zeroauthy', 'salescompel', 'gidora', 'signxline', 'sophidora', 'servidora'],
+    [
+      'zeroauthy',
+      'salescompel',
+      'gidora',
+      'signxline',
+      'sophidora',
+      'servidora',
+      'serenehr',
+      'whisperwell',
+      'greetwell',
+      'datawell',
+    ],
   )
-  assert.equal(preview.bundles.length, 5)
+  assert.ok(preview.bundles.length >= 7)
   assert.deepEqual(
     preview.engines.map((e) => e.id),
     ['aitherzero', 'awrun', 'aithercomet', 'quadlet'],

@@ -26,6 +26,7 @@ import {
   LayoutGrid,
   Mic,
   MicOff,
+  Plug,
   Plus,
   Server,
   ShieldCheck,
@@ -109,6 +110,7 @@ export interface WaybarTopBarProps {
   onOpenServerManager?: () => void
   onOpenServerOobe?: () => void
   onOpenA2aStudio?: () => void
+  onOpenConnectWorkspace?: () => void
   activeOsTier?: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
 }
 
@@ -172,6 +174,7 @@ export function WaybarTopBar({
   onOpenServerManager,
   onOpenServerOobe,
   onOpenA2aStudio,
+  onOpenConnectWorkspace,
   activeOsTier = 'uprizeos',
 }: WaybarTopBarProps) {
   const [sysOpen, setSysOpen] = useState(false)
@@ -257,17 +260,9 @@ export function WaybarTopBar({
                     : 'UprizeOS · Pure Business 10-Headed Hydra + Aitherium'
             }
           >
-            {activeOsTier === 'fairies' ? (
-              <img
-                src="/logo-mark.png?v=2"
-                alt="FAIRIES"
-                className="h-[16px] w-[16px] shrink-0 object-contain"
-              />
-            ) : (
-              <span style={{ color: 'var(--dg-accent, ' + accentHex + ')' }}>
-                {activeOsTier === 'hearth' ? '✿' : activeOsTier === 'aitheros' ? '◈' : '▲'}
-              </span>
-            )}
+            <span style={{ color: 'var(--dg-accent, ' + accentHex + ')' }}>
+              {activeOsTier === 'hearth' ? '✿' : activeOsTier === 'aitheros' ? '◈' : activeOsTier === 'fairies' ? '✦' : '▲'}
+            </span>
             <span className="font-semibold">{activeOsTier === 'hearth' ? 'homeos' : activeOsTier === 'aitheros' ? 'aitheros' : activeOsTier === 'fairies' ? 'fairies' : 'uprizeos'}</span>
             <span className="hidden font-mono text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)] lg:inline">
               {activeOsTier === 'hearth' ? 'Hearth' : activeOsTier === 'aitheros' ? 'Dev' : activeOsTier === 'fairies' ? 'Spatial' : 'Hydra'}
@@ -330,6 +325,22 @@ export function WaybarTopBar({
                     <span>A2A · MCP Studio</span>
                   </span>
                   <span className="text-[9px] text-sky-300/80">Hydra</span>
+                </button>
+              )}
+              {onOpenConnectWorkspace && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSysOpen(false)
+                    onOpenConnectWorkspace()
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-sky-200 hover:bg-sky-500/15"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Plug className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+                    <span>Connect · Agents &amp; MCP</span>
+                  </span>
+                  <span className="font-mono text-[9px] text-sky-300/80">+ Connect</span>
                 </button>
               )}
               {onOpenServerOobe && (
@@ -943,7 +954,7 @@ export function WaybarTopBar({
           type="button"
           onClick={onOpenSettings}
           title="System Care, Calm Mode &amp; Reduce Motion"
-          className="hidden h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 text-[10.5px] font-medium text-slate-300 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white xl:flex"
+          className="hidden h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 text-[10.5px] font-medium text-slate-300 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white 2xl:flex"
         >
           <ShieldCheck className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
           <span>Calm</span>
@@ -1010,6 +1021,20 @@ export function WaybarTopBar({
             <Compass className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
         </div>
+
+        {/* Universal + Connect Workspace Button (hides cleanly below md/768px so zero 720px collision) */}
+        {onOpenConnectWorkspace && (
+          <button
+            type="button"
+            data-waybar-connect-workspace="true"
+            onClick={onOpenConnectWorkspace}
+            title="Connect Coding Agents (Antigravity, Claude Code, Codex, Cursor, Windsurf, Hermes), Remote MCPs, Local mcp.json &amp; External A2A/ACP"
+            className="hidden h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-white/[0.12] bg-white/[0.04] px-2 text-[10.5px] font-medium text-slate-100 transition hover:border-[var(--dg-accent,#38bdf8)]/50 hover:bg-[var(--dg-accent,#38bdf8)]/12 hover:text-white md:flex"
+          >
+            <Plug className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+            <span>+ Connect</span>
+          </button>
+        )}
 
         {/* Self-Service Download / Orientation / OccupySaaS */}
         <button

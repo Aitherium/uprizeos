@@ -27,6 +27,7 @@ import {
   Layers,
   Loader2,
   Mic,
+  Plug,
   Rocket,
   Server,
   Sparkles,
@@ -203,6 +204,7 @@ import {
 import { ServerOobeModal } from '../../uprize/server-oobe-modal'
 import type { ServerManagerLaunchCommand } from '../../uprize/server-manager-window'
 import type { A2aMcpStudioLaunchCommand } from '../../uprize/a2a-mcp-studio-window'
+import type { ConnectWorkspaceTab } from '../../uprize/connect-workspace-window'
 import { OccupySaasSuiteWindow, type OccupySaasLaunchCommand, type OccupySaasTab } from '../../uprize/occupysaas-suite-window'
 import { HydraDeskRail, HYDRA_DESK_FKEY_SLOTS } from '../../uprize/hydra-desk-rail'
 import { agUiBus } from '../../uprize/ag-ui-bus'
@@ -300,6 +302,7 @@ const BASIC_TITLES: Record<BasicWindowId, string> = {
   server_manager: 'Server Manager · UprizeOS Business Server',
   a2a_studio: 'A2A · MCP-to-UI · Hydra Ops Studio',
   platform_command: 'FAIRIES · Research & Software Platform',
+  connect_workspace: 'Connect · Agents & MCP',
 }
 
 const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
@@ -316,6 +319,7 @@ const BASIC_SIZES: Record<BasicWindowId, { w: number; h: number }> = {
   server_manager: { w: 920, h: 560 },
   a2a_studio: { w: 940, h: 580 },
   platform_command: { w: 1020, h: 640 },
+  connect_workspace: { w: 920, h: 600 },
 }
 
 function computeBoundedWindowRect(prefW: number, prefH: number, index: number, embedded: boolean) {
@@ -533,6 +537,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [a2aLaunchCmd, setA2aLaunchCmd] = useState<A2aMcpStudioLaunchCommand | null>(null)
   const [occupySaasLaunchCmd, setOccupySaasLaunchCmd] = useState<OccupySaasLaunchCommand | null>(null)
   const [platformCommandTab, setPlatformCommandTab] = useState<FairiesPlatformTab>('software')
+  const [connectWorkspaceTab, setConnectWorkspaceTab] = useState<ConnectWorkspaceTab>('harnesses')
   const [nativeAppsCatalog, setNativeAppsCatalog] = useState<NativeAppCatalogItem[]>([])
   const [showWelcomePill, setShowWelcomePill] = useState(false)
 
@@ -1537,6 +1542,16 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       pushDispatch('FAIRIES', `Opened Platform Command · ${tab}`)
     },
     [activeOsTier, openBasicWindow, pushDispatch],
+  )
+
+  const openConnectWorkspace = useCallback(
+    (tab: ConnectWorkspaceTab = 'harnesses') => {
+      setConnectWorkspaceTab(tab)
+      setWorkspace(1)
+      openBasicWindow('connect_workspace')
+      pushDispatch('CONNECT', `Opened Connect · ${tab}`)
+    },
+    [openBasicWindow, pushDispatch],
   )
 
   const spawnChildWindow = useCallback(
@@ -2755,6 +2770,20 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 ? 'silicon'
                 : 'software'
         openFairiesPlatformCommand(tab)
+      } else if (k === 'connect' || k === 'connect_workspace' || k === 'connect-workspace' || k === 'connect-mcp' || k === 'connect-local' || k === 'connect-agents' || k === 'byo-mcp') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setMcpUiOpen(false)
+        setOnboardingOpen(false)
+        const tab: ConnectWorkspaceTab =
+          k === 'connect-mcp' || k === 'byo-mcp'
+            ? 'remote_mcp'
+            : k === 'connect-local'
+              ? 'local_mcp'
+              : k === 'connect-agents'
+                ? 'external_agents'
+                : 'harnesses'
+        openConnectWorkspace(tab)
       } else if (k === 'server-oobe' || k === 'server_oobe' || k === 'server-setup') {
         setBrainOpen(false)
         setExtensionsOpen(false)
@@ -2781,7 +2810,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (appParam) openPanel(appParam)
     }
     return subscribeNativeScene(openPanel)
-  }, [openBasicWindow, openFairiesPlatformCommand])
+  }, [openBasicWindow, openConnectWorkspace, openFairiesPlatformCommand])
 
   const launchRolodexItem = useCallback(
     (item: RolodexItem) => {
@@ -2820,6 +2849,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           openFairiesPlatformCommand(t === 'research-engine' ? 'research' : 'software')
           return
         }
+        if (t === 'connect_workspace' || t === 'connect') {
+          openConnectWorkspace('harnesses')
+          return
+        }
         if (t === 'server_manager' || t === 'server-manager' || t === 'server') { openBasicWindow('server_manager'); return }
         if (t === 'settings') { openBasicWindow('settings'); return }
         void spawnOrUpdateDynamicUi(`Generate an interactive workspace for ${item.title}`, { verb: 'create' })
@@ -2828,7 +2861,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       openBasicWindow('browser', item.target)
       pushDispatch('ROLODEX', `Opened ${item.title}`)
     },
-    [openBasicWindow, openFairiesPlatformCommand, pushDispatch, selectWorkspace, spawnOrUpdateDynamicUi, toggleBrain, toggleCopilot, toggleExtensions],
+    [openBasicWindow, openConnectWorkspace, openFairiesPlatformCommand, pushDispatch, selectWorkspace, spawnOrUpdateDynamicUi, toggleBrain, toggleCopilot, toggleExtensions],
   )
 
   const selectVerb = useCallback(
@@ -4146,7 +4179,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }),
         mk(6, 'fr_earth', '◎', 'Planet Earth', 'Interactive 3D OSINT Globe', '#F97316', () => setEarthExpanded(true)),
         mk(7, 'fr_a30', '↗', 'a30.sh A2A', 'Live A2A Engine & Routed MCP Bridge', '#38BDF8', () => spawnMcpUiWindow(a30Url, 'A2A Engine · a30.sh')),
-        mk(8, 'fr_shell', '>_', 'awsh Shell', 'Cluster Terminal Shell', '#38BDF8', () => openBasicWindow('terminal')),
+        mk(8, 'fr_connect', '⇄', '+ Connect', 'Antigravity · Claude · Codex · Cursor · Remote MCP · mcp.json · A2A/ACP', '#38BDF8', () => openConnectWorkspace('harnesses')),
         mk(9, 'fr_voice', '◉', voiceListening ? 'Listening' : 'Voice', 'Voice command (Alt+V)', ACCENT_HEX, triggerVoice, voiceListening),
       ]
       return {
@@ -4272,6 +4305,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     workSummary.clusters,
     workSummary.totalBeads,
     activeOsTier,
+    openConnectWorkspace,
     openFairiesPlatformCommand,
     spawnMcpUiWindow,
     xrGlassMode,
@@ -4381,6 +4415,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         color: '#F97316',
         onDefault: () => openBasicWindow('settings'),
         children: [
+          { id: 'set-connect', label: '+ Connect', hint: 'Agents & MCP', icon: '⇄', onRun: () => openConnectWorkspace('harnesses') },
           { id: 'set-srv', label: 'Server Mgr', hint: 'Roles & GPO', icon: '▣', onRun: () => openBasicWindow('server_manager') },
           { id: 'set-oobe', label: 'Server OOBE', hint: '4-Step Setup', icon: '✦', onRun: () => setServerOobeOpen(true) },
           { id: 'set-os', label: 'Preferences', hint: 'OS Window', icon: '◈', onRun: () => openBasicWindow('settings') },
@@ -4396,6 +4431,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       cycleScene,
       firePulse,
       openBasicWindow,
+      openConnectWorkspace,
       openTaskComposer,
       selectWorkspace,
       showDesktop,
@@ -5372,6 +5408,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a' })
           openBasicWindow('a2a_studio')
         }}
+        onOpenConnectWorkspace={() => openConnectWorkspace('harnesses')}
         activeOsTier={activeOsTier}
       />
       )}
@@ -5476,6 +5513,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       <Sparkles className="h-3 w-3 shrink-0 text-[#38BDF8]" />
                     ) : w.id === 'server_manager' ? (
                       <Server className="h-3 w-3 shrink-0 text-[#38BDF8]" />
+                    ) : w.id === 'connect_workspace' ? (
+                      <Plug className="h-3 w-3 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
                     ) : w.id === 'terminal' ? (
                       <Terminal className="h-3 w-3 shrink-0 text-[#38BDF8]" />
                     ) : (
@@ -5816,6 +5855,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                         </button>
                         <button
                           type="button"
+                          data-fairies-connect-inline="true"
+                          onClick={() => openConnectWorkspace('harnesses')}
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.14] bg-white/[0.06] px-2 py-1 text-[10.5px] font-medium text-slate-100 hover:border-[var(--dg-accent,#38bdf8)]/50 hover:bg-[var(--dg-accent,#38bdf8)]/14"
+                        >
+                          <Plug className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+                          <span>+ Connect</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setEarthExpanded(true)}
                           className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25"
                         >
@@ -5844,6 +5892,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                           className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2 py-1 text-[10.5px] font-medium text-white hover:border-sky-400/50"
                         >
                           ☰ Apps
+                        </button>
+                        <button
+                          type="button"
+                          data-uprize-connect-inline="true"
+                          onClick={() => openConnectWorkspace('harnesses')}
+                          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.14] bg-white/[0.06] px-2 py-1 text-[10.5px] font-medium text-slate-100 hover:border-[var(--dg-accent,#38bdf8)]/50 hover:bg-[var(--dg-accent,#38bdf8)]/14"
+                        >
+                          <Plug className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+                          <span>+ Connect</span>
                         </button>
                         <button
                           type="button"
@@ -6287,6 +6344,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       </button>
                       <button
                         type="button"
+                        data-fairies-connect-hub="true"
+                        onClick={() => openConnectWorkspace('harnesses')}
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.14] bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-slate-100 hover:border-[var(--dg-accent,#38bdf8)]/50 hover:bg-[var(--dg-accent,#38bdf8)]/14"
+                      >
+                        <Plug className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+                        <span>+ Connect</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setEarthExpanded(true)}
                         className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
                       >
@@ -6322,6 +6388,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                         className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-white hover:border-sky-400/50"
                       >
                         ☰ Apps
+                      </button>
+                      <button
+                        type="button"
+                        data-uprize-connect-hub="true"
+                        onClick={() => openConnectWorkspace('harnesses')}
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.14] bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-slate-100 hover:border-[var(--dg-accent,#38bdf8)]/50 hover:bg-[var(--dg-accent,#38bdf8)]/14"
+                      >
+                        <Plug className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+                        <span>+ Connect</span>
                       </button>
                       <button
                         type="button"
@@ -6618,6 +6693,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           platformCommandInitialTab={platformCommandTab}
           onPlatformCommandTabChange={setPlatformCommandTab}
           onSpawnPlatformChildWindow={spawnPlatformChildWindow}
+          workspaceSlug={hydraOrg}
+          connectWorkspaceInitialTab={connectWorkspaceTab}
+          onConnectWorkspaceTabChange={setConnectWorkspaceTab}
+          onOpenMcpStudio={() => {
+            setA2aLaunchCmd({ nonce: Date.now(), tab: 'mcp', org: hydraOrg })
+            openBasicWindow('a2a_studio')
+          }}
           onLaunchNativeApp={(id, tier) => void handleLaunchNativeApp(id, tier)}
           onAskAgent={(ag, pr) => void summonAgentUiDirectly(ag, pr)}
           onOpenServerOobe={() => setServerOobeOpen(true)}
@@ -7327,19 +7409,41 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             >
               ▣ Server
             </button>
+            <button
+              type="button"
+              data-uprize-connect-pill="true"
+              onClick={() => openConnectWorkspace('harnesses')}
+              title="Connect Coding Agents (Antigravity, Claude Code, Codex, Cursor, Windsurf, Hermes), Remote MCPs, Local mcp.json &amp; External A2A/ACP"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 font-medium text-slate-100 transition hover:border-[var(--dg-accent,#38bdf8)]/50 hover:bg-[var(--dg-accent,#38bdf8)]/14 hover:text-white"
+            >
+              <Plug className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+              <span>+ Connect</span>
+            </button>
           </>
         ) : (
           <>
             {activeOsTier === 'fairies' && (
-              <button
-                type="button"
-                data-fairies-platform-pill="true"
-                onClick={() => openFairiesPlatformCommand('software')}
-                title="FAIRIES · Research & Software Platform (Software Factory, Research Engine, 62 Forge Personas, Silicon)"
-                className="rounded-full border border-amber-400/45 bg-amber-500/18 px-3 py-1 font-semibold text-amber-200 transition hover:bg-amber-500/28"
-              >
-                ✦ Platform
-              </button>
+              <>
+                <button
+                  type="button"
+                  data-fairies-platform-pill="true"
+                  onClick={() => openFairiesPlatformCommand('software')}
+                  title="FAIRIES · Research & Software Platform (Software Factory, Research Engine, 62 Forge Personas, Silicon)"
+                  className="rounded-full border border-amber-400/45 bg-amber-500/18 px-3 py-1 font-semibold text-amber-200 transition hover:bg-amber-500/28"
+                >
+                  ✦ Platform
+                </button>
+                <button
+                  type="button"
+                  data-fairies-connect-pill="true"
+                  onClick={() => openConnectWorkspace('harnesses')}
+                  title="Connect Coding Agents (Antigravity, Claude Code, Codex, Cursor, Windsurf, Hermes), Remote MCPs, Local mcp.json &amp; External A2A/ACP"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 font-medium text-slate-100 transition hover:border-[var(--dg-accent,#38bdf8)]/50 hover:bg-[var(--dg-accent,#38bdf8)]/14 hover:text-white"
+                >
+                  <Plug className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+                  <span>+ Connect</span>
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -7458,6 +7562,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           }
           if (itemId === 'silicon') {
             openFairiesPlatformCommand('silicon')
+            return
+          }
+          if (itemId === 'connect_workspace' || itemId === 'connect') {
+            openConnectWorkspace('harnesses')
             return
           }
           if (itemId === 'models') {
@@ -7584,6 +7692,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 onOpenBasicWindow={(id) => {
                   setHydraRailOpen(false)
                   openBasicWindow(id)
+                }}
+                onOpenConnectWorkspace={() => {
+                  setHydraRailOpen(false)
+                  openConnectWorkspace('harnesses')
                 }}
                 onOpenA2aStudio={(tab) => {
                   setHydraRailOpen(false)

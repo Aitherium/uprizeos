@@ -150,6 +150,14 @@ export const UPRIZE_BASIC_APPS: readonly UprizeBasicApp[] = [
     accent: '#F5A642',
     basicWindowId: 'platform_command',
   },
+  {
+    id: 'basic_connect_workspace',
+    label: 'Connect',
+    hint: 'Connect Antigravity, Claude Code, Codex, Cursor, Remote MCP, mcp.json & A2A/ACP',
+    icon: '⇄',
+    accent: '#38BDF8',
+    basicWindowId: 'connect_workspace',
+  },
 ]
 
 /** Clean UprizeOS display names for underlying OS window IDs. */
@@ -336,6 +344,16 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
     deck: 'Ops',
     favorite: true,
     order: 15,
+  },
+  {
+    id: 'up_basic_connect_workspace',
+    title: 'Connect · Agents & MCP',
+    subtitle: 'Antigravity · Claude Code · Codex · Cursor · Remote MCP · mcp.json · A2A/ACP',
+    kind: 'app',
+    target: 'connect_workspace',
+    deck: 'Ops',
+    favorite: true,
+    order: 16,
   },
 ]
 

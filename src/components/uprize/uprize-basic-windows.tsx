@@ -30,6 +30,7 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  Plug,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -71,6 +72,10 @@ import {
   type FairiesPlatformChildWindowTarget,
   type FairiesPlatformTab,
 } from './fairies-research-software-window'
+import {
+  ConnectWorkspaceWindow,
+  type ConnectWorkspaceTab,
+} from './connect-workspace-window'
 import {
   createAitherOneProposal,
   createDeal,
@@ -115,7 +120,7 @@ import {
 
 export const UPRIZE_BASIC_TOUCH_DRAG_V2_MARKER = 'uprize-basic-touch-drag-v2'
 
-export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'openaw' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos' | 'occupysaas' | 'server_manager' | 'a2a_studio' | 'platform_command'
+export type BasicWindowId = 'browser' | 'terminal' | 'files' | 'settings' | 'openaw' | 'zeroauthy' | 'salescompel' | 'proton' | 'workos' | 'occupysaas' | 'server_manager' | 'a2a_studio' | 'platform_command' | 'connect_workspace'
 
 export interface BasicWindowCustomSnapshot {
   html: string
@@ -224,6 +229,10 @@ export interface BasicWindowHostProps {
   platformCommandInitialTab?: FairiesPlatformTab
   onPlatformCommandTabChange?: (tab: FairiesPlatformTab) => void
   onSpawnPlatformChildWindow?: (target: FairiesPlatformChildWindowTarget) => void
+  workspaceSlug?: string
+  connectWorkspaceInitialTab?: ConnectWorkspaceTab
+  onConnectWorkspaceTabChange?: (tab: ConnectWorkspaceTab) => void
+  onOpenMcpStudio?: () => void
   onLaunchNativeApp?: (id: string, tier?: PlatformTierId) => void | Promise<void>
   onAskAgent?: (agent: string, prompt: string) => void
   onOpenServerOobe?: () => void
@@ -248,6 +257,7 @@ const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
   server_manager: ['Server capacity & RAM/Disk gauge', 'Split-horizon Caddy TLS topology map', 'Workstation GPO compliance matrix'],
   a2a_studio: ['16-agent A2A handoff topology', 'Live MCP tool telemetry grid', '60s Morning Brief executive board'],
   platform_command: ['Software Factory awsh & Fusion deck', '62 Forge Personas division matrix', 'Silicon RTX 5090 + Spark telemetry'],
+  connect_workspace: ['Coding agents auto-wire matrix', 'BYO Remote MCP & mcp.json inspector', 'External A2A / ACP capability envelopes'],
 }
 
 function BrowserBody({
@@ -3392,6 +3402,8 @@ export function BasicWindowFrame({
       <Bot className="h-3.5 w-3.5 text-sky-400" />
     ) : win.id === 'platform_command' ? (
       <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+    ) : win.id === 'connect_workspace' ? (
+      <Plug className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
     ) : (
       <Settings className="h-3.5 w-3.5 text-slate-300" />
     )
@@ -3781,6 +3793,10 @@ export function UprizeBasicWindowHost({
   platformCommandInitialTab = 'software',
   onPlatformCommandTabChange,
   onSpawnPlatformChildWindow,
+  workspaceSlug = 'openaw',
+  connectWorkspaceInitialTab = 'harnesses',
+  onConnectWorkspaceTabChange,
+  onOpenMcpStudio,
   onLaunchNativeApp,
   onAskAgent,
   onOpenServerOobe,
@@ -3901,6 +3917,22 @@ export function UprizeBasicWindowHost({
               onLaunchNativeApp={onLaunchNativeApp}
               onSpawnAgentWindow={onSpawnAgentWindow}
               onAskAgent={onAskAgent}
+            />
+          )}
+          {win.id === 'connect_workspace' && (
+            <ConnectWorkspaceWindow
+              workspace={workspaceSlug}
+              accentHex={accentHex}
+              initialTab={connectWorkspaceInitialTab}
+              onTabChange={onConnectWorkspaceTabChange}
+              onOpenMcpStudio={
+                onOpenMcpStudio
+                  ? onOpenMcpStudio
+                  : onOpenBasicWindow
+                    ? () => onOpenBasicWindow('a2a_studio')
+                    : undefined
+              }
+              onOpenTerminal={onOpenBasicWindow ? () => onOpenBasicWindow('terminal') : undefined}
             />
           )}
           {win.id === 'settings' && (

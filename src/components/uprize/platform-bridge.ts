@@ -4231,6 +4231,557 @@ export const setDarkGlassTheme = (preset: string) =>
   )
 
 // ═══════════════════════════════════════════════════════════════════════════
+// UNIVERSAL + CONNECT WORKSPACE FLOW (Coding Agents · Remote MCP · mcp.json · A2A/ACP)
+// Aligned with awnix_platform_bridge.py /api/connect/* (#48)
+// ═══════════════════════════════════════════════════════════════════════════
+
+export type ConnectHarnessId = 'antigravity' | 'claude' | 'codex' | 'cursor' | 'windsurf' | 'hermes'
+
+export interface ConnectHarnessInfo {
+  id: ConnectHarnessId
+  name: string
+  installed: boolean
+  connected: boolean
+  connected_target?: string | null
+  config_path?: string
+  binary?: string | null
+  command: string
+  snippet: string
+}
+
+export interface ConnectSessionInfo {
+  id: string
+  harness: string
+  harness_label?: string
+  title?: string
+  cwd?: string
+  status?: string
+  live?: boolean
+  model_name?: string
+  started_at?: string
+  source?: 'antigravity_sessions' | 'awsh_unified' | string
+}
+
+export interface ConnectedMcpToolInfo {
+  name: string
+  description?: string
+  access: 'read' | 'write' | string
+  requires_approval: boolean
+}
+
+export interface ConnectedMcpRecord {
+  id: string
+  name: string
+  transport: 'http' | 'stdio' | string
+  url?: string | null
+  command?: string | null
+  args?: string[]
+  env_keys?: string[]
+  auth_mode?: 'oauth2_pkce' | 'aither_secrets' | 'none' | string
+  workspace?: string
+  agent_envelope?: string
+  confinement?: {
+    runner: string
+    firewall: string
+    confined: boolean
+  }
+  tools?: ConnectedMcpToolInfo[]
+  read_tools_count?: number
+  write_tools_count?: number
+  status?: string
+  created_at?: string
+}
+
+export interface ConnectedAgentRecord {
+  id: string
+  name: string
+  protocol: 'a2a' | 'acp' | string
+  agent_card_url?: string | null
+  command?: string | null
+  allowed_namespaces: string[]
+  max_read_hops: number
+  write_gated: boolean
+  status?: string
+  created_at?: string
+}
+
+export interface ConnectStatusResponse {
+  ok?: boolean
+  ts?: string
+  workspace: string
+  mcp_url: string
+  routed_mode?: boolean
+  meta_tools?: string[]
+  device_pair_url: string
+  device_pair_command: string
+  mcp_json_snippet: Record<string, unknown>
+  harnesses: ConnectHarnessInfo[]
+  commands: Record<'all' | ConnectHarnessId, string>
+  sessions: ConnectSessionInfo[]
+  connected_mcps: ConnectedMcpRecord[]
+  connected_agents: ConnectedAgentRecord[]
+  counts?: {
+    harnesses_installed?: number
+    harnesses_connected?: number
+    sessions?: number
+    connected_mcps?: number
+    connected_agents?: number
+  }
+  error?: string
+  detail?: string
+}
+
+export interface ConnectHarnessResultItem {
+  harness: string
+  config_path?: string
+  backup_path?: string | null
+  command?: string
+  written?: boolean
+  preview?: string
+}
+
+export interface ConnectHarnessResponse {
+  ok?: boolean
+  harness?: string
+  workspace?: string
+  mcp_url?: string
+  dry_run?: boolean
+  results?: ConnectHarnessResultItem[]
+  error?: string | null
+  detail?: string
+}
+
+export interface RegisterByoMcpPayload {
+  name?: string
+  transport?: 'http' | 'stdio'
+  url?: string
+  command?: string
+  args?: string[]
+  mcp_json?: string | Record<string, unknown>
+  auth_mode?: 'oauth2_pkce' | 'aither_secrets' | 'none'
+  workspace?: string
+  agent_envelope?: string
+  tools?: Array<{ name: string; description?: string; input_schema?: Record<string, unknown> } | string>
+}
+
+export interface RegisterByoMcpResponse {
+  ok?: boolean
+  added_count?: number
+  mcps?: ConnectedMcpRecord[]
+  mcp?: ConnectedMcpRecord
+  error?: string | null
+  detail?: string
+}
+
+export interface RegisterExternalAgentPayload {
+  name: string
+  protocol: 'a2a' | 'acp'
+  agent_card_url?: string
+  command?: string
+  allowed_namespaces?: string[]
+  max_read_hops?: number
+}
+
+export interface RegisterExternalAgentResponse {
+  ok?: boolean
+  agent?: ConnectedAgentRecord
+  error?: string | null
+  detail?: string
+}
+
+export interface RemoveConnectedResourceResponse {
+  ok?: boolean
+  kind?: 'mcp' | 'agent' | string
+  id?: string
+  removed?: boolean
+  error?: string | null
+  detail?: string
+}
+
+export interface ParsedMcpJsonServer {
+  name: string
+  transport: 'http' | 'stdio'
+  url?: string | null
+  command?: string | null
+  args: string[]
+  env_keys: string[]
+  confinement: {
+    runner: 'awrun'
+    firewall: 'awwall'
+    confined: boolean
+  }
+}
+
+export interface ParsedMcpJsonResult {
+  ok: boolean
+  servers: ParsedMcpJsonServer[]
+  error?: string
+}
+
+export interface RemoteMcpPreset {
+  id: string
+  name: string
+  url: string
+  auth_mode: 'oauth2_pkce' | 'aither_secrets'
+  agent_envelope: string
+  sample_tools: string[]
+}
+
+export const REMOTE_MCP_PRESETS: readonly RemoteMcpPreset[] = [
+  {
+    id: 'linear',
+    name: 'Linear',
+    url: 'https://mcp.linear.app/mcp',
+    auth_mode: 'oauth2_pkce',
+    agent_envelope: 'demiurge',
+    sample_tools: ['linear_list_issues', 'linear_search_projects', 'linear_create_issue'],
+  },
+  {
+    id: 'notion',
+    name: 'Notion',
+    url: 'https://mcp.notion.com/mcp',
+    auth_mode: 'oauth2_pkce',
+    agent_envelope: 'vera',
+    sample_tools: ['notion_search_pages', 'notion_get_page', 'notion_update_page'],
+  },
+  {
+    id: 'figma',
+    name: 'Figma',
+    url: 'https://mcp.figma.com/mcp',
+    auth_mode: 'oauth2_pkce',
+    agent_envelope: 'iris',
+    sample_tools: ['figma_get_file', 'figma_list_components'],
+  },
+  {
+    id: 'stripe',
+    name: 'Stripe',
+    url: 'https://mcp.stripe.com',
+    auth_mode: 'aither_secrets',
+    agent_envelope: 'plutus',
+    sample_tools: ['stripe_list_invoices', 'stripe_get_balance', 'stripe_create_payment_link'],
+  },
+  {
+    id: 'sentry',
+    name: 'Sentry',
+    url: 'https://mcp.sentry.dev/mcp',
+    auth_mode: 'oauth2_pkce',
+    agent_envelope: 'atlas',
+    sample_tools: ['sentry_list_issues', 'sentry_get_trace', 'sentry_update_status'],
+  },
+  {
+    id: 'github',
+    name: 'GitHub',
+    url: 'https://api.githubcopilot.com/mcp/',
+    auth_mode: 'oauth2_pkce',
+    agent_envelope: 'demiurge',
+    sample_tools: ['github_list_prs', 'github_search_code', 'github_create_issue'],
+  },
+]
+
+export function sanitizeWorkspaceSlug(raw?: string): string {
+  const clean = String(raw || 'openaw')
+    .trim()
+    .toLowerCase()
+    .replace(/^w\//, '')
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+  return clean || 'openaw'
+}
+
+export function validateRemoteHttpsUrl(raw: string): { ok: boolean; url?: string; error?: string } {
+  const trimmed = String(raw || '').trim()
+  if (!trimmed) return { ok: false, error: 'URL is required' }
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return { ok: false, error: 'Invalid URL format' }
+  }
+  if (parsed.protocol !== 'https:') {
+    return { ok: false, error: 'Remote URLs must use https://' }
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: 'Embedded URL credentials are not allowed' }
+  }
+  const host = parsed.hostname.toLowerCase()
+  if (
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host === '[::1]' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost') ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+    /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./.test(host)
+  ) {
+    return { ok: false, error: 'SSRF guard: loopback, RFC1918, CGNAT, and link-local hosts are blocked for remote URLs' }
+  }
+  return { ok: true, url: parsed.toString() }
+}
+
+export function buildHarnessConnectCommands(workspace = 'openaw') {
+  const ws = sanitizeWorkspaceSlug(workspace)
+  const serverKey = `aitherium-w-${ws}`
+  const tomlKey = serverKey.replace(/[^a-z0-9_]+/g, '_')
+  const mcpUrl = `https://mcp.aitherium.com/w/${ws}/mcp`
+  const devicePairUrl = `https://a30.link/pair?workspace=${ws}`
+  const devicePairCommand = `adk login && adk connect w/${ws} --all`
+  const mcpJsonSnippet = {
+    mcpServers: {
+      [serverKey]: {
+        type: 'http',
+        url: mcpUrl,
+      },
+    },
+  }
+  const mcpJsonPretty = JSON.stringify(mcpJsonSnippet, null, 2)
+  const codexToml = `[mcp_servers.${tomlKey}]\nurl = "${mcpUrl}"\n# --routed (3 meta-tools only: aither_find_tools, aither_call, aither_status)`
+  const hermesYaml = `mcp_servers:\n  ${serverKey}:\n    transport: http\n    url: "${mcpUrl}"\n    routed: true`
+
+  const commands: Record<'all' | ConnectHarnessId, string> = {
+    all: `adk connect w/${ws} --all`,
+    antigravity: `adk connect w/${ws} --antigravity`,
+    claude: `claude mcp add --transport http ${serverKey} ${mcpUrl}`,
+    codex: `adk connect w/${ws} --codex`,
+    cursor: `adk connect w/${ws} --cursor`,
+    windsurf: `adk connect w/${ws} --windsurf`,
+    hermes: `adk connect w/${ws} --hermes`,
+  }
+
+  const harnesses: ConnectHarnessInfo[] = [
+    {
+      id: 'antigravity',
+      name: 'Google Antigravity',
+      installed: false,
+      connected: false,
+      connected_target: null,
+      config_path: '~/.gemini/config/mcp_config.json',
+      binary: 'agy',
+      command: commands.antigravity,
+      snippet: mcpJsonPretty,
+    },
+    {
+      id: 'claude',
+      name: 'Claude Code',
+      installed: false,
+      connected: false,
+      connected_target: null,
+      config_path: '~/.claude.json',
+      binary: 'claude',
+      command: commands.claude,
+      snippet: mcpJsonPretty,
+    },
+    {
+      id: 'codex',
+      name: 'Codex CLI',
+      installed: false,
+      connected: false,
+      connected_target: null,
+      config_path: '~/.codex/config.toml',
+      binary: 'codex',
+      command: commands.codex,
+      snippet: codexToml,
+    },
+    {
+      id: 'cursor',
+      name: 'Cursor',
+      installed: false,
+      connected: false,
+      connected_target: null,
+      config_path: '~/.cursor/mcp.json',
+      binary: 'cursor',
+      command: commands.cursor,
+      snippet: mcpJsonPretty,
+    },
+    {
+      id: 'windsurf',
+      name: 'Windsurf',
+      installed: false,
+      connected: false,
+      connected_target: null,
+      config_path: '~/.codeium/windsurf/mcp_config.json',
+      binary: 'windsurf',
+      command: commands.windsurf,
+      snippet: mcpJsonPretty,
+    },
+    {
+      id: 'hermes',
+      name: 'Hermes',
+      installed: false,
+      connected: false,
+      connected_target: null,
+      config_path: '~/.hermes/config.yaml',
+      binary: 'hermes',
+      command: commands.hermes,
+      snippet: hermesYaml,
+    },
+  ]
+
+  return {
+    workspace: ws,
+    mcp_url: mcpUrl,
+    device_pair_url: devicePairUrl,
+    device_pair_command: devicePairCommand,
+    mcp_json_snippet: mcpJsonSnippet,
+    commands,
+    harnesses,
+  }
+}
+
+export function parseMcpJsonSnippet(raw: string): ParsedMcpJsonResult {
+  const trimmed = String(raw || '').trim()
+  if (!trimmed) return { ok: false, servers: [], error: 'Paste an mcp.json snippet with mcpServers' }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    return { ok: false, servers: [], error: 'Invalid JSON syntax' }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, servers: [], error: 'Expected a JSON object with mcpServers' }
+  }
+  const root = parsed as Record<string, unknown>
+  const container =
+    root.mcpServers && typeof root.mcpServers === 'object' && !Array.isArray(root.mcpServers)
+      ? (root.mcpServers as Record<string, unknown>)
+      : root.servers && typeof root.servers === 'object' && !Array.isArray(root.servers)
+        ? (root.servers as Record<string, unknown>)
+        : root
+
+  const servers: ParsedMcpJsonServer[] = []
+  for (const [name, val] of Object.entries(container)) {
+    if (!val || typeof val !== 'object' || Array.isArray(val)) continue
+    const cfg = val as Record<string, unknown>
+    const urlStr = typeof cfg.url === 'string' ? cfg.url.trim() : ''
+    const cmdStr = typeof cfg.command === 'string' ? cfg.command.trim() : ''
+    if (!urlStr && !cmdStr) continue
+
+    const isHttp = Boolean(urlStr) || cfg.type === 'http' || cfg.transport === 'http'
+    if (isHttp && urlStr) {
+      const check = validateRemoteHttpsUrl(urlStr)
+      if (!check.ok) {
+        return { ok: false, servers: [], error: `${name}: ${check.error}` }
+      }
+    }
+
+    const args = Array.isArray(cfg.args) ? cfg.args.map((a) => String(a)) : []
+    // Never retain raw env values — store key names ONLY
+    const envKeys =
+      cfg.env && typeof cfg.env === 'object' && !Array.isArray(cfg.env)
+        ? Object.keys(cfg.env as Record<string, unknown>)
+        : []
+
+    servers.push({
+      name: String(name).trim() || 'local-mcp',
+      transport: isHttp ? 'http' : 'stdio',
+      url: isHttp ? urlStr : null,
+      command: isHttp ? null : cmdStr,
+      args,
+      env_keys: envKeys,
+      confinement: {
+        runner: 'awrun',
+        firewall: 'awwall',
+        confined: !isHttp,
+      },
+    })
+  }
+
+  if (servers.length === 0) {
+    return {
+      ok: false,
+      servers: [],
+      error: 'No valid MCP server definitions found (each server needs "url" or "command")',
+    }
+  }
+  return { ok: true, servers }
+}
+
+export function getStaticConnectStatus(workspace = 'openaw'): ConnectStatusResponse {
+  const bundle = buildHarnessConnectCommands(workspace)
+  return {
+    ok: true,
+    ts: new Date().toISOString(),
+    workspace: bundle.workspace,
+    mcp_url: bundle.mcp_url,
+    routed_mode: true,
+    meta_tools: [...MCP_META_TOOLS],
+    device_pair_url: bundle.device_pair_url,
+    device_pair_command: bundle.device_pair_command,
+    mcp_json_snippet: bundle.mcp_json_snippet,
+    harnesses: bundle.harnesses,
+    commands: bundle.commands,
+    sessions: [
+      {
+        id: 'sess-agy-01',
+        harness: 'antigravity',
+        harness_label: 'Google Antigravity',
+        title: `w/${bundle.workspace} · Routed MCP Workspace`,
+        cwd: '~/dev/uprizeos',
+        status: 'ready',
+        live: false,
+        model_name: 'routed-3-meta-tools',
+        source: 'antigravity_sessions',
+      },
+    ],
+    connected_mcps: [],
+    connected_agents: [],
+    counts: {
+      harnesses_installed: 0,
+      harnesses_connected: 0,
+      sessions: 1,
+      connected_mcps: 0,
+      connected_agents: 0,
+    },
+  }
+}
+
+export const fetchConnectStatus = (workspace = 'openaw') =>
+  platformFetch<ConnectStatusResponse>(
+    `/api/connect/status?workspace=${enc(sanitizeWorkspaceSlug(workspace))}`,
+    { timeoutMs: 8000 },
+  )
+
+export const connectCodingHarness = (
+  harness: ConnectHarnessId | 'all',
+  workspace = 'openaw',
+  dryRun = false,
+) =>
+  platformFetch<ConnectHarnessResponse>('/api/connect/harness', {
+    body: { harness, workspace: sanitizeWorkspaceSlug(workspace), dry_run: dryRun },
+    timeoutMs: 12000,
+  })
+
+export const registerByoMcp = (payload: RegisterByoMcpPayload) =>
+  platformFetch<RegisterByoMcpResponse>('/api/connect/mcp', {
+    body: {
+      ...payload,
+      workspace: sanitizeWorkspaceSlug(payload.workspace),
+    },
+    timeoutMs: 12000,
+  })
+
+export const registerExternalAgent = (payload: RegisterExternalAgentPayload) =>
+  platformFetch<RegisterExternalAgentResponse>('/api/connect/agent', {
+    body: {
+      ...payload,
+      max_read_hops: Math.min(MCP_MAX_READ_HOPS, Math.max(1, Number(payload.max_read_hops ?? 4))),
+    },
+    timeoutMs: 12000,
+  })
+
+export const removeConnectedResource = (kind: 'mcp' | 'agent', id: string) =>
+  platformFetch<RemoveConnectedResourceResponse>('/api/connect/remove', {
+    body: { kind, id },
+    timeoutMs: 8000,
+  })
+
+// ═══════════════════════════════════════════════════════════════════════════
 // CANONICAL MASTER CATALOG CONSTANTS & HONEST STATIC PREVIEW BUILDERS
 // Grounded in /root/.aitheros/master_catalog.md (zero fabricated counts)
 // ═══════════════════════════════════════════════════════════════════════════

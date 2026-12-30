@@ -9,10 +9,13 @@ import {
   AWBRICKS_102_CATALOG,
   AWPACK_37_CATALOG,
   AWSKILLS_112_CATALOG,
+  buildHarnessConnectCommands,
   buildStaticMcpToolInvoke,
   classifyMcpToolAccess,
+  connectCodingHarness,
   DECOY_TOOLS_QUARANTINE,
   dispatchPlatformAction,
+  fetchConnectStatus,
   fetchNativeAppsCatalog,
   fetchPacksSkillsCatalog,
   fetchPlatformSummary,
@@ -20,6 +23,7 @@ import {
   FLAGSHIP_10_NATIVE_APPS,
   FORGE_62_PERSONAS,
   FORGE_DIVISIONS_ORDER,
+  getStaticConnectStatus,
   getStaticMcpToolsSearch,
   getStaticNativeAppsCatalog,
   getStaticPacksSkillsCatalog,
@@ -31,13 +35,20 @@ import {
   MASTER_CATALOG_COUNTS,
   MCP_MAX_ROUTED_SCHEMAS,
   MCP_META_TOOLS,
+  parseMcpJsonSnippet,
+  registerByoMcp,
+  registerExternalAgent,
+  REMOTE_MCP_PRESETS,
+  removeConnectedResource,
   resolveAgentOwnerForTool,
   runPacksSkillsAction,
   searchMcpTools,
+  validateRemoteHttpsUrl,
 } from '@/components/uprize/platform-bridge'
 import { FairiesResearchSoftwareWindow } from '@/components/uprize/fairies-research-software-window'
 import { AgentWorkBeadspace } from '@/components/uprize/agent-work-beadspace'
 import { A2aMcpStudioWindow } from '@/components/uprize/a2a-mcp-studio-window'
+import { ConnectWorkspaceWindow } from '@/components/uprize/connect-workspace-window'
 
 const ROOT = process.cwd()
 
@@ -306,15 +317,117 @@ test('A2aMcpStudioWindow keeps non-acme default and upgrades MCP-to-UI Studio wi
   assert.ok(src.includes("initialOrg = 'aitherium'"), 'Must keep non-acme default in a2a-mcp-studio-window.tsx')
 })
 
+test('Universal + Connect helpers generate scoped configs, strip mcp.json secret values, enforce SSRF guard & fail closed offline', async () => {
+  const bundle = buildHarnessConnectCommands('my-lab')
+  assert.equal(bundle.workspace, 'my-lab')
+  assert.equal(bundle.mcp_url, 'https://mcp.aitherium.com/w/my-lab/mcp')
+  assert.equal(bundle.device_pair_url, 'https://a30.link/pair?workspace=my-lab')
+  assert.equal(bundle.commands.antigravity, 'adk connect w/my-lab --antigravity')
+  assert.equal(
+    bundle.commands.claude,
+    'claude mcp add --transport http aitherium-w-my-lab https://mcp.aitherium.com/w/my-lab/mcp',
+  )
+  assert.equal(bundle.harnesses.length, 6)
+  assert.deepEqual(
+    bundle.harnesses.map((h) => h.id),
+    ['antigravity', 'claude', 'codex', 'cursor', 'windsurf', 'hermes'],
+  )
+  assert.ok(bundle.harnesses.find((h) => h.id === 'codex')?.snippet.includes('[mcp_servers.aitherium_w_my_lab]'))
+  assert.ok(bundle.harnesses.find((h) => h.id === 'hermes')?.snippet.includes('routed: true'))
+
+  // parseMcpJsonSnippet keeps env_keys ONLY and strips raw secret values
+  const secretToken = 'sk-live-secret-never-store-12345'
+  const parsed = parseMcpJsonSnippet(
+    JSON.stringify({
+      mcpServers: {
+        fs: { command: 'npx', args: ['-y', '@mcp/fs', '~/work'], env: { API_TOKEN: secretToken } },
+      },
+    }),
+  )
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.servers.length, 1)
+  assert.equal(parsed.servers[0].transport, 'stdio')
+  assert.deepEqual(parsed.servers[0].env_keys, ['API_TOKEN'])
+  assert.equal(parsed.servers[0].confinement.runner, 'awrun')
+  assert.equal(parsed.servers[0].confinement.firewall, 'awwall')
+  assert.equal(parsed.servers[0].confinement.confined, true)
+  assert.equal(JSON.stringify(parsed).includes(secretToken), false)
+
+  // SSRF guard blocks non-HTTPS, loopback, RFC1918, metadata & embedded creds
+  assert.equal(validateRemoteHttpsUrl('https://mcp.linear.app/mcp').ok, true)
+  for (const bad of [
+    'http://mcp.linear.app/mcp',
+    'https://127.0.0.1:8182/mcp',
+    'https://localhost/mcp',
+    'https://169.254.169.254/latest/meta-data',
+    'https://10.0.0.5/mcp',
+    'https://192.168.1.10/mcp',
+    'https://user:pass@mcp.example.com/mcp',
+  ]) {
+    assert.equal(validateRemoteHttpsUrl(bad).ok, false, `Expected SSRF guard to block ${bad}`)
+  }
+
+  // Offline bridge guard on public static host
+  const origWin = (globalThis as { window?: unknown }).window
+  try {
+    ;(globalThis as { window?: unknown }).window = { location: { hostname: 'fairies.space', port: '' } }
+    const results = await Promise.all([
+      fetchConnectStatus('my-lab'),
+      connectCodingHarness('antigravity', 'my-lab', true),
+      registerByoMcp({ name: 'Linear', transport: 'http', url: 'https://mcp.linear.app/mcp' }),
+      registerExternalAgent({ name: 'qa', protocol: 'a2a', agent_card_url: 'https://agent.example.com/.well-known/agent.json' }),
+      removeConnectedResource('mcp', 'mcp-1'),
+    ])
+    for (const r of results) {
+      assert.equal(r.ok, false)
+      assert.equal(r.offline, true)
+      assert.equal(r.status, 0)
+    }
+    assert.equal(getStaticConnectStatus('my-lab').harnesses.length, 6)
+  } finally {
+    ;(globalThis as { window?: unknown }).window = origWin
+  }
+})
+
+test('ConnectWorkspaceWindow renders all 4 tabs in Aitherium Engineering Dark Glass with zero emojis', () => {
+  const hHtml = renderToStaticMarkup(React.createElement(ConnectWorkspaceWindow, { workspace: 'openaw', initialTab: 'harnesses' }))
+  assert.ok(hHtml.includes('data-connect-workspace-window="true"'))
+  assert.ok(hHtml.includes('data-connect-panel="harnesses"'))
+  assert.ok(hHtml.includes('https://mcp.aitherium.com/w/openaw/mcp'))
+  assert.ok(hHtml.includes('web · copy &amp; pair'))
+  for (const id of ['antigravity', 'claude', 'codex', 'cursor', 'windsurf', 'hermes']) {
+    assert.ok(hHtml.includes(`data-connect-harness="${id}"`), `Missing harness row ${id}`)
+  }
+
+  const rHtml = renderToStaticMarkup(React.createElement(ConnectWorkspaceWindow, { workspace: 'openaw', initialTab: 'remote_mcp' }))
+  assert.ok(rHtml.includes('data-connect-panel="remote_mcp"'))
+  for (const preset of REMOTE_MCP_PRESETS) {
+    assert.ok(rHtml.includes(`data-mcp-preset="${preset.id}"`), `Missing preset ${preset.id}`)
+  }
+
+  const lHtml = renderToStaticMarkup(React.createElement(ConnectWorkspaceWindow, { workspace: 'openaw', initialTab: 'local_mcp' }))
+  assert.ok(lHtml.includes('data-connect-panel="local_mcp"'))
+  assert.ok(lHtml.includes('data-connect-mcp-json-input="true"'))
+  assert.ok(lHtml.includes('data-connect-device-pair="true"'))
+  assert.ok(lHtml.includes('https://a30.link/pair?workspace=openaw'))
+
+  const eHtml = renderToStaticMarkup(React.createElement(ConnectWorkspaceWindow, { workspace: 'openaw', initialTab: 'external_agents' }))
+  assert.ok(eHtml.includes('data-connect-panel="external_agents"'))
+  assert.ok(eHtml.includes('A2A/1.0 (/.well-known/agent.json)'))
+  assert.ok(eHtml.includes('ACP Local Agent Binary'))
+})
+
 test('Law #0 & Aitherium Engineering Dark Glass policy: zero emojis, --dg-* tokens, zero banned teal/cyan, zero WorkOS, zero STANDBY, LF-only', () => {
   const ownedFiles = [
     'src/components/uprize/platform-bridge.ts',
     'src/components/uprize/fairies-research-software-window.tsx',
+    'src/components/uprize/connect-workspace-window.tsx',
     'src/components/uprize/agent-work-beadspace.tsx',
     'src/components/uprize/a2a-mcp-studio-window.tsx',
   ]
   const uiFiles = [
     'src/components/uprize/fairies-research-software-window.tsx',
+    'src/components/uprize/connect-workspace-window.tsx',
     'src/components/uprize/agent-work-beadspace.tsx',
     'src/components/uprize/a2a-mcp-studio-window.tsx',
   ]

@@ -24,18 +24,73 @@ function normalizeAiSources(raw: unknown): Array<{ title: string; url: string; s
     .filter((x): x is { title: string; url: string; snippet: string } => Boolean(x))
 }
 
+interface AgentStepEntry {
+  hop: number
+  agent: string
+  status: string
+  runtime?: string
+  title?: string
+  output: string
+}
+
+interface RelayAiResult {
+  ok: true
+  answer: string
+  results: Array<{ title: string; url: string; snippet: string }>
+  model?: string
+  agentMode?: boolean
+  agentSteps?: AgentStepEntry[]
+  hops?: string[]
+}
+
+function isRealtimeRefusalText(txt: string): boolean {
+  return /\b(?:cannot|can't|unable to|don't have access to|do not have access to)\s+(?:provide|access|browse|retrieve|give)?\s*(?:real-?time|live|current|up-to-date)\b/i.test(
+    String(txt || ''),
+  )
+}
+
+function normalizeAgentSteps(raw: unknown): AgentStepEntry[] {
+  if (!Array.isArray(raw)) return []
+  const out: AgentStepEntry[] = []
+  raw.forEach((s, idx) => {
+    if (!s || typeof s !== 'object') return
+    const r = s as Record<string, unknown>
+    const output = String(r.output || r.output_text || r.summary || '').trim()
+    out.push({
+      hop: Number(r.hop) || idx + 1,
+      agent: String(r.agent || '@aither').trim(),
+      status: String(r.status || 'completed').trim(),
+      ...(r.runtime ? { runtime: String(r.runtime).trim() } : {}),
+      ...(r.title ? { title: String(r.title).trim() } : {}),
+      output: output || 'Completed step.',
+    })
+  })
+  return out
+}
+
+function stripVerbPreamble(raw: string): string {
+  return (
+    String(raw || '')
+      .replace(/^(?:summarize|compare|provide|give|recommend|answer|create|find|search|check)\b[^:]{0,90}:\s*/i, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 220) || String(raw || '').trim().slice(0, 220)
+  )
+}
+
 async function relayParentOpenawAi(
   promptText: string,
   verb: string,
   needWebSearch: boolean,
-): Promise<{ ok: true; answer: string; results: Array<{ title: string; url: string; snippet: string }>; model?: string } | null> {
+  opts?: { agentMode?: boolean; searchQuery?: string; workspaceSlug?: string },
+): Promise<RelayAiResult | null> {
   if (typeof window === 'undefined' || window.self === window.top || !window.parent) return null
   const relayId = `hwe_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+  const agentMode = Boolean(opts?.agentMode)
+  const searchQuery = String(opts?.searchQuery || stripVerbPreamble(promptText)).trim()
   return new Promise((resolve) => {
     let done = false
-    const finish = (
-      val: { ok: true; answer: string; results: Array<{ title: string; url: string; snippet: string }>; model?: string } | null,
-    ) => {
+    const finish = (val: RelayAiResult | null) => {
       if (done) return
       done = true
       window.clearTimeout(timer)
@@ -51,13 +106,27 @@ async function relayParentOpenawAi(
       }
       const answer = String(msg.text || msg.answer || msg.reply || msg.summary || '').trim()
       const results = normalizeAiSources(msg.sources || msg.results || msg.items)
-      if (!answer && results.length === 0) {
+      const agentSteps = normalizeAgentSteps(msg.agentSteps)
+      const hops = Array.isArray(msg.hops) ? msg.hops.map((h) => String(h)) : undefined
+      if (!answer && results.length === 0 && agentSteps.length === 0) {
         finish(null)
         return
       }
-      finish({ ok: true, answer, results, model: msg.model ? String(msg.model) : 'openAW' })
+      if (needWebSearch && results.length === 0 && isRealtimeRefusalText(answer)) {
+        finish(null)
+        return
+      }
+      finish({
+        ok: true,
+        answer,
+        results,
+        model: msg.model ? String(msg.model) : agentMode ? 'Agent Mode · openAW' : 'openAW',
+        agentMode: Boolean(msg.agentMode || agentMode),
+        agentSteps: agentSteps.length ? agentSteps : undefined,
+        hops,
+      })
     }
-    const timer = window.setTimeout(() => finish(null), 28000)
+    const timer = window.setTimeout(() => finish(null), agentMode ? 45000 : 28000)
     window.addEventListener('message', onParentMsg)
     try {
       window.parent.postMessage(
@@ -65,8 +134,11 @@ async function relayParentOpenawAi(
           type: 'openaw:ai_generate',
           requestId: relayId,
           prompt: promptText,
+          searchQuery,
           verb,
           needWebSearch,
+          agentMode,
+          ...(opts?.workspaceSlug ? { workspaceSlug: opts.workspaceSlug } : {}),
         },
         '*',
       )
@@ -79,19 +151,47 @@ async function relayParentOpenawAi(
 async function fetchDirectOpenawAi(
   promptText: string,
   needWebSearch: boolean,
-): Promise<{ ok: boolean; answer: string; results: Array<{ title: string; url: string; snippet: string }>; model?: string; error?: string }> {
-  const reqs: Promise<{ kind: 'ask' | 'search'; status: number; data: Record<string, unknown> | null }>[] = [
-    fetch(`${OPENAW_PUBLIC_ORIGIN}/api/ask`, {
-      method: 'POST',
-      mode: 'cors',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ prompt: promptText, query: promptText, needWebSearch }),
-      signal: AbortSignal.timeout(22000),
-    })
-      .then(async (r) => ({ kind: 'ask' as const, status: r.status, data: (await r.json().catch(() => null)) as Record<string, unknown> | null }))
-      .catch(() => ({ kind: 'ask' as const, status: 0, data: null })),
-  ]
+  opts?: { agentMode?: boolean; searchQuery?: string; verb?: string },
+): Promise<{
+  ok: boolean
+  answer: string
+  results: Array<{ title: string; url: string; snippet: string }>
+  model?: string
+  agentMode?: boolean
+  agentSteps?: AgentStepEntry[]
+  hops?: string[]
+  error?: string
+}> {
+  const agentMode = Boolean(opts?.agentMode)
+  const cleanTopic = String(opts?.searchQuery || stripVerbPreamble(promptText)).trim()
+  const reqs: Promise<{ kind: 'ask' | 'search' | 'research'; status: number; data: Record<string, unknown> | null }>[] = []
+  if (agentMode) {
+    reqs.push(
+      fetch(`${OPENAW_PUBLIC_ORIGIN}/api/research`, {
+        method: 'POST',
+        mode: 'cors',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: cleanTopic, depth: 'quick' }),
+        signal: AbortSignal.timeout(28000),
+      })
+        .then(async (r) => ({ kind: 'research' as const, status: r.status, data: (await r.json().catch(() => null)) as Record<string, unknown> | null }))
+        .catch(() => ({ kind: 'research' as const, status: 0, data: null })),
+    )
+  } else {
+    reqs.push(
+      fetch(`${OPENAW_PUBLIC_ORIGIN}/api/ask`, {
+        method: 'POST',
+        mode: 'cors',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ prompt: promptText, query: promptText, searchQuery: cleanTopic, needWebSearch }),
+        signal: AbortSignal.timeout(22000),
+      })
+        .then(async (r) => ({ kind: 'ask' as const, status: r.status, data: (await r.json().catch(() => null)) as Record<string, unknown> | null }))
+        .catch(() => ({ kind: 'ask' as const, status: 0, data: null })),
+    )
+  }
   if (needWebSearch) {
     reqs.push(
       fetch(`${OPENAW_PUBLIC_ORIGIN}/api/search`, {
@@ -99,7 +199,7 @@ async function fetchDirectOpenawAi(
         mode: 'cors',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ query: promptText, max_results: 6, synthesize: true }),
+        body: JSON.stringify({ query: cleanTopic, max_results: 6, synthesize: true }),
         signal: AbortSignal.timeout(18000),
       })
         .then(async (r) => ({ kind: 'search' as const, status: r.status, data: (await r.json().catch(() => null)) as Record<string, unknown> | null }))
@@ -108,35 +208,59 @@ async function fetchDirectOpenawAi(
   }
   const settled = await Promise.all(reqs)
   const askHit = settled.find((x) => x.kind === 'ask')
+  const resHit = settled.find((x) => x.kind === 'research')
   const searchHit = settled.find((x) => x.kind === 'search')
   const aDoc = askHit && askHit.status >= 200 && askHit.status < 300 ? askHit.data : null
+  const rDoc = resHit && resHit.status >= 200 && resHit.status < 300 ? resHit.data : null
   const sDoc = searchHit && searchHit.status >= 200 && searchHit.status < 300 ? searchHit.data : null
-  const answer = String(
-    aDoc?.answer || aDoc?.text || aDoc?.reply || aDoc?.summary || sDoc?.answer || sDoc?.summary || '',
+  const rawPrimary = String(
+    rDoc?.answer || rDoc?.synthesis || rDoc?.summary || rDoc?.report || aDoc?.answer || aDoc?.text || aDoc?.reply || aDoc?.summary || '',
   ).trim()
+  const searchSynth = String(sDoc?.answer || sDoc?.summary || '').trim()
+  const answer = !rawPrimary || (needWebSearch && isRealtimeRefusalText(rawPrimary)) ? searchSynth : rawPrimary
   const results = normalizeAiSources(
-    (Array.isArray(aDoc?.sources) && aDoc.sources.length ? aDoc.sources : null) ||
+    (Array.isArray(rDoc?.results) && rDoc.results.length ? rDoc.results : null) ||
+      (Array.isArray(rDoc?.sources) && rDoc.sources.length ? rDoc.sources : null) ||
+      (Array.isArray(aDoc?.sources) && aDoc.sources.length ? aDoc.sources : null) ||
       (Array.isArray(sDoc?.results) && sDoc.results.length ? sDoc.results : null) ||
       (Array.isArray(aDoc?.results) ? aDoc.results : null) ||
       (Array.isArray(sDoc?.items) ? sDoc.items : []),
   )
   if (answer || results.length > 0) {
+    const agentName = opts?.verb === 'fix' || opts?.verb === 'create' ? '@demiurge' : '@lyra'
     return {
       ok: true,
       answer,
       results,
-      model: String(aDoc?.model || sDoc?.engine || 'openaw.org'),
+      model: agentMode ? `Agent Research · ${agentName}` : String(aDoc?.model || sDoc?.engine || 'openaw.org'),
+      ...(agentMode
+        ? {
+            agentMode: true,
+            hops: [agentName],
+            agentSteps: [
+              {
+                hop: 1,
+                agent: agentName,
+                status: 'completed',
+                runtime: 'openaw:deep-research',
+                title: cleanTopic.slice(0, 80),
+                output: answer || `Synthesized ${results.length} live web sources.`,
+              },
+            ],
+          }
+        : {}),
     }
   }
   const errMsg =
     String(
-      (askHit?.data?.error as Record<string, unknown> | undefined)?.message ||
+      (resHit?.data?.error as Record<string, unknown> | undefined)?.message ||
+        (askHit?.data?.error as Record<string, unknown> | undefined)?.message ||
         (searchHit?.data?.error as Record<string, unknown> | undefined)?.message ||
         '',
     ).trim() ||
-    (askHit?.status === 401 || searchHit?.status === 401
-      ? 'Sign in to openAW to continue live search & AI synthesis.'
-      : `Live openAW search unavailable (HTTP ${askHit?.status || searchHit?.status || 'network'}).`)
+    (askHit?.status === 401 || searchHit?.status === 401 || resHit?.status === 401
+      ? 'Sign in to openAW to continue live search & Agent Mode.'
+      : `Live openAW search unavailable (HTTP ${resHit?.status || askHit?.status || searchHit?.status || 'network'}).`)
   return { ok: false, answer: '', results: [], error: errMsg }
 }
 
@@ -292,24 +416,33 @@ export function HearthWebEmbed({
       if (d.type === 'openaw:ai_generate' && d.requestId && d.prompt) {
         const reqId = String(d.requestId)
         const promptText = String(d.prompt)
-        const verbStr = d.verb ? String(d.verb) : 'research'
+        const verbStr = d.verb ? String(d.verb) : (d as { mode?: string }).mode ? String((d as { mode?: string }).mode) : 'research'
         const wantWeb = (d as { needWebSearch?: boolean }).needWebSearch !== false
+        const agentMode = Boolean((d as { agentMode?: boolean }).agentMode)
+        const searchQuery = String((d as { searchQuery?: string }).searchQuery || stripVerbPreamble(promptText)).trim()
         void (async () => {
-          const fromParent = await relayParentOpenawAi(promptText, verbStr, wantWeb)
-          const liveRes = fromParent || (await fetchDirectOpenawAi(promptText, wantWeb))
+          const fromParent = await relayParentOpenawAi(promptText, verbStr, wantWeb, {
+            agentMode,
+            searchQuery,
+            workspaceSlug: org || undefined,
+          })
+          const liveRes = fromParent || (await fetchDirectOpenawAi(promptText, wantWeb, { agentMode, searchQuery, verb: verbStr }))
           const target = iframeRef.current?.contentWindow
           if (!target) return
-          if (liveRes.ok && (liveRes.answer || liveRes.results.length > 0)) {
+          if (liveRes.ok && (liveRes.answer || liveRes.results.length > 0 || (liveRes.agentSteps && liveRes.agentSteps.length > 0))) {
             target.postMessage(
               {
                 type: 'openaw:ai_result',
                 requestId: reqId,
                 ok: true,
+                agentMode: Boolean(liveRes.agentMode || agentMode),
                 answer: liveRes.answer,
                 text: liveRes.answer,
                 results: liveRes.results,
                 sources: liveRes.results,
-                model: liveRes.model || 'openAW',
+                agentSteps: liveRes.agentSteps || [],
+                hops: liveRes.hops || [],
+                model: liveRes.model || (agentMode ? 'Agent Mode · openAW' : 'openAW'),
               },
               window.location.origin,
             )

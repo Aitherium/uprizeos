@@ -5469,6 +5469,64 @@ body.is-embedded .in-os-win {
   padding: 10px 12px;
 }
 
+/* HomeOS / AitherOS Agent Mode Toggle & Multi-Twin Execution Trace */
+.homeos-agent-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--dg-muted, #94a3b8);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: 600 11px/1.2 var(--font-mono, monospace);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.homeos-agent-btn:hover {
+  border-color: rgba(245, 166, 66, 0.55);
+  color: #f4f6fa;
+}
+.homeos-agent-btn.is-on {
+  border-color: rgba(245, 166, 66, 0.72);
+  background: rgba(245, 166, 66, 0.16);
+  color: #f5a642;
+  box-shadow: 0 0 14px rgba(245, 166, 66, 0.16);
+}
+body[data-shell="aitheros"] .homeos-agent-btn:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+}
+body[data-shell="aitheros"] .homeos-agent-btn.is-on {
+  border-color: rgba(56, 189, 248, 0.75);
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.18);
+}
+.dg-agent-trace {
+  border: 1px solid rgba(245, 166, 66, 0.34) !important;
+  background: rgba(245, 166, 66, 0.05) !important;
+}
+body[data-shell="aitheros"] .dg-agent-trace {
+  border-color: rgba(56, 189, 248, 0.36) !important;
+  background: rgba(56, 189, 248, 0.05) !important;
+}
+.dg-agent-badge {
+  font: 700 10.5px/1.2 var(--font-mono, monospace);
+  letter-spacing: 0.04em;
+  color: var(--amber, #f5a642);
+}
+body[data-shell="aitheros"] .dg-agent-badge {
+  color: #38bdf8;
+}
+.dg-agent-step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(7, 8, 11, 0.76);
+}
+
 /* HomeOS (Tier 1) In-OS OpenAW Personal Workspace Panel */
 .homeos-openaw-panel {
   position: relative;

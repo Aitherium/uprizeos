@@ -116,12 +116,19 @@ test('All 4 OS tiers source contracts: zero ghost 38px band, zero 212px Hearth b
   assert.match(hearthCss, /body\.is-embedded\.hide-prompt \.in-os-wm/)
   assert.match(hearthCss, /body\.is-embedded \.in-os-topbar/)
 
-  // Hearth AI bridge must relay real openAW answers + sources and NEVER return subtitle stubs
+  // Hearth AI bridge must relay real openAW answers + sources + Agent Mode and NEVER return subtitle stubs
   const hweSrc = fs.readFileSync(path.join(ROOT, 'src/components/uprize/hearth-web-embed.tsx'), 'utf8')
   assert.match(hweSrc, /relayParentOpenawAi/)
   assert.match(hweSrc, /fetchDirectOpenawAi/)
   assert.match(hweSrc, /credentials:\s*'include'/)
+  assert.match(hweSrc, /isRealtimeRefusalText/)
+  assert.match(hweSrc, /agentSteps/)
+  assert.match(hweSrc, /\/api\/research/)
   assert.doesNotMatch(hweSrc, /answer:\s*res\.subtitle \|\| res\.title/)
   assert.match(hearthJs, /isStaticPlaceholderText/)
   assert.match(hearthJs, /credentials:\s*"include"/)
+  assert.match(hearthJs, /hearth\.agent_mode_v1/)
+  assert.match(hearthJs, /data-hearth-agent-toggle/)
+  assert.match(hearthJs, /renderAgentStepsHtml/)
+  assert.match(hearthJs, /isRealtimeRefusal/)
 })

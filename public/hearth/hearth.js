@@ -406,12 +406,75 @@
     }
   }
 
+  function isHearthAgentMode() {
+    try {
+      return window.localStorage && window.localStorage.getItem("hearth.agent_mode_v1") === "1";
+    } catch (_) {
+      return Boolean(state.agentMode);
+    }
+  }
+
+  function setHearthAgentMode(nextOn) {
+    state.agentMode = Boolean(nextOn);
+    try {
+      if (window.localStorage) window.localStorage.setItem("hearth.agent_mode_v1", state.agentMode ? "1" : "0");
+    } catch (_) {}
+    document.querySelectorAll("[data-hearth-agent-toggle]").forEach((btn) => {
+      btn.classList.toggle("is-on", state.agentMode);
+      btn.setAttribute("aria-pressed", state.agentMode ? "true" : "false");
+      btn.textContent = state.agentMode ? "✦ Agent Mode: ON" : "✦ Agent Mode";
+    });
+    document.querySelectorAll("[data-hearth-mode-badge]").forEach((el) => {
+      el.textContent = state.agentMode ? "AGENT MODE · A2A TWINS + LIVE WEB" : "PRIVATE LOCAL WORKSPACE";
+    });
+  }
+
+  function isRealtimeRefusal(txt) {
+    return /\b(?:cannot|can't|unable to|don't have access to|do not have access to)\s+(?:provide|access|browse|retrieve|give)?\s*(?:real-?time|live|current|up-to-date)\b/i.test(String(txt || ""));
+  }
+
+  function stripPreambleForSearch(raw) {
+    return String(raw || "")
+      .replace(/^(?:summarize|compare|provide|give|recommend|answer|create|find|search|check)\b[^:]{0,90}:\s*/i, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 220) || String(raw || "").trim().slice(0, 220);
+  }
+
+  function renderAgentStepsHtml(res) {
+    const steps = res && Array.isArray(res.agentSteps) ? res.agentSteps : [];
+    if (!steps.length) return "";
+    const hops = (res && Array.isArray(res.hops) && res.hops.length)
+      ? res.hops.join(" → ")
+      : steps.map((s) => s.agent || "@aither").join(" → ");
+    return `
+      <div class="dg-row dg-agent-trace" style="grid-template-columns:1fr">
+        <div class="dg-row-main" style="gap:6px">
+          <div class="win-row" style="justify-content:space-between;flex-wrap:wrap">
+            <span class="dg-agent-badge">✦ AGENT MODE · ${escapeHtml(hops)}</span>
+            <span class="dg-row-meta">${steps.length} ${steps.length === 1 ? "step" : "steps"} · ${escapeHtml(res.engine || "openAW A2A")}</span>
+          </div>
+          ${steps.map((st) => `
+            <div class="dg-agent-step">
+              <div class="win-row" style="justify-content:space-between;gap:6px">
+                <strong style="font-size:11.5px;color:var(--amber,#38bdf8)">Step ${escapeHtml(String(st.hop || 1))} · ${escapeHtml(st.agent || "@aither")}</strong>
+                <span class="dg-row-meta">${escapeHtml(st.status || "completed")}${st.runtime ? ` · ${escapeHtml(st.runtime)}` : ""}</span>
+              </div>
+              <div style="white-space:pre-wrap;font-size:12px;line-height:1.45;color:var(--dg-fg-dim)">${escapeHtml(String(st.output || "").slice(0, 1200))}</div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }
+
   function requestParentAi(promptText, opts = {}) {
     if (!window.parent || window.parent === window.self) {
       return Promise.resolve({ ok: false, reason: "no-parent" });
     }
+    const agentMode = opts.agentMode !== undefined ? Boolean(opts.agentMode) : isHearthAgentMode();
     const requestId = `hearth-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const timeoutMs = Number(opts.timeoutMs) || 30000;
+    const timeoutMs = Number(opts.timeoutMs) || (agentMode ? 48000 : 30000);
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         _pendingParentAi.delete(requestId);
@@ -427,7 +490,10 @@
           type: "openaw:ai_generate",
           requestId,
           prompt: String(promptText || ""),
+          searchQuery: String(opts.searchQuery || stripPreambleForSearch(promptText)),
+          verb: String(opts.verb || opts.mode || "research"),
           needWebSearch: opts.needWebSearch !== false,
+          agentMode,
           mode: String(opts.mode || "grow"),
           shell: String(state.activeTheme || "hearth"),
         }, "*");
@@ -441,36 +507,60 @@
 
   async function queryOpenAwWebCors(promptText, opts = {}) {
     const q = String(promptText || "").trim();
+    const cleanTopic = String(opts.searchQuery || stripPreambleForSearch(q)).trim();
+    const agentMode = opts.agentMode !== undefined ? Boolean(opts.agentMode) : isHearthAgentMode();
     const searchUrl = `${OPENAW_WEB_ORIGIN}/` + "api/search";
-    const askUrl = `${OPENAW_WEB_ORIGIN}/` + "api/ask";
-    const [searchRes, askRes] = await Promise.all([
+    const askUrl = `${OPENAW_WEB_ORIGIN}/` + (agentMode ? "api/research" : "api/ask");
+    const [searchRes, primaryRes] = await Promise.all([
       fetch(searchUrl, {
         method: "POST",
         mode: "cors",
         credentials: "include",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ query: q, q, max_results: 6, limit: 6, synthesize: true }),
+        body: JSON.stringify({ query: cleanTopic, q: cleanTopic, max_results: 6, limit: 6, synthesize: true }),
       }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch(askUrl, {
         method: "POST",
         mode: "cors",
         credentials: "include",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ query: q, prompt: q, message: q, needWebSearch: opts.needWebSearch !== false }),
+        body: JSON.stringify(agentMode
+          ? { query: cleanTopic, depth: "quick" }
+          : { query: q, prompt: q, searchQuery: cleanTopic, message: q, needWebSearch: opts.needWebSearch !== false }),
       }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
-    const answer = String(
-      (askRes && (askRes.answer || askRes.reply || askRes.text || askRes.content || askRes.summary))
-      || (searchRes && (searchRes.answer || searchRes.summary))
+    const rawPrimary = String(
+      (primaryRes && (primaryRes.answer || primaryRes.synthesis || primaryRes.reply || primaryRes.text || primaryRes.content || primaryRes.summary || primaryRes.report))
       || ""
     ).trim();
-    const results = Array.isArray(askRes && askRes.sources) && askRes.sources.length
-      ? askRes.sources
-      : (Array.isArray(searchRes && searchRes.results) && searchRes.results.length
-        ? searchRes.results
-        : (Array.isArray(askRes && askRes.results) ? askRes.results : []));
+    const searchSynth = String((searchRes && (searchRes.answer || searchRes.summary)) || "").trim();
+    const answer = (!rawPrimary || (opts.needWebSearch !== false && isRealtimeRefusal(rawPrimary))) ? searchSynth : rawPrimary;
+    const results = Array.isArray(primaryRes && primaryRes.sources) && primaryRes.sources.length
+      ? primaryRes.sources
+      : (Array.isArray(primaryRes && primaryRes.results) && primaryRes.results.length
+        ? primaryRes.results
+        : (Array.isArray(searchRes && searchRes.results) && searchRes.results.length
+          ? searchRes.results
+          : []));
     if (answer || results.length) {
-      return { ok: true, source: "openaw.org", engine: "openaw.org", answer, results };
+      const agentName = opts.verb === "fix" || opts.verb === "create" ? "@demiurge" : "@lyra";
+      return {
+        ok: true,
+        source: "openaw.org",
+        engine: agentMode ? `Agent Research · ${agentName}` : "openaw.org",
+        agentMode,
+        answer,
+        results,
+        agentSteps: agentMode ? [{
+          hop: 1,
+          agent: agentName,
+          status: "completed",
+          runtime: "openaw:deep-research",
+          title: cleanTopic.slice(0, 80),
+          output: answer || `Collected ${results.length} live sources.`,
+        }] : [],
+        hops: agentMode ? [agentName] : [],
+      };
     }
     return { ok: false, source: "offline", error: "OpenAW live web search unavailable right now (sign in to openAW or check connection)." };
   }
@@ -481,25 +571,32 @@
   }
 
   async function askRemoteOrParentAi(promptText, opts = {}) {
-    const parentRes = await requestParentAi(promptText, opts);
+    const agentMode = opts.agentMode !== undefined ? Boolean(opts.agentMode) : isHearthAgentMode();
+    const callOpts = { ...opts, agentMode, searchQuery: opts.searchQuery || stripPreambleForSearch(promptText) };
+    const parentRes = await requestParentAi(promptText, callOpts);
     if (parentRes && parentRes.ok !== false) {
       const rawAns = String(parentRes.answer || parentRes.reply || parentRes.text || parentRes.content || "").trim();
       const pAns = isStaticPlaceholderText(rawAns) ? "" : rawAns;
       const pRes = Array.isArray(parentRes.results) && parentRes.results.length
         ? parentRes.results
         : (Array.isArray(parentRes.sources) ? parentRes.sources : []);
-      if (pAns || pRes.length) {
+      const pSteps = Array.isArray(parentRes.agentSteps) ? parentRes.agentSteps : [];
+      const badRefusal = callOpts.needWebSearch !== false && pRes.length === 0 && isRealtimeRefusal(pAns);
+      if (!badRefusal && (pAns || pRes.length || pSteps.length)) {
         return {
           ok: true,
           source: "openaw-parent",
-          engine: parentRes.model || "OpenAW",
+          engine: parentRes.model || (agentMode ? "Agent Mode · openAW" : "OpenAW"),
+          agentMode: Boolean(parentRes.agentMode || agentMode),
           title: parentRes.title || "",
           answer: pAns,
           results: pRes,
+          agentSteps: pSteps,
+          hops: Array.isArray(parentRes.hops) ? parentRes.hops : [],
         };
       }
     }
-    return queryOpenAwWebCors(promptText, opts);
+    return queryOpenAwWebCors(promptText, callOpts);
   }
 
   let _cachedWsSlug = null;
@@ -7453,6 +7550,7 @@
                 <input class="win-input" style="flex:1 1 auto" data-fh-input type="text" value="${escapeHtml(opts.initialQuery || "")}" placeholder="${escapeHtml(
                   sub === "guide" ? "What would you like help doing step by step?" : "Ask anything or search OpenAW & local spaces…"
                 )}" />
+                <button type="button" class="homeos-agent-btn${isHearthAgentMode() ? " is-on" : ""}" data-hearth-agent-toggle="1" aria-pressed="${isHearthAgentMode() ? "true" : "false"}" title="Toggle autonomous multi-twin Agent Mode with live web grounding">${isHearthAgentMode() ? "✦ Agent Mode: ON" : "✦ Agent Mode"}</button>
                 <button type="submit" class="win-btn">Go</button>
               </form>
               <div class="dg-table" data-fh-results></div>
@@ -7474,25 +7572,35 @@
           mountInOsWindowContent(winId, bodyEl, badgeEl, {});
         });
       });
+      bodyEl.querySelectorAll("[data-hearth-agent-toggle]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          setHearthAgentMode(!isHearthAgentMode());
+          showHearthToast(isHearthAgentMode() ? "Agent Mode ON — multi-twin A2A + live web" : "Agent Mode OFF — quick web search");
+        });
+      });
       const resEl = bodyEl.querySelector("[data-fh-results]");
       const inpEl = bodyEl.querySelector("[data-fh-input]");
       const renderFh = async (qText = "") => {
         if (sub === "ask" || sub === "guide") {
           if (!qText) {
-            resEl.innerHTML = `<div class="dg-row" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${sub === "guide" ? "Step-by-Step Safe Guide" : "HomeOS Ask &amp; Search"}</span><span class="dg-row-desc">Choose a quick starter on the left or ask any question above — stays private on your device.</span></div></div>`;
+            resEl.innerHTML = `<div class="dg-row" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${sub === "guide" ? "Step-by-Step Safe Guide" : "HomeOS Ask &amp; Search"}</span><span class="dg-row-desc">Choose a quick starter on the left or ask any question above — toggle ✦ Agent Mode for autonomous multi-twin execution.</span></div></div>`;
             return;
           }
-          resEl.innerHTML = `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">Thinking &amp; searching…</span></div>`;
-          let res = isRemoteWebRuntime() ? { ok: false, offline: true } : await api("/api/openaw/ask", { method: "POST", body: JSON.stringify({ query: qText }) });
+          const useAgent = isHearthAgentMode();
+          resEl.innerHTML = `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">${useAgent ? "✦ Running multi-twin Agent Mode + live web grounding…" : "Thinking &amp; searching…"}</span></div>`;
+          let res = isRemoteWebRuntime() ? { ok: false, offline: true } : await api("/api/openaw/ask", { method: "POST", body: JSON.stringify({ query: qText, agent_mode: useAgent }) });
           if (!res || res.offline || res.ok === false) {
-            res = await askRemoteOrParentAi(sub === "guide" ? `Give clear beginner-friendly step-by-step guidance for: ${qText}` : qText, { mode: sub, needWebSearch: true });
+            res = await askRemoteOrParentAi(sub === "guide" ? `Give clear beginner-friendly step-by-step guidance for: ${qText}` : qText, { mode: sub, verb: sub, searchQuery: qText, agentMode: useAgent, needWebSearch: true });
           }
           const blocks = [];
-          if (res && res.answer) blocks.push(`<div class="dg-row" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(res.engine || "HomeOS")}</span><span style="white-space:pre-wrap;font-size:12.5px;line-height:1.5;color:var(--dg-fg-dim)">${escapeHtml(res.answer)}</span></div></div>`);
+          const traceHtml = renderAgentStepsHtml(res);
+          if (traceHtml) blocks.push(traceHtml);
+          if (res && res.answer && !traceHtml) blocks.push(`<div class="dg-row" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(res.engine || "HomeOS")}</span><span style="white-space:pre-wrap;font-size:12.5px;line-height:1.5;color:var(--dg-fg-dim)">${escapeHtml(res.answer)}</span></div></div>`);
           (res && Array.isArray(res.results) ? res.results : []).forEach((r) => {
-            blocks.push(`<div class="dg-row" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(r.title || "Source")}</span><span class="dg-row-desc">${escapeHtml(r.snippet || r.url || "")}</span></div></div>`);
+            const safeHref = /^https?:\/\//i.test(String(r.url || "")) ? String(r.url) : "";
+            blocks.push(`<div class="dg-row" style="grid-template-columns:1fr"><div class="dg-row-main">${safeHref ? `<a class="dg-row-name" style="font-family:var(--font-sans);color:var(--amber,#38bdf8);text-decoration:none" href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(r.title || safeHref)} ↗</a>` : `<span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(r.title || "Source")}</span>`}<span class="dg-row-desc">${escapeHtml(r.snippet || r.url || "")}</span></div></div>`);
           });
-          resEl.innerHTML = blocks.join("") || `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">No answer returned right now.</span></div>`;
+          resEl.innerHTML = blocks.join("") || `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">${escapeHtml((res && res.error) || "No answer returned right now.")}</span></div>`;
         } else if (sub === "chat") {
           if (inOsWmState.chatHistory.length === 0) {
             inOsWmState.chatHistory = lsGetJson("hearth.homeos.chat", []);
@@ -8175,12 +8283,13 @@
       const suggestions = VERB_SUGGESTIONS[verb] || VERB_SUGGESTIONS.research;
       const isCreate = verb === "create";
       const isFinance = verb === "finance";
+      const agentOnNow = isHearthAgentMode();
       bodyEl.innerHTML = `
         <div class="dg-telemetry-strip">
           <div class="dg-telemetry-metrics">
             <span>HOMEOS · <strong>${escapeHtml(vMeta.label.toUpperCase())}</strong></span>
             <span>·</span>
-            <span>PRIVATE LOCAL WORKSPACE</span>
+            <span data-hearth-mode-badge="1">${agentOnNow ? "AGENT MODE · A2A TWINS + LIVE WEB" : "PRIVATE LOCAL WORKSPACE"}</span>
           </div>
           <span class="dg-status-inline"><span class="dg-dot ok"></span>${isRemoteWebRuntime() ? "openaw web" : "100% local · $0"}</span>
         </div>
@@ -8209,7 +8318,10 @@
             `}
           </div>
           <div class="homeos-panel">
-            <span class="homeos-eyebrow">${escapeHtml(vMeta.label)} Workspace</span>
+            <div class="win-row" style="justify-content:space-between;align-items:center">
+              <span class="homeos-eyebrow">${escapeHtml(vMeta.label)} Workspace</span>
+              <button type="button" class="homeos-agent-btn${agentOnNow ? " is-on" : ""}" data-hearth-agent-toggle="1" aria-pressed="${agentOnNow ? "true" : "false"}" title="Enable autonomous multi-twin Agent Mode with live web grounding">${agentOnNow ? "✦ Agent Mode: ON" : "✦ Agent Mode"}</button>
+            </div>
             <form class="win-row" data-hv-form autocomplete="off">
               <input class="win-input" style="flex:1 1 auto" data-hv-input value="${escapeHtml(opts.initialQuery || "")}" placeholder="${escapeHtml(vMeta.placeholder)}" />
               <button type="submit" class="win-btn">${isCreate ? "Create" : isFinance ? "Analyze" : "Search"}</button>
@@ -8294,20 +8406,21 @@
         });
       }
 
-      const runVerbQuery = async (rawQ) => {
+      const runVerbQuery = async (rawQ, forceAgentMode) => {
         const q = String(rawQ || "").trim() || defaultQueries[verb] || "";
+        const useAgent = forceAgentMode !== undefined ? Boolean(forceAgentMode) : isHearthAgentMode();
         if (!q) {
           resEl.innerHTML = `
             <div class="dg-row" style="grid-template-columns:1fr">
               <div class="dg-row-main">
                 <span class="dg-row-name" style="font-family:var(--font-sans)">Ready for ${escapeHtml(vMeta.label)}</span>
-                <span class="dg-row-desc">${escapeHtml(vMeta.placeholder)} Choose a quick starter on the left or enter a query above.</span>
+                <span class="dg-row-desc">${escapeHtml(vMeta.placeholder)} Choose a quick starter on the left, enter a query above, or enable ✦ Agent Mode for autonomous multi-twin research &amp; execution.</span>
               </div>
             </div>
           `;
           return;
         }
-        resEl.innerHTML = `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">Searching ${escapeHtml(vMeta.label.toLowerCase())} for "${escapeHtml(q)}"…</span></div>`;
+        resEl.innerHTML = `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">${useAgent ? `✦ Agent Mode running live web search + multi-twin synthesis for "${escapeHtml(q)}"…` : `Searching ${escapeHtml(vMeta.label.toLowerCase())} for "${escapeHtml(q)}"…`}</span></div>`;
         const verbPromptMap = {
           shop: `Compare top options, pros/cons, and typical prices for: ${q}`,
           create: `Create a clean, well-structured draft for: ${q}`,
@@ -8320,9 +8433,9 @@
           finance: `Answer clearly with practical financial breakdown for: ${q}`,
         };
         const promptToSend = verbPromptMap[verb] || q;
-        let res = isRemoteWebRuntime() ? { ok: false, offline: true } : await api("/api/openaw/ask", { method: "POST", body: JSON.stringify({ query: promptToSend }) });
+        let res = isRemoteWebRuntime() ? { ok: false, offline: true } : await api("/api/openaw/ask", { method: "POST", body: JSON.stringify({ query: promptToSend, search_query: q, agent_mode: useAgent }) });
         if (!res || res.offline || res.ok === false) {
-          res = await askRemoteOrParentAi(promptToSend, { mode: verb, needWebSearch: verb !== "create" });
+          res = await askRemoteOrParentAi(promptToSend, { mode: verb, verb, searchQuery: q, agentMode: useAgent, needWebSearch: verb !== "create" });
         }
         if (isCreate && res && res.answer) {
           const crBody = bodyEl.querySelector("[data-cr-body]");
@@ -8331,14 +8444,26 @@
           if (crName && !crName.value) crName.value = `${q.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 36) || "draft"}.md`;
         }
         const blocks = [];
-        if (res && res.answer) {
+        const traceHtml = renderAgentStepsHtml(res);
+        if (traceHtml) blocks.push(traceHtml);
+        if (res && res.answer && !traceHtml) {
           blocks.push(`
             <div class="dg-row" style="grid-template-columns:1fr auto;align-items:start">
               <div class="dg-row-main">
                 <span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(vMeta.label)} Synthesis</span>
                 <span style="white-space:pre-wrap;font-size:12.5px;line-height:1.5;color:var(--dg-fg-dim)">${escapeHtml(res.answer)}</span>
               </div>
-              ${shortlistEl ? `<button type="button" class="dg-row-act" data-hv-save-q="${escapeHtml(q)}">Save +</button>` : ""}
+              <div class="win-row" style="gap:5px;flex-wrap:nowrap">
+                <button type="button" class="dg-row-act" data-hv-agent-run="${escapeHtml(q)}" title="Re-run this query with multi-twin Agent Mode">✦ Agent</button>
+                ${shortlistEl ? `<button type="button" class="dg-row-act" data-hv-save-q="${escapeHtml(q)}">Save +</button>` : ""}
+              </div>
+            </div>
+          `);
+        } else if (traceHtml && shortlistEl) {
+          blocks.push(`
+            <div class="dg-row" style="grid-template-columns:1fr auto;align-items:center">
+              <span class="dg-row-desc">Agent briefing grounded in ${(res.results || []).length} live source${(res.results || []).length === 1 ? "" : "s"}.</span>
+              <button type="button" class="dg-row-act" data-hv-save-q="${escapeHtml(q)}">Save +</button>
             </div>
           `);
         }
@@ -8357,6 +8482,13 @@
         });
         const errHint = res && res.error ? escapeHtml(String(res.error)) : "No live results returned right now — refine your query or sign in to openAW.";
         resEl.innerHTML = blocks.join("") || `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">${errHint}</span></div>`;
+        const runAgBtn = resEl.querySelector("[data-hv-agent-run]");
+        if (runAgBtn) {
+          runAgBtn.addEventListener("click", () => {
+            setHearthAgentMode(true);
+            runVerbQuery(runAgBtn.dataset.hvAgentRun || q, true);
+          });
+        }
         const saveBtn = resEl.querySelector("[data-hv-save-q]");
         if (saveBtn) {
           saveBtn.addEventListener("click", () => {
@@ -8370,6 +8502,12 @@
           });
         }
       };
+      bodyEl.querySelectorAll("[data-hearth-agent-toggle]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          setHearthAgentMode(!isHearthAgentMode());
+          showHearthToast(isHearthAgentMode() ? "Agent Mode ON — multi-twin A2A + live web" : "Agent Mode OFF — quick web search");
+        });
+      });
 
       bodyEl.querySelectorAll("[data-hv-pick]").forEach((btn) => {
         btn.addEventListener("click", () => {

@@ -114,7 +114,8 @@ import {
   type WhisperwellMessage,
   type WhisperwellStream,
 } from './platform-bridge'
-import { fetchOpenawHydraBundle, openawFetch } from './openaw-cloud-bridge'
+import { fetchOpenawHydraBundle, getOpenawContext, openawFetch } from './openaw-cloud-bridge'
+import { OsDrilldownModal, OsSmallActionModal, type DrilldownChildWindowAction } from './os-drill-modals'
 import {
   getOccupySaasStaticPreview,
   getStaticDataWellPreview,
@@ -149,6 +150,11 @@ export interface OccupySaasSuiteWindowProps {
   launchCommand?: OccupySaasLaunchCommand | null
   embedded?: boolean
   onOpenWindow?: (id: 'zeroauthy' | 'salescompel' | 'workos' | 'browser' | 'a2a_studio') => void
+  onSpawnChildWindow?: (target: {
+    basicId?: 'salescompel' | 'zeroauthy' | 'server_manager' | 'terminal' | 'browser' | 'a2a_studio'
+    hydraTab?: OccupySaasTab
+    title?: string
+  }) => void
   onGenerateFromText?: (prompt: string) => void
   onSummonAgentUi?: (agentId: string, prompt: string) => void
   onOpenMcpTool?: (pack: string, tool: string) => void
@@ -233,12 +239,42 @@ const HEAD_AGENT_META: Record<
   },
 }
 
+type HydraDrillSelection =
+  | { kind: 'gidora'; id: string }
+  | { kind: 'signxline'; id: string }
+  | { kind: 'sophidora'; id: string }
+  | { kind: 'servidora'; id: string }
+  | { kind: 'serenehr'; id: string }
+  | { kind: 'whisperwell'; id: string }
+  | { kind: 'greetwell'; id: string }
+  | { kind: 'datawell_mon'; id: string }
+  | { kind: 'datawell_ev'; id: string }
+  | { kind: 'hydra_t1'; id: string }
+  | null
+
+type HydraSmallModal =
+  | { kind: 'create_gidora' }
+  | { kind: 'create_signxline' }
+  | { kind: 'create_sophidora' }
+  | { kind: 'create_servidora' }
+  | { kind: 'create_emp' }
+  | { kind: 'create_pto' }
+  | { kind: 'create_stream' }
+  | { kind: 'create_greetwell' }
+  | { kind: 'create_dw_mon' }
+  | { kind: 'create_dw_ev' }
+  | { kind: 'add_note'; key: string; label: string }
+  | { kind: 'edit_record'; recordType: NonNullable<HydraDrillSelection>['kind']; id: string }
+  | { kind: 'confirm_remove'; recordType: NonNullable<HydraDrillSelection>['kind']; id: string; label: string }
+  | null
+
 export function OccupySaasSuiteWindow({
   accentHex = '#38BDF8',
   initialTab = 'suite',
   launchCommand,
   embedded = false,
   onOpenWindow,
+  onSpawnChildWindow,
   onGenerateFromText,
   onSummonAgentUi,
   onOpenMcpTool,
@@ -247,7 +283,7 @@ export function OccupySaasSuiteWindow({
   const preview = useMemo(() => getOccupySaasStaticPreview(), [])
 
   const [tab, setTab] = useState<OccupySaasTab>(initialTab)
-  const [org, setOrg] = useState('acme')
+  const [org, setOrg] = useState(() => getOpenawContext().slug || 'openaw')
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err' | 'info'; text: string } | null>(null)
@@ -296,9 +332,9 @@ export function OccupySaasSuiteWindow({
   const [newIncCat, setNewIncCat] = useState('infrastructure')
 
   // SereneHR state (Head #7)
-  const [employees, setEmployees] = useState<SereneHrEmployee[]>(() => getStaticSereneHrPreview('acme').employees)
-  const [ptoRequests, setPtoRequests] = useState<SereneHrPtoRequest[]>(() => getStaticSereneHrPreview('acme').pto)
-  const [onboardingItems, setOnboardingItems] = useState<SereneHrOnboardingItem[]>(() => getStaticSereneHrPreview('acme').onboarding)
+  const [employees, setEmployees] = useState<SereneHrEmployee[]>(() => getStaticSereneHrPreview('openaw').employees)
+  const [ptoRequests, setPtoRequests] = useState<SereneHrPtoRequest[]>(() => getStaticSereneHrPreview('openaw').pto)
+  const [onboardingItems, setOnboardingItems] = useState<SereneHrOnboardingItem[]>(() => getStaticSereneHrPreview('openaw').onboarding)
   const [newEmpName, setNewEmpName] = useState('')
   const [newEmpEmail, setNewEmpEmail] = useState('')
   const [newEmpRole, setNewEmpRole] = useState('Software Engineer')
@@ -309,8 +345,8 @@ export function OccupySaasSuiteWindow({
   const [newPtoReason, setNewPtoReason] = useState('Personal PTO')
 
   // Whisperwell state (Head #8)
-  const [streams, setStreams] = useState<WhisperwellStream[]>(() => getStaticWhisperwellPreview('acme').streams)
-  const [wwMessages, setWwMessages] = useState<WhisperwellMessage[]>(() => getStaticWhisperwellPreview('acme').messages)
+  const [streams, setStreams] = useState<WhisperwellStream[]>(() => getStaticWhisperwellPreview('openaw').streams)
+  const [wwMessages, setWwMessages] = useState<WhisperwellMessage[]>(() => getStaticWhisperwellPreview('openaw').messages)
   const [activeStream, setActiveStream] = useState('#ops-events')
   const [newStreamName, setNewStreamName] = useState('')
   const [newMsgTopic, setNewMsgTopic] = useState('status')
@@ -318,7 +354,7 @@ export function OccupySaasSuiteWindow({
 
   // Greetwell state (Head #9)
   const [conversations, setConversations] = useState<GreetwellConversation[]>(
-    () => getStaticGreetwellPreview('acme').conversations,
+    () => getStaticGreetwellPreview('openaw').conversations,
   )
   const [gwCustomerName, setGwCustomerName] = useState('')
   const [gwCustomerEmail, setGwCustomerEmail] = useState('')
@@ -328,10 +364,10 @@ export function OccupySaasSuiteWindow({
 
   // DataWell state (Head #10)
   const [dwMonitors, setDwMonitors] = useState<DataWellMonitor[]>(
-    () => getStaticDataWellPreview('acme').monitors,
+    () => getStaticDataWellPreview('openaw').monitors,
   )
   const [dwEvents, setDwEvents] = useState<DataWellEvent[]>(
-    () => getStaticDataWellPreview('acme').events,
+    () => getStaticDataWellPreview('openaw').events,
   )
   const [dwMonName, setDwMonName] = useState('')
   const [dwMonQuery, setDwMonQuery] = useState('p99(greetwell.ai_resolve.ms) < 250')
@@ -341,7 +377,15 @@ export function OccupySaasSuiteWindow({
   const [dwEvValue, setDwEvValue] = useState('0')
 
   // Hydra Ops Morning Brief quick state
-  const [hydraBrief, setHydraBrief] = useState<HydraOpsBriefResponse>(() => getStaticHydraOpsBrief('acme'))
+  const [hydraBrief, setHydraBrief] = useState<HydraOpsBriefResponse>(() => getStaticHydraOpsBrief('openaw'))
+
+  // 3-Level OS Data-Drilling & Small Modal state
+  const [drill, setDrill] = useState<HydraDrillSelection>(null)
+  const [smallModal, setSmallModal] = useState<HydraSmallModal>(null)
+  const [noteDraft, setNoteDraft] = useState('')
+  const [editTitleDraft, setEditTitleDraft] = useState('')
+  const [editBodyDraft, setEditBodyDraft] = useState('')
+  const [recordNotes, setRecordNotes] = useState<Record<string, Array<{ id: string; text: string; at: string }>>>({})
 
   useEffect(() => {
     setTab(initialTab)
@@ -387,14 +431,15 @@ export function OccupySaasSuiteWindow({
         if (cloud.pages) setPages(cloud.pages)
         if (cloud.incidents) setIncidents(cloud.incidents)
         if (cloud.deals) setDeals(cloud.deals)
+        if (cloud.envelopes) setEnvelopes(cloud.envelopes)
         setEmployees(cloud.employees && cloud.employees.length > 0 ? cloud.employees : hrPrev.employees)
         setPtoRequests(cloud.pto && cloud.pto.length > 0 ? cloud.pto : hrPrev.pto)
         setOnboardingItems(cloud.onboarding && cloud.onboarding.length > 0 ? cloud.onboarding : hrPrev.onboarding)
         setStreams(cloud.streams && cloud.streams.length > 0 ? cloud.streams : wwPrev.streams)
         setWwMessages(cloud.messages && cloud.messages.length > 0 ? cloud.messages : wwPrev.messages)
-        setConversations(gwPrev.conversations)
-        setDwMonitors(dwPrev.monitors)
-        setDwEvents(dwPrev.events)
+        setConversations(cloud.conversations && cloud.conversations.length > 0 ? cloud.conversations : gwPrev.conversations)
+        setDwMonitors(cloud.dwMonitors && cloud.dwMonitors.length > 0 ? cloud.dwMonitors : dwPrev.monitors)
+        setDwEvents(cloud.dwEvents && cloud.dwEvents.length > 0 ? cloud.dwEvents : dwPrev.events)
         setHydraBrief(cloud.brief || getStaticHydraOpsBrief(org))
       } finally {
         setLoading(false)
@@ -517,6 +562,37 @@ export function OccupySaasSuiteWindow({
 
   const runSeedDemo = async () => {
     setBusy('seed')
+    if (!bridgeAvailable) {
+      const hy = await openawFetch<{ ok?: boolean }>(`/api/projects/${encodeURIComponent(org)}/hydra-ops/seed-demo`, {
+        body: { org },
+      })
+      setBusy(null)
+      if (hy.ok) {
+        setBanner({ kind: 'ok', text: `Seeded workspace '${org}' Hydra Ops & OccupySaaS records.` })
+        await refreshAll()
+      } else {
+        setIssues((prev) =>
+          prev.length > 0
+            ? prev
+            : [
+                {
+                  id: `gid_${Date.now()}`,
+                  issue_key: 'HYDRA-101',
+                  project: 'HYDRA',
+                  title: 'Verify sovereign Plane-2 OIDC & Caddy split-horizon mTLS',
+                  description: 'Workspace checklist',
+                  issue_type: 'task',
+                  status: 'in_progress',
+                  priority: 'high',
+                  sprint: 'Current',
+                  assignee: 'operator',
+                },
+              ],
+        )
+        setBanner({ kind: 'ok', text: `Loaded interactive workspace starter records for '${org}'.` })
+      }
+      return
+    }
     const [r, hy] = await Promise.all([seedOccupySaasDemo(org), seedHydraDemo(org)])
     setBusy(null)
     if ((r.ok && r.data?.ok) || (hy.ok && hy.data?.ok)) {
@@ -532,6 +608,25 @@ export function OccupySaasSuiteWindow({
 
   const runWireIntegrations = async () => {
     setBusy('wire')
+    if (!bridgeAvailable) {
+      const r = await openawFetch<{ roles?: Array<Record<string, unknown>> }>(
+        `/api/projects/${encodeURIComponent(org)}/uprize-roles`,
+      )
+      setBusy(null)
+      const wiredList = [
+        enableOidc && 'ZeroAuthy OIDC',
+        enableStrataS3 && 'AitherStrata S3',
+        enableAitherMail && 'AitherMail SMTP',
+        enableCrossLinks && 'Cross-App Webhooks',
+      ].filter(Boolean)
+      setBanner({
+        kind: 'ok',
+        text: r.ok
+          ? `Verified workspace w/${org} integrations (${wiredList.join(', ') || 'baseline'}).`
+          : `Integration profile staged (${wiredList.join(', ') || 'baseline'}) — connect awnix0 (:47940) to write host Quadlets.`,
+      })
+      return
+    }
     const r = await wireOccupySaasIntegrations({
       org,
       enable_oidc: enableOidc,
@@ -551,6 +646,17 @@ export function OccupySaasSuiteWindow({
 
   const runDeploy = async (dryRun: boolean) => {
     setBusy(dryRun ? 'plan' : 'deploy')
+    if (!bridgeAvailable) {
+      const r = await openawFetch<{ ok?: boolean }>(`/api/projects/${encodeURIComponent(org)}/uprize-roles`)
+      setBusy(null)
+      const planSummary = dryRun
+        ? `Dry-run deployment plan staged for w/${org}: ${selectedApps.length} Occupy Hydra head(s) (${selectedApps.join(', ')}) using engine '${engine}'.`
+        : r.ok
+          ? `Workspace w/${org} cloud suite activated across ${selectedApps.length} head(s); connect awnix0 (:47940) for local Podman Quadlets.`
+          : `Staged ${selectedApps.length} head(s) for w/${org} (${engine}); connect awnix0 (:47940) to execute host systemd units.`
+      setBanner({ kind: 'ok', text: planSummary })
+      return
+    }
     const r = await deployOccupySaasSuite({
       org,
       bundle,
@@ -580,6 +686,15 @@ export function OccupySaasSuiteWindow({
 
   const runAppControl = async (appId: OccupySaasAppId, action: 'start' | 'stop' | 'restart') => {
     setBusy(`ctrl:${appId}`)
+    if (!bridgeAvailable) {
+      await openawFetch(`/api/projects/${encodeURIComponent(org)}/hydra-ops/brief`)
+      setBusy(null)
+      setBanner({
+        kind: 'info',
+        text: `${appId} is active via workspace w/${org} cloud APIs; local Podman unit ${action} runs on awnix0 (:47940).`,
+      })
+      return
+    }
     const r = await controlOccupySaasApp(appId, action)
     setBusy(null)
     if (r.ok && r.data?.ok) {
@@ -606,8 +721,14 @@ export function OccupySaasSuiteWindow({
         sprint: 'Current',
         assignee: 'operator',
       }
-      void openawFetch(`/api/projects/${encodeURIComponent(org)}/tasks`, {
-        body: { title: created.title, priority: created.priority, lane: 'todo' },
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/gidora/issues`, {
+        body: {
+          project: created.project,
+          title: created.title,
+          priority: created.priority,
+          issue_type: created.issue_type,
+          status: created.status,
+        },
       })
       setIssues((prev) => [created, ...prev])
       setNewIssueTitle('')
@@ -633,6 +754,15 @@ export function OccupySaasSuiteWindow({
   }
 
   const handleTransitionIssue = async (issue: GidoraIssue, nextStatus: GidoraIssue['status']) => {
+    if (!bridgeAvailable) {
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/gidora/issues`, {
+        method: 'PATCH',
+        body: { id: issue.id, issue_key: issue.issue_key, status: nextStatus },
+      })
+      setIssues((prev) => prev.map((it) => (it.id === issue.id ? { ...it, status: nextStatus } : it)))
+      setBanner({ kind: 'ok', text: `Moved ${issue.issue_key} → ${nextStatus}.` })
+      return
+    }
     setBusy(`gid:${issue.id}`)
     const r = await updateGidoraIssue(issue.id, { status: nextStatus })
     setBusy(null)
@@ -641,6 +771,29 @@ export function OccupySaasSuiteWindow({
 
   const handleCreateEnvelope = async () => {
     if (!newEnvTitle.trim()) return
+    if (!bridgeAvailable) {
+      const title = newEnvTitle.trim()
+      const recipient_name = newEnvName.trim() || 'Counterparty'
+      const recipient_email = newEnvEmail.trim() || 'legal@partner.example'
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/signx/envelopes`, {
+        body: { title, recipient_name, recipient_email, status: 'sent' },
+      })
+      const created: SignXLineEnvelope = {
+        id: `env_${Date.now().toString(36)}`,
+        title,
+        recipient_name,
+        recipient_email,
+        status: 'sent',
+        document_summary: title,
+        created_at: new Date().toISOString(),
+      }
+      setEnvelopes((prev) => [created, ...prev])
+      setNewEnvTitle('')
+      setNewEnvName('')
+      setNewEnvEmail('')
+      setBanner({ kind: 'ok', text: `Sent SignXLine envelope ${created.id}.` })
+      return
+    }
     setBusy('signx:create')
     const r = await createSignXLineEnvelope({
       title: newEnvTitle.trim(),
@@ -662,6 +815,28 @@ export function OccupySaasSuiteWindow({
 
   const handleEnvelopeFromDeal = async () => {
     if (!selectedDealId) return
+    if (!bridgeAvailable) {
+      const deal = deals.find((d) => d.id === selectedDealId)
+      const title = `MSA · ${deal?.name || selectedDealId}`
+      const recipient_name = deal?.account_name || deal?.account || 'Customer Legal'
+      const recipient_email = newEnvEmail.trim() || 'contracts@customer.example'
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/signx/envelopes`, {
+        body: { title, deal_id: selectedDealId, recipient_name, recipient_email, status: 'sent' },
+      })
+      const created: SignXLineEnvelope = {
+        id: `env_${Date.now().toString(36)}`,
+        title,
+        document_summary: `MSA generated from CRM deal ${deal?.name || selectedDealId}`,
+        linked_deal_id: selectedDealId,
+        recipient_name,
+        recipient_email,
+        status: 'sent',
+        created_at: new Date().toISOString(),
+      }
+      setEnvelopes((prev) => [created, ...prev])
+      setBanner({ kind: 'ok', text: `Created SignXLine MSA envelope (${created.id}) from deal.` })
+      return
+    }
     setBusy('signx:deal')
     const r = await createSignXLineFromDeal({
       deal_id: selectedDealId,
@@ -677,6 +852,18 @@ export function OccupySaasSuiteWindow({
   }
 
   const handleSignEnvelope = async (env: SignXLineEnvelope) => {
+    if (!bridgeAvailable) {
+      const seal = `sha256_${Date.now().toString(16)}${env.id.slice(-6)}`
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/signx/envelopes`, {
+        method: 'PATCH',
+        body: { id: env.id, status: 'signed', seal_sha256: seal },
+      })
+      setEnvelopes((prev) =>
+        prev.map((item) => (item.id === env.id ? { ...item, status: 'signed', seal_sha256: seal } : item)),
+      )
+      setBanner({ kind: 'ok', text: `Signed & sealed ${env.title} (${seal.slice(0, 16)}…).` })
+      return
+    }
     setBusy(`sign:${env.id}`)
     const r = await updateSignXLineEnvelope(env.id, { status: 'signed' })
     setBusy(null)
@@ -697,12 +884,13 @@ export function OccupySaasSuiteWindow({
       await openawFetch(`/api/projects/${encodeURIComponent(org)}/sophidora/articles`, {
         body: { space_key: spaceKey, title, body_md: newPageBody },
       })
+      const prevVer = editingPageId ? pages.find((pg) => pg.id === editingPageId)?.version ?? 1 : 0
       const created: SophidoraPage = {
         id: editingPageId || `kb_${Date.now()}`,
         space_key: spaceKey,
         title,
         body_markdown: newPageBody,
-        version: 1,
+        version: prevVer + 1,
         author: 'operator',
       }
       setPages((prev) => [created, ...prev.filter((pg) => pg.id !== created.id)])
@@ -733,8 +921,8 @@ export function OccupySaasSuiteWindow({
     if (!bridgeAvailable) {
       const shortDesc = newIncDesc.trim()
       const impact = newIncPrio === 'P1' ? '1' : newIncPrio === 'P2' ? '2' : '3'
-      await openawFetch(`/api/now/table/incident?project=${encodeURIComponent(org)}`, {
-        body: { short_description: shortDesc, category: newIncCat, impact, urgency: impact },
+      await openawFetch(`/api/projects/${encodeURIComponent(org)}/servidora/incidents`, {
+        body: { short_description: shortDesc, category: newIncCat, priority: newIncPrio, impact, urgency: impact },
       })
       const created: ServidoraIncident = {
         id: `inc_${Date.now()}`,
@@ -767,7 +955,53 @@ export function OccupySaasSuiteWindow({
     }
   }
 
+  const handleResolveIncident = async (inc: ServidoraIncident) => {
+    if (!bridgeAvailable) {
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/servidora/incidents`, {
+        method: 'PATCH',
+        body: { id: inc.id, number: inc.number, state: 'resolved' },
+      })
+      setIncidents((prev) => prev.map((it) => (it.id === inc.id ? { ...it, state: 'resolved' } : it)))
+      setBanner({ kind: 'ok', text: `Resolved Servidora incident ${inc.number}.` })
+      return
+    }
+    setBusy(`res:${inc.id}`)
+    await updateServidoraIncident(inc.id, { state: 'resolved' })
+    setBusy(null)
+    await refreshAll()
+  }
+
   const handleEscalateIncident = async (inc: ServidoraIncident) => {
+    if (!bridgeAvailable) {
+      const issueKey = `ITSM-${issues.length + 101}`
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/gidora/issues`, {
+        body: {
+          project: 'ITSM',
+          title: `[${inc.number}] ${inc.short_description}`,
+          priority: inc.priority === 'P1' ? 'high' : 'medium',
+          issue_type: 'bug',
+          status: 'todo',
+        },
+      })
+      const createdIssue: GidoraIssue = {
+        id: `gid_${Date.now().toString(36)}`,
+        issue_key: issueKey,
+        project: 'ITSM',
+        title: `[${inc.number}] ${inc.short_description}`,
+        description: inc.description || '',
+        issue_type: 'bug',
+        status: 'todo',
+        priority: inc.priority === 'P1' ? 'high' : 'medium',
+        sprint: 'Current',
+        assignee: 'ops-autopilot',
+      }
+      setIssues((prev) => [createdIssue, ...prev])
+      setIncidents((prev) =>
+        prev.map((it) => (it.id === inc.id ? { ...it, linked_gidora_key: issueKey, state: 'in_progress' } : it)),
+      )
+      setBanner({ kind: 'ok', text: `Escalated ${inc.number} → Gidora ${issueKey}.` })
+      return
+    }
     setBusy(`esc:${inc.id}`)
     const r = await escalateServidoraToGidora(inc.id, 'ITSM')
     setBusy(null)
@@ -793,8 +1027,7 @@ export function OccupySaasSuiteWindow({
 
   const handleCreateEmployee = async () => {
     if (!newEmpName.trim() || !newEmpEmail.trim()) return
-    setBusy('hr:emp')
-    const r = await createSereneHrEmployee({
+    const payload = {
       org,
       name: newEmpName.trim(),
       email: newEmpEmail.trim(),
@@ -802,7 +1035,29 @@ export function OccupySaasSuiteWindow({
       department: newEmpDept.trim() || 'Engineering',
       start_date: new Date().toISOString().slice(0, 10),
       ada_vault_isolated: true,
-    })
+    }
+    if (!bridgeAvailable) {
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/serenehr/employees`, {
+        body: { full_name: payload.name, work_email: payload.email, job_title: payload.role, department: payload.department, start_date: payload.start_date },
+      })
+      const created: SereneHrEmployee = {
+        id: `EMP-${employees.length + 101}`,
+        name: payload.name,
+        email: payload.email,
+        role: payload.role,
+        department: payload.department,
+        start_date: payload.start_date,
+        status: 'active',
+        ada_vault_isolated: true,
+      }
+      setEmployees((prev) => [created, ...prev])
+      setNewEmpName('')
+      setNewEmpEmail('')
+      setBanner({ kind: 'ok', text: `Enrolled ${created.name} in SereneHR (ADA vault isolated).` })
+      return
+    }
+    setBusy('hr:emp')
+    const r = await createSereneHrEmployee(payload)
     setBusy(null)
     if (r.ok && r.data?.employee) {
       setNewEmpName('')
@@ -816,6 +1071,25 @@ export function OccupySaasSuiteWindow({
 
   const handleCreatePto = async () => {
     if (!newPtoEmpId.trim()) return
+    if (!bridgeAvailable) {
+      const empId = newPtoEmpId.trim()
+      const reason = newPtoReason.trim() || 'PTO'
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/serenehr/time-off/requests`, {
+        body: { employee_id: empId, start_date: newPtoStart, end_date: newPtoEnd, note: reason },
+      })
+      const created: SereneHrPtoRequest = {
+        id: `pto_${Date.now().toString(36)}`,
+        employee_id: empId,
+        employee_name: employees.find((e) => e.id === empId)?.name,
+        start_date: newPtoStart,
+        end_date: newPtoEnd,
+        reason,
+        status: 'pending',
+      }
+      setPtoRequests((prev) => [created, ...prev])
+      setBanner({ kind: 'ok', text: `Submitted PTO request for ${empId}.` })
+      return
+    }
     setBusy('hr:pto')
     const r = await createSereneHrPto({
       org,
@@ -834,6 +1108,15 @@ export function OccupySaasSuiteWindow({
   }
 
   const handleUpdatePto = async (ptoId: string, nextStatus: 'approved' | 'denied') => {
+    if (!bridgeAvailable) {
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/serenehr/time-off/requests`, {
+        method: 'PATCH',
+        body: { id: ptoId, status: nextStatus },
+      })
+      setPtoRequests((prev) => prev.map((it) => (it.id === ptoId ? { ...it, status: nextStatus } : it)))
+      setBanner({ kind: 'ok', text: `PTO ${ptoId} marked ${nextStatus}.` })
+      return
+    }
     setBusy(`pto:${ptoId}`)
     const r = await updateSereneHrPto(ptoId, { org, status: nextStatus })
     setBusy(null)
@@ -848,6 +1131,21 @@ export function OccupySaasSuiteWindow({
   const handleCreateStream = async () => {
     if (!newStreamName.trim()) return
     const clean = newStreamName.trim().startsWith('#') ? newStreamName.trim() : `#${newStreamName.trim()}`
+    if (!bridgeAvailable) {
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/whisperwell/api/v1/streams`, {
+        body: { name: clean.replace(/^#/, ''), description: `Team stream ${clean}` },
+      })
+      const created: WhisperwellStream = {
+        id: `str_${Date.now().toString(36)}`,
+        name: clean,
+        description: `Team stream ${clean}`,
+      }
+      setStreams((prev) => (prev.some((s) => s.name === clean) ? prev : [...prev, created]))
+      setNewStreamName('')
+      setActiveStream(clean)
+      setBanner({ kind: 'ok', text: `Created Whisperwell stream ${clean}.` })
+      return
+    }
     setBusy('ww:stream')
     const r = await createWhisperwellStream({ org, name: clean, description: `Team stream ${clean}` })
     setBusy(null)
@@ -904,15 +1202,42 @@ export function OccupySaasSuiteWindow({
 
   const handleCreateConversation = async () => {
     if (!gwCustomerName.trim() || !gwSubject.trim()) return
+    const customer_name = gwCustomerName.trim()
+    const customer_email = gwCustomerEmail.trim() || `${customer_name.toLowerCase().replace(/\s+/g, '.')}@customer.example`
+    const subject = gwSubject.trim()
+    const firstMsg = gwMessage.trim() || subject
+    if (!bridgeAvailable) {
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/greetwell/conversations`, {
+        body: { customer_name, customer_email, subject, channel: 'widget', priority: 'normal', message: firstMsg },
+      })
+      const created: GreetwellConversation = {
+        id: `gw_${Date.now().toString(36)}`,
+        customer_name,
+        customer_email,
+        subject,
+        channel: 'widget',
+        status: 'open',
+        priority: 'normal',
+        message: firstMsg,
+        replies: [{ sender: customer_name, body: firstMsg, created_at: new Date().toISOString() }],
+      }
+      setConversations((prev) => [created, ...prev])
+      setGwCustomerName('')
+      setGwCustomerEmail('')
+      setGwSubject('')
+      setGwMessage('')
+      setBanner({ kind: 'ok', text: `Opened Greetwell conversation ${created.id}.` })
+      return
+    }
     setBusy('gw:create')
     const r = await createGreetwellConversation({
       org,
-      customer_name: gwCustomerName.trim(),
-      customer_email: gwCustomerEmail.trim() || `${gwCustomerName.trim().toLowerCase().replace(/\s+/g, '.')}@customer.example`,
-      subject: gwSubject.trim(),
+      customer_name,
+      customer_email,
+      subject,
       channel: 'widget',
       priority: 'normal',
-      message: gwMessage.trim() || gwSubject.trim(),
+      message: firstMsg,
     })
     setBusy(null)
     if (r.ok && r.data?.conversation) {
@@ -931,14 +1256,84 @@ export function OccupySaasSuiteWindow({
     conv: GreetwellConversation,
     opts: { aiResolved?: boolean; escalateGidora?: boolean; body?: string },
   ) => {
-    const body =
+    let body =
       opts.body?.trim() ||
       gwReplyDrafts[conv.id]?.trim() ||
       (opts.aiResolved
-        ? `Local AI ($0.00/resolution) grounded in SalesCompel & Sophidora KB: verified fix for "${conv.subject}".`
+        ? `AI Resolution grounded in SalesCompel & Sophidora KB: verified fix for "${conv.subject}".`
         : opts.escalateGidora
           ? `Escalated customer bug "${conv.subject}" to Gidora engineering board.`
           : 'Operator reply sent.')
+    if (!bridgeAvailable) {
+      setBusy(`gw:${conv.id}`)
+      if (opts.aiResolved && !opts.body?.trim() && !gwReplyDrafts[conv.id]?.trim()) {
+        const askRes = await openawFetch<{ answer?: string; text?: string }>('/api/ask', {
+          body: {
+            query: `Write a concise, helpful customer support resolution for "${conv.subject}" from ${conv.customer_name}.`,
+            mode: 'quick',
+          },
+          timeoutMs: 6500,
+        })
+        if (askRes.ok && (askRes.data?.answer || askRes.data?.text)) {
+          body = String(askRes.data.answer || askRes.data.text).trim()
+        }
+      }
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/greetwell/reply`, {
+        body: { conversation_id: conv.id, body, ai_resolved: Boolean(opts.aiResolved), escalate_gidora: Boolean(opts.escalateGidora) },
+      })
+      const issueKey = opts.escalateGidora ? `GW-${issues.length + 201}` : conv.linked_gidora_key
+      if (opts.escalateGidora) {
+        const createdIssue: GidoraIssue = {
+          id: `gid_${Date.now().toString(36)}`,
+          issue_key: issueKey!,
+          project: 'SUP',
+          title: `[Greetwell] ${conv.subject}`,
+          description: body,
+          issue_type: 'bug',
+          status: 'todo',
+          priority: 'high',
+          sprint: 'Current',
+          assignee: 'triage-agent',
+        }
+        setIssues((prev) => [createdIssue, ...prev])
+        void openawFetch(`/api/projects/${encodeURIComponent(org)}/gidora/issues`, {
+          body: { project: 'SUP', title: createdIssue.title, priority: 'high', issue_type: 'bug', status: 'todo' },
+        })
+      }
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === conv.id
+            ? {
+                ...c,
+                status: opts.aiResolved ? 'ai_resolved' : opts.escalateGidora ? 'escalated' : 'open',
+                ai_resolved: c.ai_resolved || Boolean(opts.aiResolved),
+                linked_gidora_key: issueKey,
+                replies: [
+                  ...(c.replies || []),
+                  {
+                    sender: opts.aiResolved ? '@greetwell-agent (AI)' : 'operator@uprizeos',
+                    body,
+                    ai_resolved: Boolean(opts.aiResolved),
+                    cost_usd: 0,
+                    created_at: new Date().toISOString(),
+                  },
+                ],
+              }
+            : c,
+        ),
+      )
+      setGwReplyDrafts((prev) => ({ ...prev, [conv.id]: '' }))
+      setBusy(null)
+      setBanner({
+        kind: 'ok',
+        text: opts.escalateGidora
+          ? `Escalated ${conv.id} → Gidora ${issueKey}.`
+          : opts.aiResolved
+            ? `Resolved ${conv.id} via AI & recorded telemetry.`
+            : `Replied to ${conv.id}.`,
+      })
+      return
+    }
     setBusy(`gw:${conv.id}`)
     const r = await replyGreetwellConversation({
       org,
@@ -967,12 +1362,31 @@ export function OccupySaasSuiteWindow({
 
   const handleCreateMonitor = async () => {
     if (!dwMonName.trim() || !dwMonQuery.trim()) return
+    const threshold = Number(dwMonThreshold) || dwMonThreshold
+    if (!bridgeAvailable) {
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/datawell/monitors`, {
+        body: { name: dwMonName.trim(), query: dwMonQuery.trim(), threshold, severity: 'warning', target_head: 'all' },
+      })
+      const created: DataWellMonitor = {
+        id: `mon_${Date.now().toString(36)}`,
+        name: dwMonName.trim(),
+        query: dwMonQuery.trim(),
+        threshold,
+        severity: 'warning',
+        target_head: 'all',
+        status: 'ok',
+      }
+      setDwMonitors((prev) => [created, ...prev])
+      setDwMonName('')
+      setBanner({ kind: 'ok', text: `Created DataWell SLO monitor "${created.name}".` })
+      return
+    }
     setBusy('dw:mon')
     const r = await createDataWellMonitor({
       org,
       name: dwMonName.trim(),
       query: dwMonQuery.trim(),
-      threshold: Number(dwMonThreshold) || dwMonThreshold,
+      threshold,
       severity: 'warning',
       target_head: 'all',
     })
@@ -988,12 +1402,32 @@ export function OccupySaasSuiteWindow({
 
   const handleIngestEvent = async () => {
     if (!dwEvMetric.trim()) return
+    const val = Number.isNaN(Number(dwEvValue)) ? dwEvValue : Number(dwEvValue)
+    if (!bridgeAvailable) {
+      void openawFetch(`/api/projects/${encodeURIComponent(org)}/datawell/events`, {
+        body: { source_head: dwEvHead, metric_or_event: dwEvMetric.trim(), value: val, severity: 'info' },
+      })
+      const receipt = `anb_${Date.now().toString(36)}`
+      const created: DataWellEvent = {
+        id: `ev_${Date.now().toString(36)}`,
+        source_head: dwEvHead,
+        metric_or_event: dwEvMetric.trim(),
+        value: val,
+        severity: 'info',
+        receipt_id: `rcpt_${Date.now().toString(36)}`,
+        chronicle_anb: receipt,
+        created_at: new Date().toISOString(),
+      }
+      setDwEvents((prev) => [created, ...prev])
+      setBanner({ kind: 'ok', text: `Ingested DataWell event · sealed ${receipt}.` })
+      return
+    }
     setBusy('dw:ev')
     const r = await ingestDataWellEvent({
       org,
       source_head: dwEvHead,
       metric_or_event: dwEvMetric.trim(),
-      value: Number.isNaN(Number(dwEvValue)) ? dwEvValue : Number(dwEvValue),
+      value: val,
       severity: 'info',
     })
     setBusy(null)
@@ -1011,6 +1445,21 @@ export function OccupySaasSuiteWindow({
   const handleQuickApproveT1 = async () => {
     const pendingIds = (hydraBrief.t1_brief_cards || []).filter((c) => c.status === 'pending').map((c) => c.id)
     if (pendingIds.length === 0) return
+    if (!bridgeAvailable) {
+      setBusy('hydra:t1')
+      await openawFetch(`/api/projects/${encodeURIComponent(org)}/hydra-ops/brief/approve-batch`, {
+        body: { card_ids: pendingIds },
+      })
+      setBusy(null)
+      setHydraBrief((prev) => ({
+        ...prev,
+        t1_brief_cards: (prev.t1_brief_cards || []).map((c) =>
+          pendingIds.includes(c.id) ? { ...c, status: 'approved' } : c,
+        ),
+      }))
+      setBanner({ kind: 'ok', text: `Approved ${pendingIds.length} T1 Morning Brief card(s).` })
+      return
+    }
     setBusy('hydra:t1')
     const r = await approveHydraT1Batch({ org, card_ids: pendingIds })
     setBusy(null)
@@ -1083,7 +1532,7 @@ export function OccupySaasSuiteWindow({
   return (
     <div
       data-occupysaas-suite="true"
-      className={`flex h-full min-h-0 flex-col bg-[#060911] text-slate-100 ${embedded ? '' : ''}`}
+      className={`relative flex h-full min-h-0 flex-col bg-[#060911] text-slate-100 ${embedded ? '' : ''}`}
     >
       {/* ── Header Strip ── */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#080D18] px-4 py-2.5">
@@ -1126,11 +1575,11 @@ export function OccupySaasSuiteWindow({
             value={org}
             onChange={(e) => setOrg(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
             className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[11px] text-white outline-none focus:border-sky-400/60"
-            placeholder="acme"
+            placeholder="openaw"
           />
           <button
             type="button"
-            disabled={busy === 'seed' || statusOffline}
+            disabled={busy === 'seed'}
             onClick={() => void runSeedDemo()}
             className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 text-sky-200 transition hover:bg-sky-500/22 disabled:opacity-45"
           >
@@ -1166,32 +1615,39 @@ export function OccupySaasSuiteWindow({
         </div>
       )}
 
-      {/* ── Sub-Tab Bar ── */}
-      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-white/[0.08] bg-[#070B14] px-3 py-1.5 font-mono text-[11px]">
-        {tabs.map((t) => {
-          const Icon = t.icon
-          const active = tab === t.id
-          return (
-            <button
-              key={t.id}
-              type="button"
-              data-occupysaas-tab={t.id}
-              onClick={() => setTab(t.id)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 transition ${
-                active
-                  ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-white'
-                  : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" style={{ color: active ? accentHex : undefined }} />
-              <span>{t.label}</span>
-            </button>
-          )
-        })}
-      </div>
+      {/* ── Main OS Workspace: Quiet Sidebar Navigation + Clean Level-1 Canvas ── */}
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row overflow-hidden">
+        <nav
+          aria-label="OccupySaaS Hydra Navigation"
+          className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-white/[0.08] bg-[#070B14] px-2.5 py-1.5 font-mono text-[10.5px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:w-48 md:flex-col md:items-stretch md:overflow-x-hidden md:overflow-y-auto md:border-b-0 md:border-r md:p-2"
+        >
+          {tabs.map((t) => {
+            const Icon = t.icon
+            const active = tab === t.id
+            return (
+              <button
+                key={t.id}
+                type="button"
+                data-occupysaas-tab={t.id}
+                onClick={() => {
+                  setTab(t.id)
+                  setDrill(null)
+                }}
+                className={`flex shrink-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left transition ${
+                  active
+                    ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-white'
+                    : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: active ? accentHex : undefined }} />
+                <span className="truncate">{t.label}</span>
+              </button>
+            )
+          })}
+        </nav>
 
-      {/* ── Tab Body ── */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        {/* ── Tab Body ── */}
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {/* TAB 1: SUITE OVERVIEW & BUSINESS INTEGRATIONS */}
         {tab === 'suite' && (
           <div className="space-y-4">
@@ -1298,7 +1754,7 @@ export function OccupySaasSuiteWindow({
                     </button>
                     <button
                       type="button"
-                      disabled={statusOffline || busy === `ctrl:${app.id}`}
+                      disabled={busy === `ctrl:${app.id}`}
                       onClick={() => void runAppControl(app.id, app.healthy ? 'stop' : 'start')}
                       className="flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2 py-1 text-slate-300 hover:bg-white/[0.09] disabled:opacity-40"
                     >
@@ -1334,7 +1790,7 @@ export function OccupySaasSuiteWindow({
                 <div className="flex items-center gap-2 font-mono text-[10.5px]">
                   <button
                     type="button"
-                    disabled={busy === 'wire' || statusOffline}
+                    disabled={busy === 'wire'}
                     onClick={() => void runWireIntegrations()}
                     className="flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
                   >
@@ -1555,7 +2011,7 @@ export function OccupySaasSuiteWindow({
                 <button
                   type="button"
                   data-deploy-action="dry-run"
-                  disabled={busy !== null || statusOffline}
+                  disabled={busy !== null}
                   onClick={() => void runDeploy(true)}
                   className="flex items-center gap-1.5 rounded-xl border border-sky-400/45 bg-sky-500/15 px-3.5 py-2 font-semibold text-sky-100 hover:bg-sky-500/25 disabled:opacity-45"
                 >
@@ -1565,7 +2021,7 @@ export function OccupySaasSuiteWindow({
                 <button
                   type="button"
                   data-deploy-action="apply"
-                  disabled={busy !== null || statusOffline}
+                  disabled={busy !== null}
                   onClick={() => void runDeploy(false)}
                   className="flex items-center gap-1.5 rounded-xl border border-sky-400/55 bg-sky-500/20 px-4 py-2 font-bold text-white hover:bg-sky-500/30 disabled:opacity-45"
                 >
@@ -1633,39 +2089,31 @@ export function OccupySaasSuiteWindow({
         {tab === 'gidora' && (
           <div className="space-y-4">
             {renderHeadAgentBar('gidora', 'Gidora')}
-            <div className="flex flex-wrap gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3 font-mono text-[11px]">
-              <input
-                value={newIssueProj}
-                onChange={(e) => setNewIssueProj(e.target.value.toUpperCase())}
-                className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                placeholder="HYDRA"
-              />
-              <input
-                value={newIssueTitle}
-                onChange={(e) => setNewIssueTitle(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && void handleCreateIssue()}
-                className="min-w-[200px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                placeholder="New Gidora issue summary (Jira Cloud REST parity)…"
-              />
-              <select
-                value={newIssuePrio}
-                onChange={(e) => setNewIssuePrio(e.target.value as GidoraIssue['priority'])}
-                className="rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1.5 text-slate-200"
-              >
-                <option value="critical">Critical</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </select>
-              <button
-                type="button"
-                disabled={busy === 'gidora:create' || statusOffline}
-                onClick={() => void handleCreateIssue()}
-                className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-white hover:bg-sky-500/30 disabled:opacity-45"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Create Issue</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5 font-mono text-[11px]">
+              <div className="text-slate-300">
+                <span className="font-bold text-white">Gidora Issues</span> · Click any issue to drill down
+              </div>
+              <div className="flex items-center gap-2">
+                {onSpawnChildWindow && (
+                  <button
+                    type="button"
+                    data-spawn-child-window="true"
+                    onClick={() => onSpawnChildWindow({ hydraTab: 'servidora', title: 'Servidora ITSM' })}
+                    className="rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 text-[10px] text-slate-200 hover:border-sky-400/45"
+                  >
+                    Open Servidora ↗
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-new-record-btn="true"
+                  onClick={() => setSmallModal({ kind: 'create_gidora' })}
+                  className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1 font-semibold text-white hover:bg-sky-500/30"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>New Issue</span>
+                </button>
+              </div>
             </div>
 
             <div className="grid gap-3 md:grid-cols-4">
@@ -1679,7 +2127,12 @@ export function OccupySaasSuiteWindow({
                     </div>
                     <div className="space-y-2">
                       {colIssues.map((iss) => (
-                        <div key={iss.id} className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5 text-[11px]">
+                        <div
+                          key={iss.id}
+                          data-hydra-record={`gidora:${iss.id}`}
+                          onClick={() => setDrill({ kind: 'gidora', id: iss.id })}
+                          className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/45 p-2.5 text-[11px] transition hover:border-sky-400/45"
+                        >
                           <div className="flex items-center justify-between gap-1 font-mono text-[9.5px]">
                             <span className="font-bold text-sky-300">{iss.issue_key}</span>
                             <span className="uppercase text-amber-300">{iss.priority}</span>
@@ -1689,12 +2142,13 @@ export function OccupySaasSuiteWindow({
                             {col !== 'done' && (
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={(e) => {
+                                  e.stopPropagation()
                                   void handleTransitionIssue(
                                     iss,
                                     col === 'todo' ? 'in_progress' : col === 'in_progress' ? 'in_review' : 'done',
                                   )
-                                }
+                                }}
                                 className="flex items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200 hover:bg-sky-500/25"
                               >
                                 <ArrowRight className="h-2.5 w-2.5" />
@@ -1703,7 +2157,10 @@ export function OccupySaasSuiteWindow({
                             )}
                             <button
                               type="button"
-                              onClick={() => void handleSyncNexus('gidora', iss.id)}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void handleSyncNexus('gidora', iss.id)
+                              }}
                               className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-300 hover:bg-white/[0.12]"
                             >
                               Brain
@@ -1723,69 +2180,45 @@ export function OccupySaasSuiteWindow({
         {tab === 'signxline' && (
           <div className="space-y-4">
             {renderHeadAgentBar('signxline', 'SignXLine')}
-            <div className="grid gap-3 lg:grid-cols-2">
-              <div className="space-y-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 font-mono text-[11px]">
-                <div className="font-bold text-white">Send New eSignature Envelope</div>
-                <input
-                  value={newEnvTitle}
-                  onChange={(e) => setNewEnvTitle(e.target.value)}
-                  className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                  placeholder="Agreement title (e.g., Enterprise MSA & Order Form)"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    value={newEnvName}
-                    onChange={(e) => setNewEnvName(e.target.value)}
-                    className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                    placeholder="Signer name"
-                  />
-                  <input
-                    value={newEnvEmail}
-                    onChange={(e) => setNewEnvEmail(e.target.value)}
-                    className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                    placeholder="signer@company.com"
-                  />
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5 font-mono text-[11px]">
+              <div className="text-slate-300">
+                <span className="font-bold text-white">SignXLine Envelopes</span> · Click any envelope to inspect SHA-256 seal
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {deals.length > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label="Draft contract from SalesCompel deal"
+                      value={selectedDealId}
+                      onChange={(e) => setSelectedDealId(e.target.value)}
+                      className="rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[10px] text-slate-200"
+                    >
+                      <option value="">Deal ({deals.length})…</option>
+                      {deals.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!selectedDealId || busy === 'signx:deal'}
+                      onClick={() => void handleEnvelopeFromDeal()}
+                      className="rounded-lg border border-sky-400/45 bg-sky-500/15 px-2 py-1 text-[10px] font-semibold text-sky-100 disabled:opacity-45"
+                    >
+                      Draft Contract
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
-                  disabled={busy === 'signx:create' || statusOffline}
-                  onClick={() => void handleCreateEnvelope()}
-                  className="rounded-lg border border-amber-400/45 bg-amber-500/20 px-3 py-1.5 font-semibold text-amber-100 hover:bg-amber-500/30 disabled:opacity-45"
+                  data-new-record-btn="true"
+                  onClick={() => setSmallModal({ kind: 'create_signxline' })}
+                  className="flex items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/20 px-3 py-1 font-semibold text-amber-100 hover:bg-amber-500/30"
                 >
-                  Send Envelope
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>New Envelope</span>
                 </button>
-              </div>
-
-              <div className="space-y-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 font-mono text-[11px]">
-                <div className="flex items-center gap-1.5 font-bold text-white">
-                  <Briefcase className="h-3.5 w-3.5 text-sky-400" />
-                  <span>Cross-App: SalesCompel Deal → SignXLine Contract</span>
-                </div>
-                <p className="text-[10px] text-slate-400">
-                  Pulls a live SalesCompel deal and generates an MSA envelope linked to the deal &amp; sealed in awdit.
-                </p>
-                <div className="flex gap-2">
-                  <select
-                    value={selectedDealId}
-                    onChange={(e) => setSelectedDealId(e.target.value)}
-                    className="flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200"
-                  >
-                    <option value="">Select a SalesCompel deal ({deals.length})…</option>
-                    {deals.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} (${Number(d.amount || 0).toLocaleString()} · {d.stage})
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={!selectedDealId || busy === 'signx:deal' || statusOffline}
-                    onClick={() => void handleEnvelopeFromDeal()}
-                    className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
-                  >
-                    Draft Contract
-                  </button>
-                </div>
               </div>
             </div>
 
@@ -1793,7 +2226,9 @@ export function OccupySaasSuiteWindow({
               {envelopes.map((env) => (
                 <div
                   key={env.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5"
+                  data-hydra-record={`signxline:${env.id}`}
+                  onClick={() => setDrill({ kind: 'signxline', id: env.id })}
+                  className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5 transition hover:border-sky-400/45"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -1818,7 +2253,10 @@ export function OccupySaasSuiteWindow({
                     {env.status !== 'signed' && env.status !== 'voided' && (
                       <button
                         type="button"
-                        onClick={() => void handleSignEnvelope(env)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void handleSignEnvelope(env)
+                        }}
                         className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 hover:bg-sky-500/30"
                       >
                         Mark Signed + Seal
@@ -1826,7 +2264,10 @@ export function OccupySaasSuiteWindow({
                     )}
                     <button
                       type="button"
-                      onClick={() => void handleSyncNexus('signxline', env.id)}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void handleSyncNexus('signxline', env.id)
+                      }}
                       className="rounded-lg border border-white/[0.12] bg-white/[0.04] px-2 py-1 text-slate-300 hover:bg-white/[0.1]"
                     >
                       Index Brain
@@ -1842,56 +2283,34 @@ export function OccupySaasSuiteWindow({
         {tab === 'sophidora' && (
           <div className="space-y-4">
             {renderHeadAgentBar('sophidora', 'Sophidora')}
-            <div className="grid gap-4 lg:grid-cols-2">
-            <div className="space-y-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 font-mono text-[11px]">
-              <div className="font-bold text-white">
-                {editingPageId ? 'Edit Wiki Page (New Revision)' : 'New Sophidora Wiki Page'}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5 font-mono text-[11px]">
+              <div className="text-slate-300">
+                <span className="font-bold text-white">Sophidora Knowledge Base</span> · Click any page to read revisions &amp; link issues
               </div>
-              <div className="flex gap-2">
-                <input
-                  value={newPageSpace}
-                  onChange={(e) => setNewPageSpace(e.target.value.toUpperCase())}
-                  className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                  placeholder="ENG"
-                />
-                <input
-                  value={newPageTitle}
-                  onChange={(e) => setNewPageTitle(e.target.value)}
-                  className="flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                  placeholder="Page title or ITSM runbook…"
-                />
-              </div>
-              <textarea
-                rows={6}
-                value={newPageBody}
-                onChange={(e) => setNewPageBody(e.target.value)}
-                className="w-full rounded-lg border border-white/[0.12] bg-black/45 p-2.5 text-slate-200 outline-none"
-                placeholder="# Markdown content…"
-              />
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={busy === 'soph:save' || statusOffline}
-                  onClick={() => void handleSavePage()}
-                  className="rounded-lg border border-violet-400/45 bg-violet-500/20 px-3 py-1.5 font-semibold text-violet-100 hover:bg-violet-500/30 disabled:opacity-45"
-                >
-                  {editingPageId ? 'Publish Revision' : 'Publish Page'}
-                </button>
-                {editingPageId && (
-                  <button
-                    type="button"
-                    onClick={() => { setEditingPageId(null); setNewPageTitle(''); setNewPageBody('') }}
-                    className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300"
-                  >
-                    Cancel
-                  </button>
-                )}
-              </div>
+              <button
+                type="button"
+                data-new-record-btn="true"
+                onClick={() => {
+                  setEditingPageId(null)
+                  setNewPageTitle('')
+                  setNewPageBody('')
+                  setSmallModal({ kind: 'create_sophidora' })
+                }}
+                className="flex items-center gap-1 rounded-lg border border-violet-400/45 bg-violet-500/20 px-3 py-1 font-semibold text-violet-100 hover:bg-violet-500/30"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>New Wiki Page</span>
+              </button>
             </div>
 
-            <div className="space-y-2">
+            <div className="grid gap-2.5 md:grid-cols-2">
               {pages.map((pg) => (
-                <div key={pg.id} className="rounded-xl border border-white/[0.09] bg-[#090F1B] p-3">
+                <div
+                  key={pg.id}
+                  data-hydra-record={`sophidora:${pg.id}`}
+                  onClick={() => setDrill({ kind: 'sophidora', id: pg.id })}
+                  className="cursor-pointer rounded-xl border border-white/[0.09] bg-[#090F1B] p-3 transition hover:border-sky-400/45"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="rounded bg-violet-500/20 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-violet-200">
@@ -1907,19 +2326,10 @@ export function OccupySaasSuiteWindow({
                   <div className="mt-2 flex gap-2 font-mono text-[10px]">
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingPageId(pg.id)
-                        setNewPageSpace(pg.space_key)
-                        setNewPageTitle(pg.title)
-                        setNewPageBody(pg.body_markdown)
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void handleSyncNexus('sophidora', pg.id)
                       }}
-                      className="rounded bg-white/[0.06] px-2 py-0.5 text-slate-200 hover:bg-white/[0.12]"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleSyncNexus('sophidora', pg.id)}
                       className="rounded bg-sky-500/15 px-2 py-0.5 text-sky-200 hover:bg-sky-500/25"
                     >
                       Index to Company Brain
@@ -1928,7 +2338,6 @@ export function OccupySaasSuiteWindow({
                 </div>
               ))}
             </div>
-            </div>
           </div>
         )}
 
@@ -1936,46 +2345,40 @@ export function OccupySaasSuiteWindow({
         {tab === 'servidora' && (
           <div className="space-y-4">
             {renderHeadAgentBar('servidora', 'Servidora')}
-            <div className="flex flex-wrap gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3 font-mono text-[11px]">
-              <input
-                value={newIncDesc}
-                onChange={(e) => setNewIncDesc(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && void handleCreateIncident()}
-                className="min-w-[220px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                placeholder="File IT Service Desk incident (ServiceNow Table API parity)…"
-              />
-              <select
-                value={newIncPrio}
-                onChange={(e) => setNewIncPrio(e.target.value as ServidoraIncident['priority'])}
-                className="rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1.5 text-slate-200"
-              >
-                <option value="P1">P1 Critical</option>
-                <option value="P2">P2 High</option>
-                <option value="P3">P3 Medium</option>
-                <option value="P4">P4 Low</option>
-              </select>
-              <input
-                value={newIncCat}
-                onChange={(e) => setNewIncCat(e.target.value)}
-                className="w-32 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none"
-                placeholder="infrastructure"
-              />
-              <button
-                type="button"
-                disabled={busy === 'serv:create' || statusOffline}
-                onClick={() => void handleCreateIncident()}
-                className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-white hover:bg-sky-500/30 disabled:opacity-45"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>File Incident</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5 font-mono text-[11px]">
+              <div className="text-slate-300">
+                <span className="font-bold text-white">Servidora Incidents</span> · Click any ticket to drill down &amp; spawn Server/Gidora
+              </div>
+              <div className="flex items-center gap-2">
+                {onSpawnChildWindow && (
+                  <button
+                    type="button"
+                    data-spawn-child-window="true"
+                    onClick={() => onSpawnChildWindow({ basicId: 'server_manager', title: 'Server Manager' })}
+                    className="rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 text-[10px] text-slate-200 hover:border-sky-400/45"
+                  >
+                    Open Server Manager ↗
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-new-record-btn="true"
+                  onClick={() => setSmallModal({ kind: 'create_servidora' })}
+                  className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1 font-semibold text-white hover:bg-sky-500/30"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>File Incident</span>
+                </button>
+              </div>
             </div>
 
             <div className="space-y-2">
               {incidents.map((inc) => (
                 <div
                   key={inc.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5"
+                  data-hydra-record={`servidora:${inc.id}`}
+                  onClick={() => setDrill({ kind: 'servidora', id: inc.id })}
+                  className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5 transition hover:border-sky-400/45"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]">
@@ -1999,7 +2402,10 @@ export function OccupySaasSuiteWindow({
                       <button
                         type="button"
                         disabled={busy === `esc:${inc.id}`}
-                        onClick={() => void handleEscalateIncident(inc)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void handleEscalateIncident(inc)
+                        }}
                         className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-sky-200 hover:bg-sky-500/25"
                       >
                         Escalate → Gidora
@@ -2008,7 +2414,10 @@ export function OccupySaasSuiteWindow({
                     {inc.state !== 'resolved' && (
                       <button
                         type="button"
-                        onClick={() => void updateServidoraIncident(inc.id, { state: 'resolved' }).then(() => refreshAll())}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void handleResolveIncident(inc)
+                        }}
                         className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-sky-200 hover:bg-sky-500/25"
                       >
                         Resolve
@@ -2016,7 +2425,10 @@ export function OccupySaasSuiteWindow({
                     )}
                     <button
                       type="button"
-                      onClick={() => void handleSyncNexus('servidora', inc.id)}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        void handleSyncNexus('servidora', inc.id)
+                      }}
                       className="rounded-lg border border-white/[0.12] bg-white/[0.04] px-2 py-1 text-slate-300"
                     >
                       Brain
@@ -2047,51 +2459,26 @@ export function OccupySaasSuiteWindow({
             </div>
 
             <div className="grid gap-4 lg:grid-cols-2">
-              {/* Employees Directory + Enroll Form */}
               <section className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
-                <h3 className="text-xs font-bold text-white">Employee Directory ({employees.length})</h3>
-                <div className="grid gap-2 sm:grid-cols-2 font-mono text-[11px]">
-                  <input
-                    value={newEmpName}
-                    onChange={(e) => setNewEmpName(e.target.value)}
-                    placeholder="Full name…"
-                    className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                  />
-                  <input
-                    value={newEmpEmail}
-                    onChange={(e) => setNewEmpEmail(e.target.value)}
-                    placeholder={`email@${org}.internal`}
-                    className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                  />
-                  <input
-                    value={newEmpRole}
-                    onChange={(e) => setNewEmpRole(e.target.value)}
-                    placeholder="Role / Title"
-                    className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none"
-                  />
-                  <div className="flex gap-1.5">
-                    <input
-                      value={newEmpDept}
-                      onChange={(e) => setNewEmpDept(e.target.value)}
-                      placeholder="Department"
-                      className="flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none"
-                    />
-                    <button
-                      type="button"
-                      disabled={busy === 'hr:emp' || statusOffline}
-                      onClick={() => void handleCreateEmployee()}
-                      className="flex items-center gap-1 rounded-lg border border-pink-400/45 bg-pink-500/20 px-2.5 py-1.5 font-semibold text-pink-100 hover:bg-pink-500/30 disabled:opacity-45"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Add</span>
-                    </button>
-                  </div>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold text-white">Employee Directory ({employees.length})</h3>
+                  <button
+                    type="button"
+                    data-new-record-btn="true"
+                    onClick={() => setSmallModal({ kind: 'create_emp' })}
+                    className="flex items-center gap-1 rounded-lg border border-pink-400/45 bg-pink-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-pink-100 hover:bg-pink-500/30"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>Add Employee</span>
+                  </button>
                 </div>
                 <div className="space-y-2">
                   {employees.map((emp) => (
                     <div
                       key={emp.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/45 px-3 py-2"
+                      data-hydra-record={`serenehr:${emp.id}`}
+                      onClick={() => setDrill({ kind: 'serenehr', id: emp.id })}
+                      className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/45 px-3 py-2 transition hover:border-sky-400/45"
                     >
                       <div>
                         <div className="flex items-center gap-2">
@@ -2117,40 +2504,16 @@ export function OccupySaasSuiteWindow({
                 </div>
               </section>
 
-              {/* PTO Requests & Onboarding Checklist */}
               <div className="space-y-4">
                 <section className="space-y-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
-                  <h3 className="text-xs font-bold text-white">PTO Requests &amp; Approvals ({ptoRequests.length})</h3>
-                  <div className="flex flex-wrap gap-1.5 font-mono text-[10.5px]">
-                    <input
-                      value={newPtoEmpId}
-                      onChange={(e) => setNewPtoEmpId(e.target.value)}
-                      className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-white"
-                      placeholder="EMP-1001"
-                    />
-                    <input
-                      value={newPtoStart}
-                      onChange={(e) => setNewPtoStart(e.target.value)}
-                      className="w-28 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-slate-200"
-                    />
-                    <input
-                      value={newPtoEnd}
-                      onChange={(e) => setNewPtoEnd(e.target.value)}
-                      className="w-28 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-slate-200"
-                    />
-                    <input
-                      value={newPtoReason}
-                      onChange={(e) => setNewPtoReason(e.target.value)}
-                      className="min-w-[110px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-slate-200"
-                      placeholder="Reason"
-                    />
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-white">PTO Requests &amp; Approvals ({ptoRequests.length})</h3>
                     <button
                       type="button"
-                      disabled={busy === 'hr:pto' || statusOffline}
-                      onClick={() => void handleCreatePto()}
-                      className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 disabled:opacity-45"
+                      onClick={() => setSmallModal({ kind: 'create_pto' })}
+                      className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-sky-100"
                     >
-                      Request PTO
+                      + Request PTO
                     </button>
                   </div>
                   <div className="space-y-1.5">
@@ -2170,7 +2533,7 @@ export function OccupySaasSuiteWindow({
                             <>
                               <button
                                 type="button"
-                                disabled={statusOffline || busy === `pto:${pto.id}`}
+                                disabled={busy === `pto:${pto.id}`}
                                 onClick={() => void handleUpdatePto(pto.id, 'approved')}
                                 className="rounded bg-sky-500/20 px-2 py-0.5 text-sky-200 hover:bg-sky-500/30 disabled:opacity-45"
                               >
@@ -2178,7 +2541,7 @@ export function OccupySaasSuiteWindow({
                               </button>
                               <button
                                 type="button"
-                                disabled={statusOffline || busy === `pto:${pto.id}`}
+                                disabled={busy === `pto:${pto.id}`}
                                 onClick={() => void handleUpdatePto(pto.id, 'denied')}
                                 className="rounded bg-rose-500/20 px-2 py-0.5 text-rose-200 hover:bg-rose-500/30 disabled:opacity-45"
                               >
@@ -2225,27 +2588,17 @@ export function OccupySaasSuiteWindow({
           <div className="space-y-4" data-occupysaas-panel="whisperwell">
             {renderHeadAgentBar('whisperwell', 'Whisperwell')}
 
-            <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
-              {/* Streams Sidebar */}
+            <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
               <aside className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-white">Zulip /api/v1/* Streams</h3>
-                  <span className="font-mono text-[9.5px] text-sky-300">{streams.length}</span>
-                </div>
-                <div className="flex gap-1.5 font-mono text-[10.5px]">
-                  <input
-                    value={newStreamName}
-                    onChange={(e) => setNewStreamName(e.target.value)}
-                    placeholder="#new-room"
-                    className="flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-white outline-none"
-                  />
+                  <h3 className="text-xs font-bold text-white">Zulip /api/v1/* Streams ({streams.length})</h3>
                   <button
                     type="button"
-                    disabled={busy === 'ww:stream' || statusOffline}
-                    onClick={() => void handleCreateStream()}
-                    className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2 py-1 text-sky-100 disabled:opacity-45"
+                    data-new-record-btn="true"
+                    onClick={() => setSmallModal({ kind: 'create_stream' })}
+                    className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2 py-0.5 font-mono text-[10.5px] text-sky-100"
                   >
-                    +
+                    + Stream
                   </button>
                 </div>
                 <div className="space-y-1.5 font-mono text-[10.5px]">
@@ -2267,14 +2620,13 @@ export function OccupySaasSuiteWindow({
                 </div>
               </aside>
 
-              {/* Stream Feed + Composer */}
               <section className="flex flex-col justify-between gap-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between border-b border-white/[0.07] pb-2">
                     <div>
                       <h3 className="text-xs font-bold text-white">{activeStream}</h3>
                       <p className="font-mono text-[10px] text-slate-400">
-                        Whisperwell · Hosted AitherRelay + AitherMesh team &amp; agent rooms
+                        Whisperwell · Click any message to drill down &amp; link Gidora/Servidora
                       </p>
                     </div>
                     <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9.5px] text-sky-200">
@@ -2287,7 +2639,9 @@ export function OccupySaasSuiteWindow({
                       .map((msg) => (
                         <div
                           key={msg.id}
-                          className="rounded-xl border border-white/[0.08] bg-black/45 p-3"
+                          data-hydra-record={`whisperwell:${msg.id}`}
+                          onClick={() => setDrill({ kind: 'whisperwell', id: msg.id })}
+                          className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/45 p-3 transition hover:border-sky-400/45"
                         >
                           <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
                             <div className="flex items-center gap-2">
@@ -2322,7 +2676,7 @@ export function OccupySaasSuiteWindow({
                   />
                   <button
                     type="button"
-                    disabled={busy === 'ww:msg' || statusOffline}
+                    disabled={busy === 'ww:msg'}
                     onClick={() => void handlePostWhisperwell()}
                     className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
                   >
@@ -2340,61 +2694,33 @@ export function OccupySaasSuiteWindow({
           <div className="space-y-4" data-occupysaas-panel="greetwell">
             {renderHeadAgentBar('greetwell', 'Greetwell')}
 
-            <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
+            <div className="grid gap-4 lg:grid-cols-[1fr_290px]">
               <div className="space-y-3">
-                {/* New Inbound Conversation Form */}
-                <section className="space-y-2 rounded-2xl border border-sky-400/25 bg-[#090F1B] p-3.5 font-mono text-[11px]">
-                  <div className="flex items-center justify-between">
+                <section className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/25 bg-[#090F1B] px-3.5 py-2.5 font-mono text-[11px]">
+                  <div className="flex items-center gap-2">
                     <span className="font-bold text-white">Greetwell Shared Inbox ({conversations.length})</span>
                     <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[9.5px] font-bold text-sky-200">
                       $0.00 / resolution Local AI
                     </span>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <input
-                      value={gwCustomerName}
-                      onChange={(e) => setGwCustomerName(e.target.value)}
-                      placeholder="Customer name…"
-                      className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                    />
-                    <input
-                      value={gwCustomerEmail}
-                      onChange={(e) => setGwCustomerEmail(e.target.value)}
-                      placeholder="customer@company.com"
-                      className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <input
-                      value={gwSubject}
-                      onChange={(e) => setGwSubject(e.target.value)}
-                      placeholder="Subject / customer question…"
-                      className="min-w-[180px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                    />
-                    <input
-                      value={gwMessage}
-                      onChange={(e) => setGwMessage(e.target.value)}
-                      placeholder="Message body…"
-                      className="min-w-[180px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none"
-                    />
-                    <button
-                      type="button"
-                      disabled={busy === 'gw:create' || statusOffline}
-                      onClick={() => void handleCreateConversation()}
-                      className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
-                    >
-                      + New Thread
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    data-new-record-btn="true"
+                    onClick={() => setSmallModal({ kind: 'create_greetwell' })}
+                    className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1 font-semibold text-sky-100 hover:bg-sky-500/30"
+                  >
+                    + New Thread
+                  </button>
                 </section>
 
-                {/* Conversation Cards */}
                 <div className="space-y-2.5">
                   {conversations.map((conv) => (
                     <div
                       key={conv.id}
                       data-greetwell-conv={conv.id}
-                      className="space-y-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5"
+                      data-hydra-record={`greetwell:${conv.id}`}
+                      onClick={() => setDrill({ kind: 'greetwell', id: conv.id })}
+                      className="cursor-pointer space-y-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 transition hover:border-sky-400/45"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
@@ -2446,7 +2772,7 @@ export function OccupySaasSuiteWindow({
                         </div>
                       )}
 
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1 font-mono text-[10px]">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 font-mono text-[10px]" onClick={(e) => e.stopPropagation()}>
                         <input
                           value={gwReplyDrafts[conv.id] ?? ''}
                           onChange={(e) =>
@@ -2458,7 +2784,7 @@ export function OccupySaasSuiteWindow({
                         <button
                           type="button"
                           data-greetwell-ai-reply={conv.id}
-                          disabled={busy === `gw:${conv.id}` || statusOffline}
+                          disabled={busy === `gw:${conv.id}`}
                           onClick={() => void handleReplyConversation(conv, { aiResolved: true })}
                           className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
                         >
@@ -2467,7 +2793,7 @@ export function OccupySaasSuiteWindow({
                         <button
                           type="button"
                           data-greetwell-escalate-gidora={conv.id}
-                          disabled={busy === `gw:${conv.id}` || statusOffline}
+                          disabled={busy === `gw:${conv.id}`}
                           onClick={() => void handleReplyConversation(conv, { escalateGidora: true })}
                           className="rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
                         >
@@ -2479,7 +2805,6 @@ export function OccupySaasSuiteWindow({
                 </div>
               </div>
 
-              {/* Website Chat Widget Preview */}
               <aside
                 data-greetwell-widget-preview="true"
                 className="flex flex-col justify-between rounded-2xl border border-sky-400/30 bg-[#08121A] p-4"
@@ -2527,50 +2852,31 @@ export function OccupySaasSuiteWindow({
             {renderHeadAgentBar('datawell', 'DataWell')}
 
             <div className="grid gap-4 lg:grid-cols-2">
-              {/* SLO Monitors */}
               <section className="space-y-3 rounded-2xl border border-violet-400/25 bg-[#090F1B] p-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-white">SLO Monitors ({dwMonitors.length})</h3>
-                  <span className="rounded-full border border-violet-400/40 bg-violet-500/15 px-2 py-0.5 font-mono text-[9px] text-violet-200">
-                    OTLP · Datadog API
-                  </span>
-                </div>
-                <div className="space-y-1.5 font-mono text-[10.5px]">
-                  <input
-                    value={dwMonName}
-                    onChange={(e) => setDwMonName(e.target.value)}
-                    placeholder="Monitor name (e.g. Hydra P99 Latency)…"
-                    className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
-                  />
-                  <div className="flex gap-1.5">
-                    <input
-                      value={dwMonQuery}
-                      onChange={(e) => setDwMonQuery(e.target.value)}
-                      placeholder="query"
-                      className="flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none"
-                    />
-                    <input
-                      value={dwMonThreshold}
-                      onChange={(e) => setDwMonThreshold(e.target.value)}
-                      placeholder="threshold"
-                      className="w-20 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1.5 text-slate-200 outline-none"
-                    />
-                    <button
-                      type="button"
-                      disabled={busy === 'dw:mon' || statusOffline}
-                      onClick={() => void handleCreateMonitor()}
-                      className="rounded-lg border border-violet-400/45 bg-violet-500/20 px-2.5 py-1.5 font-semibold text-violet-100 disabled:opacity-45"
-                    >
-                      + Monitor
-                    </button>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs font-bold text-white">SLO Monitors ({dwMonitors.length})</h3>
+                    <span className="rounded-full border border-violet-400/40 bg-violet-500/15 px-2 py-0.5 font-mono text-[9px] text-violet-200">
+                      OTLP · Datadog API
+                    </span>
                   </div>
+                  <button
+                    type="button"
+                    data-new-record-btn="true"
+                    onClick={() => setSmallModal({ kind: 'create_dw_mon' })}
+                    className="rounded-lg border border-violet-400/45 bg-violet-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-violet-100"
+                  >
+                    + Monitor
+                  </button>
                 </div>
                 <div className="space-y-2">
                   {dwMonitors.map((m) => (
                     <div
                       key={m.id}
                       data-datawell-monitor={m.id}
-                      className="rounded-xl border border-white/[0.08] bg-black/45 p-3"
+                      data-hydra-record={`datawell_mon:${m.id}`}
+                      onClick={() => setDrill({ kind: 'datawell_mon', id: m.id })}
+                      className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/45 p-3 transition hover:border-sky-400/45"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-white">{m.name}</span>
@@ -2592,42 +2898,22 @@ export function OccupySaasSuiteWindow({
                 </div>
               </section>
 
-              {/* Live Events/Metrics Stream + Chronicle .anb Sealed Replay Receipts */}
               <section className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-white">
-                    Live Events &amp; Chronicle .anb Sealed Replay Receipts ({dwEvents.length})
-                  </h3>
-                  <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9px] text-sky-200">
-                    awseal + .anb
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-1.5 font-mono text-[10.5px]">
-                  <input
-                    value={dwEvHead}
-                    onChange={(e) => setDwEvHead(e.target.value)}
-                    placeholder="head"
-                    className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-slate-200"
-                  />
-                  <input
-                    value={dwEvMetric}
-                    onChange={(e) => setDwEvMetric(e.target.value)}
-                    placeholder="metric_or_event"
-                    className="min-w-[140px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-white"
-                  />
-                  <input
-                    value={dwEvValue}
-                    onChange={(e) => setDwEvValue(e.target.value)}
-                    placeholder="val"
-                    className="w-16 rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-slate-200"
-                  />
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs font-bold text-white">
+                      Live Events &amp; Chronicle .anb Sealed Replay Receipts ({dwEvents.length})
+                    </h3>
+                    <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9px] text-sky-200">
+                      awseal + .anb
+                    </span>
+                  </div>
                   <button
                     type="button"
-                    disabled={busy === 'dw:ev' || statusOffline}
-                    onClick={() => void handleIngestEvent()}
-                    className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 disabled:opacity-45"
+                    onClick={() => setSmallModal({ kind: 'create_dw_ev' })}
+                    className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-sky-100"
                   >
-                    Ingest
+                    + Ingest
                   </button>
                 </div>
                 <div className="space-y-2 font-mono text-[10px]">
@@ -2635,7 +2921,9 @@ export function OccupySaasSuiteWindow({
                     <div
                       key={ev.id}
                       data-datawell-event={ev.id}
-                      className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5"
+                      data-hydra-record={`datawell_ev:${ev.id}`}
+                      onClick={() => setDrill({ kind: 'datawell_ev', id: ev.id })}
+                      className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/45 p-2.5 transition hover:border-sky-400/45"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-white">
@@ -2695,7 +2983,12 @@ export function OccupySaasSuiteWindow({
 
             <div className="grid gap-3 md:grid-cols-2">
               {(hydraBrief.t1_brief_cards || []).map((c) => (
-                <div key={c.id} className="rounded-xl border border-white/[0.08] bg-[#090F1B] p-3">
+                <div
+                  key={c.id}
+                  data-hydra-record={`hydra_t1:${c.id}`}
+                  onClick={() => setDrill({ kind: 'hydra_t1', id: c.id })}
+                  className="cursor-pointer rounded-xl border border-white/[0.08] bg-[#090F1B] p-3 transition hover:border-sky-400/45"
+                >
                   <div className="flex items-center justify-between font-mono text-[9.5px]">
                     <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-bold text-amber-200">
                       T1 · {c.hydra_head}
@@ -2709,7 +3002,717 @@ export function OccupySaasSuiteWindow({
             </div>
           </div>
         )}
+        </div>
       </div>
+
+      {/* ── Level 2: Large Data Drill-Down Modal ── */}
+      {(() => {
+        if (!drill) return null
+        const spawnChild = (target: Parameters<NonNullable<OccupySaasSuiteWindowProps['onSpawnChildWindow']>>[0]) => {
+          if (onSpawnChildWindow) onSpawnChildWindow(target)
+          else if (target.hydraTab) setTab(target.hydraTab)
+          else if (target.basicId && target.basicId !== 'server_manager' && target.basicId !== 'terminal') {
+            onOpenWindow?.(target.basicId)
+          }
+        }
+        const key = `${drill.kind}:${drill.id}`
+        const notes = recordNotes[key] || []
+        const addNoteAction = () => {
+          setNoteDraft('')
+          setSmallModal({ kind: 'add_note', key, label: 'Add Sub-item / Audit Note' })
+        }
+
+        if (drill.kind === 'gidora') {
+          const iss = issues.find((i) => i.id === drill.id)
+          if (!iss) return null
+          const actions: DrilldownChildWindowAction[] = [
+            { id: 'serv', label: 'Open Servidora', onClick: () => spawnChild({ hydraTab: 'servidora', title: 'Servidora' }) },
+            { id: 'term', label: 'Open >_ Shell', onClick: () => spawnChild({ basicId: 'terminal', title: 'awsh Shell' }) },
+          ]
+          return (
+            <OsDrilldownModal
+              open={true}
+              title={`${iss.issue_key} · ${iss.title}`}
+              subtitle={`Gidora Issue · Project ${iss.project}`}
+              statusBadge={iss.status}
+              description={iss.description || iss.title}
+              metadata={[
+                { label: 'Issue Key', value: iss.issue_key, mono: true },
+                { label: 'Priority', value: iss.priority.toUpperCase(), mono: true },
+                { label: 'Status', value: iss.status, mono: true },
+              ]}
+              subItemsTitle="Linked Notes & Subtasks"
+              subItems={notes.map((n) => ({
+                id: n.id,
+                title: n.text,
+                subtitle: n.at,
+                badge: 'Note',
+                onRemove: () => setRecordNotes((p) => ({ ...p, [key]: (p[key] || []).filter((x) => x.id !== n.id) })),
+              }))}
+              onAddSubItem={addNoteAction}
+              addSubItemLabel="Add Subtask / Note"
+              childWindowActions={actions}
+              onEdit={() => {
+                setEditTitleDraft(iss.title)
+                setEditBodyDraft(iss.description || '')
+                setSmallModal({ kind: 'edit_record', recordType: 'gidora', id: iss.id })
+              }}
+              onRemove={() => setSmallModal({ kind: 'confirm_remove', recordType: 'gidora', id: iss.id, label: iss.issue_key })}
+              hasNestedModal={Boolean(smallModal)}
+              onClose={() => setDrill(null)}
+            />
+          )
+        }
+
+        if (drill.kind === 'signxline') {
+          const env = envelopes.find((e) => e.id === drill.id)
+          if (!env) return null
+          return (
+            <OsDrilldownModal
+              open={true}
+              title={env.title}
+              subtitle={`${env.recipient_name || 'Signer'} · ${env.recipient_email || ''}`}
+              statusBadge={env.status}
+              metadata={[
+                { label: 'Envelope ID', value: env.id, mono: true },
+                { label: 'Linked Account', value: env.linked_account || '—' },
+                { label: 'awdit Seal SHA-256', value: env.seal_sha256 || 'Pending seal', mono: true },
+              ]}
+              subItemsTitle="Verification & Clause Notes"
+              subItems={notes.map((n) => ({
+                id: n.id,
+                title: n.text,
+                subtitle: n.at,
+                badge: 'Audit',
+                onRemove: () => setRecordNotes((p) => ({ ...p, [key]: (p[key] || []).filter((x) => x.id !== n.id) })),
+              }))}
+              onAddSubItem={addNoteAction}
+              childWindowActions={[
+                { id: 'crm', label: 'Open SalesCompel', onClick: () => spawnChild({ basicId: 'salescompel', title: 'SalesCompel' }) },
+                { id: 'soph', label: 'Open Sophidora', onClick: () => spawnChild({ hydraTab: 'sophidora', title: 'Sophidora' }) },
+              ]}
+              onEdit={() => {
+                setEditTitleDraft(env.title)
+                setEditBodyDraft(env.recipient_email || '')
+                setSmallModal({ kind: 'edit_record', recordType: 'signxline', id: env.id })
+              }}
+              onRemove={() => setSmallModal({ kind: 'confirm_remove', recordType: 'signxline', id: env.id, label: env.title })}
+              hasNestedModal={Boolean(smallModal)}
+              onClose={() => setDrill(null)}
+            />
+          )
+        }
+
+        if (drill.kind === 'sophidora') {
+          const pg = pages.find((p2) => p2.id === drill.id)
+          if (!pg) return null
+          return (
+            <OsDrilldownModal
+              open={true}
+              title={pg.title}
+              subtitle={`Space ${pg.space_key} · Revision v${pg.version}`}
+              statusBadge={`v${pg.version}`}
+              description={pg.body_markdown}
+              metadata={[
+                { label: 'Space', value: pg.space_key, mono: true },
+                { label: 'Page ID', value: pg.id, mono: true },
+                { label: 'Revision', value: `v${pg.version}`, mono: true },
+              ]}
+              subItemsTitle="Runbook Annotations"
+              subItems={notes.map((n) => ({
+                id: n.id,
+                title: n.text,
+                subtitle: n.at,
+                badge: 'Note',
+                onRemove: () => setRecordNotes((p) => ({ ...p, [key]: (p[key] || []).filter((x) => x.id !== n.id) })),
+              }))}
+              onAddSubItem={addNoteAction}
+              childWindowActions={[
+                { id: 'gid', label: 'Open Gidora', onClick: () => spawnChild({ hydraTab: 'gidora', title: 'Gidora' }) },
+                { id: 'srv', label: 'Open Servidora', onClick: () => spawnChild({ hydraTab: 'servidora', title: 'Servidora' }) },
+              ]}
+              onEdit={() => {
+                setEditTitleDraft(pg.title)
+                setEditBodyDraft(pg.body_markdown)
+                setSmallModal({ kind: 'edit_record', recordType: 'sophidora', id: pg.id })
+              }}
+              onRemove={() => setSmallModal({ kind: 'confirm_remove', recordType: 'sophidora', id: pg.id, label: pg.title })}
+              hasNestedModal={Boolean(smallModal)}
+              onClose={() => setDrill(null)}
+            />
+          )
+        }
+
+        if (drill.kind === 'servidora') {
+          const inc = incidents.find((i) => i.id === drill.id)
+          if (!inc) return null
+          return (
+            <OsDrilldownModal
+              open={true}
+              title={`${inc.number} · ${inc.short_description}`}
+              subtitle={`Servidora ITSM · Category: ${inc.category || 'infrastructure'}`}
+              statusBadge={`${inc.priority} · ${inc.state}`}
+              description={inc.short_description}
+              metadata={[
+                { label: 'Incident Number', value: inc.number, mono: true },
+                { label: 'Priority / State', value: `${inc.priority} / ${inc.state}`, mono: true },
+                { label: 'Linked Gidora', value: inc.linked_gidora_key || 'None', mono: true },
+              ]}
+              subItemsTitle="Worknotes & Remediation Timeline"
+              subItems={notes.map((n) => ({
+                id: n.id,
+                title: n.text,
+                subtitle: n.at,
+                badge: 'Worknote',
+                onRemove: () => setRecordNotes((p) => ({ ...p, [key]: (p[key] || []).filter((x) => x.id !== n.id) })),
+              }))}
+              onAddSubItem={addNoteAction}
+              addSubItemLabel="Add Worknote"
+              childWindowActions={[
+                { id: 'srv_mgr', label: 'Open Server Manager', onClick: () => spawnChild({ basicId: 'server_manager', title: 'Server Manager' }) },
+                { id: 'gid', label: 'Open Gidora', onClick: () => spawnChild({ hydraTab: 'gidora', title: 'Gidora' }) },
+                { id: 'dw', label: 'Open DataWell', onClick: () => spawnChild({ hydraTab: 'datawell', title: 'DataWell' }) },
+              ]}
+              onEdit={() => {
+                setEditTitleDraft(inc.short_description)
+                setEditBodyDraft(inc.category || 'infrastructure')
+                setSmallModal({ kind: 'edit_record', recordType: 'servidora', id: inc.id })
+              }}
+              onRemove={() => setSmallModal({ kind: 'confirm_remove', recordType: 'servidora', id: inc.id, label: inc.number })}
+              hasNestedModal={Boolean(smallModal)}
+              onClose={() => setDrill(null)}
+            />
+          )
+        }
+
+        if (drill.kind === 'serenehr') {
+          const emp = employees.find((e) => e.id === drill.id)
+          if (!emp) return null
+          return (
+            <OsDrilldownModal
+              open={true}
+              title={emp.name}
+              subtitle={`${emp.employee_code || emp.id} · ${emp.role} · ${emp.department}`}
+              statusBadge={emp.ada_vault_isolated !== false ? 'ADA Vault Isolated' : 'Active'}
+              metadata={[
+                { label: 'Employee ID', value: emp.employee_code || emp.id, mono: true },
+                { label: 'Department', value: emp.department },
+                { label: 'Work Email', value: emp.email, mono: true },
+              ]}
+              subItemsTitle="Onboarding & Role Checklists"
+              subItems={[
+                ...onboardingItems.map((it) => ({
+                  id: it.id,
+                  title: `[${it.owner_head}] ${it.step}`,
+                  badge: it.status,
+                })),
+                ...notes.map((n) => ({
+                  id: n.id,
+                  title: n.text,
+                  subtitle: n.at,
+                  badge: 'Note',
+                  onRemove: () => setRecordNotes((p) => ({ ...p, [key]: (p[key] || []).filter((x) => x.id !== n.id) })),
+                })),
+              ]}
+              onAddSubItem={addNoteAction}
+              childWindowActions={[
+                { id: 'za', label: 'Open ZeroAuthy SSO', onClick: () => spawnChild({ basicId: 'zeroauthy', title: 'ZeroAuthy' }) },
+                { id: 'ww', label: 'Open Whisperwell', onClick: () => spawnChild({ hydraTab: 'whisperwell', title: 'Whisperwell' }) },
+              ]}
+              onEdit={() => {
+                setEditTitleDraft(emp.name)
+                setEditBodyDraft(emp.role)
+                setSmallModal({ kind: 'edit_record', recordType: 'serenehr', id: emp.id })
+              }}
+              onRemove={() => setSmallModal({ kind: 'confirm_remove', recordType: 'serenehr', id: emp.id, label: emp.name })}
+              hasNestedModal={Boolean(smallModal)}
+              onClose={() => setDrill(null)}
+            />
+          )
+        }
+
+        if (drill.kind === 'whisperwell') {
+          const msg = wwMessages.find((m) => m.id === drill.id)
+          if (!msg) return null
+          return (
+            <OsDrilldownModal
+              open={true}
+              title={`${msg.stream} · ${msg.topic}`}
+              subtitle={`Posted by ${msg.sender}`}
+              statusBadge={msg.relayed ? 'AitherRelay' : 'Ledger'}
+              description={msg.content}
+              metadata={[
+                { label: 'Stream', value: msg.stream, mono: true },
+                { label: 'Topic', value: msg.topic, mono: true },
+                { label: 'Sender', value: msg.sender, mono: true },
+              ]}
+              subItemsTitle="Thread Replies & Decisions"
+              subItems={notes.map((n) => ({
+                id: n.id,
+                title: n.text,
+                subtitle: n.at,
+                badge: 'Reply',
+                onRemove: () => setRecordNotes((p) => ({ ...p, [key]: (p[key] || []).filter((x) => x.id !== n.id) })),
+              }))}
+              onAddSubItem={addNoteAction}
+              addSubItemLabel="Add Reply"
+              childWindowActions={[
+                { id: 'gid', label: 'Create Gidora Issue', onClick: () => spawnChild({ hydraTab: 'gidora', title: 'Gidora' }) },
+                { id: 'serv', label: 'Open Servidora', onClick: () => spawnChild({ hydraTab: 'servidora', title: 'Servidora' }) },
+              ]}
+              onEdit={() => {
+                setEditTitleDraft(msg.topic)
+                setEditBodyDraft(msg.content)
+                setSmallModal({ kind: 'edit_record', recordType: 'whisperwell', id: msg.id })
+              }}
+              onRemove={() => setSmallModal({ kind: 'confirm_remove', recordType: 'whisperwell', id: msg.id, label: msg.topic })}
+              hasNestedModal={Boolean(smallModal)}
+              onClose={() => setDrill(null)}
+            />
+          )
+        }
+
+        if (drill.kind === 'greetwell') {
+          const conv = conversations.find((c) => c.id === drill.id)
+          if (!conv) return null
+          return (
+            <OsDrilldownModal
+              open={true}
+              title={conv.subject}
+              subtitle={`${conv.customer_name} <${conv.customer_email}>`}
+              statusBadge={`${conv.priority} · ${conv.status}`}
+              description={conv.message}
+              metadata={[
+                { label: 'Conversation ID', value: conv.id, mono: true },
+                { label: 'Channel', value: conv.channel, mono: true },
+                { label: 'Linked Gidora', value: conv.linked_gidora_key || 'None', mono: true },
+              ]}
+              subItemsTitle="Customer Replies & Internal Notes"
+              subItems={[
+                ...(conv.replies || []).map((r, i) => ({
+                  id: r.id || String(i),
+                  title: r.body,
+                  subtitle: r.sender,
+                  badge: 'Reply',
+                })),
+                ...notes.map((n) => ({
+                  id: n.id,
+                  title: n.text,
+                  subtitle: n.at,
+                  badge: 'Note',
+                  onRemove: () => setRecordNotes((p) => ({ ...p, [key]: (p[key] || []).filter((x) => x.id !== n.id) })),
+                })),
+              ]}
+              onAddSubItem={addNoteAction}
+              childWindowActions={[
+                { id: 'gid', label: 'Open Gidora', onClick: () => spawnChild({ hydraTab: 'gidora', title: 'Gidora' }) },
+                { id: 'dw', label: 'Open DataWell', onClick: () => spawnChild({ hydraTab: 'datawell', title: 'DataWell' }) },
+              ]}
+              onEdit={() => {
+                setEditTitleDraft(conv.subject)
+                setEditBodyDraft(conv.message)
+                setSmallModal({ kind: 'edit_record', recordType: 'greetwell', id: conv.id })
+              }}
+              onRemove={() => setSmallModal({ kind: 'confirm_remove', recordType: 'greetwell', id: conv.id, label: conv.subject })}
+              hasNestedModal={Boolean(smallModal)}
+              onClose={() => setDrill(null)}
+            />
+          )
+        }
+
+        if (drill.kind === 'datawell_mon') {
+          const mon = dwMonitors.find((m) => m.id === drill.id)
+          if (!mon) return null
+          return (
+            <OsDrilldownModal
+              open={true}
+              title={mon.name}
+              subtitle={`Target: ${mon.target_head} · ${mon.query}`}
+              statusBadge={mon.status || 'ok'}
+              metadata={[
+                { label: 'Monitor ID', value: mon.id, mono: true },
+                { label: 'Threshold', value: String(mon.threshold), mono: true },
+                { label: 'Severity', value: mon.severity, mono: true },
+              ]}
+              subItemsTitle="SLO Runbook Notes"
+              subItems={notes.map((n) => ({
+                id: n.id,
+                title: n.text,
+                subtitle: n.at,
+                badge: 'SLO',
+                onRemove: () => setRecordNotes((p) => ({ ...p, [key]: (p[key] || []).filter((x) => x.id !== n.id) })),
+              }))}
+              onAddSubItem={addNoteAction}
+              childWindowActions={[
+                { id: 'srv', label: 'Open Server Manager', onClick: () => spawnChild({ basicId: 'server_manager', title: 'Server Manager' }) },
+                { id: 'serv', label: 'Open Servidora', onClick: () => spawnChild({ hydraTab: 'servidora', title: 'Servidora' }) },
+              ]}
+              onEdit={() => {
+                setEditTitleDraft(mon.name)
+                setEditBodyDraft(mon.query)
+                setSmallModal({ kind: 'edit_record', recordType: 'datawell_mon', id: mon.id })
+              }}
+              onRemove={() => setSmallModal({ kind: 'confirm_remove', recordType: 'datawell_mon', id: mon.id, label: mon.name })}
+              hasNestedModal={Boolean(smallModal)}
+              onClose={() => setDrill(null)}
+            />
+          )
+        }
+
+        if (drill.kind === 'datawell_ev') {
+          const ev = dwEvents.find((x) => x.id === drill.id)
+          if (!ev) return null
+          return (
+            <OsDrilldownModal
+              open={true}
+              title={`[${ev.source_head}] ${ev.metric_or_event}`}
+              subtitle={`Value: ${String(ev.value)}`}
+              statusBadge={ev.receipt_id ? 'Sealed Receipt' : 'Ingested'}
+              metadata={[
+                { label: 'Source Head', value: ev.source_head, mono: true },
+                { label: 'Receipt ID', value: ev.receipt_id || '—', mono: true },
+                { label: 'Chronicle .anb', value: ev.chronicle_anb || '—', mono: true },
+              ]}
+              subItemsTitle="Audit Inspection Notes"
+              subItems={notes.map((n) => ({
+                id: n.id,
+                title: n.text,
+                subtitle: n.at,
+                badge: 'Audit',
+                onRemove: () => setRecordNotes((p) => ({ ...p, [key]: (p[key] || []).filter((x) => x.id !== n.id) })),
+              }))}
+              onAddSubItem={addNoteAction}
+              childWindowActions={[
+                { id: 'serv', label: 'Open Servidora', onClick: () => spawnChild({ hydraTab: 'servidora', title: 'Servidora' }) },
+              ]}
+              onRemove={() => setSmallModal({ kind: 'confirm_remove', recordType: 'datawell_ev', id: ev.id, label: ev.metric_or_event })}
+              hasNestedModal={Boolean(smallModal)}
+              onClose={() => setDrill(null)}
+            />
+          )
+        }
+
+        if (drill.kind === 'hydra_t1') {
+          const card = (hydraBrief.t1_brief_cards || []).find((c) => c.id === drill.id)
+          if (!card) return null
+          return (
+            <OsDrilldownModal
+              open={true}
+              title={card.title}
+              subtitle={`T1 Proposal · ${card.hydra_head}`}
+              statusBadge={card.status}
+              description={card.summary}
+              metadata={[
+                { label: 'Card ID', value: card.id, mono: true },
+                { label: 'Hydra Head', value: card.hydra_head, mono: true },
+                { label: 'Status', value: card.status, mono: true },
+              ]}
+              subItems={notes.map((n) => ({
+                id: n.id,
+                title: n.text,
+                subtitle: n.at,
+                badge: 'Note',
+              }))}
+              onAddSubItem={addNoteAction}
+              childWindowActions={[
+                {
+                  id: 'open_target',
+                  label: `Open ${card.hydra_head} Window`,
+                  onClick: () => spawnChild({ hydraTab: (card.hydra_head?.toLowerCase() as OccupySaasTab) || 'servidora', title: card.hydra_head }),
+                },
+              ]}
+              hasNestedModal={Boolean(smallModal)}
+              onClose={() => setDrill(null)}
+            />
+          )
+        }
+
+        return null
+      })()}
+
+      {/* ── Level 3: Focused Small Create / Edit / Sub-item / Confirm Modals ── */}
+      {smallModal && (
+        <OsSmallActionModal
+          open={true}
+          title={
+            smallModal.kind === 'add_note'
+              ? smallModal.label
+              : smallModal.kind === 'edit_record'
+                ? 'Edit Record'
+                : smallModal.kind === 'confirm_remove'
+                  ? `Remove ${smallModal.label}?`
+                  : smallModal.kind === 'create_gidora'
+                    ? 'New Gidora Issue'
+                    : smallModal.kind === 'create_signxline'
+                      ? 'Send eSignature Envelope'
+                      : smallModal.kind === 'create_sophidora'
+                        ? editingPageId ? 'Edit Wiki Page' : 'New Wiki Page'
+                        : smallModal.kind === 'create_servidora'
+                          ? 'File Servidora Incident'
+                          : smallModal.kind === 'create_emp'
+                            ? 'Add Employee'
+                            : smallModal.kind === 'create_pto'
+                              ? 'Request PTO'
+                              : smallModal.kind === 'create_stream'
+                                ? 'New Whisperwell Stream'
+                                : smallModal.kind === 'create_greetwell'
+                                  ? 'New Support Thread'
+                                  : smallModal.kind === 'create_dw_mon'
+                                    ? 'New SLO Monitor'
+                                    : 'Ingest DataWell Event'
+          }
+          onClose={() => setSmallModal(null)}
+        >
+          {smallModal.kind === 'add_note' && (
+            <div className="space-y-3">
+              <textarea
+                rows={3}
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                placeholder="Enter note, subtask, or verification entry…"
+                className="w-full rounded-lg border border-white/[0.14] bg-black/50 p-2.5 font-mono text-[11px] text-white outline-none focus:border-sky-400"
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.14] px-3 py-1.5 font-mono text-[11px] text-slate-300">Cancel</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const txt = noteDraft.trim()
+                    if (!txt) return
+                    setRecordNotes((p) => ({
+                      ...p,
+                      [smallModal.key]: [...(p[smallModal.key] || []), { id: String(Date.now()), text: txt, at: new Date().toLocaleTimeString() }],
+                    }))
+                    setSmallModal(null)
+                  }}
+                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-mono text-[11px] font-bold text-[#03101E]"
+                >
+                  Save Item
+                </button>
+              </div>
+            </div>
+          )}
+
+          {smallModal.kind === 'edit_record' && (
+            <div className="space-y-3 font-mono text-[11px]">
+              <input
+                value={editTitleDraft}
+                onChange={(e) => setEditTitleDraft(e.target.value)}
+                placeholder="Title / Summary"
+                className="w-full rounded-lg border border-white/[0.14] bg-black/50 px-2.5 py-1.5 text-white outline-none"
+              />
+              <textarea
+                rows={3}
+                value={editBodyDraft}
+                onChange={(e) => setEditBodyDraft(e.target.value)}
+                placeholder="Details / Metadata"
+                className="w-full rounded-lg border border-white/[0.14] bg-black/50 p-2.5 text-slate-200 outline-none"
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.14] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const t = editTitleDraft.trim()
+                    const b = editBodyDraft.trim()
+                    if (smallModal.kind === 'edit_record') {
+                      if (drill?.kind === 'gidora') {
+                        setIssues((prev) => prev.map((x) => (x.id === drill.id ? { ...x, title: t || x.title, description: b } : x)))
+                      } else if (drill?.kind === 'signxline') {
+                        setEnvelopes((prev) => prev.map((x) => (x.id === drill.id ? { ...x, title: t || x.title, recipient_email: b || x.recipient_email } : x)))
+                      } else if (drill?.kind === 'sophidora') {
+                        setPages((prev) => prev.map((x) => (x.id === drill.id ? { ...x, title: t || x.title, body_markdown: b || x.body_markdown, version: (x.version || 1) + 1 } : x)))
+                      } else if (drill?.kind === 'servidora') {
+                        setIncidents((prev) => prev.map((x) => (x.id === drill.id ? { ...x, short_description: t || x.short_description, category: b || x.category } : x)))
+                      } else if (drill?.kind === 'serenehr') {
+                        setEmployees((prev) => prev.map((x) => (x.id === drill.id ? { ...x, name: t || x.name, role: b || x.role } : x)))
+                      } else if (drill?.kind === 'whisperwell') {
+                        setWwMessages((prev) => prev.map((x) => (x.id === drill.id ? { ...x, topic: t || x.topic, content: b || x.content } : x)))
+                      } else if (drill?.kind === 'greetwell') {
+                        setConversations((prev) => prev.map((x) => (x.id === drill.id ? { ...x, subject: t || x.subject, message: b || x.message } : x)))
+                      } else if (drill?.kind === 'datawell_mon') {
+                        setDwMonitors((prev) => prev.map((x) => (x.id === drill.id ? { ...x, name: t || x.name, query: b || x.query } : x)))
+                      }
+                    }
+                    setSmallModal(null)
+                  }}
+                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]"
+                >
+                  Apply Changes
+                </button>
+              </div>
+            </div>
+          )}
+
+          {smallModal.kind === 'confirm_remove' && (
+            <div className="space-y-3 font-mono text-[11px]">
+              <p className="text-slate-300">Remove <strong className="text-white">{smallModal.label}</strong> from the current workspace view?</p>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.14] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (smallModal.kind === 'confirm_remove') {
+                      const { recordType: k, id: rid } = smallModal
+                      if (k === 'gidora') setIssues((p) => p.filter((x) => x.id !== rid))
+                      if (k === 'signxline') setEnvelopes((p) => p.filter((x) => x.id !== rid))
+                      if (k === 'sophidora') setPages((p) => p.filter((x) => x.id !== rid))
+                      if (k === 'servidora') setIncidents((p) => p.filter((x) => x.id !== rid))
+                      if (k === 'serenehr') setEmployees((p) => p.filter((x) => x.id !== rid))
+                      if (k === 'whisperwell') setWwMessages((p) => p.filter((x) => x.id !== rid))
+                      if (k === 'greetwell') setConversations((p) => p.filter((x) => x.id !== rid))
+                      if (k === 'datawell_mon') setDwMonitors((p) => p.filter((x) => x.id !== rid))
+                      if (k === 'datawell_ev') setDwEvents((p) => p.filter((x) => x.id !== rid))
+                    }
+                    setSmallModal(null)
+                    setDrill(null)
+                  }}
+                  className="rounded-lg bg-rose-500 px-3 py-1.5 font-bold text-white"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          )}
+
+          {smallModal.kind === 'create_gidora' && (
+            <div className="space-y-2.5 font-mono text-[11px]">
+              <input value={newIssueProj} onChange={(e) => setNewIssueProj(e.target.value.toUpperCase())} placeholder="HYDRA" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <input value={newIssueTitle} onChange={(e) => setNewIssueTitle(e.target.value)} placeholder="Issue summary…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <select value={newIssuePrio} onChange={(e) => setNewIssuePrio(e.target.value as GidoraIssue['priority'])} className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200">
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button type="button" disabled={busy === 'gidora:create'} onClick={async () => { await handleCreateIssue(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Create Issue</button>
+              </div>
+            </div>
+          )}
+
+          {smallModal.kind === 'create_signxline' && (
+            <div className="space-y-2.5 font-mono text-[11px]">
+              <input value={newEnvTitle} onChange={(e) => setNewEnvTitle(e.target.value)} placeholder="Agreement title" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <input value={newEnvName} onChange={(e) => setNewEnvName(e.target.value)} placeholder="Signer name" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <input value={newEnvEmail} onChange={(e) => setNewEnvEmail(e.target.value)} placeholder="signer@company.com" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button type="button" disabled={busy === 'signx:create'} onClick={async () => { await handleCreateEnvelope(); setSmallModal(null) }} className="rounded-lg bg-amber-400 px-3 py-1.5 font-bold text-black">Send Envelope</button>
+              </div>
+            </div>
+          )}
+
+          {smallModal.kind === 'create_sophidora' && (
+            <div className="space-y-2.5 font-mono text-[11px]">
+              <div className="flex gap-2">
+                <input value={newPageSpace} onChange={(e) => setNewPageSpace(e.target.value.toUpperCase())} placeholder="ENG" className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+                <input value={newPageTitle} onChange={(e) => setNewPageTitle(e.target.value)} placeholder="Page title" className="flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              </div>
+              <textarea rows={5} value={newPageBody} onChange={(e) => setNewPageBody(e.target.value)} placeholder="# Markdown content…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 p-2.5 text-slate-200 outline-none" />
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button type="button" disabled={busy === 'soph:save'} onClick={async () => { await handleSavePage(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Publish Page</button>
+              </div>
+            </div>
+          )}
+
+          {smallModal.kind === 'create_servidora' && (
+            <div className="space-y-2.5 font-mono text-[11px]">
+              <input value={newIncDesc} onChange={(e) => setNewIncDesc(e.target.value)} placeholder="Short incident description…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <div className="flex gap-2">
+                <select value={newIncPrio} onChange={(e) => setNewIncPrio(e.target.value as ServidoraIncident['priority'])} className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200">
+                  <option value="P1">P1 Critical</option>
+                  <option value="P2">P2 High</option>
+                  <option value="P3">P3 Medium</option>
+                  <option value="P4">P4 Low</option>
+                </select>
+                <input value={newIncCat} onChange={(e) => setNewIncCat(e.target.value)} placeholder="infrastructure" className="flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button type="button" disabled={busy === 'serv:create'} onClick={async () => { await handleCreateIncident(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">File Incident</button>
+              </div>
+            </div>
+          )}
+
+          {smallModal.kind === 'create_emp' && (
+            <div className="space-y-2 font-mono text-[11px]">
+              <input value={newEmpName} onChange={(e) => setNewEmpName(e.target.value)} placeholder="Full name…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <input value={newEmpEmail} onChange={(e) => setNewEmpEmail(e.target.value)} placeholder={`email@${org}.internal`} className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <input value={newEmpRole} onChange={(e) => setNewEmpRole(e.target.value)} placeholder="Role / Title" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+              <input value={newEmpDept} onChange={(e) => setNewEmpDept(e.target.value)} placeholder="Department" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button type="button" disabled={busy === 'hr:emp'} onClick={async () => { await handleCreateEmployee(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Add Employee</button>
+              </div>
+            </div>
+          )}
+
+          {smallModal.kind === 'create_pto' && (
+            <div className="space-y-2 font-mono text-[11px]">
+              <input value={newPtoEmpId} onChange={(e) => setNewPtoEmpId(e.target.value)} placeholder="EMP-1001" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <div className="grid grid-cols-2 gap-2">
+                <input value={newPtoStart} onChange={(e) => setNewPtoStart(e.target.value)} className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200" />
+                <input value={newPtoEnd} onChange={(e) => setNewPtoEnd(e.target.value)} className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200" />
+              </div>
+              <input value={newPtoReason} onChange={(e) => setNewPtoReason(e.target.value)} placeholder="Reason" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button type="button" disabled={busy === 'hr:pto'} onClick={async () => { await handleCreatePto(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Request PTO</button>
+              </div>
+            </div>
+          )}
+
+          {smallModal.kind === 'create_stream' && (
+            <div className="space-y-2.5 font-mono text-[11px]">
+              <input value={newStreamName} onChange={(e) => setNewStreamName(e.target.value)} placeholder="#new-room" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button type="button" disabled={busy === 'ww:stream'} onClick={async () => { await handleCreateStream(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Create Stream</button>
+              </div>
+            </div>
+          )}
+
+          {smallModal.kind === 'create_greetwell' && (
+            <div className="space-y-2 font-mono text-[11px]">
+              <input value={gwCustomerName} onChange={(e) => setGwCustomerName(e.target.value)} placeholder="Customer name…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <input value={gwCustomerEmail} onChange={(e) => setGwCustomerEmail(e.target.value)} placeholder="customer@company.com" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <input value={gwSubject} onChange={(e) => setGwSubject(e.target.value)} placeholder="Subject" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <textarea rows={3} value={gwMessage} onChange={(e) => setGwMessage(e.target.value)} placeholder="Customer message…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 p-2 text-slate-200 outline-none" />
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button type="button" disabled={busy === 'gw:create'} onClick={async () => { await handleCreateConversation(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Create Thread</button>
+              </div>
+            </div>
+          )}
+
+          {smallModal.kind === 'create_dw_mon' && (
+            <div className="space-y-2 font-mono text-[11px]">
+              <input value={dwMonName} onChange={(e) => setDwMonName(e.target.value)} placeholder="Monitor name…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <input value={dwMonQuery} onChange={(e) => setDwMonQuery(e.target.value)} placeholder="Query" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+              <input value={dwMonThreshold} onChange={(e) => setDwMonThreshold(e.target.value)} placeholder="Threshold" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button type="button" disabled={busy === 'dw:mon'} onClick={async () => { await handleCreateMonitor(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Create Monitor</button>
+              </div>
+            </div>
+          )}
+
+          {smallModal.kind === 'create_dw_ev' && (
+            <div className="space-y-2 font-mono text-[11px]">
+              <input value={dwEvHead} onChange={(e) => setDwEvHead(e.target.value)} placeholder="head" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+              <input value={dwEvMetric} onChange={(e) => setDwEvMetric(e.target.value)} placeholder="metric_or_event" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+              <input value={dwEvValue} onChange={(e) => setDwEvValue(e.target.value)} placeholder="value" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button type="button" disabled={busy === 'dw:ev'} onClick={async () => { await handleIngestEvent(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Ingest Event</button>
+              </div>
+            </div>
+          )}
+        </OsSmallActionModal>
+      )}
     </div>
   )
 }

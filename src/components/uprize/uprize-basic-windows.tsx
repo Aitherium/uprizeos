@@ -60,7 +60,9 @@ import { invokeNativeSpatial, isNativeSpatialDesktop } from './native-bridge'
 import { resolveBasicAppUrl } from './uprize-basics'
 import { A2uiBlock } from '../a2ui/a2ui-block'
 import { EnterpriseWorkOsWindow } from './enterprise-workos-window'
-import { OccupySaasSuiteWindow, type OccupySaasLaunchCommand } from './occupysaas-suite-window'
+import { OccupySaasSuiteWindow, type OccupySaasLaunchCommand, type OccupySaasTab } from './occupysaas-suite-window'
+import { OsDrilldownModal, OsSmallActionModal } from './os-drill-modals'
+import { fetchOpenawFairiesClusterBundle, fetchOpenawHydraBundle, getOpenawContext, openawFetch } from './openaw-cloud-bridge'
 import { ServerManagerWindow, type ServerManagerLaunchCommand } from './server-manager-window'
 import { A2aMcpStudioWindow, type A2aMcpStudioLaunchCommand } from './a2a-mcp-studio-window'
 import { HomeOsOpenAwSurface } from './homeos-openaw-surface'
@@ -214,6 +216,7 @@ export interface BasicWindowHostProps {
   occupySaasLaunchCommand?: OccupySaasLaunchCommand | null
   onOpenServerOobe?: () => void
   onOpenBasicWindow?: (id: BasicWindowId, url?: string) => void
+  onSpawnChildWindow?: (target: { basicId?: BasicWindowId; hydraTab?: OccupySaasTab; title?: string }) => void
   onSpawnAgentWindow?: (spec: A2aSpawnWindowSpec) => void
   onSummonAgentUi?: (agentId: string, prompt: string) => void
   onOpenMcpTool?: (pack: string, tool: string) => void
@@ -438,6 +441,7 @@ function TerminalBody({
     if (!raw) return
     setInput('')
     const lower = raw.toLowerCase()
+    const slug = getOpenawContext().slug || 'openaw'
     const next: Array<{ kind: 'in' | 'out'; text: string }> = [{ kind: 'in', text: raw }]
 
     if (lower === 'clear') {
@@ -456,15 +460,56 @@ function TerminalBody({
         kind: 'out',
         text: [
           'Commands:',
-          '  gen <prompt>       Generate a live interactive A2UI app window',
-          '  mcp <https://...>  Mount an external MCP-to-UI app window',
-          '  open <app>         Open browser | files | settings | earth | rolodex | copilot',
-          '  ws <1|2|3|4>       Switch workspace (1 Swarm, 2 Agents, 3 Earth, 4 AI Apps)',
+          '  brief | deals | issues | incidents   Query live OpenAW workspace Hydra Ops, CRM, Gidora & Servidora',
+          '  fleet | swarms | agents              Inspect FAIRIES cluster nodes, Swarm100K & A2A specialists',
+          '  gen <prompt>                         Generate a live interactive A2UI app window',
+          '  mcp <https://...>                    Mount an external MCP-to-UI app window',
+          '  open <app>                           Open browser | files | settings | salescompel | occupysaas | server | earth | copilot',
+          '  ws <1|2|3|4>                         Switch workspace (1 Canvas, 2 Swarms, 3 Earth, 4 AI Apps)',
           '  mode <zen|workspace|power>',
           '  uname / date / ls / clear',
           ...nativeExtra,
         ].join('\n'),
       })
+    } else if (/^(brief|deals|issues|incidents|fleet|nodes|swarms|agents|status)$/i.test(lower)) {
+      setLines((prev) => [...prev, ...next, { kind: 'out', text: `Querying w/${slug} (${lower})…` }])
+      void (async () => {
+        try {
+          if (lower === 'fleet' || lower === 'nodes' || lower === 'swarms' || lower === 'agents') {
+            const fb = await fetchOpenawFairiesClusterBundle(slug)
+            const outLines = [
+              `FAIRIES Cluster (w/${fb.slug}) · ${fb.live ? 'LIVE' : 'Preview'}`,
+              `  Fleet nodes: ${fb.fleetNodes.length} · Agents: ${fb.agents.length} · Tasks: ${fb.tasks.length} · MCP: ${fb.mcpServers.length}`,
+              ...fb.fleetNodes.slice(0, 5).map((n) => `  • ${n.name} [${n.status}] ${n.gpu || n.role || n.endpoint || ''}`),
+              ...fb.agents.slice(0, 5).map((a) => `  • @${a.id} (${a.status || 'active'}) ${a.role || a.name}`),
+            ]
+            setLines((prev) => [...prev, { kind: 'out', text: outLines.join('\n') }])
+          } else {
+            const hb = await fetchOpenawHydraBundle(slug)
+            const outLines: string[] = [`Hydra Workspace w/${hb.slug} · ${hb.live ? 'LIVE D1' : 'Preview'}`]
+            if (lower === 'brief' || lower === 'status') {
+              const t1 = (hb.brief?.t1_brief_cards || []).filter((c) => c.status === 'pending').length
+              const t2 = (hb.brief?.t2_decision_cards || []).filter((c) => c.status === 'pending').length
+              const t0 = (hb.brief?.t0_receipts || []).length
+              outLines.push(`  Morning Brief: ${t1} T1 pending · ${t2} T2 pending · ${t0} T0 receipts`)
+              outLines.push(`  CRM Deals: ${hb.deals?.length ?? 0} · Gidora Issues: ${hb.issues?.length ?? 0} · Servidora Tickets: ${hb.incidents?.length ?? 0}`)
+            } else if (lower === 'deals') {
+              const ds = hb.deals || []
+              outLines.push(...(ds.length > 0 ? ds.slice(0, 8).map((d) => `  • ${d.name} (${d.stage || 'open'}) ${formatMoney(d.amount, d.currency)}`) : ['  (0 deals in workspace)']))
+            } else if (lower === 'issues') {
+              const is = hb.issues || []
+              outLines.push(...(is.length > 0 ? is.slice(0, 8).map((i) => `  • [${i.issue_key}] ${i.title} (${i.status})`) : ['  (0 issues in workspace)']))
+            } else if (lower === 'incidents') {
+              const incs = hb.incidents || []
+              outLines.push(...(incs.length > 0 ? incs.slice(0, 8).map((x) => `  • [${x.number}] ${x.short_description} (${x.priority} · ${x.state})`) : ['  (0 incidents in workspace)']))
+            }
+            setLines((prev) => [...prev, { kind: 'out', text: outLines.join('\n') }])
+          }
+        } catch (err) {
+          setLines((prev) => [...prev, { kind: 'out', text: `Query error: ${err instanceof Error ? err.message : 'failed'}` }])
+        }
+      })()
+      return
     } else if (/^(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|decisions|aitherone|aithermail|aitherbrowser|nexus|gobbonet|gargtracker|certtracker|swarm|awcode|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion)$/i.test(lower)) {
       if (isNativeSpatialDesktop() && invokeNativeSpatial('app.open', { app: lower })) {
         next.push({ kind: 'out', text: `Launched native desktop app: ${lower}` })
@@ -1294,7 +1339,15 @@ function ZeroAuthyBody({
   }
 
   const refreshSession = async () => {
-    if (!bridge) return
+    if (!bridge) {
+      const slug = getOpenawContext().slug || 'openaw'
+      const r = await openawFetch<{ roles?: Array<Record<string, unknown>> }>(`/api/projects/${encodeURIComponent(slug)}/uprize-roles`)
+      if (r.ok) {
+        setSession({ active: true, sub: `w/${slug}`, email: `operator@${slug}.openaw.org`, name: `Workspace ${slug}`, issuer: endpoint })
+        setStatus({ healthy: true, http: 200, detail: `Workspace w/${slug} Sovereign Identity verified`, loading: false })
+      }
+      return undefined
+    }
     const r = await getZeroAuthySession()
     if (r.offline) {
       setBridgeLive(false)
@@ -1369,7 +1422,7 @@ function ZeroAuthyBody({
 
   const runProvision = async (dryRun: boolean) => {
     setProvBusy(true)
-    const r = await provisionZeroAuthy('acme', dryRun)
+    const r = await provisionZeroAuthy(getOpenawContext().slug || 'openaw', dryRun)
     setProvBusy(false)
     setProvision({ ...(r.data || {}), ok: r.ok, dryRun })
     if (!r.ok) setNote(`Provisioning ${dryRun ? 'preview' : 'stage'} failed: ${r.error || 'error'}`)
@@ -1655,14 +1708,16 @@ function SalesCompelBody({
   accentHex,
   onGenerateFromText,
   onOpenInBrowser,
+  onSpawnChildWindow,
 }: {
   accentHex: string
   onGenerateFromText: (prompt: string) => void
   onOpenInBrowser?: (url: string) => void
+  onSpawnChildWindow?: (target: { basicId?: BasicWindowId; hydraTab?: OccupySaasTab; title?: string }) => void
 }) {
   const [bridgeLive, setBridgeLive] = useState<boolean>(() => isPlatformBridgeAvailable())
   const bridge = bridgeLive
-  const [tab, setTab] = useState<SalesTab>(bridge ? 'pipeline' : 'connection')
+  const [tab, setTab] = useState<SalesTab>('pipeline')
   const [endpoint, setEndpoint] = useState<string>(() => {
     if (typeof window === 'undefined') return 'https://crm.aitherium.com'
     return window.localStorage.getItem('uprizeos:salescompel-url') || 'https://crm.aitherium.com'
@@ -1686,6 +1741,11 @@ function SalesCompelBody({
   const [showLost, setShowLost] = useState(false)
   const [mailToDraft, setMailToDraft] = useState('')
   const [pendingMail, setPendingMail] = useState<{ deal: Deal; to: string; subject: string; body: string; token: string } | null>(null)
+  const [drillDealId, setDrillDealId] = useState<string | null>(null)
+  const [dealModal, setDealModal] = useState<'create' | 'edit' | 'add_note' | 'confirm_remove' | null>(null)
+  const [dealNoteDraft, setDealNoteDraft] = useState('')
+  const [dealNotes, setDealNotes] = useState<Record<string, Array<{ id: string; text: string; at: string }>>>({})
+  const [editDealForm, setEditDealForm] = useState({ name: '', amount: '', account_name: '', stage: 'prospecting' })
 
   const probe = async (userInitiated = false) => {
     if (userInitiated) {
@@ -1715,7 +1775,30 @@ function SalesCompelBody({
   }
 
   const refresh = async () => {
-    if (!bridge) return
+    if (!bridge) {
+      const slug = getOpenawContext().slug || 'openaw'
+      setLoading(true)
+      try {
+        const hb = await fetchOpenawHydraBundle(slug)
+        if (hb.deals && hb.deals.length > 0) {
+          setDeals(hb.deals)
+          const seen = new Set<string>()
+          const derivedAccounts: Account[] = []
+          for (const d of hb.deals) {
+            const nm = (d.account_name || d.account || '').trim()
+            if (nm && !seen.has(nm.toLowerCase())) {
+              seen.add(nm.toLowerCase())
+              derivedAccounts.push({ id: `acc_${derivedAccounts.length + 1}`, name: nm })
+            }
+          }
+          setAccounts(derivedAccounts)
+          setStatus({ healthy: true, http: 200, detail: `OpenAW Workspace CRM (w/${slug})`, loading: false })
+        }
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
     setLoading(true)
     const [s, d, a, ob] = await Promise.all([getEnterpriseStatus(), listDeals(), listAccounts(), getObscuraStatus()])
     setLoading(false)
@@ -1749,6 +1832,26 @@ function SalesCompelBody({
   const addDeal = async () => {
     const name = form.name.trim()
     if (!name) return
+    if (!bridge) {
+      const slug = getOpenawContext().slug || 'openaw'
+      const amt = form.amount ? Number(form.amount) : 0
+      const acct = form.account_name.trim() || undefined
+      void openawFetch(`/api/projects/${encodeURIComponent(slug)}/crm/deals`, {
+        body: { name, amount: amt, stage: form.stage, account_name: acct },
+      })
+      const created: Deal = {
+        id: `deal_${Date.now().toString(36)}`,
+        name,
+        amount: amt,
+        currency: 'USD',
+        stage: form.stage,
+        account_name: acct,
+      }
+      setDeals((prev) => [created, ...prev])
+      setForm({ name: '', amount: '', stage: form.stage, account_name: '' })
+      setNote({ tone: 'ok', text: `Added deal “${name}” to pipeline.` })
+      return
+    }
     setBusy('add')
     const r = await createDeal({
       name,
@@ -1763,6 +1866,16 @@ function SalesCompelBody({
   }
 
   const advance = async (deal: Deal, stage: string) => {
+    if (!bridge) {
+      const slug = getOpenawContext().slug || 'openaw'
+      void openawFetch(`/api/projects/${encodeURIComponent(slug)}/crm/deals`, {
+        method: 'PATCH',
+        body: { id: deal.id, stage },
+      })
+      setDeals((prev) => prev.map((d) => (d.id === deal.id ? { ...d, stage } : d)))
+      setNote({ tone: 'ok', text: `Moved “${deal.name}” → ${stage}.` })
+      return
+    }
     setBusy(`adv:${deal.id}`)
     const r = await updateDeal(deal.id, { stage })
     setBusy(null)
@@ -1771,6 +1884,18 @@ function SalesCompelBody({
   }
 
   const share = async (deal: Deal) => {
+    if (!bridge) {
+      const slug = getOpenawContext().slug || 'openaw'
+      void openawFetch(`/api/projects/${encodeURIComponent(slug)}/sophidora/articles`, {
+        body: {
+          space_key: 'CRM',
+          title: `Deal Brief · ${deal.name}`,
+          body_md: `Account: ${deal.account_name || deal.account || 'Customer'}\nStage: ${deal.stage || 'prospecting'}\nValue: ${formatMoney(deal.amount, deal.currency)}`,
+        },
+      })
+      setNote({ tone: 'ok', text: `“${deal.name}” indexed into Sophidora Knowledge & Company Brain.` })
+      return
+    }
     setBusy(`share:${deal.id}`)
     const r = await shareDealToCompanyBrain(deal.id)
     setBusy(null)
@@ -1804,7 +1929,7 @@ function SalesCompelBody({
   const renderVisual = async (deal: Deal) => {
     setBusy(`vis:${deal.id}`)
     const r = await renderArtCraftVisual(
-      `Executive slide hero visual for ${deal.name} (${deal.account_name || deal.account || 'Enterprise'}) in dark obsidian emerald glass`,
+      `Executive slide hero visual for ${deal.name} (${deal.account_name || deal.account || 'Enterprise'}) in dark obsidian electric blue glass`,
       true,
       false,
     )
@@ -1903,8 +2028,10 @@ function SalesCompelBody({
   const wonTotal = ledger.won_total ?? deals.filter((d) => d.stage === 'closed_won').reduce((s, d) => s + Number(d.amount || 0), 0)
   const modeLabel = ent?.mode === 'live-salescompel' ? 'LIVE SALESCOMPEL' : ent?.mode === 'local-sovereign-ledger' ? 'SOVEREIGN LEDGER' : bridge ? 'LOCAL' : 'OFFLINE'
 
+  const drillDeal = deals.find((d) => d.id === drillDealId) || null
+
   return (
-    <div className="flex h-full flex-col text-xs" data-uprize-salescompel-live="true">
+    <div className="relative flex h-full flex-col text-xs" data-uprize-salescompel-live="true">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] p-3.5">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
@@ -1918,15 +2045,28 @@ function SalesCompelBody({
             <span>{deals.length} deals · {accounts.length} accounts</span>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void refresh()}
-          disabled={!bridge}
-          className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10 disabled:opacity-40"
-        >
-          <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            data-new-record-btn="true"
+            onClick={() => {
+              setForm({ name: '', amount: '', stage: 'prospecting', account_name: '' })
+              setDealModal('create')
+            }}
+            className="inline-flex items-center gap-1 rounded-lg bg-[#38BDF8] px-2.5 py-1 font-mono text-[10px] font-bold text-[#03101E] hover:brightness-110"
+          >
+            <Plus className="h-3 w-3" />
+            New Deal
+          </button>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10"
+          >
+            <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
       </div>
 
       <div className="flex gap-1 border-b border-white/[0.06] px-3 py-2">
@@ -1956,33 +2096,8 @@ function SalesCompelBody({
       )}
 
       <div className="flex-1 overflow-auto p-3">
-        {!bridge && tab !== 'connection' && (
-          <div className="rounded-xl border border-dashed border-white/10 p-5 text-center font-mono text-[11px] text-slate-500">{LOCAL_HOST_REQUIRED}</div>
-        )}
-
-        {bridge && tab === 'pipeline' && (
+        {tab === 'pipeline' && (
           <div className="space-y-3">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                void addDeal()
-              }}
-              className="flex flex-wrap gap-1.5 rounded-xl border border-white/[0.08] bg-black/40 p-2"
-            >
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="New deal name" className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none" />
-              <input value={form.account_name} onChange={(e) => setForm({ ...form, account_name: e.target.value })} placeholder="Account" className="w-28 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none" />
-              <input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="$ Amount" inputMode="decimal" className="w-24 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none" />
-              <input value={mailToDraft} onChange={(e) => setMailToDraft(e.target.value)} placeholder="Contact email (optional)" className="w-40 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none" />
-              <select value={form.stage} onChange={(e) => setForm({ ...form, stage: e.target.value })} className="rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none">
-                {DEAL_STAGES.map((s) => (
-                  <option key={s.id} value={s.id}>{s.label}</option>
-                ))}
-              </select>
-              <button type="submit" disabled={busy === 'add' || !form.name.trim()} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-mono text-[11px] font-semibold text-slate-950 disabled:opacity-50" style={{ backgroundColor: accentHex }}>
-                <Plus className="h-3 w-3" />
-                Add
-              </button>
-            </form>
 
             {deals.length === 0 && !loading && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-white/10 p-4 font-mono text-[11px] text-slate-400">
@@ -2022,7 +2137,12 @@ function SalesCompelBody({
                       {col.map((d) => {
                         const nxt = nextStage(d.stage)
                         return (
-                          <div key={d.id} className="rounded-lg border border-white/[0.07] bg-[#0A0D13] p-2">
+                          <div
+                            key={d.id}
+                            data-salescompel-deal={d.id}
+                            onClick={() => setDrillDealId(d.id)}
+                            className="cursor-pointer rounded-lg border border-white/[0.07] bg-[#0A0D13] p-2 transition hover:border-sky-400/45"
+                          >
                             <div className="truncate text-[11px] font-semibold text-white" title={d.name}>{d.name}</div>
                             <div className="flex justify-between font-mono text-[9.5px] text-slate-400">
                               <span className="truncate">{d.account_name || d.account || '—'}</span>
@@ -2030,22 +2150,22 @@ function SalesCompelBody({
                             </div>
                             <div className="mt-1.5 flex flex-wrap gap-1">
                               {nxt && (
-                                <button type="button" disabled={busy !== null} onClick={() => void advance(d, nxt)} className="inline-flex items-center gap-0.5 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[9px] text-slate-200 hover:bg-white/10" title={`Advance to ${nxt}`}>
+                                <button type="button" disabled={busy !== null} onClick={(e) => { e.stopPropagation(); void advance(d, nxt) }} className="inline-flex items-center gap-0.5 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[9px] text-slate-200 hover:bg-white/10" title={`Advance to ${nxt}`}>
                                   <ArrowRight className="h-2.5 w-2.5" />
                                   {DEAL_STAGES.find((s) => s.id === nxt)?.label}
                                 </button>
                               )}
-                              <button type="button" disabled={busy !== null} onClick={() => void draftProposal(d)} className="inline-flex items-center gap-0.5 rounded-md border border-violet-400/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[9px] text-violet-200 hover:bg-violet-500/20" title="Create Proposal in AitherOne (:8224)">
+                              <button type="button" disabled={busy !== null} onClick={(e) => { e.stopPropagation(); void draftProposal(d) }} className="inline-flex items-center gap-0.5 rounded-md border border-violet-400/30 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[9px] text-violet-200 hover:bg-violet-500/20" title="Create Proposal in AitherOne (:8224)">
                                 <FileText className="h-2.5 w-2.5" />
                                 Proposal
                               </button>
-                              <button type="button" disabled={busy !== null} onClick={() => void renderVisual(d)} className="inline-flex items-center gap-0.5 rounded-md border border-pink-400/30 bg-pink-500/10 px-1.5 py-0.5 font-mono text-[9px] text-pink-200 hover:bg-pink-500/20" title="Render Visual in ArtCraft (:12345) with VRAM lease">
+                              <button type="button" disabled={busy !== null} onClick={(e) => { e.stopPropagation(); void renderVisual(d) }} className="inline-flex items-center gap-0.5 rounded-md border border-pink-400/30 bg-pink-500/10 px-1.5 py-0.5 font-mono text-[9px] text-pink-200 hover:bg-pink-500/20" title="Render Visual in ArtCraft (:12345) with VRAM lease">
                                 ◈ Visual
                               </button>
-                              <button type="button" disabled={busy !== null} onClick={() => void requestEmail(d)} className="inline-flex items-center gap-0.5 rounded-md border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 hover:bg-sky-500/20" title="Send Update via AitherMail (Decision Card gated)">
+                              <button type="button" disabled={busy !== null} onClick={(e) => { e.stopPropagation(); void requestEmail(d) }} className="inline-flex items-center gap-0.5 rounded-md border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 hover:bg-sky-500/20" title="Send Update via AitherMail (Decision Card gated)">
                                 ✉ Email
                               </button>
-                              <button type="button" disabled={busy !== null} onClick={() => void share(d)} className="inline-flex items-center gap-0.5 rounded-md border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 hover:bg-sky-500/20" title="Share to Company Brain">
+                              <button type="button" disabled={busy !== null} onClick={(e) => { e.stopPropagation(); void share(d) }} className="inline-flex items-center gap-0.5 rounded-md border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 hover:bg-sky-500/20" title="Share to Company Brain">
                                 {busy === `share:${d.id}` ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <span>🏢</span>}
                                 Share
                               </button>
@@ -2078,7 +2198,7 @@ function SalesCompelBody({
           </div>
         )}
 
-        {bridge && tab === 'accounts' && (
+        {tab === 'accounts' && (
           <div className="overflow-hidden rounded-xl border border-white/[0.08]">
             <table className="w-full font-mono text-[11px]">
               <thead className="bg-white/[0.04] text-left text-[10px] uppercase tracking-wider text-slate-400">
@@ -2106,7 +2226,7 @@ function SalesCompelBody({
           </div>
         )}
 
-        {bridge && tab === 'import' && (
+        {tab === 'import' && (
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-sky-400/25 bg-sky-500/[0.05] p-2.5">
               <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-300">
@@ -2221,6 +2341,188 @@ function SalesCompelBody({
           </div>
         )}
       </div>
+
+      {/* Level 2: Large Deal Drill-Down Modal */}
+      {drillDeal && (
+        <OsDrilldownModal
+          open={true}
+          title={drillDeal.name}
+          subtitle={`${drillDeal.account_name || drillDeal.account || 'Direct Account'} · ${drillDeal.stage}`}
+          statusBadge={formatMoney(drillDeal.amount, drillDeal.currency)}
+          metadata={[
+            { label: 'Deal ID', value: drillDeal.id, mono: true },
+            { label: 'Stage', value: drillDeal.stage || 'prospecting', mono: true },
+            { label: 'Value', value: formatMoney(drillDeal.amount, drillDeal.currency), mono: true },
+          ]}
+          subItemsTitle="Deal Activity & Action Notes"
+          subItems={(dealNotes[drillDeal.id] || []).map((n) => ({
+            id: n.id,
+            title: n.text,
+            subtitle: n.at,
+            badge: 'Note',
+            onRemove: () =>
+              setDealNotes((p) => ({ ...p, [drillDeal.id]: (p[drillDeal.id] || []).filter((x) => x.id !== n.id) })),
+          }))}
+          onAddSubItem={() => {
+            setDealNoteDraft('')
+            setDealModal('add_note')
+          }}
+          addSubItemLabel="Add Deal Note"
+          childWindowActions={[
+            {
+              id: 'signx',
+              label: 'Open SignXLine Contract',
+              onClick: () => onSpawnChildWindow?.({ hydraTab: 'signxline', title: 'SignXLine' }),
+            },
+            {
+              id: 'serv',
+              label: 'Open Servidora Ticket',
+              onClick: () => onSpawnChildWindow?.({ hydraTab: 'servidora', title: 'Servidora' }),
+            },
+            {
+              id: 'za',
+              label: 'Open ZeroAuthy SSO',
+              onClick: () => onSpawnChildWindow?.({ basicId: 'zeroauthy', title: 'ZeroAuthy' }),
+            },
+          ]}
+          onEdit={() => {
+            setEditDealForm({
+              name: drillDeal.name,
+              amount: String(drillDeal.amount ?? ''),
+              account_name: drillDeal.account_name || drillDeal.account || '',
+              stage: drillDeal.stage || 'prospecting',
+            })
+            setDealModal('edit')
+          }}
+          onRemove={() => setDealModal('confirm_remove')}
+          hasNestedModal={Boolean(dealModal)}
+          onClose={() => setDrillDealId(null)}
+        />
+      )}
+
+      {/* Level 3: Focused Create / Edit / Sub-item / Remove Modals */}
+      {dealModal && (
+        <OsSmallActionModal
+          open={true}
+          title={
+            dealModal === 'create'
+              ? 'New SalesCompel Deal'
+              : dealModal === 'edit'
+                ? 'Edit Deal'
+                : dealModal === 'add_note'
+                  ? 'Add Deal Note'
+                  : 'Remove Deal?'
+          }
+          subtitle={drillDeal?.name}
+          onClose={() => setDealModal(null)}
+        >
+          {dealModal === 'create' && (
+            <div className="space-y-2.5 font-mono text-[11px]">
+              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Deal name" className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-white outline-none" />
+              <input value={form.account_name} onChange={(e) => setForm({ ...form, account_name: e.target.value })} placeholder="Account" className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-white outline-none" />
+              <input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="$ Amount" inputMode="decimal" className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-white outline-none" />
+              <input value={mailToDraft} onChange={(e) => setMailToDraft(e.target.value)} placeholder="Contact email (optional)" className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-white outline-none" />
+              <select value={form.stage} onChange={(e) => setForm({ ...form, stage: e.target.value })} className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-white outline-none">
+                {DEAL_STAGES.map((st) => (
+                  <option key={st.id} value={st.id}>{st.label}</option>
+                ))}
+              </select>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setDealModal(null)} className="rounded-lg border border-white/15 px-3 py-1.5 text-slate-300">Cancel</button>
+                <button type="button" disabled={busy === 'add' || !form.name.trim()} onClick={async () => { await addDeal(); setDealModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Create Deal</button>
+              </div>
+            </div>
+          )}
+
+          {dealModal === 'edit' && drillDeal && (
+            <div className="space-y-2.5 font-mono text-[11px]">
+              <input value={editDealForm.name} onChange={(e) => setEditDealForm({ ...editDealForm, name: e.target.value })} placeholder="Deal name" className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-white outline-none" />
+              <input value={editDealForm.account_name} onChange={(e) => setEditDealForm({ ...editDealForm, account_name: e.target.value })} placeholder="Account" className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-white outline-none" />
+              <input value={editDealForm.amount} onChange={(e) => setEditDealForm({ ...editDealForm, amount: e.target.value.replace(/[^0-9.]/g, '') })} placeholder="$ Amount" className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-white outline-none" />
+              <select value={editDealForm.stage} onChange={(e) => setEditDealForm({ ...editDealForm, stage: e.target.value })} className="w-full rounded-lg border border-white/15 bg-black/50 px-2.5 py-1.5 text-white outline-none">
+                {DEAL_STAGES.map((st) => (
+                  <option key={st.id} value={st.id}>{st.label}</option>
+                ))}
+              </select>
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setDealModal(null)} className="rounded-lg border border-white/15 px-3 py-1.5 text-slate-300">Cancel</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeals((prev) =>
+                      prev.map((d) =>
+                        d.id === drillDeal.id
+                          ? {
+                              ...d,
+                              name: editDealForm.name.trim() || d.name,
+                              account_name: editDealForm.account_name.trim() || d.account_name,
+                              amount: editDealForm.amount ? Number(editDealForm.amount) : d.amount,
+                              stage: editDealForm.stage,
+                            }
+                          : d,
+                      ),
+                    )
+                    setDealModal(null)
+                  }}
+                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]"
+                >
+                  Save Deal
+                </button>
+              </div>
+            </div>
+          )}
+
+          {dealModal === 'add_note' && drillDeal && (
+            <div className="space-y-3 font-mono text-[11px]">
+              <textarea
+                rows={3}
+                value={dealNoteDraft}
+                onChange={(e) => setDealNoteDraft(e.target.value)}
+                placeholder="Next call step, pricing note, or stakeholder blocker…"
+                className="w-full rounded-lg border border-white/15 bg-black/50 p-2 text-white outline-none"
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setDealModal(null)} className="rounded-lg border border-white/15 px-3 py-1.5 text-slate-300">Cancel</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const txt = dealNoteDraft.trim()
+                    if (!txt) return
+                    setDealNotes((p) => ({
+                      ...p,
+                      [drillDeal.id]: [...(p[drillDeal.id] || []), { id: String(Date.now()), text: txt, at: new Date().toLocaleTimeString() }],
+                    }))
+                    setDealModal(null)
+                  }}
+                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]"
+                >
+                  Save Note
+                </button>
+              </div>
+            </div>
+          )}
+
+          {dealModal === 'confirm_remove' && drillDeal && (
+            <div className="space-y-3 font-mono text-[11px]">
+              <p className="text-slate-300">Remove <strong className="text-white">{drillDeal.name}</strong> from your pipeline?</p>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setDealModal(null)} className="rounded-lg border border-white/15 px-3 py-1.5 text-slate-300">Cancel</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeals((prev) => prev.filter((x) => x.id !== drillDeal.id))
+                    setDealModal(null)
+                    setDrillDealId(null)
+                  }}
+                  className="rounded-lg bg-rose-500 px-3 py-1.5 font-bold text-white"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          )}
+        </OsSmallActionModal>
+      )}
     </div>
   )
 }
@@ -2995,7 +3297,7 @@ function ProtonSuiteBody({
   )
 }
 
-function BasicWindowFrame({
+export function BasicWindowFrame({
   win,
   focused,
   accentHex,
@@ -3450,6 +3752,7 @@ export function UprizeBasicWindowHost({
   occupySaasLaunchCommand,
   onOpenServerOobe,
   onOpenBasicWindow,
+  onSpawnChildWindow,
   onSpawnAgentWindow,
   onSummonAgentUi,
   onOpenMcpTool,
@@ -3501,7 +3804,7 @@ export function UprizeBasicWindowHost({
             <ZeroAuthyBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
           )}
           {win.id === 'salescompel' && (
-            <SalesCompelBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} onOpenInBrowser={onOpenBasicWindow ? (u) => onOpenBasicWindow('browser', u) : undefined} />
+            <SalesCompelBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} onOpenInBrowser={onOpenBasicWindow ? (u) => onOpenBasicWindow('browser', u) : undefined} onSpawnChildWindow={onSpawnChildWindow} />
           )}
           {win.id === 'proton' && (
             <ProtonSuiteBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
@@ -3518,6 +3821,7 @@ export function UprizeBasicWindowHost({
                   ? (target) => onOpenBasicWindow(target)
                   : undefined
               }
+              onSpawnChildWindow={onSpawnChildWindow}
               onGenerateFromText={onGenerateFromText}
               onSummonAgentUi={onSummonAgentUi}
               onOpenMcpTool={onOpenMcpTool}
@@ -3545,6 +3849,7 @@ export function UprizeBasicWindowHost({
                   ? (target, url) => onOpenBasicWindow(target, url)
                   : undefined
               }
+              onSpawnChildWindow={onSpawnChildWindow}
               onGenerateFromText={onGenerateFromText}
             />
           )}

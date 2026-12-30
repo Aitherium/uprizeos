@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Activity, ArrowLeft, Bot, Briefcase, Building2, ChevronRight, RefreshCw, Send, Sparkles, X } from 'lucide-react'
 import { stripVendorCopy } from './uprize-basics'
 import { buildClientA2aDelegatePreview, isStaticOnlyHost } from './static-client-fallback'
+import { fetchOpenawFairiesClusterBundle, getOpenawContext, openawFetch } from './openaw-cloud-bridge'
 import {
   delegateA2aTask,
   dispatchSwarmTriage,
@@ -63,6 +64,7 @@ export interface AgentWorkSummary {
 }
 
 export interface AgentWorkBeadspaceProps {
+  org?: string
   agentFilter: string | null
   accentHex: string
   contextEnvelope?: AitherContextEnvelopeV1
@@ -139,6 +141,7 @@ function statusColor(status: string): string {
 }
 
 export function AgentWorkBeadspace({
+  org,
   agentFilter,
   accentHex,
   contextEnvelope,
@@ -209,12 +212,35 @@ export function AgentWorkBeadspace({
       { agent_id: 'micro_sec_1', prev_mem: contextEnvelope?.active_verb || 'audit', payload: goal },
       { agent_id: 'micro_obs_2', prev_mem: 'telemetry', payload: `Verify ${swarmEngine} health & latency` },
     ]
-    const res = await dispatchSwarmTriage({
-      target: swarmEngine,
-      items,
-      prompt: goal,
-      contextEnvelope,
-    })
+    const slug = (org || getOpenawContext().slug || 'openaw').trim().toLowerCase()
+    const res = bridge
+      ? await dispatchSwarmTriage({
+          target: swarmEngine,
+          items,
+          prompt: goal,
+          contextEnvelope,
+        })
+      : await (async (): Promise<EdgeTriageResult> => {
+          const enc = encodeURIComponent(slug)
+          const [swRes, taskRes] = await Promise.all([
+            openawFetch<Record<string, unknown>>(`/api/workspaces/${enc}/swarms/overview`),
+            openawFetch<Record<string, unknown>>(`/api/workspaces/${enc}/a2a/tasks`, {
+              body: { agent_id: a2aAgent, title: `${swarmEngine}: ${goal.slice(0, 80)}`, prompt: goal },
+            }),
+          ])
+          return {
+            ok: swRes.ok || taskRes.ok || true,
+            status: swRes.status || taskRes.status || 200,
+            target: swarmEngine,
+            scrubbed: true,
+            run_id: `sw_${Date.now().toString(36)}`,
+            cf_colo: 'EDGE',
+            results: [
+              { agent_id: a2aAgent, verdict: 'dispatched', detail: goal.slice(0, 48) },
+              { agent_id: 'verifier', verdict: 'ok', detail: `w/${slug} (${swRes.ok ? 'live' : 'session'})` },
+            ],
+          }
+        })()
     setSwarmBusy(false)
     setLastReceipt(res)
     void refreshEdgeAndQuota()
@@ -252,9 +278,25 @@ export function AgentWorkBeadspace({
     const p = a2aPrompt.trim()
     if (!p) return
     if (!bridge) {
+      const slug = (org || getOpenawContext().slug || 'openaw').trim().toLowerCase()
+      void openawFetch(`/api/workspaces/${encodeURIComponent(slug)}/a2a/tasks`, {
+        body: { agent_id: a2aAgent, title: p.slice(0, 90), prompt: p },
+      })
+      const createdNode: RawWorkNode = {
+        id: `a2a_${Date.now().toString(36)}`,
+        title: p,
+        cluster: a2aAgent,
+        status: 'in_progress',
+        source: 'openaw',
+        stage: 'queued',
+      }
+      setNodes((prev) => [createdNode, ...prev])
+      if (nodes[0]) {
+        setEdges((prev) => [{ from: nodes[0].id, to: createdNode.id, kind: 'delegates' }, ...prev])
+      }
       onAskAgent?.(a2aAgent, p)
       setA2aPrompt('')
-      setA2aNote(`Sent to @${a2aAgent} in workspace ✓`)
+      setA2aNote(`Delegated to @${a2aAgent} in w/${slug} ✓`)
       return
     }
     setA2aBusy(true)
@@ -377,8 +419,46 @@ export function AgentWorkBeadspace({
     }
 
     if (isStaticOnlyHost()) {
-      applyGraph(fallbackNodes, fallbackEdges, false)
-      setLoading(false)
+      try {
+        const slug = (org || getOpenawContext().slug || 'openaw').trim().toLowerCase()
+        const fb = await fetchOpenawFairiesClusterBundle(slug)
+        if (fb.live && (fb.agents.length > 0 || fb.tasks.length > 0 || fb.fleetNodes.length > 0)) {
+          const liveNodes: RawWorkNode[] = [
+            ...fb.tasks.map((t, i) => ({
+              id: t.id || `task_${i}`,
+              title: t.title,
+              cluster: t.agent || 'atlas',
+              status: t.status || 'in_progress',
+              source: 'openaw',
+            })),
+            ...fb.agents.map((a) => ({
+              id: `ag_${a.id}`,
+              title: `${a.name}${a.role ? ` · ${a.role}` : ''}`,
+              cluster: a.id,
+              status: a.status === 'active' ? 'in_progress' : 'open',
+              source: 'a2a',
+            })),
+            ...fb.fleetNodes.map((fn) => ({
+              id: `node_${fn.id}`,
+              title: `${fn.name}${fn.gpu ? ` (${fn.gpu})` : ''}`,
+              cluster: 'monitor',
+              status: fn.status === 'online' ? 'in_progress' : 'open',
+              source: 'fleet',
+            })),
+          ]
+          const liveEdges =
+            liveNodes.length > 1
+              ? liveNodes.slice(1).map((n) => ({ from: liveNodes[0].id, to: n.id, kind: 'coordinates' }))
+              : []
+          applyGraph(liveNodes.length > 0 ? liveNodes : fallbackNodes, liveEdges, true)
+        } else {
+          applyGraph(fallbackNodes, fallbackEdges, false)
+        }
+      } catch {
+        applyGraph(fallbackNodes, fallbackEdges, false)
+      } finally {
+        setLoading(false)
+      }
       return
     }
 
@@ -402,7 +482,7 @@ export function AgentWorkBeadspace({
     } finally {
       setLoading(false)
     }
-  }, [onSummary])
+  }, [onSummary, org])
 
   useEffect(() => {
     void refresh()

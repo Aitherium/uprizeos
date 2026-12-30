@@ -6,6 +6,7 @@ import type { BasicWindowId } from './uprize-basic-windows'
 import type { A2aStudioTab } from './a2a-mcp-studio-window'
 import type { OccupySaasTab } from './occupysaas-suite-window'
 import { requestUprizeGenerateUi } from './static-client-fallback'
+import { openawFetch } from './openaw-cloud-bridge'
 
 export interface HearthWebEmbedProps {
   tier: 'hearth' | 'aitheros'
@@ -75,6 +76,56 @@ export function HearthWebEmbed({
         tier?: string
       } | null
       if (!d || typeof d !== 'object') return
+
+      if (d.type === 'openaw:workspace_fetch' && d.requestId) {
+        const reqId = String(d.requestId)
+        const reqPath = String((d as { path?: string }).path || '')
+        const validWorkspacePath =
+          reqPath.startsWith('/api/') &&
+          !reqPath.startsWith('//') &&
+          !reqPath.includes('..') &&
+          !/\\/.test(reqPath) &&
+          !/%(?:2e|2f|5c|00)/i.test(reqPath) &&
+          !/[\r\n\0\s]/.test(reqPath)
+        if (!validWorkspacePath) {
+          const target = iframeRef.current?.contentWindow
+          if (target) {
+            target.postMessage(
+              {
+                type: 'openaw:workspace_fetch_result',
+                requestId: reqId,
+                ok: false,
+                status: 400,
+                error: 'Invalid workspace_fetch path',
+              },
+              window.location.origin,
+            )
+          }
+          return
+        }
+        const rawMethod = String((d as { method?: string }).method || 'GET').toUpperCase()
+        const reqMethod = (rawMethod === 'POST' || rawMethod === 'PATCH' || rawMethod === 'PUT' || rawMethod === 'DELETE' ? rawMethod : 'GET') as 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
+        const reqBody = (d as { body?: unknown }).body
+        void openawFetch<Record<string, unknown>>(reqPath, {
+          method: reqMethod,
+          ...(reqBody !== undefined ? { body: reqBody } : {}),
+        }).then((res) => {
+          const target = iframeRef.current?.contentWindow
+          if (!target) return
+          target.postMessage(
+            {
+              type: 'openaw:workspace_fetch_result',
+              requestId: reqId,
+              ok: res.ok,
+              status: res.status,
+              data: res.data,
+              error: res.error,
+            },
+            window.location.origin,
+          )
+        })
+        return
+      }
 
       if (d.type === 'openaw:open_workspace_tab') {
         if (window.self !== window.top && typeof window.parent?.postMessage === 'function') {

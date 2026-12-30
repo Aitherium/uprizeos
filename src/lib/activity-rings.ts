@@ -347,6 +347,21 @@ export const FAIRIES_CLUSTER_VERBS: readonly ActivityVerb[] = [
       { id: 'fairies_earth_live', label: 'Signal Dashboard', hint: 'Live global OSINT feed', icon: '▤', kind: 'prompt', prompt: 'Synthesize a live global signal and hardware infrastructure briefing' },
     ],
   },
+  {
+    id: 'a30_a2a',
+    index: 6,
+    keyHint: '6',
+    label: 'a30.sh A2A',
+    sub: 'Workforce · Bridge',
+    icon: '✦',
+    accent: '#38BDF8',
+    rolodexDecks: ['Ops'],
+    rolodexApps: [],
+    children: [
+      { id: 'fairies_a30_open', label: 'Open a30.sh A2A', hint: 'Embedded FAIRIES A2A Engine', icon: '⚡', kind: 'prompt', prompt: 'Open embedded a30.sh A2A Engine & Workforce router' },
+      { id: 'fairies_a30_agents', label: 'Workforce Cards', hint: 'a30.sh specialist directory', icon: '◈', kind: 'prompt', prompt: 'List active a30.sh FAIRIES A2A workforce specialists' },
+    ],
+  },
 ]
 
 export const ACTIVITY_VERBS: readonly ActivityVerb[] = [

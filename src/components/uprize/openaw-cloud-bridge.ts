@@ -1,11 +1,15 @@
 import type {
+  DataWellEvent,
+  DataWellMonitor,
   Deal,
   GidoraIssue,
+  GreetwellConversation,
   HydraOpsBriefResponse,
   SereneHrEmployee,
   SereneHrOnboardingItem,
   SereneHrPtoRequest,
   ServidoraIncident,
+  SignXLineEnvelope,
   SophidoraPage,
   WhisperwellMessage,
   WhisperwellStream,
@@ -109,21 +113,52 @@ async function tryParentWorkspaceFetch<T = Record<string, unknown>>(
   })
 }
 
+function isTrustedOpenawTokenTarget(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol !== 'https:') return false
+    const host = parsed.hostname.toLowerCase()
+    return (
+      host === 'openaw.org' ||
+      host.endsWith('.openaw.org') ||
+      host === 'aitherium.com' ||
+      host.endsWith('.aitherium.com')
+    )
+  } catch {
+    return false
+  }
+}
+
 export async function openawFetch<T = Record<string, unknown>>(
   path: string,
   opts: { method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: unknown; timeoutMs?: number } = {},
 ): Promise<{ ok: boolean; status: number; data: T; error?: string }> {
   const ctx = getOpenawContext()
-  const url = path.startsWith('http') ? path : `${ctx.apiBase}${path.startsWith('/') ? path : `/${path}`}`
+  const isAbsHttp = /^https?:\/\//i.test(path)
+  if (!isAbsHttp) {
+    const safeRel =
+      path.startsWith('/api/') &&
+      !path.startsWith('//') &&
+      !path.includes('..') &&
+      !/\\/.test(path) &&
+      !/%(?:2e|2f|5c|00)/i.test(path) &&
+      !/[\r\n\0\s]/.test(path)
+    if (!safeRel) {
+      return { ok: false, status: 400, data: {} as T, error: 'Invalid OpenAW API path' }
+    }
+  }
+  const url = isAbsHttp ? path : `${ctx.apiBase}${path}`
   const method = opts.method || (opts.body !== undefined ? 'POST' : 'GET')
-  const bridged = await tryParentWorkspaceFetch<T>(path, method, opts.body, opts.timeoutMs ?? 6000)
+  const bridged = !isAbsHttp ? await tryParentWorkspaceFetch<T>(path, method, opts.body, opts.timeoutMs ?? 6000) : null
   if (bridged && bridged.ok) return bridged
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'X-Requested-With': 'XMLHttpRequest',
   }
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
-  if (ctx.token) headers.Authorization = `Bearer ${ctx.token}`
+  if (ctx.token && ((!isAbsHttp && isTrustedOpenawTokenTarget(ctx.apiBase)) || isTrustedOpenawTokenTarget(url))) {
+    headers.Authorization = `Bearer ${ctx.token}`
+  }
   try {
     const res = await fetch(url, {
       method,
@@ -255,6 +290,10 @@ export interface OpenawHydraBundle {
   brief?: HydraOpsBriefResponse
   incidents?: ServidoraIncident[]
   pages?: SophidoraPage[]
+  envelopes?: SignXLineEnvelope[]
+  conversations?: GreetwellConversation[]
+  dwMonitors?: DataWellMonitor[]
+  dwEvents?: DataWellEvent[]
   streams?: WhisperwellStream[]
   messages?: WhisperwellMessage[]
   employees?: SereneHrEmployee[]
@@ -282,6 +321,10 @@ export async function fetchOpenawHydraBundle(slugOverride?: string): Promise<Ope
     crmRes,
     gidRes,
     rolesRes,
+    signxRes,
+    gwRes,
+    dwMonRes,
+    dwEvRes,
   ] = await Promise.allSettled([
     openawFetch<Record<string, unknown>>(`/api/projects/${enc}/hydra-ops/brief`),
     openawFetch<Record<string, unknown>>(`/api/projects/${enc}/servidora/portal`),
@@ -294,6 +337,10 @@ export async function fetchOpenawHydraBundle(slugOverride?: string): Promise<Ope
     openawFetch<Record<string, unknown>>(`/api/projects/${enc}/crm/deals`),
     openawFetch<Record<string, unknown>>(`/api/projects/${enc}/gidora/issues`),
     openawFetch<Record<string, unknown>>(`/api/projects/${enc}/uprize-roles`),
+    openawFetch<Record<string, unknown>>(`/api/projects/${enc}/signx/envelopes`),
+    openawFetch<Record<string, unknown>>(`/api/projects/${enc}/greetwell/conversations`),
+    openawFetch<Record<string, unknown>>(`/api/projects/${enc}/datawell/monitors`),
+    openawFetch<Record<string, unknown>>(`/api/projects/${enc}/datawell/events`),
   ])
 
   let live = false
@@ -485,8 +532,216 @@ export async function fetchOpenawHydraBundle(slugOverride?: string): Promise<Ope
     }))
   }
 
+  if (signxRes.status === 'fulfilled' && signxRes.value.ok) {
+    live = true
+    const envs = Array.isArray(signxRes.value.data.envelopes)
+      ? (signxRes.value.data.envelopes as Array<Record<string, unknown>>)
+      : Array.isArray(signxRes.value.data.items)
+        ? (signxRes.value.data.items as Array<Record<string, unknown>>)
+        : []
+    out.envelopes = envs.map((e) => ({
+      id: String(e.id || ''),
+      title: String(e.title || e.subject || 'Envelope'),
+      recipient_name: String(e.recipient_name || e.signer_name || 'Signer'),
+      recipient_email: String(e.recipient_email || e.signer_email || ''),
+      status: String(e.status || 'sent') as SignXLineEnvelope['status'],
+      document_summary: String(e.document_summary || e.summary || e.title || 'Agreement'),
+      seal_sha256: e.seal_sha256 ? String(e.seal_sha256) : undefined,
+      linked_deal_id: e.linked_deal_id ? String(e.linked_deal_id) : e.deal_id ? String(e.deal_id) : undefined,
+      created_at: e.created_at ? String(e.created_at) : undefined,
+    }))
+  }
+
+  if (gwRes.status === 'fulfilled' && gwRes.value.ok) {
+    live = true
+    const convs = Array.isArray(gwRes.value.data.conversations)
+      ? (gwRes.value.data.conversations as Array<Record<string, unknown>>)
+      : Array.isArray(gwRes.value.data.items)
+        ? (gwRes.value.data.items as Array<Record<string, unknown>>)
+        : []
+    out.conversations = convs.map((c) => ({
+      id: String(c.id || ''),
+      customer_name: String(c.customer_name || c.customer || 'Customer'),
+      customer_email: String(c.customer_email || ''),
+      subject: String(c.subject || c.title || 'Support Ticket'),
+      channel: (c.channel ? String(c.channel) : 'widget') as GreetwellConversation['channel'],
+      status: (c.status ? String(c.status) : 'open') as GreetwellConversation['status'],
+      priority: String(c.priority || 'normal'),
+      message: String(c.message || c.subject || 'Support request'),
+      ai_resolved: Boolean(c.ai_resolved),
+      linked_gidora_key: c.linked_gidora_key
+        ? String(c.linked_gidora_key)
+        : c.gidora_issue_key
+          ? String(c.gidora_issue_key)
+          : undefined,
+      replies: Array.isArray(c.replies)
+        ? (c.replies as Array<Record<string, unknown>>).map((m) => ({
+            sender: String(m.sender || 'customer'),
+            body: String(m.body || ''),
+            created_at: m.created_at ? String(m.created_at) : undefined,
+          }))
+        : Array.isArray(c.messages)
+          ? (c.messages as Array<Record<string, unknown>>).map((m) => ({
+              sender: String(m.sender || 'customer'),
+              body: String(m.body || ''),
+              created_at: m.created_at ? String(m.created_at) : undefined,
+            }))
+          : [],
+    }))
+  }
+
+  if (dwMonRes.status === 'fulfilled' && dwMonRes.value.ok) {
+    live = true
+    const mons = Array.isArray(dwMonRes.value.data.monitors)
+      ? (dwMonRes.value.data.monitors as Array<Record<string, unknown>>)
+      : Array.isArray(dwMonRes.value.data.items)
+        ? (dwMonRes.value.data.items as Array<Record<string, unknown>>)
+        : []
+    out.dwMonitors = mons.map((m) => ({
+      id: String(m.id || ''),
+      name: String(m.name || 'Monitor'),
+      query: String(m.query || 'avg:latency.p95'),
+      threshold: typeof m.threshold === 'number' || typeof m.threshold === 'string' ? m.threshold : 250,
+      severity: String(m.severity || 'warning'),
+      target_head: m.target_head ? String(m.target_head) : 'all',
+      status: String(m.status || m.state || 'ok'),
+    }))
+  }
+
+  if (dwEvRes.status === 'fulfilled' && dwEvRes.value.ok) {
+    live = true
+    const evs = Array.isArray(dwEvRes.value.data.events)
+      ? (dwEvRes.value.data.events as Array<Record<string, unknown>>)
+      : Array.isArray(dwEvRes.value.data.items)
+        ? (dwEvRes.value.data.items as Array<Record<string, unknown>>)
+        : []
+    out.dwEvents = evs.map((e) => ({
+      id: String(e.id || ''),
+      source_head: String(e.source_head || 'hydra'),
+      metric_or_event: String(e.metric_or_event || e.event || 'event'),
+      value: typeof e.value === 'number' || typeof e.value === 'string' ? e.value : 'ok',
+      severity: String(e.severity || 'info'),
+      receipt_id: e.receipt_id ? String(e.receipt_id) : undefined,
+      chronicle_anb: e.chronicle_anb ? String(e.chronicle_anb) : undefined,
+      created_at: e.created_at ? String(e.created_at) : new Date().toISOString(),
+    }))
+  }
+
   out.live = live
   return out
+}
+
+export interface OpenawFairiesClusterBundle {
+  live: boolean
+  slug: string
+  fleetNodes: Array<{
+    id: string
+    name: string
+    role?: string
+    status: string
+    endpoint?: string
+    gpu?: string
+    latencyMs?: number
+  }>
+  agents: Array<{ id: string; name: string; role?: string; status?: string }>
+  tasks: Array<{ id: string; title: string; status: string; agent?: string }>
+  mcpServers: Array<{ id: string; name: string; url?: string; status?: string }>
+  swarmSummary?: Record<string, unknown>
+  controlPlane?: Record<string, unknown>
+}
+
+export async function fetchOpenawFairiesClusterBundle(slugOverride?: string): Promise<OpenawFairiesClusterBundle> {
+  const ctx = getOpenawContext()
+  const slug = (slugOverride || ctx.slug || DEFAULT_SLUG).trim().toLowerCase()
+  const enc = encodeURIComponent(slug)
+
+  const [fleetRes, cpRes, swarmRes, a2aAgentsRes, a2aTasksRes, mcpRes, agentsRes] = await Promise.allSettled([
+    openawFetch<Record<string, unknown>>('/api/my/fleet'),
+    openawFetch<Record<string, unknown>>(`/api/workspaces/${enc}/control-plane`),
+    openawFetch<Record<string, unknown>>(`/api/workspaces/${enc}/swarms/overview`),
+    openawFetch<Record<string, unknown>>(`/api/workspaces/${enc}/a2a/agents`),
+    openawFetch<Record<string, unknown>>(`/api/workspaces/${enc}/a2a/tasks`),
+    openawFetch<Record<string, unknown>>(`/api/workspaces/${enc}/mcp-servers`),
+    openawFetch<Record<string, unknown>>(`/api/workspaces/${enc}/agents`),
+  ])
+
+  let live = false
+  const fleetNodes: OpenawFairiesClusterBundle['fleetNodes'] = []
+  if (fleetRes.status === 'fulfilled' && fleetRes.value.ok) {
+    live = true
+    const raw = (fleetRes.value.data.nodes || fleetRes.value.data.fleet || fleetRes.value.data.devices || []) as Array<Record<string, unknown>>
+    for (const n of raw) {
+      fleetNodes.push({
+        id: String(n.id || n.node_id || n.name || Math.random()),
+        name: String(n.name || n.hostname || n.id || 'Mesh Node'),
+        role: n.role ? String(n.role) : undefined,
+        status: String(n.status || (n.online ? 'online' : 'ready')),
+        endpoint: n.mesh_ip ? String(n.mesh_ip) : n.endpoint ? String(n.endpoint) : undefined,
+        gpu: n.gpu ? String(n.gpu) : undefined,
+        latencyMs: typeof n.latency_ms === 'number' ? n.latency_ms : undefined,
+      })
+    }
+  }
+
+  const agents: OpenawFairiesClusterBundle['agents'] = []
+  for (const src of [a2aAgentsRes, agentsRes]) {
+    if (src.status === 'fulfilled' && src.value.ok) {
+      live = true
+      const raw = (src.value.data.agents || src.value.data.items || []) as Array<Record<string, unknown>>
+      for (const a of raw) {
+        const id = String(a.id || a.handle || a.name || '')
+        if (!id || agents.some((x) => x.id === id)) continue
+        agents.push({
+          id,
+          name: String(a.name || a.title || id),
+          role: a.role ? String(a.role) : undefined,
+          status: a.status ? String(a.status) : 'active',
+        })
+      }
+    }
+  }
+
+  const tasks: OpenawFairiesClusterBundle['tasks'] = []
+  if (a2aTasksRes.status === 'fulfilled' && a2aTasksRes.value.ok) {
+    live = true
+    const raw = (a2aTasksRes.value.data.tasks || a2aTasksRes.value.data.items || []) as Array<Record<string, unknown>>
+    for (const t of raw) {
+      tasks.push({
+        id: String(t.id || Math.random()),
+        title: String(t.title || t.prompt || 'Agent Task'),
+        status: String(t.status || 'in_progress'),
+        agent: t.agent_id ? String(t.agent_id) : t.agent ? String(t.agent) : undefined,
+      })
+    }
+  }
+
+  const mcpServers: OpenawFairiesClusterBundle['mcpServers'] = []
+  if (mcpRes.status === 'fulfilled' && mcpRes.value.ok) {
+    live = true
+    const raw = (mcpRes.value.data.servers || mcpRes.value.data.mcp_servers || mcpRes.value.data.items || []) as Array<Record<string, unknown>>
+    for (const m of raw) {
+      mcpServers.push({
+        id: String(m.id || m.name || Math.random()),
+        name: String(m.name || m.title || 'MCP Server'),
+        url: m.url ? String(m.url) : undefined,
+        status: m.status ? String(m.status) : 'connected',
+      })
+    }
+  }
+
+  const controlPlane = cpRes.status === 'fulfilled' && cpRes.value.ok ? ((live = true), cpRes.value.data) : undefined
+  const swarmSummary = swarmRes.status === 'fulfilled' && swarmRes.value.ok ? ((live = true), swarmRes.value.data) : undefined
+
+  return {
+    live,
+    slug,
+    fleetNodes,
+    agents,
+    tasks,
+    mcpServers,
+    swarmSummary,
+    controlPlane,
+  }
 }
 
 

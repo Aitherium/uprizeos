@@ -20,6 +20,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { OsDrilldownModal, OsSmallActionModal } from './os-drill-modals'
 import {
   AlertTriangle,
   Boxes,
@@ -145,6 +146,11 @@ export interface ServerManagerWindowProps {
     id: 'occupysaas' | 'zeroauthy' | 'salescompel' | 'workos' | 'browser',
     url?: string,
   ) => void
+  onSpawnChildWindow?: (target: {
+    basicId?: 'salescompel' | 'zeroauthy' | 'server_manager' | 'terminal' | 'browser' | 'a2a_studio'
+    hydraTab?: 'servidora' | 'gidora' | 'datawell'
+    title?: string
+  }) => void
   onGenerateFromText?: (prompt: string) => void
 }
 
@@ -321,6 +327,7 @@ export function ServerManagerWindow({
   launchCommand,
   onOpenServerOobe,
   onOpenWindow,
+  onSpawnChildWindow,
 }: ServerManagerWindowProps) {
   const bridgeAvailable = isPlatformBridgeAvailable()
   const [org, setOrg] = useState(() => normalizeOrgSlug(initialOrg))
@@ -342,6 +349,15 @@ export function ServerManagerWindow({
   const [liveBricks, setLiveBricks] = useState<ServerBricksResponse | null>(null)
   const [selectedBrick, setSelectedBrick] = useState<string | null>(null)
   const [showAllBricks, setShowAllBricks] = useState(false)
+  const [roleDrill, setRoleDrill] = useState<
+    | { kind: 'sovereign'; id: string; name: string; summary: string; bricks: string[]; plane2: boolean }
+    | { kind: 'core'; role: ServerCoreRole }
+    | null
+  >(null)
+  const [roleSmallModal, setRoleSmallModal] = useState<'add_note' | 'edit_domain' | null>(null)
+  const [roleNoteDraft, setRoleNoteDraft] = useState('')
+  const [roleDomainDraft, setRoleDomainDraft] = useState('')
+  const [roleNotes, setRoleNotes] = useState<Record<string, Array<{ id: string; text: string }>>>({})
 
   // Patches (awpatch / WSUS) state
   const [livePatchStatus, setLivePatchStatus] = useState<ServerPatchStatusResponse | null>(
@@ -1739,7 +1755,17 @@ export function ServerManagerWindow({
                     <div
                       key={pillar.id}
                       data-sovereign-role={pillar.id}
-                      className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5"
+                      onClick={() =>
+                        setRoleDrill({
+                          kind: 'sovereign',
+                          id: pillar.id,
+                          name: pillar.name,
+                          summary: pillar.summary,
+                          bricks: pillar.aw_bricks || [],
+                          plane2: Boolean(pillar.plane2_isolated),
+                        })
+                      }
+                      className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/45 p-2.5 transition hover:border-sky-400/45"
                     >
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="text-[11px] font-bold text-white">{pillar.name}</span>
@@ -1782,7 +1808,8 @@ export function ServerManagerWindow({
                   <div
                     key={role.id}
                     data-server-role-card={role.id}
-                    className="flex flex-col justify-between rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 transition hover:border-white/[0.18]"
+                    onClick={() => setRoleDrill({ kind: 'core', role })}
+                    className="flex cursor-pointer flex-col justify-between rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 transition hover:border-sky-400/45"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
@@ -1855,13 +1882,14 @@ export function ServerManagerWindow({
                         type="button"
                         data-server-plan-role={role.id}
                         disabled={busy === 'plan'}
-                        onClick={() =>
+                        onClick={(e) => {
+                          e.stopPropagation()
                           void openDryRunPlan({
                             title: `Plan Core Role · ${role.name}`,
                             subtitle: `${role.id} (${isCore ? 'Free Core' : role.license}) — dry-run dependency check`,
                             items: [role.id],
                           })
-                        }
+                        }}
                         className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-45"
                       >
                         <Plus className="h-3 w-3" />
@@ -3703,6 +3731,142 @@ export function ServerManagerWindow({
             </div>
           </div>
         </div>
+      )}
+
+      {/* ── Level 2: Large Data Drill-Down Modal for Sovereign & Server Roles ── */}
+      {roleDrill && (
+        <OsDrilldownModal
+          open={true}
+          title={roleDrill.kind === 'sovereign' ? roleDrill.name : roleDrill.role.name}
+          subtitle={
+            roleDrill.kind === 'sovereign'
+              ? `${roleDrill.id} · ${roleDrill.plane2 ? 'Plane-2 Isolated' : 'Sovereign Core'}`
+              : `${roleDrill.role.id} · ${roleDrill.role.license} · ${internalDomain}`
+          }
+          statusBadge={
+            roleDrill.kind === 'sovereign'
+              ? roleDrill.plane2 ? 'PLANE-2' : 'ACTIVE'
+              : roleDrill.role.healthy ? 'Live' : 'Ready'
+          }
+          description={roleDrill.kind === 'sovereign' ? roleDrill.summary : roleDrill.role.summary}
+          metadata={
+            roleDrill.kind === 'sovereign'
+              ? [
+                  { label: 'Role ID', value: roleDrill.id, mono: true },
+                  { label: 'Domain', value: internalDomain, mono: true },
+                  { label: 'Bricks', value: roleDrill.bricks.join(', ') || 'core', mono: true },
+                ]
+              : [
+                  { label: 'Role ID', value: roleDrill.role.id, mono: true },
+                  { label: 'Port', value: roleDrill.role.port ? `:${roleDrill.role.port}` : 'internal', mono: true },
+                  { label: 'Footprint', value: `${roleDrill.role.ram_mb} MiB / ${roleDrill.role.disk_gb} GiB`, mono: true },
+                ]
+          }
+          subItemsTitle="Operational Checks & Sub-Items"
+          subItems={(roleNotes[roleDrill.kind === 'sovereign' ? roleDrill.id : roleDrill.role.id] || []).map((n) => ({
+            id: n.id,
+            title: n.text,
+            badge: 'Check',
+            onRemove: () => {
+              const key = roleDrill.kind === 'sovereign' ? roleDrill.id : roleDrill.role.id
+              setRoleNotes((prev) => ({ ...prev, [key]: (prev[key] || []).filter((x) => x.id !== n.id) }))
+            },
+          }))}
+          onAddSubItem={() => {
+            setRoleNoteDraft('')
+            setRoleSmallModal('add_note')
+          }}
+          addSubItemLabel="Add Role Note"
+          onEdit={() => {
+            setRoleDomainDraft(internalDomain)
+            setRoleSmallModal('edit_domain')
+          }}
+          childWindowActions={[
+            {
+              id: 'shell',
+              label: 'Open >_ Shell Window',
+              onClick: () => onSpawnChildWindow?.({ basicId: 'terminal', title: 'awsh Shell' }),
+            },
+            {
+              id: 'dw',
+              label: 'Open DataWell Window',
+              onClick: () => {
+                if (onSpawnChildWindow) onSpawnChildWindow({ hydraTab: 'datawell', title: 'DataWell' })
+                else onOpenWindow?.('occupysaas')
+              },
+            },
+            {
+              id: 'za',
+              label: 'Open ZeroAuthy Window',
+              onClick: () => {
+                if (onSpawnChildWindow) onSpawnChildWindow({ basicId: 'zeroauthy', title: 'ZeroAuthy' })
+                else onOpenWindow?.('zeroauthy')
+              },
+            },
+          ]}
+          hasNestedModal={Boolean(roleSmallModal)}
+          onClose={() => setRoleDrill(null)}
+        />
+      )}
+
+      {/* ── Level 3: Small Action Modal inside Role Drill-Down ── */}
+      {roleSmallModal && roleDrill && (
+        <OsSmallActionModal
+          open={true}
+          title={roleSmallModal === 'add_note' ? 'Add Role Operational Note' : 'Update Server Internal Domain'}
+          subtitle={roleDrill.kind === 'sovereign' ? roleDrill.name : roleDrill.role.name}
+          onClose={() => setRoleSmallModal(null)}
+        >
+          {roleSmallModal === 'add_note' ? (
+            <div className="space-y-3 font-mono text-[11px]">
+              <textarea
+                rows={3}
+                value={roleNoteDraft}
+                onChange={(e) => setRoleNoteDraft(e.target.value)}
+                placeholder="Enter verification step or rollout note…"
+                className="w-full rounded-lg border border-white/[0.14] bg-black/50 p-2.5 text-white outline-none focus:border-sky-400"
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setRoleSmallModal(null)} className="rounded-lg border border-white/[0.14] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const txt = roleNoteDraft.trim()
+                    if (!txt) return
+                    const key = roleDrill.kind === 'sovereign' ? roleDrill.id : roleDrill.role.id
+                    setRoleNotes((prev) => ({ ...prev, [key]: [...(prev[key] || []), { id: String(Date.now()), text: txt }] }))
+                    setRoleSmallModal(null)
+                  }}
+                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]"
+                >
+                  Save Note
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 font-mono text-[11px]">
+              <input
+                value={roleDomainDraft}
+                onChange={(e) => setRoleDomainDraft(e.target.value)}
+                placeholder="openaw.internal"
+                className="w-full rounded-lg border border-white/[0.14] bg-black/50 px-2.5 py-1.5 text-white outline-none focus:border-sky-400"
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setRoleSmallModal(null)} className="rounded-lg border border-white/[0.14] px-3 py-1.5 text-slate-300">Cancel</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (roleDomainDraft.trim()) setInternalDomain(roleDomainDraft.trim())
+                    setRoleSmallModal(null)
+                  }}
+                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]"
+                >
+                  Save Domain
+                </button>
+              </div>
+            </div>
+          )}
+        </OsSmallActionModal>
       )}
     </div>
   )

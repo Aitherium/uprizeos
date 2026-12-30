@@ -223,7 +223,7 @@ export function WaybarTopBar({
     <header
       ref={headerRef}
       data-os-hit=""
-      className="fixed inset-x-0 top-0 z-[50] flex h-[34px] items-center justify-between border-b border-white/[0.07] bg-[#05070C]/94 px-2 font-mono text-[11px] text-slate-200 backdrop-blur-xl"
+      className="fixed inset-x-0 top-0 z-[50] grid h-[34px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-white/[0.07] bg-[#05070C]/94 px-2 font-mono text-[11px] text-slate-200 backdrop-blur-xl"
     >
       {/* ── LEFT WAYBAR CLUSTER ── */}
       <div className="flex min-w-0 items-center gap-1.5">
@@ -470,7 +470,7 @@ export function WaybarTopBar({
           >
             <span>Hydra Desk</span>
             {shellMode === 'hydra' && (
-              <span className="hidden text-[9px] text-emerald-300/80 xl:inline">↔ Spatial</span>
+              <span className="hidden text-[9px] text-emerald-300/80 2xl:inline">↔ Spatial</span>
             )}
           </button>
           <button
@@ -535,8 +535,8 @@ export function WaybarTopBar({
           </button>
         </div>
 
-        {/* Workspace Profile Pill (`[⊞ Workspace ▾]`) */}
-        <div className="relative hidden shrink-0 md:block">
+        {/* Workspace Profile Pill (`[⊞ Workspace ▾]`) — hidden below 2xl so it never crowds the centered clock */}
+        <div className="relative hidden shrink-0 2xl:block">
           <button
             type="button"
             onClick={() => {
@@ -585,9 +585,9 @@ export function WaybarTopBar({
           )}
         </div>
 
-        {/* Waybar Open Window Tabs Strip (`• Browser  ✦ Budget Studio  +2`) */}
-        {openWindows.length > 0 && (
-          <div className="hidden min-w-0 max-w-[28vw] items-center gap-1 overflow-hidden pl-1 xl:flex">
+        {/* Waybar Open Window Tabs Strip (`• Browser  ✦ Budget Studio  +2`) — constrained inside left grid track so clock never collides */}
+        {openWindows.length > 0 && shellMode !== 'hydra' && (
+          <div className="hidden min-w-0 flex-1 items-center gap-1 overflow-hidden pl-1 2xl:flex">
             {openWindows.slice(0, 3).map((w) => (
               <button
                 key={`${w.kind}_${w.id}`}
@@ -619,7 +619,7 @@ export function WaybarTopBar({
       </div>
 
       {/* ── CENTER WAYBAR CLOCK (exact `Sat 12 Dec  23:22` format + live Voice preview) ── */}
-      <div className="pointer-events-none absolute left-1/2 hidden -translate-x-1/2 items-center gap-2 lg:flex">
+      <div className="pointer-events-none hidden shrink-0 items-center justify-self-center gap-2 whitespace-nowrap px-1 lg:flex">
         {voiceListening ? (
           <span className="flex items-center gap-1.5 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-3 py-0.5 text-[10px] font-semibold text-emerald-200">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
@@ -635,7 +635,7 @@ export function WaybarTopBar({
       </div>
 
       {/* ── RIGHT WAYBAR GROUPED STATUS CAPSULES ── */}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center justify-self-end gap-1.5">
         {/* Capsule 0: Shared awdive Real-Time Screen Agent (:9452 — 1:1 parity with native AitherOS/Zen/UprizeOS) */}
         <div className="relative shrink-0">
           <button

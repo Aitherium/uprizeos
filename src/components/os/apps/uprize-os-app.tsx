@@ -45,7 +45,9 @@ import {
   ACTIVITY_DECK_MODES,
   ACTIVITY_VERBS,
   FAIRIES_CLUSTER_VERBS,
+  FAIRIES_ORBIT_GEOMETRY,
   UPRIZE_BUSINESS_VERBS,
+  computeOrbitCoords,
   walkActivityPath,
   type ActivityDeckMode,
   type ActivityNode,
@@ -175,6 +177,7 @@ import {
   WaybarTopBar,
   type UprizeShellMode,
   type UprizeWorkspaceId,
+  type WaybarPulseStatus,
   type WaybarWindowTab,
 } from '../../uprize/waybar-top-bar'
 import {
@@ -421,21 +424,6 @@ function readStoredHistory(): Record<string, number> {
   }
 }
 
-function computeOrbitCoords(
-  count: number,
-  cx: number,
-  rx: number,
-  ry: number,
-): { x: number; y: number }[] {
-  if (count <= 0) return []
-  const out: { x: number; y: number }[] = []
-  for (let i = 0; i < count; i++) {
-    const angle = -Math.PI / 2 + (i * Math.PI * 2) / count
-    out.push({ x: cx + rx * Math.cos(angle), y: 50 + ry * Math.sin(angle) })
-  }
-  return out
-}
-
 function formatWaybarClock(d: Date): string {
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -479,9 +467,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [hydraRailOpen, setHydraRailOpen] = useState(false)
   const [deployedProjects, setDeployedProjects] = useState<DeployedProjectEntry[]>([])
   const showHydraRail = isPureBusinessUprize && shellMode !== 'zen' && workspace !== 2
-  const orbitCx = isPureBusinessUprize ? 48 : 48
-  const orbitRx = isPureBusinessUprize ? 27.5 : 26.5
-  const orbitRy = isPureBusinessUprize ? 34 : 31
+  const orbitCx = isPureBusinessUprize ? 48 : FAIRIES_ORBIT_GEOMETRY.cx
+  const orbitRx = isPureBusinessUprize ? 27.5 : FAIRIES_ORBIT_GEOMETRY.rx
+  const orbitRy = isPureBusinessUprize ? 34 : FAIRIES_ORBIT_GEOMETRY.ry
   // Initialize to 'aither' / 'aitherium-obsidian' matching SSR so React hydration never mismatches (#418);
   // actual URL/localStorage/loopback DarkGlass theme hydrates immediately in mount useEffect below.
   const [appearance, setAppearance] = useState<ThemePaletteId>('aither')
@@ -733,8 +721,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     }
     const researchVerb: ActivityVerb = {
       id: 'research_engine',
-      index: 6,
-      keyHint: '7',
+      index: 7,
+      keyHint: '8',
       label: 'Research',
       sub: 'Deep · Lyra · Math · JEPA',
       icon: '◈',
@@ -778,6 +766,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     agentsOnline: 12,
     llmInFlight: 1,
     computePct: 48,
+    live: false,
+  })
+  const [pulseVital, setPulseVital] = useState<WaybarPulseStatus>({
+    painLevel: 'none',
+    activePain: 0,
     live: false,
   })
 
@@ -2220,6 +2213,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         agents?: { online?: number }
         llm?: { in_flight?: number }
         gpu?: { pools?: Array<{ percent?: number }> }
+        services?: { healthy?: number; online?: number; total?: number }
+        pulse?: {
+          pain_level?: string
+          active_pain_signals?: number
+          cpu_percent?: number
+        }
       }>('/api/platform-pulse', { timeoutMs: 4500 })
         .then((res) => {
           if (cancelled || !res.ok || !res.data) return
@@ -2235,6 +2234,23 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             computePct: avgPct,
             live: true,
           })
+          if (d.pulse || d.services) {
+            const online =
+              typeof d.services?.healthy === 'number'
+                ? d.services.healthy
+                : typeof d.services?.online === 'number'
+                  ? d.services.online
+                  : undefined
+            const total = typeof d.services?.total === 'number' ? d.services.total : undefined
+            setPulseVital({
+              painLevel: typeof d.pulse?.pain_level === 'string' ? d.pulse.pain_level : 'none',
+              activePain: typeof d.pulse?.active_pain_signals === 'number' ? d.pulse.active_pain_signals : 0,
+              cpuPercent: typeof d.pulse?.cpu_percent === 'number' ? Math.round(d.pulse.cpu_percent) : undefined,
+              servicesOnline: online,
+              servicesTotal: total,
+              live: true,
+            })
+          }
         })
         .catch(() => { /* stay resilient */ })
 
@@ -2339,7 +2355,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   const orbitNodes = useMemo<ActivityNode[]>(() => {
     const wantTen = isPureBusinessUprize && walked.ringNodes.length >= 10
-    const baseLimit = wantTen ? 10 : 6
+    const wantSeven =
+      !wantTen &&
+      activeOsTier === 'fairies' &&
+      activeVerb.id === 'platform' &&
+      walked.ringNodes.length >= FAIRIES_ORBIT_GEOMETRY.platformRingLimit
+    const baseLimit = wantTen ? 10 : wantSeven ? FAIRIES_ORBIT_GEOMETRY.platformRingLimit : 6
     const base = walked.ringNodes.slice(0, baseLimit)
     const apps = wantTen ? [] : activeVerb.rolodexApps.slice(0, 2)
     const seen = new Set(base.map((n) => n.id))
@@ -2348,7 +2369,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (!seen.has(a.id)) merged.push(a)
     }
     return merged.slice(0, wantTen ? 10 : 8)
-  }, [walked.ringNodes, activeVerb.rolodexApps, isPureBusinessUprize])
+  }, [walked.ringNodes, activeVerb.id, activeVerb.rolodexApps, activeOsTier, isPureBusinessUprize])
 
   const orbitCoords = useMemo(
     () => computeOrbitCoords(orbitNodes.length, orbitCx, orbitRx, orbitRy),
@@ -5441,6 +5462,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }}
         onOpenConnectWorkspace={() => openConnectWorkspace('harnesses')}
         activeOsTier={activeOsTier}
+        pulseStatus={pulseVital}
       />
       )}
 
@@ -5719,6 +5741,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           <NeuralNetUniverseCanvas
             isEmbedded={isEmbedded}
             onBackToOrbital={() => selectWorkspace(1)}
+            onTelemetrySummary={(summary) => {
+              setPulseVital((prev) => ({
+                ...prev,
+                painLevel: summary.painLevel,
+                activePain: summary.activePain,
+                servicesTotal: summary.servicesTotal,
+                live: summary.mode !== 'offline_fallback',
+              }))
+            }}
             onDeepLink={(surface: NeuralDeepLink['surface'], node: NeuralNode) => {
               pushDispatch('NEURALNET', `${node.label} → ${node.deep_link.label}`)
               if (surface === 'platform_silicon') {
@@ -6358,7 +6389,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     }}
                     data-orbit-node="true"
                     className={`pointer-events-auto absolute hidden ${
-                      orbitNodes.length >= 9 ? 'max-w-[154px] px-2 py-1.5' : 'max-w-[178px] px-2.5 py-1.5'
+                      orbitNodes.length >= 9
+                        ? 'max-w-[154px] px-2 py-1.5'
+                        : orbitNodes.length >= 7
+                          ? 'max-w-[164px] px-2.5 py-1.5'
+                          : 'max-w-[178px] px-2.5 py-1.5'
                     } -translate-x-1/2 -translate-y-1/2 rounded-2xl border bg-[#06090F]/72 text-left backdrop-blur-xl transition duration-150 hover:z-30 hover:bg-[#0D131F]/88 md:block ${
                       focused ? 'z-20 scale-[1.05] shadow-xl' : 'z-10'
                     }`}
@@ -6521,7 +6556,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               </div>
             ) : (
             <div
-              className="pointer-events-auto absolute top-1/2 z-20 hidden w-[min(460px,46vw)] -translate-x-1/2 -translate-y-1/2 md:block"
+              className={`pointer-events-auto absolute top-1/2 z-20 hidden ${
+                isPureBusinessUprize ? 'w-[min(460px,46vw)]' : 'w-[min(450px,36vw)]'
+              } -translate-x-1/2 -translate-y-1/2 md:block`}
               style={{ left: `${orbitCx}%` }}
             >
               {/* Calm live Drive / Guide status whisper (hidden when idle) */}

@@ -4,7 +4,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
-const TEST_DIST_DIR = path.join(ROOT, '.test-dist', 'tests')
+const TEST_DIST_DIRS = [
+  path.join(ROOT, '.test-dist', 'tests'),
+  path.join(ROOT, '.test-dist', 'src', 'components', 'uprize', '__tests__'),
+]
 const LOADER = path.join(ROOT, 'scripts', 'test-loader.cjs')
 
 function findTestFiles(dir) {
@@ -18,9 +21,9 @@ function findTestFiles(dir) {
   return out.sort()
 }
 
-const files = findTestFiles(TEST_DIST_DIR)
+const files = TEST_DIST_DIRS.flatMap((d) => findTestFiles(d)).sort()
 if (files.length === 0) {
-  console.error(`No compiled test files found under ${TEST_DIST_DIR}`)
+  console.error(`No compiled test files found under ${TEST_DIST_DIRS.join(', ')}`)
   process.exit(1)
 }
 

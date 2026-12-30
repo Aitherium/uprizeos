@@ -57,6 +57,15 @@ export interface WaybarWindowTab {
   minimized: boolean
 }
 
+export interface WaybarPulseStatus {
+  painLevel: string
+  activePain: number
+  cpuPercent?: number
+  servicesOnline?: number
+  servicesTotal?: number
+  live?: boolean
+}
+
 export interface WaybarTopBarProps {
   accentHex: string
   workspace: UprizeWorkspaceId
@@ -112,6 +121,7 @@ export interface WaybarTopBarProps {
   onOpenA2aStudio?: () => void
   onOpenConnectWorkspace?: () => void
   activeOsTier?: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
+  pulseStatus?: WaybarPulseStatus
 }
 
 const WORKSPACES: readonly { id: UprizeWorkspaceId; title: string }[] = [
@@ -176,6 +186,7 @@ export function WaybarTopBar({
   onOpenA2aStudio,
   onOpenConnectWorkspace,
   activeOsTier = 'uprizeos',
+  pulseStatus,
 }: WaybarTopBarProps) {
   const [sysOpen, setSysOpen] = useState(false)
   const [modeOpen, setModeOpen] = useState(false)
@@ -264,7 +275,7 @@ export function WaybarTopBar({
               {activeOsTier === 'hearth' ? '✿' : activeOsTier === 'aitheros' ? '◈' : activeOsTier === 'fairies' ? '✦' : '▲'}
             </span>
             <span className="font-semibold">{activeOsTier === 'hearth' ? 'homeos' : activeOsTier === 'aitheros' ? 'aitheros' : activeOsTier === 'fairies' ? 'fairies' : 'uprizeos'}</span>
-            <span className="hidden font-mono text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)] lg:inline">
+            <span className={`hidden font-mono text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)] ${activeOsTier === 'fairies' ? 'xl:inline' : 'lg:inline'}`}>
               {activeOsTier === 'hearth' ? 'Hearth' : activeOsTier === 'aitheros' ? 'Dev' : activeOsTier === 'fairies' ? 'Spatial' : 'Hydra'}
             </span>
           </button>
@@ -516,7 +527,7 @@ export function WaybarTopBar({
                 ? 'Active: Hydra Desk — Pure Business 10-Headed Hydra Mode (Click to switch to Spatial Workspace)'
                 : 'Switch to Hydra Desk — Calm Matte Obsidian 10-Headed Business Mode (zero spatial clutter)'
             }
-            className={`mr-0.5 hidden h-[24px] items-center gap-1 rounded-md border px-2 text-[10.5px] font-medium transition lg:flex ${
+            className={`mr-0.5 hidden h-[24px] items-center gap-1 rounded-md border px-2 text-[10.5px] font-medium transition ${activeOsTier === 'fairies' ? '2xl:flex' : 'lg:flex'} ${
               shellMode === 'hydra'
                 ? 'border-white/[0.16] bg-white/[0.08] text-white'
                 : 'border-white/[0.08] bg-white/[0.02] text-slate-300 hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white'
@@ -583,22 +594,6 @@ export function WaybarTopBar({
               </button>
             )
           })}
-          {activeOsTier === 'fairies' && (
-            <button
-              type="button"
-              data-waybar-neuralnet="true"
-              onClick={() => onSelectWorkspace(4)}
-              title="Open Full-Platform AitherNet Universe, L0–L12 NeuralNet & AitherPulse (WS4)"
-              className={`ml-0.5 hidden h-[24px] items-center gap-1 rounded-md border px-2 font-mono text-[10.5px] font-medium transition xl:inline-flex ${
-                workspace === 4
-                  ? 'border-sky-400/45 bg-sky-500/20 text-sky-200'
-                  : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-sky-400/35 hover:text-sky-200'
-              }`}
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
-              <span>NeuralNet</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={onSpawnDynamicApp}
@@ -608,6 +603,72 @@ export function WaybarTopBar({
             <Plus className="h-3.5 w-3.5" />
           </button>
         </div>
+
+        {/* FAIRIES NeuralNet + Live AitherPulse Vital Pill (visible down to md) */}
+        {activeOsTier === 'fairies' && (() => {
+          const activePain = pulseStatus?.activePain ?? 0
+          const painLevel = (pulseStatus?.painLevel || 'none').toLowerCase()
+          const isCritical = painLevel === 'high' || painLevel === 'critical'
+          const isWarn = !isCritical && (activePain > 0 || painLevel === 'elevated' || painLevel === 'moderate' || painLevel === 'low')
+          const dotClass = isCritical
+            ? 'bg-red-400 shadow-[0_0_6px_rgba(248,113,113,0.85)]'
+            : isWarn
+              ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]'
+              : 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]'
+          const pillTone = isCritical
+            ? 'border-red-400/45 bg-red-500/15 text-red-200 hover:border-red-300/65'
+            : isWarn
+              ? 'border-amber-400/45 bg-amber-500/15 text-amber-200 hover:border-amber-300/65'
+              : workspace === 4
+                ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
+                : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-sky-400/35 hover:text-sky-200'
+          const pulseSummary = activePain > 0
+            ? `Pulse ${activePain} ${activePain === 1 ? 'alert' : 'alerts'}`
+            : 'Pulse calm'
+          const pulseMetric =
+            typeof pulseStatus?.servicesOnline === 'number' &&
+            typeof pulseStatus?.servicesTotal === 'number' &&
+            pulseStatus.servicesTotal > 0
+              ? ` · ${pulseStatus.servicesOnline}/${pulseStatus.servicesTotal}`
+              : typeof pulseStatus?.cpuPercent === 'number'
+                ? ` · ${pulseStatus.cpuPercent}%`
+                : ''
+          const pulseTitle = `AitherPulse: ${
+            activePain > 0 ? `${activePain} active pain (${painLevel})` : 'healthy / calm'
+          }${pulseMetric} — click to open FAIRIES WS4 NeuralNet`
+          return (
+            <div className="hidden shrink-0 items-center gap-1 md:inline-flex">
+              <button
+                type="button"
+                data-waybar-neuralnet="true"
+                onClick={() => onSelectWorkspace(4)}
+                title="Open Full-Platform AitherNet Universe, L0-L12 NeuralNet & AitherPulse (WS4)"
+                className={`hidden h-[24px] items-center gap-1 rounded-md border px-2 font-mono text-[10.5px] font-medium transition md:inline-flex ${
+                  workspace === 4
+                    ? 'border-sky-400/45 bg-sky-500/20 text-sky-200'
+                    : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-sky-400/35 hover:text-sky-200'
+                }`}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+                <span>NeuralNet</span>
+              </button>
+              <button
+                type="button"
+                data-waybar-pulse-pill="true"
+                data-pulse-state={isCritical ? 'critical' : isWarn ? 'warn' : 'healthy'}
+                onClick={() => onSelectWorkspace(4)}
+                title={pulseTitle}
+                aria-label={pulseTitle}
+                className={`hidden h-[24px] items-center gap-1 rounded-md border px-2 font-mono text-[10.5px] tabular-nums font-medium transition md:inline-flex ${pillTone}`}
+              >
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                <Activity className="h-3 w-3 shrink-0 text-sky-400" strokeWidth={1.7} />
+                <span>{pulseSummary}</span>
+                {pulseMetric && <span className="hidden text-slate-400 2xl:inline">{pulseMetric}</span>}
+              </button>
+            </div>
+          )
+        })()}
 
         {/* Workspace Profile Pill (`[⊞ Workspace ▾]`) — hidden below 2xl so it never crowds the centered clock */}
         <div className="relative hidden shrink-0 2xl:block">

@@ -20,6 +20,7 @@ export interface FairiesClusterSurfaceProps {
   initialQuery?: string
   initialSpecialist?: string
   initialFrom?: string
+  onOpenNeuralNet?: () => void
   onOpenA30Engine?: (url: string) => void
   onOpenSwarmBeadspace?: () => void
   onOpenEarth?: () => void
@@ -41,6 +42,7 @@ export function FairiesClusterSurface({
   initialQuery = '',
   initialSpecialist = '',
   initialFrom = '',
+  onOpenNeuralNet,
   onOpenA30Engine,
   onOpenSwarmBeadspace,
   onOpenEarth,
@@ -219,6 +221,25 @@ export function FairiesClusterSurface({
             }`}
           >
             {pureSpatial ? '◈ Show HUD' : '✦ Pure Spatial'}
+          </button>
+          <button
+            type="button"
+            data-fairies-neuralnet-launch="true"
+            onClick={() => {
+              onTrackAdaptive?.('neuralnet')
+              if (onOpenNeuralNet) {
+                onOpenNeuralNet()
+              } else if (onRunAiPrompt) {
+                onRunAiPrompt('Open FAIRIES Full-Platform NeuralNet Universe & AitherPulse', 'platform')
+              } else if (typeof window !== 'undefined') {
+                window.location.assign('/?ws=4&specialist=neuralnet')
+              }
+            }}
+            title="Open Full-Platform AitherNet Universe, L0-L12 NeuralNet & AitherPulse (WS4)"
+            className="inline-flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2 py-1 text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25"
+          >
+            <Network className="h-3 w-3 text-sky-300" />
+            <span>NeuralNet · WS4</span>
           </button>
           <button
             type="button"

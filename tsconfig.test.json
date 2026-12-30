@@ -28,7 +28,17 @@
     "src/app/api/uprize/generate-ui/route.ts",
     "src/app/api/uprize/telemetry/route.ts",
     "src/app/api/uprize/triage/route.ts",
-    "tests/**/*.ts"
+    "tests/**/*.ts",
+    "src/components/uprize/platform-bridge.ts",
+    "src/components/uprize/openaw-cloud-bridge.ts",
+    "src/components/uprize/fairies-cluster-surface.tsx",
+    "src/components/uprize/fairies-research-software-window.tsx",
+    "src/components/uprize/a2a-mcp-studio-window.tsx",
+    "src/components/uprize/connect-workspace-window.tsx",
+    "src/components/uprize/neuralnet-engine.ts",
+    "src/components/uprize/neuralnet-inspector-window.tsx",
+    "src/components/uprize/neuralnet-universe-canvas.tsx",
+    "src/components/uprize/__tests__/**/*.ts"
   ],
   "exclude": [
     "node_modules",

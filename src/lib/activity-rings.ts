@@ -849,3 +849,29 @@ export function buildActivityDeckSlots(params: {
 
   return slots.slice(0, 10)
 }
+
+export const FAIRIES_ORBIT_GEOMETRY = {
+  cx: 56,
+  rx: 27.5,
+  ry: 33,
+  platformRingLimit: 7,
+  leftRailSafePx: 184,
+  cardMaxWidthPx: 164,
+  centerCapsuleMaxPx: 450,
+  centerCapsuleVw: 0.36,
+} as const
+
+export function computeOrbitCoords(
+  count: number,
+  cx: number,
+  rx: number,
+  ry: number,
+): { x: number; y: number }[] {
+  if (count <= 0) return []
+  const out: { x: number; y: number }[] = []
+  for (let i = 0; i < count; i++) {
+    const angle = -Math.PI / 2 + (i * Math.PI * 2) / count
+    out.push({ x: cx + rx * Math.cos(angle), y: 50 + ry * Math.sin(angle) })
+  }
+  return out
+}

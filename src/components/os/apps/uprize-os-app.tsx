@@ -169,6 +169,8 @@ import {
   ShadowBrokerEarthGlobe,
   type EarthOsintHeadline,
 } from '../../uprize/shadowbroker-earth-globe'
+import { NeuralNetUniverseCanvas } from '../../uprize/neuralnet-universe-canvas'
+import type { NeuralDeepLink, NeuralNode } from '../../uprize/neuralnet-engine'
 import {
   WaybarTopBar,
   type UprizeShellMode,
@@ -718,6 +720,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       rolodexDecks: ['Ops', 'Create'],
       rolodexApps: [],
       children: [
+        { id: 'fairies_neuralnet_universe', label: 'NeuralNet · Pulse', hint: 'AitherNet Universe · L0–L12 · Pulse', icon: '◎', kind: 'prompt', prompt: 'Open FAIRIES Full-Platform NeuralNet Universe & AitherPulse' },
         { id: 'fairies_cmd_software', label: 'Software Factory', hint: 'awsh · $0 Fusion · awrise · Harbor', icon: '⚡', kind: 'prompt', prompt: 'Open FAIRIES Software Factory command console' },
         { id: 'fairies_cmd_research', label: 'Research Engine', hint: 'Deep Research · Lyra · Math · JEPA', icon: '◈', kind: 'prompt', prompt: 'Open FAIRIES Automated Research Engine console' },
         { id: 'fairies_cmd_personas', label: '62 Forge Personas', hint: '11 Divisions · 10 Flagship Apps', icon: '✦', kind: 'prompt', prompt: 'Open 62 Forge Agent Personas & Flagship Studios roster' },
@@ -2152,7 +2155,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       } else if (next === 3) {
         setBarLane('xr')
       } else if (next === 4) {
-        if (isNativeSpatialDesktop()) {
+        if (activeOsTier === 'fairies') {
+          if (visibleBasicWindows.length > 0 || visibleAiWindows.length > 0) setStaged(true)
+          setBarLane('ring')
+          pushDispatch('NEURALNET', 'AitherNet Universe, L0–L12 NeuralNet & AitherPulse active')
+        } else if (isNativeSpatialDesktop()) {
           pushDispatch('WS4', 'Dynamic AI Apps workspace active')
         } else {
           setStaged(false)
@@ -2592,9 +2599,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           setShellMode(saved)
         }
       }
-      if (qSpecialist === 'swarms' || qSpecialist === 'swarm') {
+      const qWs = (qs.get('ws') || qs.get('workspace_id') || '').trim()
+      if (qSpecialist === 'swarms' || qSpecialist === 'swarm' || qWs === '2') {
         setWorkspace(2)
-      } else if ((qSpecialist === 'earth' || qSpecialist === 'osint' || qSpecialist === 'osint_earth') && nextTier === 'fairies') {
+      } else if (
+        (qSpecialist === 'neuralnet' || qSpecialist === 'universe' || qSpecialist === 'pulse' || qWs === '4') &&
+        nextTier === 'fairies'
+      ) {
+        setWorkspace(4)
+      } else if ((qSpecialist === 'earth' || qSpecialist === 'osint' || qSpecialist === 'osint_earth' || qWs === '3') && nextTier === 'fairies') {
         setEarthExpanded(true)
       } else if (qSpecialist === 'fabric' || qSpecialist === 'models' || qSpecialist === 'mesh') {
         setActiveVerbId(qSpecialist)
@@ -2770,6 +2783,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 ? 'silicon'
                 : 'software'
         openFairiesPlatformCommand(tab)
+      } else if (k === 'neuralnet' || k === 'neural-net' || k === 'neural_net' || k === 'universe' || k === 'aithernet-universe' || k === 'pulse') {
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setMcpUiOpen(false)
+        setOnboardingOpen(false)
+        setActiveOsTier('fairies')
+        setShellMode('workspace')
+        setWorkspace(4)
       } else if (k === 'connect' || k === 'connect_workspace' || k === 'connect-workspace' || k === 'connect-mcp' || k === 'connect-local' || k === 'connect-agents' || k === 'byo-mcp') {
         setBrainOpen(false)
         setExtensionsOpen(false)
@@ -3016,6 +3037,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         const qs = new URLSearchParams({ embed: '1', from: 'fairies', workspace: hydraOrg })
         if (fairiesContext.q) qs.set('q', fairiesContext.q)
         spawnMcpUiWindow(`https://a30.sh/?${qs.toString()}`, 'a30.sh A2A')
+        return
+      }
+      if (node.id === 'fairies_neuralnet_universe') {
+        selectWorkspace(4)
         return
       }
       if (node.id === 'fairies_swarm_beadspace') {
@@ -5683,7 +5708,34 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             />
           </div>
         )}
-        {workspace !== 2 && activeOsTier === 'fairies' && shellMode !== 'zen' && !hasActiveWindow && !fieldOnly && !rolodexOpen && !copilotOpen && !earthExpanded && (
+        {/* 1B3. Workspace 4 Full-Platform NeuralNet Universe + AitherPulse (FAIRIES Tier Only) */}
+        {workspace === 4 && activeOsTier === 'fairies' && shellMode !== 'zen' && !hasActiveWindow && !fieldOnly && !rolodexOpen && (
+          <NeuralNetUniverseCanvas
+            isEmbedded={isEmbedded}
+            onBackToOrbital={() => selectWorkspace(1)}
+            onDeepLink={(surface: NeuralDeepLink['surface'], node: NeuralNode) => {
+              pushDispatch('NEURALNET', `${node.label} → ${node.deep_link.label}`)
+              if (surface === 'platform_silicon') {
+                openFairiesPlatformCommand('silicon')
+              } else if (surface === 'platform_research') {
+                openFairiesPlatformCommand('research')
+              } else if (surface === 'platform_software') {
+                openFairiesPlatformCommand('software')
+              } else if (surface === 'beadspace') {
+                selectWorkspace(2)
+              } else if (surface === 'earth') {
+                selectWorkspace(3)
+              } else if (surface === 'a2a_studio') {
+                setA2aLaunchCmd({ nonce: Date.now(), tab: 'mcp', org: hydraOrg })
+                openBasicWindow('a2a_studio')
+              } else if (surface === 'terminal') {
+                openBasicWindow('terminal')
+              }
+            }}
+          />
+        )}
+
+        {workspace !== 2 && !(workspace === 4 && activeOsTier === 'fairies') && activeOsTier === 'fairies' && shellMode !== 'zen' && !hasActiveWindow && !fieldOnly && !rolodexOpen && !copilotOpen && !earthExpanded && (
           <div className={`pointer-events-none fixed right-5 z-[12] hidden lg:block ${isEmbedded ? 'bottom-[58px]' : 'bottom-[calc(var(--awnix-bottom-inset,60px)+56px)]'}`}>
             <ShadowBrokerEarthGlobe
               headlines={headlines}
@@ -5697,7 +5749,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             />
           </div>
         )}
-        {workspace !== 2 && (activeOsTier === 'fairies' || activeOsTier === 'uprizeos') && shellMode !== 'zen' && (
+        {workspace !== 2 && !(workspace === 4 && activeOsTier === 'fairies') && (activeOsTier === 'fairies' || activeOsTier === 'uprizeos') && shellMode !== 'zen' && (
           <div
             className={`absolute inset-0 z-[8] transition-opacity duration-300 ${
               hasActiveWindow || fieldOnly || rolodexOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'
@@ -6927,7 +6979,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         open={copilotOpen}
         accentHex={effectiveAccentHex}
         voiceListening={voiceListening}
-        hideEdgeHandle={isEmbedded || activeOsTier === 'hearth' || workspace === 2}
+        hideEdgeHandle={isEmbedded || activeOsTier === 'hearth' || workspace === 2 || (workspace === 4 && activeOsTier === 'fairies')}
         dynamicWindows={aiWindows}
         onOpenChange={(next) => toggleCopilot(next)}
         onPulse={firePulse}

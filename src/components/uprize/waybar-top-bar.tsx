@@ -557,12 +557,16 @@ export function WaybarTopBar({
         <div className="hidden items-center gap-0.5 pl-0.5 lg:flex">
           {WORKSPACES.map((ws) => {
             const active = ws.id === workspace
+            const wsTitle =
+              ws.id === 4 && activeOsTier === 'fairies'
+                ? 'Workspace 4 — AitherNet Universe, L0–L12 NeuralNet & AitherPulse'
+                : ws.title
             return (
               <button
                 key={ws.id}
                 type="button"
                 onClick={() => onSelectWorkspace(ws.id)}
-                title={ws.title}
+                title={wsTitle}
                 className={`relative flex h-[24px] w-[24px] items-center justify-center rounded-md text-[11px] font-semibold transition ${
                   active
                     ? 'bg-[#171D2B] text-white'
@@ -579,6 +583,22 @@ export function WaybarTopBar({
               </button>
             )
           })}
+          {activeOsTier === 'fairies' && (
+            <button
+              type="button"
+              data-waybar-neuralnet="true"
+              onClick={() => onSelectWorkspace(4)}
+              title="Open Full-Platform AitherNet Universe, L0–L12 NeuralNet & AitherPulse (WS4)"
+              className={`ml-0.5 hidden h-[24px] items-center gap-1 rounded-md border px-2 font-mono text-[10.5px] font-medium transition xl:inline-flex ${
+                workspace === 4
+                  ? 'border-sky-400/45 bg-sky-500/20 text-sky-200'
+                  : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-sky-400/35 hover:text-sky-200'
+              }`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+              <span>NeuralNet</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onSpawnDynamicApp}

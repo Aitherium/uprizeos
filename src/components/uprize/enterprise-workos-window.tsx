@@ -920,8 +920,8 @@ export function EnterpriseWorkOsWindow({
     liveMode === 'fairies_live'
       ? {
           label: 'FAIRIES Server Live',
-          cls: 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200',
-          dot: 'bg-emerald-400',
+          cls: 'border-sky-400/45 bg-sky-500/15 text-sky-200',
+          dot: 'bg-sky-400',
         }
       : liveMode === 'local_bricks'
         ? {
@@ -1035,7 +1035,7 @@ export function EnterpriseWorkOsWindow({
                     `Generate an executive compliance & identity posture report for tenant ${tenantId} on UprizeOS Enterprise Workstation`,
                   )
                 }
-                className="hidden items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/12 px-2 py-1 font-mono text-[10px] text-emerald-200 hover:bg-emerald-500/20 sm:flex"
+                className="hidden items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2 py-1 font-mono text-[10px] text-sky-200 hover:bg-sky-500/20 sm:flex"
               >
                 <Sparkles className="h-3 w-3" />
                 <span>AI Brief</span>
@@ -1051,7 +1051,7 @@ export function EnterpriseWorkOsWindow({
               liveMode === 'static_preview'
                 ? 'border-white/[0.08] bg-white/[0.03] text-slate-500'
                 : brickStats.initialized >= brickStats.total
-                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                  ? 'border-sky-400/35 bg-sky-500/12 text-sky-200'
                   : 'border-amber-400/35 bg-amber-500/12 text-amber-200'
             }`}
             data-workos-stores-summary="true"
@@ -1079,7 +1079,7 @@ export function EnterpriseWorkOsWindow({
                   liveMode === 'static_preview'
                     ? 'border-white/[0.08] bg-white/[0.03] text-slate-500'
                     : ok && inited
-                      ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                      ? 'border-sky-400/35 bg-sky-500/12 text-sky-200'
                       : ok
                         ? 'border-sky-400/35 bg-sky-500/10 text-sky-200'
                         : 'border-white/[0.09] bg-white/[0.04] text-slate-400'
@@ -1091,7 +1091,7 @@ export function EnterpriseWorkOsWindow({
           })}
           {fairiesServerUrl && (
             <span className="ml-auto hidden items-center gap-1 text-[10px] text-slate-400 md:inline-flex">
-              <Server className="h-3 w-3 text-emerald-400" />
+              <Server className="h-3 w-3 text-sky-400" />
               <span>FAIRIES: {fairiesServerUrl}</span>
             </span>
           )}
@@ -1116,7 +1116,7 @@ export function EnterpriseWorkOsWindow({
         <div
           className={`shrink-0 border-b px-4 py-2 font-mono text-[10.5px] ${
             enrollResult?.enrolled && brickStats.initialized >= brickStats.total
-              ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-100'
+              ? 'border-sky-400/25 bg-sky-500/10 text-sky-100'
               : 'border-sky-400/25 bg-sky-500/10 text-sky-100'
           }`}
           data-workos-enroll-banner="true"
@@ -1124,14 +1124,14 @@ export function EnterpriseWorkOsWindow({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {enrollResult?.enrolled && brickStats.initialized >= brickStats.total ? (
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-sky-300" />
               ) : (
                 <Rocket className="h-3.5 w-3.5 shrink-0 text-sky-300" />
               )}
               <div>
                 {enrollResult?.enrolled ? (
                   <span>
-                    <span className="font-semibold text-emerald-200">Workstation Enrolled</span> ({enrollResult.mode || liveMode}) ·{' '}
+                    <span className="font-semibold text-sky-200">Workstation Enrolled</span> ({enrollResult.mode || liveMode}) ·{' '}
                     {brickStats.initialized}/{brickStats.total} local stores initialized
                     {enrollResult.org_pubkey ? ` · org pubkey ${String(enrollResult.org_pubkey).slice(0, 28)}…` : ''}
                   </span>
@@ -1156,7 +1156,7 @@ export function EnterpriseWorkOsWindow({
                     type="button"
                     disabled={busyAction === 'enroll_workstation'}
                     onClick={() => void handleEnrollWorkstation()}
-                    className="flex items-center gap-1 rounded-md border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-100 hover:bg-emerald-500/30 disabled:opacity-45"
+                    className="flex items-center gap-1 rounded-md border border-sky-400/45 bg-sky-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
                   >
                     {busyAction === 'enroll_workstation' ? (
                       <Loader2 className="h-3 w-3 animate-spin" />
@@ -1187,7 +1187,7 @@ export function EnterpriseWorkOsWindow({
         <div
           className={`flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 font-mono text-[10.5px] ${
             banner.kind === 'ok'
-              ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200'
+              ? 'border-sky-400/25 bg-sky-500/10 text-sky-200'
               : banner.kind === 'err'
                 ? 'border-rose-400/25 bg-rose-500/10 text-rose-200'
                 : 'border-sky-400/25 bg-sky-500/10 text-sky-200'
@@ -1229,7 +1229,7 @@ export function EnterpriseWorkOsWindow({
               onClick={() => setTab(t.id)}
               className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 transition ${
                 active
-                  ? 'border-emerald-400/50 bg-emerald-500/15 font-semibold text-white'
+                  ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-white'
                   : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
               }`}
             >
@@ -1250,7 +1250,7 @@ export function EnterpriseWorkOsWindow({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                    <Link2 className="h-3.5 w-3.5 text-emerald-400" />
+                    <Link2 className="h-3.5 w-3.5 text-sky-400" />
                     <span>Self-Serve IT Admin Portal</span>
                   </h3>
                   <p className="mt-0.5 font-mono text-[10px] text-slate-400">
@@ -1262,7 +1262,7 @@ export function EnterpriseWorkOsWindow({
                 <select
                   value={portalIntent}
                   onChange={(e) => setPortalIntent(e.target.value as WorkOsPortalIntent)}
-                  className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-emerald-400/50 focus:outline-none"
+                  className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-sky-400/50 focus:outline-none"
                 >
                   {PORTAL_INTENTS.map((it) => (
                     <option key={it.id} value={it.id} className="bg-[#090F1B]">
@@ -1274,7 +1274,7 @@ export function EnterpriseWorkOsWindow({
                   value={portalReturnUrl}
                   onChange={(e) => setPortalReturnUrl(e.target.value)}
                   placeholder="Optional return URL (https://...)"
-                  className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-emerald-400/50 focus:outline-none"
+                  className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
                 />
                 <button
                   type="button"
@@ -1292,8 +1292,8 @@ export function EnterpriseWorkOsWindow({
                 </button>
               </div>
               {portalResult && (portalResult.link || portalResult.url) && (
-                <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 font-mono text-[10.5px]">
-                  <span className="truncate text-emerald-100">{portalResult.link || portalResult.url}</span>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 font-mono text-[10.5px]">
+                  <span className="truncate text-sky-100">{portalResult.link || portalResult.url}</span>
                   <div className="ml-auto flex items-center gap-1.5">
                     {portalResult.expires_at && (
                       <span className="text-[9.5px] text-slate-400">exp: {String(portalResult.expires_at)}</span>
@@ -1303,14 +1303,14 @@ export function EnterpriseWorkOsWindow({
                       onClick={() => void copyText('portal_url', String(portalResult.link || portalResult.url))}
                       className="flex items-center gap-1 rounded-md border border-white/15 bg-black/40 px-2 py-0.5 text-slate-200 hover:text-white"
                     >
-                      {copiedId === 'portal_url' ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                      {copiedId === 'portal_url' ? <Check className="h-3 w-3 text-sky-400" /> : <Copy className="h-3 w-3" />}
                       <span>{copiedId === 'portal_url' ? 'Copied' : 'Copy'}</span>
                     </button>
                     <a
                       href={String(portalResult.link || portalResult.url)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center gap-1 rounded-md bg-emerald-400/20 px-2 py-0.5 text-emerald-200 hover:bg-emerald-400/30"
+                      className="flex items-center gap-1 rounded-md bg-sky-400/20 px-2 py-0.5 text-sky-200 hover:bg-sky-400/30"
                     >
                       <span>Open</span>
                       <ExternalLink className="h-3 w-3" />
@@ -1398,7 +1398,7 @@ export function EnterpriseWorkOsWindow({
                             {c.domains && c.domains.length > 0 ? ` · ${c.domains.join(', ')}` : ''}
                           </div>
                         </div>
-                        <span className="shrink-0 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] text-emerald-300">
+                        <span className="shrink-0 rounded-full border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 font-mono text-[9.5px] text-sky-300">
                           {c.state || 'active'}
                         </span>
                       </div>
@@ -1411,7 +1411,7 @@ export function EnterpriseWorkOsWindow({
               <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
                 <div className="mb-2.5 flex items-center justify-between">
                   <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                    <Globe className="h-3.5 w-3.5 text-emerald-400" />
+                    <Globe className="h-3.5 w-3.5 text-sky-400" />
                     <span>Organization Domain Verification</span>
                   </h3>
                   <span className="font-mono text-[10px] text-slate-400">DNS TXT `_aither-verify`</span>
@@ -1422,12 +1422,12 @@ export function EnterpriseWorkOsWindow({
                     value={newDomain}
                     onChange={(e) => setNewDomain(e.target.value)}
                     placeholder="Add corporate domain (e.g. acme.com)"
-                    className="flex-1 rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-emerald-400/50 focus:outline-none"
+                    className="flex-1 rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={liveMode === 'static_preview' || busyAction === 'create_domain' || !newDomain.trim()}
-                    className="flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                    className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
                   >
                     <Plus className="h-3 w-3" />
                     <span>Add</span>
@@ -1455,7 +1455,7 @@ export function EnterpriseWorkOsWindow({
                               <span
                                 className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
                                   isVerified
-                                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                                    ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                                     : 'border-amber-400/35 bg-amber-500/12 text-amber-200'
                                 }`}
                               >
@@ -1466,7 +1466,7 @@ export function EnterpriseWorkOsWindow({
                                   type="button"
                                   disabled={busyAction === `verify_domain:${d.id || d.domain_id || d.domain}`}
                                   onClick={() => void handleVerifyDomain(d)}
-                                  className="rounded-md border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[9.5px] text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-45"
+                                  className="rounded-md border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 font-mono text-[9.5px] text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
                                 >
                                   Verify DNS
                                 </button>
@@ -1485,7 +1485,7 @@ export function EnterpriseWorkOsWindow({
                                 title="Copy DNS TXT record"
                               >
                                 {copiedId === `txt:${domKey}` ? (
-                                  <Check className="h-3 w-3 text-emerald-400" />
+                                  <Check className="h-3 w-3 text-sky-400" />
                                 ) : (
                                   <Copy className="h-3 w-3" />
                                 )}
@@ -1508,7 +1508,7 @@ export function EnterpriseWorkOsWindow({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
               <div>
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                  <Users className="h-3.5 w-3.5 text-emerald-400" />
+                  <Users className="h-3.5 w-3.5 text-sky-400" />
                   <span>Directory Sync (SCIM 2.0) &amp; Local `awiam` Principal Store</span>
                 </h3>
                 <p className="mt-0.5 font-mono text-[10px] text-slate-400">
@@ -1554,7 +1554,7 @@ export function EnterpriseWorkOsWindow({
               <button
                 type="submit"
                 disabled={liveMode === 'static_preview' || busyAction === 'iam_add'}
-                className="flex items-center justify-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 font-mono text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                className="flex items-center justify-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-mono text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Add Principal</span>
@@ -1597,7 +1597,7 @@ export function EnterpriseWorkOsWindow({
                               className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
                                 revoked
                                   ? 'border-rose-400/35 bg-rose-500/12 text-rose-200'
-                                  : 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                                  : 'border-sky-400/35 bg-sky-500/12 text-sky-200'
                               }`}
                             >
                               {revoked ? 'revoked' : p.status || 'active'}
@@ -1682,13 +1682,13 @@ export function EnterpriseWorkOsWindow({
                 <div
                   className={`mt-3 rounded-xl border p-3 font-mono text-[11px] ${
                     rbacResult.allowed || String(rbacResult.decision).toLowerCase() === 'allow'
-                      ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
+                      ? 'border-sky-400/35 bg-sky-500/10 text-sky-100'
                       : 'border-rose-400/35 bg-rose-500/10 text-rose-100'
                   }`}
                 >
                   <div className="flex items-center gap-2 font-semibold">
                     {rbacResult.allowed || String(rbacResult.decision).toLowerCase() === 'allow' ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                      <CheckCircle2 className="h-4 w-4 text-sky-400" />
                     ) : (
                       <XCircle className="h-4 w-4 text-rose-400" />
                     )}
@@ -1769,7 +1769,7 @@ export function EnterpriseWorkOsWindow({
                         <span className="truncate text-slate-200">
                           <span className="text-sky-300">{w.subject_id || w.subject}</span>
                           <span className="text-slate-500"> —[</span>
-                          <span className="text-emerald-300">{w.relation}</span>
+                          <span className="text-sky-300">{w.relation}</span>
                           <span className="text-slate-500">]→ </span>
                           <span className="text-white">
                             {w.object || `${w.resource_type || w.object_type || 'resource'}:${w.resource_id || w.object_id || ''}`}
@@ -1799,7 +1799,7 @@ export function EnterpriseWorkOsWindow({
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-semibold text-white">{g.subject || 'workstation'}</span>
-                          <span className="text-[9.5px] text-emerald-300">{g.status || 'active'}</span>
+                          <span className="text-[9.5px] text-sky-300">{g.status || 'active'}</span>
                         </div>
                         <div className="text-[10px] text-slate-400">
                           {g.action || g.scope} → {g.resource || '*'}
@@ -1859,7 +1859,7 @@ export function EnterpriseWorkOsWindow({
                         <td className="py-2 pr-3 text-slate-400">{s.version ?? '—'}</td>
                         <td className="py-2 pr-3 text-slate-400">{s.rotated_at || s.updated_at || '—'}</td>
                         <td className="py-2 text-right">
-                          <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-[9.5px] text-emerald-200">
+                          <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-[9.5px] text-sky-200">
                             {s.rotation_status || s.status || 'metadata-only'}
                           </span>
                         </td>
@@ -1875,7 +1875,7 @@ export function EnterpriseWorkOsWindow({
               <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
                 <div className="mb-2 flex items-center justify-between">
                   <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                    <FileCheck2 className="h-3.5 w-3.5 text-emerald-400" />
+                    <FileCheck2 className="h-3.5 w-3.5 text-sky-400" />
                     <span>`awseal` Ed25519 Verification</span>
                   </h3>
                   <span
@@ -1884,7 +1884,7 @@ export function EnterpriseWorkOsWindow({
                       trustStatus?.policy_seal?.verified ||
                       trustStatus?.awseal?.available ||
                       trustStatus?.awseal_available
-                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                        ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                         : 'border-white/10 bg-white/5 text-slate-400'
                     }`}
                   >
@@ -1910,7 +1910,7 @@ export function EnterpriseWorkOsWindow({
                   <button
                     type="submit"
                     disabled={liveMode === 'static_preview' || busyAction === 'verify_seal' || !sealPath.trim()}
-                    className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                    className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
                   >
                     Verify Seal
                   </button>
@@ -1919,7 +1919,7 @@ export function EnterpriseWorkOsWindow({
                   <div
                     className={`mt-2.5 rounded-xl border p-2.5 font-mono text-[10.5px] ${
                       sealVerifyResult.verified || sealVerifyResult.valid
-                        ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+                        ? 'border-sky-400/35 bg-sky-500/10 text-sky-200'
                         : 'border-rose-400/35 bg-rose-500/10 text-rose-200'
                     }`}
                   >
@@ -1954,7 +1954,7 @@ export function EnterpriseWorkOsWindow({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate font-semibold text-white">{b.name || b.path || b.id}</span>
-                          <span className="shrink-0 text-[9.5px] text-emerald-300">
+                          <span className="shrink-0 text-[9.5px] text-sky-300">
                             {b.signed === false ? 'unsigned' : 'sealed'}
                           </span>
                         </div>
@@ -1979,7 +1979,7 @@ export function EnterpriseWorkOsWindow({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
               <div className="flex items-center gap-2.5">
                 {auditChainState === 'verified' ? (
-                  <ShieldCheck className="h-5 w-5 text-emerald-400" />
+                  <ShieldCheck className="h-5 w-5 text-sky-400" />
                 ) : auditChainState === 'tampered' ? (
                   <ShieldAlert className="h-5 w-5 text-rose-400" />
                 ) : (
@@ -1991,7 +1991,7 @@ export function EnterpriseWorkOsWindow({
                     <span
                       className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
                         auditChainState === 'verified'
-                          ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+                          ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
                           : auditChainState === 'tampered'
                             ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
                             : 'border-amber-400/40 bg-amber-500/12 text-amber-200'
@@ -2017,7 +2017,7 @@ export function EnterpriseWorkOsWindow({
                   type="button"
                   disabled={liveMode === 'static_preview' || busyAction === 'audit_verify'}
                   onClick={() => void handleVerifyAudit()}
-                  className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                  className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
                 >
                   Verify Chain
                 </button>
@@ -2066,7 +2066,7 @@ export function EnterpriseWorkOsWindow({
                           {(ls.format || 'ocsf').toUpperCase()} · {ls.endpoint || ls.destination || 'configured'}
                         </div>
                       </div>
-                      <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-[9.5px] text-emerald-200">
+                      <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-[9.5px] text-sky-200">
                         {ls.status || (ls.enabled === false ? 'paused' : 'active')}
                       </span>
                     </div>
@@ -2104,7 +2104,7 @@ export function EnterpriseWorkOsWindow({
                     >
                       <span className="text-[9.5px] text-slate-500">{ev.timestamp || ev.ts || `#${ev.seq ?? idx + 1}`}</span>
                       <span className="font-semibold text-sky-300">{ev.actor || ev.subject || 'system'}</span>
-                      <span className="text-emerald-300">{ev.action || ev.event || 'event'}</span>
+                      <span className="text-sky-300">{ev.action || ev.event || 'event'}</span>
                       {(ev.target || ev.resource) && (
                         <span className="text-slate-300">→ {ev.target || ev.resource}</span>
                       )}
@@ -2127,7 +2127,7 @@ export function EnterpriseWorkOsWindow({
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                    <Fingerprint className="h-3.5 w-3.5 text-emerald-400" />
+                    <Fingerprint className="h-3.5 w-3.5 text-sky-400" />
                     <span>AuthKit · WebAuthn / Passkeys &amp; Identity Posture</span>
                   </h3>
                   <p className="mt-0.5 font-mono text-[10px] text-slate-400">
@@ -2144,7 +2144,7 @@ export function EnterpriseWorkOsWindow({
                       : authKitStatus?.webauthn?.available ||
                           authKitStatus?.webauthn?.enabled ||
                           authKitStatus?.passkeys_enabled
-                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                        ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                         : 'border-white/10 bg-white/5 text-slate-400'
                   }`}
                 >
@@ -2178,7 +2178,7 @@ export function EnterpriseWorkOsWindow({
                 </div>
                 <div className="rounded-xl border border-white/[0.07] bg-black/40 p-2.5">
                   <div className="text-[9.5px] uppercase text-slate-400">MFA Enforced Roles</div>
-                  <div className="mt-1 text-sm font-semibold text-emerald-300">
+                  <div className="mt-1 text-sm font-semibold text-sky-300">
                     {liveMode === 'static_preview'
                       ? '—'
                       : `${mfaPolicies.filter((p) => p.required).length}/${mfaPolicies.length}`}
@@ -2241,7 +2241,7 @@ export function EnterpriseWorkOsWindow({
                             liveMode === 'static_preview' || !mfaPoliciesLoaded
                               ? 'border-white/10 bg-white/5 text-slate-400'
                               : pol.required
-                                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                                ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                                 : 'border-slate-500/35 bg-slate-500/10 text-slate-300'
                           }`}
                         >
@@ -2274,7 +2274,7 @@ export function EnterpriseWorkOsWindow({
                         className={`flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10.5px] font-semibold transition disabled:opacity-40 ${
                           pol.required
                             ? 'border-amber-400/35 bg-amber-500/12 text-amber-200 hover:bg-amber-500/20'
-                            : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                            : 'border-sky-400/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
                         }`}
                       >
                         {busy && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -2367,7 +2367,7 @@ export function EnterpriseWorkOsWindow({
                               <span
                                 className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
                                   st === 'accepted'
-                                    ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                                    ? 'border-sky-400/35 bg-sky-500/12 text-sky-200'
                                     : st === 'revoked' || st === 'expired'
                                       ? 'border-rose-400/35 bg-rose-500/12 text-rose-200'
                                       : 'border-amber-400/35 bg-amber-500/12 text-amber-200'
@@ -2441,7 +2441,7 @@ export function EnterpriseWorkOsWindow({
                               <div className="flex items-center gap-1.5 font-semibold text-white">
                                 <span>{s.subject || s.email || s.actor || s.user_id || sid}</span>
                                 {s.is_current && (
-                                  <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] text-emerald-300">
+                                  <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] text-sky-300">
                                     current
                                   </span>
                                 )}
@@ -2463,7 +2463,7 @@ export function EnterpriseWorkOsWindow({
                                 className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
                                   isRevoked
                                     ? 'border-rose-400/35 bg-rose-500/12 text-rose-200'
-                                    : 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                                    : 'border-sky-400/35 bg-sky-500/12 text-sky-200'
                                 }`}
                               >
                                 {isRevoked ? 'revoked' : s.status || 'active'}
@@ -2505,7 +2505,7 @@ export function EnterpriseWorkOsWindow({
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                    <Radar className="h-3.5 w-3.5 text-emerald-400" />
+                    <Radar className="h-3.5 w-3.5 text-sky-400" />
                     <span>Radar Bot, Brute-Force &amp; Egress Defense Policy</span>
                   </h3>
                   <p className="mt-0.5 font-mono text-[10px] text-slate-400">
@@ -2527,7 +2527,7 @@ export function EnterpriseWorkOsWindow({
                     liveMode === 'static_preview'
                       ? 'border-amber-400/35 bg-amber-500/12 text-amber-200'
                       : awwallStatus?.active || awwallStatus?.systemd_active || awwallStatus?.hosts_sinkhole_active
-                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                        ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                         : awwallAvailable
                           ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                           : 'border-white/10 bg-white/5 text-slate-400'
@@ -2548,7 +2548,7 @@ export function EnterpriseWorkOsWindow({
 
               {liveMode !== 'static_preview' && awwallStatus && (awwallStatus.allow_rules !== undefined || awwallStatus.deny_rules !== undefined) && (
                 <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
-                  <span>allow rules: <strong className="text-emerald-300">{awwallStatus.allow_rules ?? 0}</strong></span>
+                  <span>allow rules: <strong className="text-sky-300">{awwallStatus.allow_rules ?? 0}</strong></span>
                   <span>·</span>
                   <span>deny rules: <strong className="text-rose-300">{awwallStatus.deny_rules ?? 0}</strong></span>
                   {awwallStatus.hosts_sinkhole_active !== undefined && (
@@ -2578,7 +2578,7 @@ export function EnterpriseWorkOsWindow({
                         disabled={liveMode === 'static_preview'}
                         value={radarMaxAttempts}
                         onChange={(e) => setRadarMaxAttempts(Number(e.target.value))}
-                        className="w-24 rounded-lg border border-white/[0.12] bg-black/60 px-2.5 py-1 text-xs font-semibold text-white focus:border-emerald-400/50 focus:outline-none disabled:opacity-50"
+                        className="w-24 rounded-lg border border-white/[0.12] bg-black/60 px-2.5 py-1 text-xs font-semibold text-white focus:border-sky-400/50 focus:outline-none disabled:opacity-50"
                       />
                       <span className="text-[10px] text-slate-500">failed auth attempts before lockout</span>
                     </div>
@@ -2594,7 +2594,7 @@ export function EnterpriseWorkOsWindow({
                         disabled={liveMode === 'static_preview'}
                         value={radarWindowS}
                         onChange={(e) => setRadarWindowS(Number(e.target.value))}
-                        className="w-28 rounded-lg border border-white/[0.12] bg-black/60 px-2.5 py-1 text-xs font-semibold text-white focus:border-emerald-400/50 focus:outline-none disabled:opacity-50"
+                        className="w-28 rounded-lg border border-white/[0.12] bg-black/60 px-2.5 py-1 text-xs font-semibold text-white focus:border-sky-400/50 focus:outline-none disabled:opacity-50"
                       />
                       <span className="text-[10px] text-slate-500">sliding rate-limit window</span>
                     </div>
@@ -2635,7 +2635,7 @@ export function EnterpriseWorkOsWindow({
                       aria-pressed={ctrl.checked}
                       className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition disabled:opacity-45 ${
                         ctrl.checked
-                          ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-100'
+                          ? 'border-sky-400/40 bg-sky-500/12 text-sky-100'
                           : 'border-white/[0.08] bg-black/40 text-slate-300 hover:bg-white/[0.04]'
                       }`}
                     >
@@ -2644,7 +2644,7 @@ export function EnterpriseWorkOsWindow({
                         <span
                           className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
                             ctrl.checked
-                              ? 'bg-emerald-400/20 text-emerald-200'
+                              ? 'bg-sky-400/20 text-sky-200'
                               : 'bg-white/[0.07] text-slate-400'
                           }`}
                         >
@@ -2831,7 +2831,7 @@ export function EnterpriseWorkOsWindow({
                               ? 'border-rose-400/40 bg-rose-500/15 text-rose-200'
                               : isWarn
                                 ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
-                                : 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                                : 'border-sky-400/35 bg-sky-500/12 text-sky-200'
                           }`}
                         >
                           {verdict}

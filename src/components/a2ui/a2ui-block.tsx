@@ -498,10 +498,10 @@ export function McpUiProjectorCard({
   }, [autoProject])
 
   return (
-    <div data-uprize-mcp-ui="true" className="rounded-2xl border border-emerald-400/25 bg-[#070B12]/95 p-3.5 text-xs text-white shadow-xl backdrop-blur-xl">
+    <div data-uprize-mcp-ui="true" className="rounded-2xl border border-sky-400/25 bg-[#070B12]/95 p-3.5 text-xs text-white shadow-xl backdrop-blur-xl">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-emerald-300">
+          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-300">
             MCP-to-UI · Dynamic A2UI Projection
           </div>
           <div className="text-[11px] text-slate-400">
@@ -516,7 +516,7 @@ export function McpUiProjectorCard({
             org:{activeGatePreview.org} · {activeGatePreview.trustTier}
           </span>
           {via && (
-            <span className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] text-emerald-200">
+            <span className="rounded-full border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 font-mono text-[9.5px] text-sky-200">
               {via}
             </span>
           )}
@@ -527,13 +527,13 @@ export function McpUiProjectorCard({
           value={pack}
           onChange={(e) => setPack(e.target.value)}
           placeholder="awpack (e.g. salescompel)"
-          className="w-36 rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-emerald-400/50 focus:outline-none"
+          className="w-36 rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-sky-400/50 focus:outline-none"
         />
         <input
           value={tool}
           onChange={(e) => setTool(e.target.value)}
           placeholder="tool_name (e.g. deals.list)"
-          className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-emerald-400/50 focus:outline-none"
+          className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-sky-400/50 focus:outline-none"
         />
         <button
           type="button"
@@ -601,9 +601,9 @@ export function McpUiProjectorCard({
       {invokeResult?.result_a2uiSource && (
         <div
           data-mcp-panel-result="true"
-          className="mt-2 rounded-xl border border-emerald-400/30 bg-emerald-500/[0.06] p-2"
+          className="mt-2 rounded-xl border border-sky-400/30 bg-sky-500/[0.06] p-2"
         >
-          <div className="mb-1 flex items-center justify-between font-mono text-[9.5px] text-emerald-300">
+          <div className="mb-1 flex items-center justify-between font-mono text-[9.5px] text-sky-300">
             <span>Result Surface · {invokeResult.pack}.{invokeResult.tool}</span>
             {invokeResult.receipt_id && <span>receipt: {invokeResult.receipt_id}</span>}
           </div>
@@ -622,14 +622,14 @@ export function McpUiProjectorCard({
               type="button"
               disabled={invoking}
               onClick={() => triggerHotbarAction(h)}
-              className="rounded border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-45"
+              className="rounded border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 text-sky-200 transition hover:bg-sky-500/20 disabled:opacity-45"
             >
               {h.key || `F${i + 1}`} · {h.label || h.actionName}
             </button>
           ))}
         </div>
       )}
-      {lastEvent && <div className="mt-1.5 font-mono text-[10px] text-emerald-300">{invoking ? 'Invoking… ' : ''}{lastEvent}</div>}
+      {lastEvent && <div className="mt-1.5 font-mono text-[10px] text-sky-300">{invoking ? 'Invoking… ' : ''}{lastEvent}</div>}
     </div>
   )
 }

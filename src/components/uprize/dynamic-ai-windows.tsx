@@ -324,7 +324,7 @@ function DynamicWindowCard({
                   ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
                   : win.trustTier === 'T1'
                     ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
-                    : 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+                    : 'border-sky-400/45 bg-sky-500/15 text-sky-200'
               }`}
             >
               {win.trustTier}
@@ -423,8 +423,8 @@ function DynamicWindowCard({
             </div>
           )}
           {win.loading && (
-            <span className="mr-1 inline-flex items-center gap-1 font-mono text-[10px] text-emerald-300">
-              <Loader2 className="h-3 w-3 animate-spin text-emerald-400" />
+            <span className="mr-1 inline-flex items-center gap-1 font-mono text-[10px] text-sky-300">
+              <Loader2 className="h-3 w-3 animate-spin text-sky-400" />
               <span>{elapsedSec.toFixed(1)}s</span>
             </span>
           )}
@@ -503,15 +503,15 @@ function DynamicWindowCard({
           />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 font-mono text-xs text-slate-300">
-            <Loader2 className="h-5 w-5 animate-spin text-emerald-400" />
+            <Loader2 className="h-5 w-5 animate-spin text-sky-400" />
             <span>Synthesizing live interactive UI on GPU… {elapsedSec > 0 ? `${elapsedSec.toFixed(1)}s` : ''}</span>
             <span className="max-w-[380px] truncate text-[10px] text-slate-500">{win.prompt}</span>
           </div>
         )}
         {win.loading && (win.htmlSource || win.a2uiSource) && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#05080F]/70 backdrop-blur-sm">
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-400/35 bg-[#080D16]/95 px-3.5 py-2 font-mono text-xs text-emerald-200 shadow-2xl">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+            <div className="flex items-center gap-2 rounded-xl border border-sky-400/35 bg-[#080D16]/95 px-3.5 py-2 font-mono text-xs text-sky-200 shadow-2xl">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
               <span>Evolving UI live… {elapsedSec.toFixed(1)}s</span>
             </div>
           </div>
@@ -519,7 +519,7 @@ function DynamicWindowCard({
       </div>
 
       {win.receiptId && (
-        <div className="flex items-center justify-between border-t border-white/[0.06] bg-emerald-500/[0.06] px-3 py-1 font-mono text-[9.5px] text-emerald-300">
+        <div className="flex items-center justify-between border-t border-white/[0.06] bg-sky-500/[0.06] px-3 py-1 font-mono text-[9.5px] text-sky-300">
           <span className="truncate">
             awdit receipt: {win.receiptId}
             {win.a2aTaskId ? ` · task: ${win.a2aTaskId}` : ''}

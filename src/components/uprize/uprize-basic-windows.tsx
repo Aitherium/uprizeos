@@ -337,7 +337,7 @@ function BrowserBody({
             title="Extract active page via local Obscura (:3000) with zero cloud cookies"
             className={`rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
               obscuraOnline
-                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                ? 'border-sky-400/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
                 : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
             }`}
           >
@@ -352,7 +352,7 @@ function BrowserBody({
             )
           }
           title="Remix this page into a live prompt-customizable AI App"
-          className="flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-1 font-mono text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+          className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 font-mono text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25"
         >
           <Sparkles className="h-3 w-3" />
           <span className="hidden sm:inline">AI Remix</span>
@@ -370,7 +370,7 @@ function BrowserBody({
       {obscuraNote && (
         <div
           data-uprize-obscura-note="true"
-          className="flex items-center justify-between gap-2 border-b border-emerald-400/20 bg-emerald-500/10 px-3 py-1 font-mono text-[10px] text-emerald-200"
+          className="flex items-center justify-between gap-2 border-b border-sky-400/20 bg-sky-500/10 px-3 py-1 font-mono text-[10px] text-sky-200"
         >
           <span className="truncate">{obscuraNote}</span>
           <button
@@ -857,7 +857,7 @@ function SettingsBody({
           data-uprize-settings-receipt="true"
           className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 font-mono text-[10.5px] ${
             settingsNotice.tone === 'ok'
-              ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200'
+              ? 'border-sky-400/40 bg-sky-500/12 text-sky-200'
               : 'border-rose-400/40 bg-rose-500/12 text-rose-200'
           }`}
         >
@@ -878,14 +878,14 @@ function SettingsBody({
       {/* OS Control: Audio & Display with Live Read-Back */}
       <div className="space-y-2.5 rounded-xl border border-white/[0.08] bg-black/40 p-3">
         <div className="flex items-center justify-between">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-sky-300">
             OS Audio &amp; Display Controls (Apply + Read-Back)
           </span>
           {lastReceipt && (
             <span
               className={`rounded-full border px-2 py-0.5 font-mono text-[9px] ${
                 lastReceipt.read_back_match
-                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                  ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
                   : 'border-rose-400/40 bg-rose-500/15 text-rose-200'
               }`}
             >
@@ -923,7 +923,7 @@ function SettingsBody({
               max={100}
               value={osState.audio_volume}
               onChange={(e) => void runOsControl('audio.volume.set', { level: Number(e.target.value) })}
-              className="w-full accent-emerald-400"
+              className="w-full accent-sky-400"
             />
           </div>
 
@@ -989,7 +989,7 @@ function SettingsBody({
             type="button"
             disabled={ctrlBusy}
             onClick={() => void runOsControl('os.status')}
-            className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-200 hover:bg-emerald-500/20"
+            className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-sky-200 hover:bg-sky-500/20"
           >
             Read-Back Status
           </button>
@@ -1014,7 +1014,7 @@ function SettingsBody({
                 onClick={() => void runOsControl('os.tier', { tier: t.id })}
                 className={`rounded-xl border px-2.5 py-1.5 text-left font-mono text-[10.5px] transition ${
                   osState.os_tier === t.id
-                    ? 'border-emerald-400/60 bg-emerald-500/15 font-semibold text-white'
+                    ? 'border-sky-400/60 bg-sky-500/15 font-semibold text-white'
                     : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
                 }`}
               >
@@ -1063,7 +1063,7 @@ function SettingsBody({
               onClick={() => onChangeShellMode(m)}
               className={`rounded-xl border px-3 py-2 text-left transition ${
                 shellMode === m
-                  ? 'border-emerald-400/60 bg-emerald-500/15 font-semibold text-white'
+                  ? 'border-sky-400/60 bg-sky-500/15 font-semibold text-white'
                   : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
               }`}
             >
@@ -1089,7 +1089,7 @@ function SettingsBody({
               onClick={() => onChangeDensity(opt.v)}
               className={`rounded-xl border px-3 py-2 font-mono text-[11px] transition ${
                 density === opt.v
-                  ? 'border-emerald-400/60 bg-emerald-500/15 font-semibold text-white'
+                  ? 'border-sky-400/60 bg-sky-500/15 font-semibold text-white'
                   : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
               }`}
             >
@@ -1111,7 +1111,7 @@ function SettingsBody({
               onClick={() => onChangeScene(s.id)}
               className={`rounded-xl border px-2.5 py-1.5 text-left text-[11px] transition ${
                 sceneId === s.id
-                  ? 'border-emerald-400/60 bg-emerald-500/15 text-white'
+                  ? 'border-sky-400/60 bg-sky-500/15 text-white'
                   : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
               }`}
             >
@@ -1172,7 +1172,7 @@ function SettingsBody({
       <div className="space-y-2 rounded-xl border border-white/[0.08] bg-black/40 p-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+            <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
             <span className="font-medium text-white">System Care &amp; Calm Mode</span>
           </div>
           <button
@@ -1202,10 +1202,10 @@ function SettingsBody({
             <button
               type="button"
               onClick={() => void handleToggleCalm()}
-              className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-2 text-left transition hover:border-emerald-400/40"
+              className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-2 text-left transition hover:border-sky-400/40"
             >
               <div className="text-[9px] uppercase text-slate-400">Calm Mode</div>
-              <div className={careSnap.calm?.enabled ? 'text-emerald-300' : 'text-slate-400'}>
+              <div className={careSnap.calm?.enabled ? 'text-sky-300' : 'text-slate-400'}>
                 {careSnap.calm?.enabled ? (careSnap.calm?.active_calming ? 'ACTIVE' : 'READY') : 'PAUSED'}
               </div>
               <div className="truncate text-[9px] text-slate-500">
@@ -1380,10 +1380,10 @@ function ZeroAuthyBody({
 
   return (
     <div className="h-full space-y-4 overflow-y-auto p-4 text-xs" data-uprize-zeroauthy-live="true">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/25 bg-emerald-500/8 p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/25 bg-sky-500/8 p-3.5">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
-            <ShieldCheck className="h-4 w-4 text-emerald-300" />
+            <ShieldCheck className="h-4 w-4 text-sky-300" />
             <span>ZeroAuthy — Sovereign OIDC / SAML / MFA Identity</span>
           </div>
           <p className="mt-0.5 font-mono text-[10px] text-slate-300">
@@ -1394,7 +1394,7 @@ function ZeroAuthyBody({
           <span
             className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
               status.healthy
-                ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200'
                 : 'border border-amber-400/40 bg-amber-500/15 text-amber-200'
             }`}
           >
@@ -1430,7 +1430,7 @@ function ZeroAuthyBody({
             value={endpoint}
             onChange={(e) => saveEndpoint(e.target.value)}
             placeholder="https://zeroauthy.aitherium.com"
-            className="flex-1 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-emerald-400/50 focus:outline-none"
+            className="flex-1 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-sky-400/50 focus:outline-none"
           />
           <a
             href={/^https?:\/\//i.test(endpoint.trim()) ? endpoint.trim() : 'https://zeroauthy.aitherium.com'}
@@ -1452,7 +1452,7 @@ function ZeroAuthyBody({
           <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">Session · OIDC PKCE (S256)</span>
           <span
             className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
-              sessionActive ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200' : 'border-white/10 text-slate-400'
+              sessionActive ? 'border-sky-400/45 bg-sky-500/15 text-sky-200' : 'border-white/10 text-slate-400'
             }`}
           >
             {sessionActive ? 'SIGNED IN' : 'SIGNED OUT'}
@@ -1482,7 +1482,7 @@ function ZeroAuthyBody({
               value={clientId}
               onChange={(e) => saveClientId(e.target.value)}
               placeholder="client_id"
-              className="w-40 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-emerald-400/50 focus:outline-none"
+              className="w-40 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 font-mono text-[11px] text-white focus:border-sky-400/50 focus:outline-none"
               title="OIDC public client_id registered in ZeroAuthy"
             />
             <button
@@ -1530,7 +1530,7 @@ function ZeroAuthyBody({
               </div>
             ))}
             <div className="flex flex-wrap gap-1 pt-1">
-              <span className={`rounded border px-1.5 py-0.5 text-[9.5px] ${discovery.pkce_s256 ? 'border-emerald-400/40 text-emerald-200' : 'border-rose-400/40 text-rose-200'}`}>
+              <span className={`rounded border px-1.5 py-0.5 text-[9.5px] ${discovery.pkce_s256 ? 'border-sky-400/40 text-sky-200' : 'border-rose-400/40 text-rose-200'}`}>
                 PKCE S256 {discovery.pkce_s256 ? '✓' : '✗'}
               </span>
               {(discovery.scopes_supported || []).slice(0, 8).map((s) => (
@@ -1560,7 +1560,7 @@ function ZeroAuthyBody({
               type="button"
               disabled={!bridge || provBusy}
               onClick={() => void runProvision(false)}
-              className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 font-mono text-[10px] text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-1 font-mono text-[10px] text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
             >
               {provBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Server className="h-3 w-3" />}
               Stage Configs
@@ -1572,7 +1572,7 @@ function ZeroAuthyBody({
         </p>
         {provision && (
           <div className="space-y-1 rounded-xl bg-white/[0.03] p-2.5 font-mono text-[10px]">
-            <div className={provision.ok ? 'text-emerald-200' : 'text-rose-200'}>
+            <div className={provision.ok ? 'text-sky-200' : 'text-rose-200'}>
               {provision.ok ? (provision.dryRun ? 'Preview' : 'Staged') : 'Failed'}
               {provision.config_dir ? ` · ${provision.config_dir}` : ''}
             </div>
@@ -1597,7 +1597,7 @@ function ZeroAuthyBody({
               `Build an interactive ZeroAuthy OIDC tenant, PKCE client, and MFA audit checklist connected to ${endpoint}`,
             )
           }
-          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 font-mono text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 font-mono text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
         >
           <Sparkles className="h-3.5 w-3.5" />
           <span>Spawn A2UI Auth Manager</span>
@@ -1629,11 +1629,11 @@ function ZeroAuthyBody({
             }}
             className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10"
           >
-            {copied ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+            {copied ? <Check className="h-3 w-3 text-sky-300" /> : <Copy className="h-3 w-3" />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
         </div>
-        <pre className="overflow-x-auto rounded-xl bg-[#04070D] p-2.5 font-mono text-[10px] leading-relaxed text-emerald-200">
+        <pre className="overflow-x-auto rounded-xl bg-[#04070D] p-2.5 font-mono text-[10px] leading-relaxed text-sky-200">
           {dockerSnippet}
         </pre>
       </div>
@@ -1912,7 +1912,7 @@ function SalesCompelBody({
           <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
             <span className="rounded-full border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 text-sky-200">{modeLabel}</span>
             <span>Pipeline <b className="text-white">{formatMoney(pipelineTotal)}</b></span>
-            <span>Won <b className="text-emerald-300">{formatMoney(wonTotal)}</b></span>
+            <span>Won <b className="text-sky-300">{formatMoney(wonTotal)}</b></span>
             <span>{deals.length} deals · {accounts.length} accounts</span>
           </div>
         </div>
@@ -1946,7 +1946,7 @@ function SalesCompelBody({
       {note && (
         <div
           className={`mx-3 mt-2 rounded-xl border px-3 py-1.5 font-mono text-[10.5px] ${
-            note.tone === 'ok' ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200' : note.tone === 'warn' ? 'border-amber-400/35 bg-amber-500/10 text-amber-200' : 'border-rose-400/35 bg-rose-500/10 text-rose-200'
+            note.tone === 'ok' ? 'border-sky-400/35 bg-sky-500/10 text-sky-200' : note.tone === 'warn' ? 'border-amber-400/35 bg-amber-500/10 text-amber-200' : 'border-rose-400/35 bg-rose-500/10 text-rose-200'
           }`}
         >
           {note.text}
@@ -2043,7 +2043,7 @@ function SalesCompelBody({
                               <button type="button" disabled={busy !== null} onClick={() => void requestEmail(d)} className="inline-flex items-center gap-0.5 rounded-md border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 hover:bg-sky-500/20" title="Send Update via AitherMail (Decision Card gated)">
                                 ✉ Email
                               </button>
-                              <button type="button" disabled={busy !== null} onClick={() => void share(d)} className="inline-flex items-center gap-0.5 rounded-md border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[9px] text-emerald-200 hover:bg-emerald-500/20" title="Share to Company Brain">
+                              <button type="button" disabled={busy !== null} onClick={() => void share(d)} className="inline-flex items-center gap-0.5 rounded-md border border-sky-400/30 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 hover:bg-sky-500/20" title="Share to Company Brain">
                                 {busy === `share:${d.id}` ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <span>🏢</span>}
                                 Share
                               </button>
@@ -2106,8 +2106,8 @@ function SalesCompelBody({
 
         {bridge && tab === 'import' && (
           <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-emerald-400/25 bg-emerald-500/[0.05] p-2.5">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-sky-400/25 bg-sky-500/[0.05] p-2.5">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-300">
                 {obscuraOnline ? '● Obscura (:3000) Live' : '○ Obscura (:3000)'}
               </span>
               <input
@@ -2120,7 +2120,7 @@ function SalesCompelBody({
                 type="button"
                 disabled={busy === 'obscura'}
                 onClick={() => void extractViaObscura()}
-                className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
               >
                 {busy === 'obscura' ? 'Extracting…' : 'Extract via Obscura'}
               </button>
@@ -2174,7 +2174,7 @@ function SalesCompelBody({
               <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
                 <span>SalesCompel Instance URL</span>
                 <span className="flex items-center gap-2">
-                  <span className={status.healthy ? 'text-emerald-300' : 'text-amber-300'}>
+                  <span className={status.healthy ? 'text-sky-300' : 'text-amber-300'}>
                     {status.loading ? 'PROBING…' : status.healthy ? `ONLINE · HTTP ${status.http}` : `OFFLINE · HTTP ${status.http}`}
                   </span>
                   <button type="button" onClick={() => void probe(true)} className="rounded-md border border-white/10 px-1.5 py-0.5 normal-case tracking-normal text-slate-300 hover:bg-white/10">
@@ -2399,7 +2399,7 @@ function ProtonSuiteBody({
               <span
                 className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold ${
                   sodOk
-                    ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+                    ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
                     : 'border-rose-400/50 bg-rose-500/20 text-rose-200'
                 }`}
               >
@@ -2427,7 +2427,7 @@ function ProtonSuiteBody({
             onClick={() =>
               onGenerateFromText('Generate a Proton Sovereign Suite security & escrow readiness audit board')
             }
-            className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+            className="inline-flex items-center gap-1 rounded-xl border border-sky-400/35 bg-sky-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25"
           >
             <Sparkles className="h-3 w-3" />
             <span>AI Audit</span>
@@ -2470,7 +2470,7 @@ function ProtonSuiteBody({
               <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
                 <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
                   <span>Mail &amp; Bridge</span>
-                  <span className={status?.mail?.aithermail_up ? 'text-emerald-300' : 'text-amber-300'}>
+                  <span className={status?.mail?.aithermail_up ? 'text-sky-300' : 'text-amber-300'}>
                     {status?.mail?.aithermail_up ? '● :8205 LIVE' : '○ :8205 OFFLINE'}
                   </span>
                 </div>
@@ -2485,14 +2485,14 @@ function ProtonSuiteBody({
               <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
                 <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
                   <span>Pass &amp; SoD</span>
-                  <span className={status?.pass_cli?.authenticated ? 'text-emerald-300' : 'text-amber-300'}>
+                  <span className={status?.pass_cli?.authenticated ? 'text-sky-300' : 'text-amber-300'}>
                     {status?.pass_cli?.authenticated ? '● AUTHENTICATED' : '○ AUTH REQUIRED'}
                   </span>
                 </div>
                 <div className="mt-1.5 text-xs font-semibold text-white">
                   pass-cli {status?.pass_cli?.version || (bridge ? 'not found' : '2.8+')}
                 </div>
-                <div className="mt-1 font-mono text-[10px] text-emerald-300/90">
+                <div className="mt-1 font-mono text-[10px] text-sky-300/90">
                   Mirror: {cfg.mirror_vault || 'AitherSecrets-Mirror'} · Breakglass isolated
                 </div>
               </div>
@@ -2500,7 +2500,7 @@ function ProtonSuiteBody({
               <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
                 <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
                   <span>Drive &amp; Escrow</span>
-                  <span className={status?.proton_drive?.installed ? 'text-emerald-300' : 'text-slate-400'}>
+                  <span className={status?.proton_drive?.installed ? 'text-sky-300' : 'text-slate-400'}>
                     {status?.proton_drive?.installed ? `● v${status.proton_drive.version}` : '○ CLI'}
                   </span>
                 </div>
@@ -2515,7 +2515,7 @@ function ProtonSuiteBody({
               <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
                 <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
                   <span>Calendar &amp; VPN</span>
-                  <span className={status?.vpn?.connected ? 'text-emerald-300' : 'text-slate-400'}>
+                  <span className={status?.vpn?.connected ? 'text-sky-300' : 'text-slate-400'}>
                     {status?.vpn?.connected ? `● ${status.vpn.interface || 'VPN UP'}` : '○ OFFLINE'}
                   </span>
                 </div>
@@ -2530,7 +2530,7 @@ function ProtonSuiteBody({
               <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
                 <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
                   <span>Lumo AI</span>
-                  <span className={cfg.lumo_enabled ? 'text-emerald-300' : 'text-slate-400'}>
+                  <span className={cfg.lumo_enabled ? 'text-sky-300' : 'text-slate-400'}>
                     {cfg.lumo_enabled ? '● ENABLED' : '○ DISABLED'}
                   </span>
                 </div>
@@ -2577,7 +2577,7 @@ function ProtonSuiteBody({
                     onClick={() => void saveSetting(item.key, !item.on)}
                     className={`rounded-xl border px-3 py-1.5 font-mono text-[10.5px] transition disabled:opacity-45 ${
                       item.on
-                        ? 'border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-100'
+                        ? 'border-sky-400/50 bg-sky-500/20 font-semibold text-sky-100'
                         : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]'
                     }`}
                   >
@@ -2618,7 +2618,7 @@ function ProtonSuiteBody({
                       <span
                         className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[9px] uppercase ${
                           ck.status === 'ok'
-                            ? 'bg-emerald-500/20 text-emerald-200'
+                            ? 'bg-sky-500/20 text-sky-200'
                             : ck.status === 'warn'
                               ? 'bg-amber-500/20 text-amber-200'
                               : 'bg-rose-500/20 text-rose-200'
@@ -2651,13 +2651,13 @@ function ProtonSuiteBody({
                 </button>
               </div>
               <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
-                <span className={`rounded-full border px-2 py-0.5 ${status?.mail?.aithermail_up ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-amber-400/35 bg-amber-500/10 text-amber-200'}`}>
+                <span className={`rounded-full border px-2 py-0.5 ${status?.mail?.aithermail_up ? 'border-sky-400/40 bg-sky-500/15 text-sky-200' : 'border-amber-400/35 bg-amber-500/10 text-amber-200'}`}>
                   AitherMail {status?.mail?.aithermail_up ? 'ONLINE' : 'OFFLINE'}
                 </span>
-                <span className={`rounded-full border px-2 py-0.5 ${status?.mail?.bridge_imap_up ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-white/10 text-slate-400'}`}>
+                <span className={`rounded-full border px-2 py-0.5 ${status?.mail?.bridge_imap_up ? 'border-sky-400/40 bg-sky-500/15 text-sky-200' : 'border-white/10 text-slate-400'}`}>
                   IMAP :1143 {status?.mail?.bridge_imap_up ? 'UP' : 'DOWN'}
                 </span>
-                <span className={`rounded-full border px-2 py-0.5 ${status?.mail?.bridge_smtp_up ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-white/10 text-slate-400'}`}>
+                <span className={`rounded-full border px-2 py-0.5 ${status?.mail?.bridge_smtp_up ? 'border-sky-400/40 bg-sky-500/15 text-sky-200' : 'border-white/10 text-slate-400'}`}>
                   SMTP :1025 {status?.mail?.bridge_smtp_up ? 'UP' : 'DOWN'}
                 </span>
               </div>
@@ -2685,7 +2685,7 @@ function ProtonSuiteBody({
             </div>
 
             <div className="space-y-2.5 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-sky-300">
                 Decision-Card-Gated Encrypted Send (AitherMail :8205)
               </div>
               <input
@@ -2715,7 +2715,7 @@ function ProtonSuiteBody({
                       type="button"
                       disabled={mailBusy}
                       onClick={() => void submitAitherMail(mailPending.token, mailPending.decisionId)}
-                      className="rounded-lg bg-emerald-400 px-2.5 py-1 font-semibold text-slate-950"
+                      className="rounded-lg bg-sky-400 px-2.5 py-1 font-semibold text-slate-950"
                     >
                       Approve &amp; Send
                     </button>
@@ -2745,8 +2745,8 @@ function ProtonSuiteBody({
 
         {tab === 'pass' && (
           <div className="space-y-3">
-            <div className="rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-3.5">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-200">
+            <div className="rounded-2xl border border-sky-400/30 bg-sky-500/10 p-3.5">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-sky-200">
                 Strict Separation of Duties (SoD) — Metadata-Only View
               </div>
               <div className="mt-1 text-xs text-slate-200">
@@ -2825,7 +2825,7 @@ function ProtonSuiteBody({
                   onClick={() => void saveSetting('rke004_enabled', !cfg.rke004_enabled)}
                   className={`rounded-xl border px-3 py-1.5 font-mono text-[10.5px] disabled:opacity-45 ${
                     cfg.rke004_enabled
-                      ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
+                      ? 'border-sky-400/50 bg-sky-500/20 text-sky-100'
                       : 'border-white/10 bg-white/5 text-slate-300'
                   }`}
                 >
@@ -2837,7 +2837,7 @@ function ProtonSuiteBody({
                   onClick={() => void saveSetting('sk004_enabled', !cfg.sk004_enabled)}
                   className={`rounded-xl border px-3 py-1.5 font-mono text-[10.5px] disabled:opacity-45 ${
                     cfg.sk004_enabled
-                      ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
+                      ? 'border-sky-400/50 bg-sky-500/20 text-sky-100'
                       : 'border-white/10 bg-white/5 text-slate-300'
                   }`}
                 >
@@ -2927,7 +2927,7 @@ function ProtonSuiteBody({
               </a>
             </div>
             <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-black/40 p-3.5">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-200">Proton VPN</div>
+              <div className="font-mono text-[10px] uppercase tracking-wider text-sky-200">Proton VPN</div>
               <div className="text-xs text-slate-300">
                 Swiss-jurisdiction Secure Core &amp; WireGuard tunnel status.
               </div>
@@ -2956,7 +2956,7 @@ function ProtonSuiteBody({
                 onClick={() => void saveSetting('lumo_enabled', !cfg.lumo_enabled)}
                 className={`rounded-xl border px-3.5 py-1.5 font-mono text-[11px] font-semibold disabled:opacity-45 ${
                   cfg.lumo_enabled
-                    ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
+                    ? 'border-sky-400/50 bg-sky-500/20 text-sky-100'
                     : 'border-white/15 bg-white/5 text-slate-300'
                 }`}
               >
@@ -3053,19 +3053,19 @@ function BasicWindowFrame({
     win.id === 'browser' ? (
       <Globe className="h-3.5 w-3.5 text-sky-400" />
     ) : win.id === 'terminal' ? (
-      <Terminal className="h-3.5 w-3.5 text-emerald-400" />
+      <Terminal className="h-3.5 w-3.5 text-sky-400" />
     ) : win.id === 'files' ? (
       <Folder className="h-3.5 w-3.5 text-amber-300" />
     ) : win.id === 'zeroauthy' ? (
-      <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
+      <ShieldCheck className="h-3.5 w-3.5 text-sky-300" />
     ) : win.id === 'salescompel' ? (
       <Briefcase className="h-3.5 w-3.5 text-sky-300" />
     ) : win.id === 'proton' ? (
       <ShieldCheck className="h-3.5 w-3.5 text-violet-300" />
     ) : win.id === 'workos' ? (
-      <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+      <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
     ) : win.id === 'server_manager' ? (
-      <Server className="h-3.5 w-3.5 text-emerald-400" />
+      <Server className="h-3.5 w-3.5 text-sky-400" />
     ) : win.id === 'a2a_studio' ? (
       <Bot className="h-3.5 w-3.5 text-sky-400" />
     ) : (
@@ -3192,7 +3192,7 @@ function BasicWindowFrame({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {win.customLoading && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin text-emerald-400" />}
+          {win.customLoading && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin text-sky-400" />}
           {hasCustomContent && (
             <button
               type="button"
@@ -3219,8 +3219,8 @@ function BasicWindowFrame({
             title="Customize this app's UI with a prompt"
             className={`flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10px] transition ${
               showCustomBar || isCustomActive
-                ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
-                : 'border-white/[0.10] bg-white/[0.04] text-slate-300 hover:border-emerald-400/40 hover:text-white'
+                ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
+                : 'border-white/[0.10] bg-white/[0.04] text-slate-300 hover:border-sky-400/40 hover:text-white'
             }`}
           >
             <Sparkles className="h-3 w-3" />
@@ -3277,8 +3277,8 @@ function BasicWindowFrame({
         )}
         {win.customLoading && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#05080F]/75 backdrop-blur-sm">
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-400/35 bg-[#080D16]/95 px-3.5 py-2 font-mono text-xs text-emerald-200 shadow-2xl">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+            <div className="flex items-center gap-2 rounded-xl border border-sky-400/35 bg-[#080D16]/95 px-3.5 py-2 font-mono text-xs text-sky-200 shadow-2xl">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
               <span>Customizing {win.title} live on GPU…</span>
             </div>
           </div>
@@ -3310,7 +3310,7 @@ function BasicWindowFrame({
                   type="button"
                   disabled={win.customLoading}
                   onClick={() => onCustomize(ch)}
-                  className="shrink-0 rounded-md border border-white/[0.09] bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-slate-300 transition hover:border-emerald-400/45 hover:text-white disabled:opacity-40"
+                  className="shrink-0 rounded-md border border-white/[0.09] bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-slate-300 transition hover:border-sky-400/45 hover:text-white disabled:opacity-40"
                 >
                   ✦ {ch}
                 </button>
@@ -3331,7 +3331,7 @@ function BasicWindowFrame({
               value={customPromptInput}
               onChange={(e) => setCustomPromptInput(e.target.value)}
               placeholder={`Customize ${win.title} with a prompt (e.g. 'add a dark chart or filter')...`}
-              className="flex-1 rounded-lg border border-white/[0.09] bg-black/50 px-2.5 py-1 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400/45 focus:outline-none"
+              className="flex-1 rounded-lg border border-white/[0.09] bg-black/50 px-2.5 py-1 text-xs text-white placeholder:text-slate-500 focus:border-sky-400/45 focus:outline-none"
             />
             <button
               type="submit"

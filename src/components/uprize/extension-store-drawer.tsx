@@ -96,7 +96,7 @@ export interface ExtensionStoreDrawerProps {
 
 function statusTone(status?: string): string {
   const s = String(status || '').toLowerCase()
-  if (s === 'installed' || s === 'enabled' || s === 'learned') return 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+  if (s === 'installed' || s === 'enabled' || s === 'learned') return 'border-sky-400/45 bg-sky-500/15 text-sky-200'
   if (s === 'disabled') return 'border-slate-500/40 bg-slate-500/10 text-slate-300'
   return 'border-sky-400/35 bg-sky-500/10 text-sky-200'
 }
@@ -393,7 +393,7 @@ export function ExtensionStoreDrawer({
         data-uprize-backend-card={b.id}
         className={`rounded-xl border p-3 transition ${
           isActive
-            ? 'border-emerald-400/55 bg-emerald-500/[0.09]'
+            ? 'border-sky-400/55 bg-sky-500/[0.09]'
             : 'border-white/[0.08] bg-white/[0.02] hover:border-white/20'
         }`}
       >
@@ -402,14 +402,14 @@ export function ExtensionStoreDrawer({
             <div className="flex flex-wrap items-center gap-1.5">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  b.reachable ? 'bg-emerald-400 shadow-[0_0_8px_#38BDF8]' : 'bg-slate-600'
+                  b.reachable ? 'bg-sky-400 shadow-[0_0_8px_#38BDF8]' : 'bg-slate-600'
                 }`}
               />
               <span className="truncate text-xs font-semibold text-white">{b.label || b.name || b.id}</span>
               <span
                 className={`rounded px-1.5 py-0.5 font-mono text-[9px] uppercase ${
                   isLocal
-                    ? 'bg-emerald-500/15 text-emerald-300'
+                    ? 'bg-sky-500/15 text-sky-300'
                     : 'bg-sky-500/15 text-sky-200'
                 }`}
               >
@@ -446,7 +446,7 @@ export function ExtensionStoreDrawer({
               onClick={() => void doSwitch({ backend_id: b.id, ...(selectedModel ? { model: selectedModel } : {}) })}
               className={`rounded-lg px-2 py-1 font-mono text-[9.5px] font-semibold disabled:opacity-40 ${
                 isActive
-                  ? 'border border-emerald-400/50 bg-emerald-500/25 text-emerald-100'
+                  ? 'border border-sky-400/50 bg-sky-500/25 text-sky-100'
                   : 'text-slate-950'
               }`}
               style={!isActive ? { backgroundColor: accentHex } : undefined}
@@ -462,7 +462,7 @@ export function ExtensionStoreDrawer({
             <select
               value={selectedModel}
               onChange={(e) => setModelDrafts((prev) => ({ ...prev, [b.id]: e.target.value }))}
-              className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1 font-mono text-[10px] text-slate-200 focus:border-emerald-400/50 focus:outline-none"
+              className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1 font-mono text-[10px] text-slate-200 focus:border-sky-400/50 focus:outline-none"
             >
               {modelsList.map((m) => (
                 <option key={m} value={m}>
@@ -475,7 +475,7 @@ export function ExtensionStoreDrawer({
               value={selectedModel}
               onChange={(e) => setModelDrafts((prev) => ({ ...prev, [b.id]: e.target.value }))}
               placeholder="Model ID…"
-              className="min-w-[130px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1 font-mono text-[10px] text-slate-200 placeholder:text-slate-600 focus:border-emerald-400/50 focus:outline-none"
+              className="min-w-[130px] flex-1 rounded-lg border border-white/10 bg-[#04070D] px-2 py-1 font-mono text-[10px] text-slate-200 placeholder:text-slate-600 focus:border-sky-400/50 focus:outline-none"
             />
           )}
           {!isLocal && (
@@ -539,11 +539,11 @@ export function ExtensionStoreDrawer({
     <aside
       data-uprize-extension-store="true"
       aria-label="Extensions, Models and Backends"
-      className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+26px)] left-3 top-[calc(var(--awnix-top-inset,34px)+10px)] z-[58] flex w-[min(470px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-emerald-400/25 bg-[#05080D]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.7)] backdrop-blur-2xl"
+      className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+26px)] left-3 top-[calc(var(--awnix-top-inset,34px)+10px)] z-[58] flex w-[min(470px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-sky-400/25 bg-[#05080D]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.7)] backdrop-blur-2xl"
     >
       <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
         <div>
-          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-emerald-300">
+          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-sky-300">
             ▲ UprizeOS // {tab === 'backends' ? 'AI Backends' : tab === 'models' ? 'Hardware Models' : 'Extensions'}
           </div>
           <div className="text-sm font-semibold">
@@ -594,7 +594,7 @@ export function ExtensionStoreDrawer({
 
       {tab !== 'models' && tab !== 'backends' && (
         <div className="px-3 pt-2.5">
-          <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 focus-within:border-emerald-400/50">
+          <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 focus-within:border-sky-400/50">
             <Search className="h-3.5 w-3.5 text-slate-500" />
             <input
               value={query}
@@ -610,7 +610,7 @@ export function ExtensionStoreDrawer({
         <div
           className={`mx-3 mt-2.5 rounded-xl border px-3 py-2 font-mono text-[10.5px] ${
             notice.tone === 'ok'
-              ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+              ? 'border-sky-400/35 bg-sky-500/10 text-sky-200'
               : notice.tone === 'warn'
                 ? 'border-amber-400/35 bg-amber-500/10 text-amber-200'
                 : 'border-rose-400/35 bg-rose-500/10 text-rose-200'
@@ -624,10 +624,10 @@ export function ExtensionStoreDrawer({
         {tab === 'backends' ? (
           <div className="space-y-3" data-uprize-backends-tab="true">
             {/* Active routing banner + 4-way Routing Mode selector */}
-            <div className="space-y-2.5 rounded-2xl border border-emerald-400/20 bg-black/45 p-3.5">
+            <div className="space-y-2.5 rounded-2xl border border-sky-400/20 bg-black/45 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-sky-300">
                     <ShieldCheck className="h-3.5 w-3.5" />
                     <span>{backends?.billing_badge || '$0 Sovereign Local'}</span>
                   </div>
@@ -643,7 +643,7 @@ export function ExtensionStoreDrawer({
                     </span>
                   )}
                   {backends?.local_only_enforced && (
-                    <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[9px] text-emerald-200">
+                    <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[9px] text-sky-200">
                       OFFLINE LOCK
                     </span>
                   )}
@@ -666,7 +666,7 @@ export function ExtensionStoreDrawer({
                 >
                   {backends?.tier_policy && (
                     <div className="flex flex-wrap items-center justify-between gap-1 text-slate-300">
-                      <span className="text-emerald-200">
+                      <span className="text-sky-200">
                         {backends.tier_policy.label || backends.os_tier || 'Sovereign Policy'}
                       </span>
                       <span className="text-slate-400">
@@ -687,7 +687,7 @@ export function ExtensionStoreDrawer({
                             className={`rounded px-1.5 py-0.5 ${
                               backends.vram_telemetry.vram_pressure
                                 ? 'bg-amber-500/20 text-amber-200'
-                                : 'bg-emerald-500/15 text-emerald-200'
+                                : 'bg-sky-500/15 text-sky-200'
                             }`}
                           >
                             VRAM {(backends.vram_telemetry.vram_free_mb / 1024).toFixed(1)}/
@@ -721,7 +721,7 @@ export function ExtensionStoreDrawer({
                         >
                           <div className="flex items-center justify-between gap-1 text-[8.5px] uppercase text-slate-400">
                             <span>T{tr.tier ?? '?'} · {(tr.task_class || '').replace(/_/g, ' ')}</span>
-                            <span className={tr.cloud_egress ? 'text-sky-300' : 'text-emerald-300'}>
+                            <span className={tr.cloud_egress ? 'text-sky-300' : 'text-sky-300'}>
                               {tr.cost_badge || (tr.cloud_egress ? 'BYOK' : '$0')}
                             </span>
                           </div>
@@ -745,7 +745,7 @@ export function ExtensionStoreDrawer({
                       <span
                         className={
                           (backends.usage_summary.totals.cost_usd ?? 0) === 0
-                            ? 'text-emerald-300'
+                            ? 'text-sky-300'
                             : 'text-sky-300'
                         }
                       >
@@ -758,14 +758,14 @@ export function ExtensionStoreDrawer({
                             <span>{Math.round(backends.usage_summary.totals.avg_ms)}ms avg</span>
                           </>
                         )}
-                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-200">
+                      <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200">
                         Swarm {backends.usage_summary.totals.microswarm_runs ?? 0}
                       </span>
                       <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200">
                         Workers {backends.usage_summary.totals.worker_offloads ?? 0}
                       </span>
                       {typeof backends.usage_summary.totals.sovereign_pct === 'number' && (
-                        <span className="text-emerald-300">
+                        <span className="text-sky-300">
                           {Math.round(backends.usage_summary.totals.sovereign_pct)}% $0
                         </span>
                       )}
@@ -787,17 +787,17 @@ export function ExtensionStoreDrawer({
                 >
                   {quotaSnap && (
                     <div className="flex flex-wrap items-center gap-1.5 text-slate-300">
-                      <span className="text-emerald-300 font-semibold">Quota ({quotaSnap.source}):</span>
+                      <span className="text-sky-300 font-semibold">Quota ({quotaSnap.source}):</span>
                       <span>{quotaSnap.local.requests} req</span>
                       <span>·</span>
                       <span>{quotaSnap.local.tokens_est.toLocaleString()} tok</span>
                       <span>·</span>
                       <span>Rate {quotaSnap.local.rate_remaining}/{quotaSnap.local.rate_limit}</span>
                       <span>·</span>
-                      <span className={quotaSnap.cloud.used_usd === 0 ? 'text-emerald-300' : 'text-sky-300'}>
+                      <span className={quotaSnap.cloud.used_usd === 0 ? 'text-sky-300' : 'text-sky-300'}>
                         ${quotaSnap.cloud.used_usd.toFixed(2)} ({quotaSnap.sovereign_pct}% $0)
                       </span>
-                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-200">
+                      <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200">
                         Swarm {quotaSnap.swarms.microswarm_runs}
                       </span>
                       <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200">
@@ -814,7 +814,7 @@ export function ExtensionStoreDrawer({
                           title={w.detail}
                           className={`rounded border px-1.5 py-0.5 text-[9px] ${
                             w.online
-                              ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+                              ? 'border-sky-400/35 bg-sky-500/10 text-sky-200'
                               : 'border-white/10 bg-black/40 text-slate-400'
                           }`}
                         >
@@ -838,7 +838,7 @@ export function ExtensionStoreDrawer({
                       onClick={() => void doSwitch({ routing_mode: m.id })}
                       className={`rounded-xl border px-2.5 py-2 text-left transition disabled:opacity-40 ${
                         active
-                          ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
+                          ? 'border-sky-400/55 bg-sky-500/20 text-sky-100'
                           : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'
                       }`}
                     >
@@ -887,7 +887,7 @@ export function ExtensionStoreDrawer({
 
             {/* Local & Mesh ($0) Group */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between px-0.5 font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+              <div className="flex items-center justify-between px-0.5 font-mono text-[10px] uppercase tracking-wider text-sky-300">
                 <span>Local &amp; Mesh ($0 Sovereign)</span>
                 <span className="text-slate-500">{localBackends.length} runtime(s)</span>
               </div>
@@ -905,7 +905,7 @@ export function ExtensionStoreDrawer({
                   type="button"
                   disabled={!bridge}
                   onClick={() => setShowCustomForm((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[9.5px] normal-case text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                  className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 font-mono text-[9.5px] normal-case text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
                 >
                   <Plus className="h-3 w-3" />
                   <span>Add Custom</span>
@@ -913,8 +913,8 @@ export function ExtensionStoreDrawer({
               </div>
 
               {showCustomForm && (
-                <div className="space-y-2 rounded-xl border border-emerald-400/30 bg-black/50 p-3">
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-200">
+                <div className="space-y-2 rounded-xl border border-sky-400/30 bg-black/50 p-3">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-sky-200">
                     + Custom OpenAI-Compatible Endpoint
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -1014,7 +1014,7 @@ export function ExtensionStoreDrawer({
               <div className="mt-3 flex items-center justify-between gap-2">
                 <div className="min-w-0 font-mono text-[10.5px] text-slate-300">
                   <div>
-                    Recommended: <span className="text-emerald-300">{plan?.recommended || '—'}</span>
+                    Recommended: <span className="text-sky-300">{plan?.recommended || '—'}</span>
                     {plan?.current && <span className="text-slate-500"> · current {plan.current}</span>}
                   </div>
                   {plan?.reason && <div className="truncate text-slate-500" title={plan.reason}>{plan.reason}</div>}
@@ -1032,8 +1032,8 @@ export function ExtensionStoreDrawer({
               </div>
             </div>
             {plan?.specialists && plan.specialists.length > 0 && (
-              <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.04] p-2.5">
-                <div className="mb-1.5 font-mono text-[9.5px] uppercase tracking-wider text-emerald-300">
+              <div className="rounded-xl border border-sky-400/20 bg-sky-500/[0.04] p-2.5">
+                <div className="mb-1.5 font-mono text-[9.5px] uppercase tracking-wider text-sky-300">
                   AitherCore-14B MoLoRA Specialists (Hot-Swap)
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1043,7 +1043,7 @@ export function ExtensionStoreDrawer({
                       title={sp.role || sp.id}
                       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
                         sp.available
-                          ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-100'
+                          ? 'border-sky-400/45 bg-sky-500/15 text-sky-100'
                           : 'border-white/10 bg-white/[0.03] text-slate-400'
                       }`}
                     >
@@ -1059,13 +1059,13 @@ export function ExtensionStoreDrawer({
               <div
                 key={`af:${m.id || m.posture}`}
                 className={`flex items-center justify-between gap-2 rounded-xl border p-3 ${
-                  m.selected ? 'border-emerald-400/50 bg-emerald-500/[0.09]' : 'border-white/[0.08] bg-white/[0.02]'
+                  m.selected ? 'border-sky-400/50 bg-sky-500/[0.09]' : 'border-white/[0.08] bg-white/[0.02]'
                 }`}
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="truncate text-xs font-semibold text-white">{m.tier_label || m.posture}</span>
-                    <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[9px] text-emerald-300">{m.family}</span>
+                    <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[9px] text-sky-300">{m.family}</span>
                     {m.license && <span className="font-mono text-[9px] text-slate-500">{m.license}</span>}
                   </div>
                   <div className="mt-0.5 font-mono text-[10px] text-slate-400">
@@ -1076,12 +1076,12 @@ export function ExtensionStoreDrawer({
                     {typeof m.size_mb === 'number' && m.size_mb > 0 && ` · ${(m.size_mb / 1024).toFixed(2)} GiB GGUF`}
                     {m.gguf && ` · ${m.gguf_present ? 'on disk ✓' : 'downloadable'}`}
                   </div>
-                  {m.headroom_note && <div className="mt-0.5 truncate font-mono text-[9.5px] text-emerald-200/80">{m.headroom_note}</div>}
+                  {m.headroom_note && <div className="mt-0.5 truncate font-mono text-[9.5px] text-sky-200/80">{m.headroom_note}</div>}
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <span
                     className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
-                      m.fits ? 'border-emerald-400/40 text-emerald-200' : 'border-rose-400/35 text-rose-200'
+                      m.fits ? 'border-sky-400/40 text-sky-200' : 'border-rose-400/35 text-rose-200'
                     }`}
                   >
                     {m.fits ? 'FITS' : 'TOO BIG'}
@@ -1102,7 +1102,7 @@ export function ExtensionStoreDrawer({
               <div
                 key={c.posture}
                 className={`flex items-center justify-between gap-2 rounded-xl border p-3 ${
-                  c.selected ? 'border-emerald-400/45 bg-emerald-500/[0.07]' : 'border-white/[0.07] bg-white/[0.02]'
+                  c.selected ? 'border-sky-400/45 bg-sky-500/[0.07]' : 'border-white/[0.07] bg-white/[0.02]'
                 }`}
               >
                 <div className="min-w-0">
@@ -1116,7 +1116,7 @@ export function ExtensionStoreDrawer({
                 <div className="flex shrink-0 items-center gap-1.5">
                   <span
                     className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
-                      c.fits ? 'border-emerald-400/40 text-emerald-200' : 'border-rose-400/35 text-rose-200'
+                      c.fits ? 'border-sky-400/40 text-sky-200' : 'border-rose-400/35 text-rose-200'
                     }`}
                   >
                     {c.fits ? 'FITS' : 'TOO BIG'}
@@ -1143,7 +1143,7 @@ export function ExtensionStoreDrawer({
             {items.map((item) => {
               const acts = itemActions(tab, item)
               return (
-                <div key={`${item.kind || tab}:${item.id}`} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 transition hover:border-emerald-400/30">
+                <div key={`${item.kind || tab}:${item.id}`} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 transition hover:border-sky-400/30">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="truncate text-xs font-semibold text-white">{item.name || item.id}</div>
@@ -1186,7 +1186,7 @@ export function ExtensionStoreDrawer({
             })}
             {items.length === 0 && !loading && (
               <div className="rounded-xl border border-dashed border-white/10 p-5 text-center font-mono text-[11px] text-slate-500">
-                <Sparkles className="mx-auto mb-1.5 h-4 w-4 text-emerald-400/60" />
+                <Sparkles className="mx-auto mb-1.5 h-4 w-4 text-sky-400/60" />
                 {bridge ? `No ${tab} found${query ? ` for “${query}”` : ''}.` : LOCAL_HOST_REQUIRED}
               </div>
             )}

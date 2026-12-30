@@ -8,6 +8,7 @@ import type { EdgeTriageResult, EdgeWorkerStatus, TelemetrySummaryResponse } fro
 export interface FairiesClusterSurfaceProps {
   onOpenSwarmBeadspace?: () => void
   onOpenTerminal?: () => void
+  onReturnSpatial?: () => void
   onSwitchTier?: (tier: 'aitheros' | 'uprizeos') => void
 }
 
@@ -20,6 +21,7 @@ const CLUSTER_PROFILES = [
 export function FairiesClusterSurface({
   onOpenSwarmBeadspace,
   onOpenTerminal,
+  onReturnSpatial,
   onSwitchTier,
 }: FairiesClusterSurfaceProps) {
   const [telemetry, setTelemetry] = useState<TelemetrySummaryResponse | null>(null)
@@ -113,6 +115,15 @@ export function FairiesClusterSurface({
               className="rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-sky-400/45"
             >
               &gt;_ awsh
+            </button>
+          )}
+          {onReturnSpatial && (
+            <button
+              type="button"
+              onClick={onReturnSpatial}
+              className="rounded-lg border border-amber-400/45 bg-amber-500/18 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/28"
+            >
+              ✦ Spatial 1M + Earth
             </button>
           )}
           {onSwitchTier && (

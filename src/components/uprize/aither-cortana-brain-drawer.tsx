@@ -355,11 +355,11 @@ export function AitherBrainDrawer({
     <aside
       data-uprize-brain-drawer="true"
       aria-label="Aither Two-Tier Brain and Local Intelligence"
-      className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+26px)] right-3 top-[calc(var(--awnix-top-inset,34px)+10px)] z-[58] flex w-[min(510px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-emerald-400/25 bg-[#05080D]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.7)] backdrop-blur-2xl"
+      className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+26px)] right-3 top-[calc(var(--awnix-top-inset,34px)+10px)] z-[58] flex w-[min(510px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-sky-400/25 bg-[#05080D]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.7)] backdrop-blur-2xl"
     >
       <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
         <div>
-          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-emerald-300">
+          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-sky-300">
             ▲ UprizeOS // Aither Intelligence
           </div>
           <div className="text-sm font-semibold">Brain · Search · Research · Graph · Browse</div>
@@ -367,7 +367,7 @@ export function AitherBrainDrawer({
         <div className="flex items-center gap-1.5">
           <span
             className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
-              status?.online ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200' : 'border-amber-400/40 bg-amber-500/10 text-amber-200'
+              status?.online ? 'border-sky-400/45 bg-sky-500/15 text-sky-200' : 'border-amber-400/40 bg-amber-500/10 text-amber-200'
             }`}
           >
             {status?.online ? 'NEXUS ONLINE' : 'NEXUS OFFLINE'}
@@ -435,7 +435,7 @@ export function AitherBrainDrawer({
               e.preventDefault()
               void runBrowse()
             }}
-            className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 focus-within:border-emerald-400/50"
+            className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 focus-within:border-sky-400/50"
           >
             <Globe className="h-3.5 w-3.5 text-slate-500" />
             <input
@@ -457,7 +457,7 @@ export function AitherBrainDrawer({
               else if (tab === 'research') void runDeepResearch()
               else if (tab === 'graph') void runGraphQuery()
             }}
-            className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 focus-within:border-emerald-400/50"
+            className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 focus-within:border-sky-400/50"
           >
             <Search className="h-3.5 w-3.5 text-slate-500" />
             <input
@@ -497,7 +497,7 @@ export function AitherBrainDrawer({
               {tab === 'research' ? 'Cited local research · save to Personal or Company Brain' : mode === 'personal' ? 'Private · stays on device' : 'Includes Company Brain'}
             </span>
             <label className="inline-flex cursor-pointer items-center gap-1">
-              <input type="checkbox" checked={withDecision} onChange={(e) => setWithDecision(e.target.checked)} className="accent-emerald-500" />
+              <input type="checkbox" checked={withDecision} onChange={(e) => setWithDecision(e.target.checked)} className="accent-sky-500" />
               Decision Card on share
             </label>
           </div>
@@ -508,7 +508,7 @@ export function AitherBrainDrawer({
         <div
           className={`mx-3 mt-2 rounded-xl border px-3 py-1.5 font-mono text-[10.5px] ${
             notice.tone === 'ok'
-              ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+              ? 'border-sky-400/35 bg-sky-500/10 text-sky-200'
               : notice.tone === 'warn'
                 ? 'border-amber-400/35 bg-amber-500/10 text-amber-200'
                 : 'border-rose-400/35 bg-rose-500/10 text-rose-200'
@@ -568,7 +568,7 @@ export function AitherBrainDrawer({
                 <div key={`${memoryId || idx}:${scope}`} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 text-xs font-semibold text-white">{hit.title || hitText(hit).slice(0, 80) || memoryId}</div>
-                    <span className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${isPersonal ? 'border-sky-400/40 bg-sky-500/10 text-sky-200' : 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'}`}>
+                    <span className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${isPersonal ? 'border-sky-400/40 bg-sky-500/10 text-sky-200' : 'border-sky-400/45 bg-sky-500/15 text-sky-200'}`}>
                       {isPersonal ? '🔒 PERSONAL' : '🏢 COMPANY'}
                     </span>
                   </div>
@@ -579,7 +579,7 @@ export function AitherBrainDrawer({
                         type="button"
                         disabled={!bridge || promoting || pending !== null}
                         onClick={() => void beginPromote(hit)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/10 px-2 py-1 font-mono text-[10px] text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-40"
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/10 px-2 py-1 font-mono text-[10px] text-sky-200 hover:bg-sky-500/20 disabled:opacity-40"
                       >
                         <Building2 className="h-3 w-3" />
                         Promote to Company Brain
@@ -619,13 +619,13 @@ export function AitherBrainDrawer({
 
         {tab === 'search' && (
           <>
-            {webSource && <div className="font-mono text-[10px] text-emerald-300">Provider: {webSource} ({webHits.length} results)</div>}
+            {webSource && <div className="font-mono text-[10px] text-sky-300">Provider: {webSource} ({webHits.length} results)</div>}
             {webHits.map((w, i) => (
               <div key={i} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="text-xs font-semibold text-white">{w.title || w.url || 'Result'}</div>
                   {w.url && /^https?:\/\//i.test(w.url) && (
-                    <a href={w.url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-emerald-300 hover:text-emerald-200">
+                    <a href={w.url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-sky-300 hover:text-sky-200">
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   )}
@@ -648,9 +648,9 @@ export function AitherBrainDrawer({
         {tab === 'research' && (
           <div className="space-y-2.5">
             {researchJob ? (
-              <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/[0.04] p-3">
+              <div className="rounded-xl border border-sky-400/25 bg-sky-500/[0.04] p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-emerald-200">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-sky-200">
                     <BookOpen className="h-3.5 w-3.5" />
                     {researchJob.status?.toUpperCase() || 'RUNNING'}
                   </span>
@@ -668,7 +668,7 @@ export function AitherBrainDrawer({
                       type="button"
                       disabled={promoting}
                       onClick={() => void saveReport('company')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 font-mono text-[10px] text-emerald-200 hover:bg-emerald-500/25"
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-1 font-mono text-[10px] text-sky-200 hover:bg-sky-500/25"
                     >
                       <Building2 className="h-3 w-3" />
                       Save → Company
@@ -696,13 +696,13 @@ export function AitherBrainDrawer({
           <div className="space-y-2">
             {graphStats && (
               <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-[10.5px] text-slate-300">
-                <GitBranch className="h-3.5 w-3.5 text-emerald-300" />
+                <GitBranch className="h-3.5 w-3.5 text-sky-300" />
                 <span>awgraph index: {JSON.stringify(graphStats).slice(0, 140)}</span>
               </div>
             )}
             {graphHits.map((g, i) => (
               <div key={i} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-2.5 font-mono text-[10.5px]">
-                <div className="font-semibold text-emerald-200">{String(g.symbol || g.name || g.id || 'node')}</div>
+                <div className="font-semibold text-sky-200">{String(g.symbol || g.name || g.id || 'node')}</div>
                 <div className="truncate text-slate-400">{String(g.path || g.file || g.summary || JSON.stringify(g)).slice(0, 140)}</div>
               </div>
             ))}

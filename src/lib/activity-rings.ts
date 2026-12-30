@@ -69,6 +69,92 @@ export const ACTIVITY_DECK_LABELS: Record<ActivityDeckMode, string> = {
 }
 
 /**
+ * Clean, zero-particle Developer OS domains for Tier 2 AitherOS (Available Now · Dev).
+ * Obsidian + Electric Blue dev workspace: openaw.org + aitherium.com dev platform,
+ * awsh/awnix, Repos & PRs, Agents & MCP, Swarms, Build App, and Files & Strata.
+ */
+export const AITHEROS_DEV_VERBS: readonly ActivityVerb[] = [
+  {
+    id: 'devstack',
+    index: 1,
+    keyHint: '1',
+    label: 'Dev Stack',
+    sub: 'AitherOS · Dev',
+    icon: '◈',
+    accent: '#38BDF8',
+    rolodexDecks: ['Ops', 'Create'],
+    rolodexApps: [],
+    children: [
+      { id: 'dev_awsh', label: 'awsh / awnix', hint: 'Terminal & coding shells', icon: '>_', kind: 'app', appId: 'terminal' },
+      { id: 'dev_repos', label: 'Repos & PRs', hint: 'awgit, CI & PR review', icon: '⌘', kind: 'prompt', prompt: 'Open Repos & PRs developer board with active branches, CI checks, and awgit worktrees' },
+      { id: 'dev_agents', label: 'Agents & MCP', hint: 'A2A Studio · 38 MCP tools', icon: '◎', kind: 'prompt', prompt: 'Open A2A MCP Studio to inspect connected MCP servers, skills, and coding agents' },
+      { id: 'dev_swarms', label: 'Swarms', hint: 'Multi-agent orchestration', icon: '⚡', kind: 'prompt', prompt: 'Inspect live coding swarms, worker status, and task queues across AitherMesh' },
+      { id: 'dev_build', label: 'Build App', hint: 'Workers & full-stack preview', icon: '✦', kind: 'prompt', prompt: 'Scaffold and build a new web app or awpack toolpack with live preview' },
+      { id: 'dev_strata', label: 'Files & Strata', hint: 'Vault, artifacts & repos', icon: '▤', kind: 'app', appId: 'files' },
+      { id: 'dev_openaw', label: 'openaw.org', hint: 'Spaces, Ask & Dev Commons', icon: '◉', kind: 'url', url: 'https://www.openaw.org' },
+      { id: 'dev_aitherium', label: 'aitherium.com', hint: 'Platform, Docs & Releases', icon: '◇', kind: 'url', url: 'https://aitherium.com' },
+    ],
+  },
+  {
+    id: 'code',
+    index: 2,
+    keyHint: '2',
+    label: 'Code & PRs',
+    sub: 'awgit · CI',
+    icon: '⌘',
+    accent: '#60A5FA',
+    rolodexDecks: ['Ops'],
+    rolodexApps: [],
+    children: [
+      { id: 'dev_c_term', label: 'Sovereign Shell', hint: 'Local bash / awsh', icon: '>_', kind: 'app', appId: 'terminal' },
+      { id: 'dev_c_graph', label: 'CodeGraph', hint: 'AST call-graph & blast radius', icon: '⬡', kind: 'prompt', prompt: 'Inspect CodeGraph symbol callers and blast radius for the active repository' },
+      { id: 'dev_c_ci', label: 'CI Gate', hint: 'Build, lint & test runs', icon: '✓', kind: 'prompt', prompt: 'Summarize recent CI test runs, failing jobs, and merge readiness' },
+      { id: 'dev_c_wt', label: 'awgit Worktrees', hint: 'Isolated branches & leases', icon: '⇄', kind: 'prompt', prompt: 'List active awgit worktrees, file leases, and pending blob-commits' },
+      { id: 'dev_c_browser', label: 'Dev Browser', hint: 'Inspect localhost & docs', icon: '🌐', kind: 'app', appId: 'browser' },
+      { id: 'dev_c_files', label: 'Workspace Files', hint: 'Browse local repos', icon: '▤', kind: 'app', appId: 'files' },
+    ],
+  },
+  {
+    id: 'agents',
+    index: 3,
+    keyHint: '3',
+    label: 'Agents & MCP',
+    sub: 'A2A · Local $0',
+    icon: '◎',
+    accent: '#38BDF8',
+    rolodexDecks: ['Ops'],
+    rolodexApps: [],
+    children: [
+      { id: 'dev_a_studio', label: 'A2A · MCP Studio', hint: 'Live agent cards & tools', icon: '✦', kind: 'prompt', prompt: 'Open A2A MCP Studio' },
+      { id: 'dev_a_router', label: 'Backends ($0)', hint: 'awzeal, Fusion & BYOK', icon: '⚡', kind: 'prompt', prompt: 'Inspect active AI backends, local GPU models, and $0 sovereign routing' },
+      { id: 'dev_a_brain', label: 'Aither Brain', hint: 'Scoped awm memory', icon: '◈', kind: 'prompt', prompt: 'Search scoped Aither Brain memories and recent engineering decisions' },
+      { id: 'dev_a_wakes', label: 'awrise Wakes', hint: 'Scheduled agent jobs', icon: '◔', kind: 'prompt', prompt: 'Inspect scheduled awrise agent jobs and last trigger logs' },
+      { id: 'dev_a_packs', label: 'awdk Packs', hint: 'Skills & MCP toolpacks', icon: '⊞', kind: 'prompt', prompt: 'Browse installed awdk toolpacks and MCP servers' },
+      { id: 'dev_a_eval', label: 'AitherBench', hint: 'batch=1 TPS & eval runs', icon: '📊', kind: 'prompt', prompt: 'Compare local silicon batch=1 TPS, TTFT, and benchmark pass rates' },
+    ],
+  },
+  {
+    id: 'mesh',
+    index: 4,
+    keyHint: '4',
+    label: 'Mesh & Strata',
+    sub: 'Nodes · Edge',
+    icon: '⬡',
+    accent: '#E4E8F0',
+    rolodexDecks: ['Ops'],
+    rolodexApps: [],
+    children: [
+      { id: 'dev_m_nodes', label: 'AitherMesh Nodes', hint: 'Tailnet & fleet health', icon: '⬡', kind: 'prompt', prompt: 'Check live AitherMesh fleet node reachability, GPUs, and convergence status' },
+      { id: 'dev_m_tunnels', label: 'Tunnels & Edge', hint: 'Cloudflare Workers & previews', icon: '⇄', kind: 'prompt', prompt: 'Inspect deployed Cloudflare Workers, custom domains, and live preview URLs' },
+      { id: 'dev_m_strata', label: 'AitherStrata', hint: 'Files, Vault & Lockbox', icon: '▤', kind: 'app', appId: 'files' },
+      { id: 'dev_m_settings', label: 'OS Settings', hint: 'Theme, voice & controls', icon: '⚙', kind: 'app', appId: 'settings' },
+      { id: 'dev_m_fairies', label: 'FAIRIES Spatial', hint: '1M Particles · Planet Earth', icon: '✦', kind: 'prompt', prompt: 'Switch to FAIRIES Spatial OS for 1M WebGL2 particles, Planet Earth, and GPU cluster' },
+      { id: 'dev_m_uprize', label: 'UprizeOS Work', hint: '10-Headed Hydra Business', icon: '▲', kind: 'prompt', prompt: 'Switch to UprizeOS Business OS for the 10-Headed OccupySaaS Hydra suite' },
+    ],
+  },
+]
+
+/**
  * Pure Business & Server OS spatial domains for Tier 3 UprizeOS (10-Headed Hydra Desk).
  * Default ring ("Hydra 10") mounts ALL 10 Occupy Hydra Business Apps directly on the
  * spatial control ring with zero duplicates and zero consumer hobby clutter.

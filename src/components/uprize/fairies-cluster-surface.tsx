@@ -70,8 +70,8 @@ export function FairiesClusterSurface({
       className="pointer-events-none flex h-full w-full flex-col justify-between overflow-hidden bg-transparent text-[#EEF4F8]"
     >
       {/* Top Translucent Spatial HUD Bar */}
-      <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#07080B]/62 px-3.5 py-2 backdrop-blur-xl">
-        <div className="flex items-center gap-2.5">
+      <div className="pointer-events-auto flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#07080B]/62 px-3.5 py-2 backdrop-blur-xl">
+        <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-amber-400/45 bg-amber-500/15 text-sm text-amber-300">
             ✦
           </span>
@@ -88,7 +88,7 @@ export function FairiesClusterSurface({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 pr-1">
           <button
             type="button"
             onClick={() => setPureSpatial((v) => !v)}

@@ -43,6 +43,7 @@ import {
   ACTIVITY_DECK_LABELS,
   ACTIVITY_DECK_MODES,
   ACTIVITY_VERBS,
+  FAIRIES_CLUSTER_VERBS,
   UPRIZE_BUSINESS_VERBS,
   walkActivityPath,
   type ActivityDeckMode,
@@ -568,8 +569,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     ACTIVITY_VERBS.map(sanitizeVerbForUprize),
   )
   const verbs = useMemo(
-    () => (isPureBusinessUprize ? UPRIZE_BUSINESS_VERBS : consumerVerbs),
-    [isPureBusinessUprize, consumerVerbs],
+    () => (activeOsTier === 'fairies' ? FAIRIES_CLUSTER_VERBS : isPureBusinessUprize ? UPRIZE_BUSINESS_VERBS : consumerVerbs),
+    [activeOsTier, isPureBusinessUprize, consumerVerbs],
   )
   const [liveExtras, setLiveExtras] = useState<Record<string, ActivityNode[]>>({})
   const [headlines, setHeadlines] = useState<EarthOsintHeadline[]>([])
@@ -627,15 +628,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   )
   const effectiveVerbAccent = activeVerb.id === 'hydra10' || activeVerb.accent === '#38BDF8' ? effectiveAccentHex : activeVerb.accent
 
-  // Keep active verb aligned whenever switching between UprizeOS (10-Headed Hydra Business) and AitherOS (Personal+Work Hybrid)
+  // Keep active verb aligned per active OS tier (FAIRIES uses GPU Cluster Fabric/Swarms/Models/Mesh/Earth)
   useEffect(() => {
     setActiveVerbId((cur) => {
       if (verbs.some((v) => v.id === cur)) return cur
-      return isPureBusinessUprize ? 'hydra10' : 'watch'
+      return activeOsTier === 'fairies' ? 'fabric' : isPureBusinessUprize ? 'hydra10' : 'watch'
     })
     setPath([])
     setFocusIdx(0)
-  }, [isPureBusinessUprize, verbs])
+  }, [activeOsTier, isPureBusinessUprize, verbs])
 
   const visibleBasicWindows = useMemo(() => basicWindows.filter((w) => !w.minimized), [basicWindows])
   const visibleAiWindows = useMemo(() => aiWindows.filter((w) => !w.minimized), [aiWindows])
@@ -2389,8 +2390,27 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         pushDispatch('HYDRA', `Opened ${node.label}`)
         return
       }
-      if (node.appId === 'shadowbroker' || node.id.startsWith('sb_news_') || node.id.startsWith('sb_geo_')) {
-        setEarthExpanded(true)
+      if (node.id === 'fairies_swarm_beadspace') {
+        selectWorkspace(2)
+        return
+      }
+      if (node.id === 'fairies_swarm_mcp') {
+        setA2aLaunchCmd({ nonce: Date.now(), tab: 'mcp', org: hydraOrg })
+        openBasicWindow('a2a_studio')
+        return
+      }
+      if (node.id === 'fairies_mesh_server') {
+        setServerLaunchCmd({ nonce: Date.now(), tab: 'roles' })
+        openBasicWindow('server_manager')
+        return
+      }
+      if (node.id === 'fairies_models_backends') {
+        setExtensionsTab('backends')
+        toggleExtensions(true)
+        return
+      }
+      if (node.id === 'fairies_earth_expand' || node.appId === 'shadowbroker' || node.id.startsWith('sb_news_') || node.id.startsWith('sb_geo_')) {
+        if (activeOsTier === 'fairies') setEarthExpanded(true)
         return
       }
       if (node.kind === 'app' && node.appId) {
@@ -4877,7 +4897,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               <div
                 data-spatial-verb-ribbon="true"
                 style={{ left: `${orbitCx}%` }}
-                className="pointer-events-auto absolute top-3 z-20 hidden max-w-[60vw] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full border border-white/[0.08] bg-[#06090F]/78 px-2 py-1 backdrop-blur-xl md:flex"
+                className="pointer-events-auto absolute top-16 z-20 hidden max-w-[78vw] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full border border-white/[0.08] bg-[#06090F]/78 px-2 py-1 backdrop-blur-xl [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden md:flex"
               >
                 {verbs.map((v) => {
                   const active = v.id === activeVerb.id
@@ -4976,7 +4996,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             )}
 
             {/* ── MOBILE / NARROW EMBEDDED LAYOUT (< 768px) ── */}
-            <div className={`pointer-events-auto flex h-full w-full flex-col gap-2.5 overflow-y-auto px-3 pt-2.5 md:hidden ${isEmbedded ? 'pb-4' : 'pb-20'}`}>
+            <div className={`pointer-events-auto flex h-full w-full flex-col gap-2.5 overflow-y-auto px-3 md:hidden ${activeOsTier === 'fairies' ? 'pt-16 pb-16' : isEmbedded ? 'pt-2.5 pb-4' : 'pt-2.5 pb-20'}`}>
               {/* Swipeable Activity Strip (scrollbar-free) */}
               <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                 {verbs.map((v) => {
@@ -5010,10 +5030,34 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     <span>{activeVerb.icon}</span>
                     <span>{activeVerb.label}</span>
                     <span className="text-slate-500">·</span>
-                    <span className="text-slate-300">{isPureBusinessUprize ? 'UprizeOS' : 'AitherOS'}</span>
+                    <span className="text-slate-300">{activeOsTier === 'fairies' ? 'FAIRIES' : isPureBusinessUprize ? 'UprizeOS' : 'AitherOS'}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {isPureBusinessUprize ? (
+                    {activeOsTier === 'fairies' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setEarthExpanded(true)}
+                          className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                        >
+                          ◎ Earth
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectWorkspace(2)}
+                          className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2 py-1 text-[10.5px] font-medium text-slate-200 hover:border-sky-400/50"
+                        >
+                          🐝 Swarms
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openBasicWindow('terminal')}
+                          className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2 py-1 font-mono text-[10.5px] text-slate-200 hover:border-sky-400/50"
+                        >
+                          &gt;_ awsh
+                        </button>
+                      </>
+                    ) : isPureBusinessUprize ? (
                       <>
                         <button
                           type="button"
@@ -5450,10 +5494,41 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   <span>{activeVerb.icon}</span>
                   <span>{activeVerb.label}</span>
                   <span className="text-slate-500">·</span>
-                  <span className="text-slate-300">{isPureBusinessUprize ? 'UprizeOS' : 'AitherOS'}</span>
+                  <span className="text-slate-300">{activeOsTier === 'fairies' ? 'FAIRIES' : isPureBusinessUprize ? 'UprizeOS' : 'AitherOS'}</span>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-1.5">
-                  {isPureBusinessUprize ? (
+                  {activeOsTier === 'fairies' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setEarthExpanded(true)}
+                        className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                      >
+                        ◎ Planet Earth
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectWorkspace(2)}
+                        className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-sky-400/50"
+                      >
+                        🐝 Swarms
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a', org: hydraOrg }); openBasicWindow('a2a_studio') }}
+                        className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-sky-400/50"
+                      >
+                        ◈ Gateway
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openBasicWindow('terminal')}
+                        className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 font-mono text-[11px] text-slate-200 hover:border-sky-400/50"
+                      >
+                        &gt;_ awsh
+                      </button>
+                    </>
+                  ) : isPureBusinessUprize ? (
                     <>
                       <button
                         type="button"

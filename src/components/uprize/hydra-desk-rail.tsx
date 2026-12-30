@@ -274,6 +274,7 @@ export const HYDRA_DESK_FKEY_SLOTS: readonly HydraDeskFkeySlotSpec[] = [
 
 export interface HydraDeskRailProps {
   org?: string
+  themeLabel?: string
   t1PendingCount: number
   t2PendingCount: number
   activeWindowId?: string | null
@@ -287,6 +288,7 @@ export interface HydraDeskRailProps {
 
 export function HydraDeskRail({
   org = 'acme',
+  themeLabel = 'Obsidian',
   t1PendingCount,
   t2PendingCount,
   activeWindowId,
@@ -339,7 +341,7 @@ export function HydraDeskRail({
         <div className="mt-2 flex items-center justify-between gap-1.5">
           <span className="flex items-center gap-1 font-mono text-[9px] text-slate-400">
             <ShieldCheck className="h-3 w-3 text-emerald-400" />
-            <span>Pure Business · Calm Obsidian</span>
+            <span>Pure Business · {themeLabel}</span>
           </span>
           <button
             type="button"

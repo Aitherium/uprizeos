@@ -31,7 +31,7 @@ export type ShellIntent =
   | { kind: 'window_action'; action: 'close' | 'maximize' | 'minimize' | 'show_desktop' }
   | { kind: 'focus_agent'; agent: string | null }
   | { kind: 'swarm'; action: 'density_1m' | 'density_524k' | 'density_262k' | 'morph' | 'sculpt' }
-  | { kind: 'shell_mode'; mode: 'zen' | 'workspace' | 'power' }
+  | { kind: 'shell_mode'; mode: 'hydra' | 'zen' | 'workspace' | 'power' }
   | { kind: 'pin_task'; title: string }
   | { kind: 'trigger_slot'; index: number }
   | { kind: 'select_verb'; verbId: string }
@@ -159,14 +159,21 @@ export function parseShellCommand(raw: string): ShellIntent {
     return { kind: 'workspace', index: Number(wsMatch[1]) as 1 | 2 | 3 | 4 }
   }
 
-  // Shell density modes
+  // Shell density & Hydra Desk pure-business modes (`workos` accepted as alias -> `hydra`)
+  if (
+    /^(?:hydra\s+desk(?:\s+mode)?|hydra\s+mode|hydra\s+work\s+mode|work\s+mode|workos\s+mode|business\s+mode|(?:enter|switch\s+to|enable)\s+(?:hydra\s+desk|hydra\s+mode|workos)(?:\s+mode)?)$/.test(
+      lower,
+    )
+  ) {
+    return { kind: 'shell_mode', mode: 'hydra' }
+  }
   if (/^(?:zen\s+mode|enter\s+zen|minimal\s+mode)$/.test(lower)) {
     return { kind: 'shell_mode', mode: 'zen' }
   }
   if (/^(?:power\s+mode|power\s+user|full\s+mode)$/.test(lower)) {
     return { kind: 'shell_mode', mode: 'power' }
   }
-  if (/^(?:normal\s+mode|workspace\s+mode|standard\s+mode)$/.test(lower)) {
+  if (/^(?:normal\s+mode|workspace\s+mode|standard\s+mode|spatial\s+mode|exit\s+hydra\s+desk|exit\s+workos)$/.test(lower)) {
     return { kind: 'shell_mode', mode: 'workspace' }
   }
 

@@ -227,9 +227,9 @@ const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
   salescompel: ['Deal funnel & forecast chart', 'Lead triage kanban', 'Quarterly KPI board'],
   proton: ['SoD & escrow compliance audit', 'Encrypted mail triage deck', 'Lumo AI zero-log workspace'],
   workos: ['Executive SOC2 & audit summary', 'SSO & domain readiness matrix', 'RBAC policy simulator'],
-  occupysaas: ['Full 8-head Occupy Hydra topology & SSO graph', 'Revenue-to-eSignature funnel board', 'Hire-to-Onboard HR & IT cockpit'],
+  occupysaas: ['Full 10-headed Occupy Hydra topology & SSO graph', 'Revenue-to-eSignature funnel board', 'Hire-to-Onboard HR & IT cockpit'],
   server_manager: ['Server capacity & RAM/Disk gauge', 'Split-horizon Caddy TLS topology map', 'Workstation GPO compliance matrix'],
-  a2a_studio: ['14-agent A2A handoff topology', 'Live MCP tool telemetry grid', '60s Morning Brief executive board'],
+  a2a_studio: ['16-agent A2A handoff topology', 'Live MCP tool telemetry grid', '60s Morning Brief executive board'],
 }
 
 function BrowserBody({
@@ -1055,19 +1055,19 @@ function SettingsBody({
 
       <div>
         <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">Shell Mode</div>
-        <div className="grid grid-cols-3 gap-2">
-          {(['zen', 'workspace', 'power'] as const).map((m) => (
+        <div className="grid grid-cols-4 gap-2">
+          {(['hydra', 'workspace', 'zen', 'power'] as const).map((m) => (
             <button
               key={m}
               type="button"
               onClick={() => onChangeShellMode(m)}
-              className={`rounded-xl border px-3 py-2 text-left capitalize transition ${
+              className={`rounded-xl border px-3 py-2 text-left transition ${
                 shellMode === m
                   ? 'border-emerald-400/60 bg-emerald-500/15 font-semibold text-white'
                   : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
               }`}
             >
-              {m}
+              {m === 'hydra' ? 'Hydra Desk' : m.charAt(0).toUpperCase() + m.slice(1)}
             </button>
           ))}
         </div>

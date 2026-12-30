@@ -90,6 +90,7 @@ import { McpUiProjectorCard } from '../../a2ui/a2ui-block'
 import {
   delegateA2aTask,
   getEdgeWorkerTelemetry,
+  getHydraOpsBrief,
   getQuotaUsage,
   handoffA2aTask,
   invokeMcpUiTool,
@@ -167,6 +168,7 @@ import { ServerOobeModal } from '../../uprize/server-oobe-modal'
 import type { ServerManagerLaunchCommand } from '../../uprize/server-manager-window'
 import type { A2aMcpStudioLaunchCommand } from '../../uprize/a2a-mcp-studio-window'
 import type { OccupySaasLaunchCommand } from '../../uprize/occupysaas-suite-window'
+import { HydraDeskRail, HYDRA_DESK_FKEY_SLOTS } from '../../uprize/hydra-desk-rail'
 import { agUiBus } from '../../uprize/ag-ui-bus'
 import {
   AitherVoiceFallbackController,
@@ -187,8 +189,11 @@ import {
   buildClientA2aDelegatePreview,
   buildClientA2aTaskEventPreview,
   buildClientMcpUiInvokePreview,
+  evaluateMcpInvokeGate,
+  getStaticHydraOpsBrief,
   isStaticOnlyHost,
   requestUprizeGenerateUi,
+  resolveHydraSceneRoute,
 } from '../../uprize/static-client-fallback'
 import { useLocalNodeOptIn } from '@/lib/local-node-optin'
 
@@ -197,6 +202,7 @@ export const UPRIZE_OS_NATIVE_APP_MARKER = 'UPRIZE_OS_DEMO_READY_V10'
 const TASKS_STORAGE_KEY = 'uprizeos:tasks:v1'
 const HISTORY_STORAGE_KEY = 'uprizeos:history:v1'
 const WELCOME_DISMISSED_KEY = 'uprizeos:welcome-pill-dismissed:v1'
+const SHELL_MODE_STORAGE_KEY = 'uprizeos:shell-mode:v1'
 const ACCENT_HEX = '#10B981'
 const SECONDARY_HEX = '#38BDF8'
 
@@ -336,8 +342,18 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   }, [storedRolodexItems])
 
   // Waybar & Workspace OS State (`1` Swarm, `2` Agents Working, `3` Earth, `4` Dynamic AI Apps)
+  // UprizeOS defaults to calm matte Obsidian `Hydra Desk` (`'hydra'`); living 1M particles activate on AitherOS or Spatial Workspace/Power mode.
   const [workspace, setWorkspace] = useState<UprizeWorkspaceId>(1)
-  const [shellMode, setShellMode] = useState<UprizeShellMode>('workspace')
+  const [shellMode, setShellMode] = useState<UprizeShellMode>('hydra')
+  const [shellModeHydrated, setShellModeHydrated] = useState(false)
+  const [hydraOrg, setHydraOrg] = useState<string>('acme')
+  const [hydraBriefCounts, setHydraBriefCounts] = useState<{ t1: number; t2: number }>(() => {
+    const sb = getStaticHydraOpsBrief('acme')
+    return {
+      t1: (sb.t1_brief_cards || []).filter((c) => c.status === 'pending').length,
+      t2: (sb.t2_decision_cards || []).filter((c) => c.status === 'pending').length,
+    }
+  })
   const [staged, setStaged] = useState(false)
   const [fieldOnly, setFieldOnly] = useState(false)
   const [clockText, setClockText] = useState('')
@@ -1562,10 +1578,82 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     [firePulse],
   )
 
-  // Allow native scene triggers (`awnix-uprize-desktop --scene brain|search|research|graph|browse|mcp-ui|extensions|salescompel|zeroauthy`) & `?open=...`
+  // Hydrate persisted shellMode (`localStorage`) + `?mode=hydra|hydra-desk|workos|zen|workspace|power`, and persist changes
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    try {
+      const qs = new URLSearchParams(window.location.search)
+      const qMode = (qs.get('mode') || '').trim().toLowerCase()
+      const qScene = (qs.get('scene') || '').trim().toLowerCase()
+      if (qMode === 'hydra' || qMode === 'hydra-desk' || qMode === 'workos') {
+        setShellMode('hydra')
+      } else if (qMode === 'zen' || qMode === 'workspace' || qMode === 'power') {
+        setShellMode(qMode)
+      } else if (qScene === 'hydra-desk' || qScene === 'hydra_desk' || qScene === 'workos-mode' || qScene === 'workos_mode') {
+        setShellMode('hydra')
+      } else {
+        const saved = (window.localStorage.getItem(SHELL_MODE_STORAGE_KEY) || '').trim().toLowerCase()
+        if (saved === 'hydra' || saved === 'workos') {
+          setShellMode('hydra')
+        } else if (saved === 'zen' || saved === 'workspace' || saved === 'power') {
+          setShellMode(saved)
+        }
+      }
+    } catch { /* ignore storage errors */ }
+    setShellModeHydrated(true)
+  }, [])
+
+  useEffect(() => {
+    if (!shellModeHydrated || typeof window === 'undefined') return
+    try {
+      window.localStorage.setItem(SHELL_MODE_STORAGE_KEY, shellMode)
+    } catch { /* ignore storage errors */ }
+  }, [shellMode, shellModeHydrated])
+
+  // Keep live Morning Brief T1/T2 badge fresh when in Hydra Desk mode and loopback bridge is reachable
+  useEffect(() => {
+    if (shellMode !== 'hydra' || !isPlatformBridgeAvailable()) return
+    let cancelled = false
+    void getHydraOpsBrief(hydraOrg).then((res) => {
+      if (cancelled || !res.ok || !res.data?.ok) return
+      setHydraBriefCounts({
+        t1: (res.data.t1_brief_cards || []).filter((c) => c.status === 'pending').length,
+        t2: (res.data.t2_decision_cards || []).filter((c) => c.status === 'pending').length,
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [shellMode, hydraOrg])
+
+  // Allow native scene triggers (`awnix-uprize-desktop --scene brain|search|research|graph|browse|mcp-ui|extensions|salescompel|zeroauthy|hydra-desk|workos-mode`) & `?open=...`
   useEffect(() => {
     const openPanel = (raw: string) => {
       const k = raw.trim().toLowerCase()
+      const sceneOrg =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('org') : null
+      const hydraRoute = resolveHydraSceneRoute(k, sceneOrg)
+      if (hydraRoute) {
+        setHydraOrg(hydraRoute.org)
+        setBrainOpen(false)
+        setExtensionsOpen(false)
+        setMcpUiOpen(false)
+        setOnboardingOpen(false)
+        if (hydraRoute.kind === 'hydra_desk') {
+          setEarthExpanded(false)
+          setXrHudOpen(false)
+          setShellMode('hydra')
+          return
+        }
+        if (hydraRoute.kind === 'a2a_studio') {
+          setA2aLaunchCmd({ nonce: Date.now(), tab: hydraRoute.tab, org: hydraRoute.org })
+          openBasicWindow('a2a_studio')
+          return
+        }
+        setOccupySaasLaunchCmd({ nonce: Date.now(), tab: hydraRoute.tab, org: hydraRoute.org })
+        openBasicWindow('occupysaas')
+        return
+      }
       if (k === 'brain' || k === 'nexus' || k === 'memory') {
         setBrainTab('memory')
         setBrainOpen(true)
@@ -1582,27 +1670,6 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setRolodexOpen(false)
         setRadialOpen(false)
         setEarthExpanded(false)
-      } else if (k === 'a2a' || k === 'a2a-studio' || k === 'a2a_studio') {
-        setBrainOpen(false)
-        setExtensionsOpen(false)
-        setMcpUiOpen(false)
-        setOnboardingOpen(false)
-        setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a' })
-        openBasicWindow('a2a_studio')
-      } else if (k === 'mcp-ui' || k === 'mcp' || k === 'mcp-studio') {
-        setBrainOpen(false)
-        setExtensionsOpen(false)
-        setMcpUiOpen(false)
-        setOnboardingOpen(false)
-        setA2aLaunchCmd({ nonce: Date.now(), tab: 'mcp' })
-        openBasicWindow('a2a_studio')
-      } else if (k === 'hydra' || k === 'hydra-ops' || k === 'morning-brief') {
-        setBrainOpen(false)
-        setExtensionsOpen(false)
-        setMcpUiOpen(false)
-        setOnboardingOpen(false)
-        setA2aLaunchCmd({ nonce: Date.now(), tab: 'hydra' })
-        openBasicWindow('a2a_studio')
       } else if (k === 'skydive') {
         setWorkspace(2)
         setMcpUiOpen(true)
@@ -1612,13 +1679,6 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         setRolodexOpen(false)
         setRadialOpen(false)
         setEarthExpanded(false)
-      } else if (k === 'serenehr' || k === 'whisperwell' || k === 'greetwell' || k === 'datawell') {
-        setBrainOpen(false)
-        setExtensionsOpen(false)
-        setMcpUiOpen(false)
-        setOnboardingOpen(false)
-        setOccupySaasLaunchCmd({ nonce: Date.now(), tab: k })
-        openBasicWindow('occupysaas')
       } else if (k === 'extensions' || k === 'shop') {
         setExtensionsTab('packs')
         setExtensionsOpen(true)
@@ -1908,7 +1968,22 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           return
         case 'shell_mode':
           setShellMode(intent.mode)
-          pushDispatch('MODE', `Switched to ${intent.mode} mode`)
+          if (intent.mode === 'hydra') {
+            setEarthExpanded(false)
+            setXrHudOpen(false)
+            setExtensionsOpen(false)
+            setOnboardingOpen(false)
+          }
+          pushDispatch(
+            'MODE',
+            intent.mode === 'hydra'
+              ? 'Entered Hydra Desk · Pure Business 10-Headed Hydra Mode'
+              : `Switched to ${intent.mode} mode`,
+          )
+          speakShortReply(
+            intent.mode === 'hydra' ? 'Hydra Desk mode active' : `${intent.mode} mode`,
+            ttsEnabled,
+          )
           return
         case 'pin_task': {
           const created: ActivityTask = {
@@ -2363,12 +2438,44 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             if (k !== 'pack' && k !== 'tool' && k !== 'trust_tier') cleanArgs[k] = v
           }
           const runId = `mcpw_${Date.now().toString(36)}`
+          // Enforce client fail-closed T2 gate before dispatching from a floating DynamicAiWindow
+          const gate = evaluateMcpInvokeGate(pack, tool, cleanArgs, {
+            dryRun: actName === 'mcp_dry_run',
+            confirmT2: ctx.confirm_t2 === true,
+            approvalCardId: typeof ctx.approval_card_id === 'string' ? ctx.approval_card_id : '',
+          })
+          if (!gate.allowed) {
+            agUiBus.emit({
+              type: 'APPROVAL_REQUIRED',
+              runId,
+              trustTier: 'T2',
+              label: `T2 Gate: ${pack}.${tool}`,
+              detail: gate.suggestedCardId,
+            })
+            setAiWindows((p) =>
+              p.map((w) =>
+                w.id === win.id
+                  ? {
+                      ...w,
+                      loading: false,
+                      error:
+                        gate.reason ||
+                        `Fail-closed T2 gate on ${pack}.${tool}: confirm Decision Card in MCP-to-UI Studio.`,
+                    }
+                  : w,
+              ),
+            )
+            return
+          }
           setAiWindows((p) => p.map((w) => (w.id === win.id ? { ...w, loading: true, error: undefined } : w)))
           void invokeMcpUiTool({
             pack,
             tool,
+            org: gate.org,
             arguments: cleanArgs,
             dry_run: actName === 'mcp_dry_run',
+            confirm_t2: ctx.confirm_t2 === true,
+            approval_card_id: typeof ctx.approval_card_id === 'string' ? ctx.approval_card_id : undefined,
           }).then((res) => {
             const data = res.offline
               ? buildClientMcpUiInvokePreview({
@@ -2512,6 +2619,64 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       highlight,
       onRun,
     })
+
+    // Dedicated Hydra Desk · 10-Headed Business F1–F10 Shortcuts when `shellMode === 'hydra'`
+    if (shellMode === 'hydra') {
+      const runners: Record<string, () => void> = {
+        hd_brief: () => {
+          setA2aLaunchCmd({ nonce: Date.now(), tab: 'hydra', org: hydraOrg })
+          openBasicWindow('a2a_studio')
+        },
+        hd_a2a: () => {
+          setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a', org: hydraOrg })
+          openBasicWindow('a2a_studio')
+        },
+        hd_hydra: () => {
+          void summonAgentUiDirectly(
+            'hydra',
+            'Summon the 10-Headed Occupy Hydra live command deck and cross-app handoff board',
+          )
+        },
+        hd_crm: () => openBasicWindow('salescompel'),
+        hd_sign: () => {
+          setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'signxline', org: hydraOrg })
+          openBasicWindow('occupysaas')
+        },
+        hd_gidora: () => {
+          setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'gidora', org: hydraOrg })
+          openBasicWindow('occupysaas')
+        },
+        hd_greet: () => {
+          setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'greetwell', org: hydraOrg })
+          openBasicWindow('occupysaas')
+        },
+        hd_chat: () => {
+          setOccupySaasLaunchCmd({ nonce: Date.now(), tab: 'whisperwell', org: hydraOrg })
+          openBasicWindow('occupysaas')
+        },
+        hd_server: () => openBasicWindow('server_manager'),
+        hd_voice: triggerVoice,
+      }
+      const slots: AdaptiveSlot[] = HYDRA_DESK_FKEY_SLOTS.map((spec, idx) =>
+        mk(
+          idx,
+          spec.id,
+          spec.icon,
+          spec.id === 'hd_voice' && voiceListening ? 'Listening' : spec.label,
+          spec.hint,
+          spec.accent,
+          runners[spec.id] || (() => openBasicWindow('occupysaas')),
+          spec.id === 'hd_voice' ? voiceListening : spec.highlight,
+        ),
+      )
+      return {
+        laneTitle: 'HYDRA DESK · 10-HEADED BUSINESS',
+        subDeckLabel: 'HYDRA F1–F10',
+        subDeckIndex: 0,
+        subDeckCount: 1,
+        slots,
+      }
+    }
 
     if (barLane === 'window') {
       if (windowSubIdx === 1) {
@@ -2919,9 +3084,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     rolodexOpen,
     rolodexSubIdx,
     selectWorkspace,
+    shellMode,
     showDesktop,
     spawnOrUpdateDynamicUi,
     staged,
+    summonAgentUiDirectly,
     syncRemainingTopWindowContext,
     tasks,
     toggleBrain,
@@ -2936,6 +3103,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     walked.depth,
     walked.ringNodes,
     windowSubIdx,
+    hydraOrg,
     workSummary.activeCount,
     workSummary.clusters,
     workSummary.totalBeads,
@@ -3029,6 +3197,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         color: '#FACC15',
         onDefault: () => setShellMode((m) => (m === 'zen' ? 'workspace' : 'zen')),
         children: [
+          { id: 'm-hydra', label: 'Hydra Desk', hint: 'Pure Business', icon: '⬡', onRun: () => setShellMode('hydra') },
           { id: 'm-zen', label: 'Zen Mode', hint: 'Minimal UI', icon: '○', onRun: () => setShellMode('zen') },
           { id: 'm-work', label: 'Workspace', hint: 'Balanced', icon: '◫', onRun: () => setShellMode('workspace') },
           { id: 'm-power', label: 'Power Mode', hint: 'Full HUD', icon: '⚡', onRun: () => setShellMode('power') },
@@ -3948,11 +4117,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }}
       />
 
-      {/* LAYER 0: FULL-BLEED 1M-PARTICLE LIVING SWARM WALLPAPER (0..1920 x 0..1200, ZERO HOLES) */}
+      {/* LAYER 0: FULL-BLEED 1M-PARTICLE LIVING SWARM WALLPAPER (disabled cleanly in Hydra Desk matte Obsidian mode; active on AitherOS / Spatial modes) */}
       <div
         data-uprize-fullbleed-canvas="true"
         className={`pointer-events-auto absolute inset-0 z-0 transition-opacity duration-500 ${
-          workspace !== 2 && !(xrGlassMode && xrOptics.backdrop === 'void_focus')
+          workspace !== 2 && shellMode !== 'hydra' && !(xrGlassMode && xrOptics.backdrop === 'void_focus')
             ? 'opacity-100'
             : 'opacity-0 pointer-events-none'
         }`}
@@ -3963,25 +4132,41 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           accentHex={xrGlassMode ? '#00E5FF' : ACCENT_HEX}
           secondaryHex={SECONDARY_HEX}
           intensity={
-            xrGlassMode && xrOptics.backdrop === 'prism_clear'
-              ? 0.34
-              : hasActiveWindow
-                ? 0.38
-                : fieldOnly
-                  ? 1.18
-                  : xrGlassMode
-                    ? 0.85
-                    : 1.0
+            shellMode === 'hydra'
+              ? 0.08
+              : xrGlassMode && xrOptics.backdrop === 'prism_clear'
+                ? 0.34
+                : hasActiveWindow
+                  ? 0.38
+                  : fieldOnly
+                    ? 1.18
+                    : xrGlassMode
+                      ? 0.85
+                      : 1.0
           }
-          interactive={!hasActiveWindow}
-          hoverField={!hasActiveWindow}
+          interactive={!hasActiveWindow && shellMode !== 'hydra'}
+          hoverField={!hasActiveWindow && shellMode !== 'hydra'}
           dragMode="push"
           pulseNonce={pulseNonce}
           hubs={gpuHubs}
-          swarmActivity={voiceListening || generatingUi ? 0.96 : Math.min(1, 0.3 + compute.llmInFlight * 0.14)}
+          swarmActivity={
+            shellMode === 'hydra'
+              ? 0.05
+              : voiceListening || generatingUi
+                ? 0.96
+                : Math.min(1, 0.3 + compute.llmInFlight * 0.14)
+          }
           onStats={setGpuStats}
         />
       </div>
+
+      {/* Hydra Desk Calm Matte Obsidian Business Backdrop (UprizeOS pure business default) */}
+      {shellMode === 'hydra' && (
+        <div
+          data-hydra-desk-backdrop="true"
+          className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(circle_at_24%_18%,rgba(16,185,129,0.07),transparent_44%),linear-gradient(180deg,#070A10_0%,#05070C_100%)]"
+        />
+      )}
 
       {/* LAYER 1: DESKTOP WORKSPACE (Safe-area inset clears native Waybar 0..32px, MMO Hotbar bottom 56px & 70° FOV XR edge margins) */}
       <div
@@ -4018,8 +4203,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           </div>
         )}
 
-        {/* 1B2. Workspace 3 inline Planet Earth OSINT banner when globe modal is minimized */}
-        {workspace === 3 && !earthExpanded && (
+        {/* 1B2. Workspace 3 inline Planet Earth OSINT banner when globe modal is minimized (hidden in Hydra Desk mode) */}
+        {workspace === 3 && !earthExpanded && shellMode !== 'hydra' && (
           <div
             data-uprize-ws3-backdrop="true"
             className="pointer-events-auto absolute left-1/2 top-4 z-[12] flex -translate-x-1/2 items-center gap-3 rounded-full border border-amber-400/40 bg-[#06090F]/92 px-4 py-1.5 font-mono text-xs text-amber-100 shadow-2xl backdrop-blur-xl"
@@ -4042,6 +4227,35 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           </div>
         )}
 
+        {/* 1B3. Dedicated Hydra Desk · 10-Headed Business App Rail (docked left whenever shellMode === 'hydra') */}
+        {shellMode === 'hydra' && workspace !== 2 && (
+          <div className="pointer-events-auto absolute inset-y-0 left-0 z-[18] hidden md:flex">
+            <HydraDeskRail
+              org={hydraOrg}
+              t1PendingCount={hydraBriefCounts.t1}
+              t2PendingCount={hydraBriefCounts.t2}
+              activeWindowId={activeWinRef?.id || null}
+              onOpenBasicWindow={(id) => openBasicWindow(id)}
+              onOpenA2aStudio={(tab) => {
+                setA2aLaunchCmd({ nonce: Date.now(), tab, org: hydraOrg })
+                openBasicWindow('a2a_studio')
+              }}
+              onOpenOccupyHead={(tab) => {
+                setOccupySaasLaunchCmd({ nonce: Date.now(), tab, org: hydraOrg })
+                openBasicWindow('occupysaas')
+              }}
+              onOpenBrain={() => {
+                setBrainTab('memory')
+                toggleBrain(true)
+              }}
+              onSummonAgentUi={(agentId, prompt) => {
+                void summonAgentUiDirectly(agentId, prompt)
+              }}
+              onSwitchToSpatial={() => setShellMode('workspace')}
+            />
+          </div>
+        )}
+
         {/* 1C. Desktop Interactive Surface */}
         {workspace !== 2 && (
           <div
@@ -4049,7 +4263,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               hasActiveWindow || fieldOnly || rolodexOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'
             }`}
           >
-            {shellMode !== 'zen' && (
+            {shellMode !== 'zen' && shellMode !== 'hydra' && (
               <aside className="pointer-events-auto absolute left-3 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-0.5 rounded-2xl border border-white/[0.08] bg-[#06090F]/64 p-1.5 backdrop-blur-xl md:flex">
                 {verbs.map((v) => {
                   const active = v.id === activeVerb.id
@@ -4082,7 +4296,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             )}
 
             {/* ── DESKTOP FIRST-VISIT ORIENTATION / OCCUPYSAAS PILL ── */}
-            {showWelcomePill && !onboardingOpen && (
+            {showWelcomePill && !onboardingOpen && shellMode !== 'hydra' && (
               <div className="pointer-events-auto absolute left-1/2 top-3 z-30 hidden -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-400/35 bg-[#060B12]/88 px-3 py-1.5 font-mono text-[10px] backdrop-blur-xl shadow-2xl md:flex">
                 <Rocket className="h-3.5 w-3.5 text-emerald-400" />
                 <span className="text-slate-200">New to UprizeOS?</span>
@@ -4285,7 +4499,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               </div>
             </div>
 
-            {shellMode !== 'zen' && (
+            {shellMode !== 'zen' && shellMode !== 'hydra' && (
               <svg
                 className="pointer-events-none absolute inset-0 hidden h-full w-full md:block"
                 viewBox="0 0 100 100"
@@ -4308,8 +4522,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               </svg>
             )}
 
-            {/* Right Side Literal Interactive 3D Planet Earth Globe */}
-            {!copilotOpen && (
+            {/* Right Side Literal Interactive 3D Planet Earth Globe (hidden in distraction-free Hydra Desk mode) */}
+            {!copilotOpen && shellMode !== 'hydra' && (
               <div className="pointer-events-none absolute right-[3%] top-1/2 z-20 hidden -translate-y-1/2 lg:block">
                 <ShadowBrokerEarthGlobe
                   headlines={headlines}
@@ -4325,6 +4539,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             )}
 
             {shellMode !== 'zen' &&
+              shellMode !== 'hydra' &&
               orbitNodes.map((node, i) => {
                 const pt = orbitCoords[i]
                 if (!pt) return null
@@ -4370,7 +4585,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             {/* Center Voice + Drive + Dynamic AI App Generator Capsule (Desktop) */}
             <div
               className="pointer-events-auto absolute top-1/2 z-20 hidden w-[min(488px,58vw)] -translate-x-1/2 -translate-y-1/2 md:block"
-              style={{ left: shellMode === 'zen' ? '50%' : '46%' }}
+              style={{ left: shellMode === 'hydra' ? '58%' : shellMode === 'zen' ? '50%' : '46%' }}
             >
               {/* Calm live Drive / Guide status whisper (hidden when idle) */}
               {(driveBusy || driveWhisperText) && (
@@ -4994,7 +5209,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           data-uprize-stage-btn="hearth"
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('hearth')}
-          title="Tier 1: HomeOS — Calm family desktop & local GobboNet"
+          title="Tier 1: HomeOS — Personal & Family Only (calm local spaces & GobboNet)"
           className={`rounded-full px-3 py-1 font-medium transition ${
             stageSwitching === 'hearth'
               ? 'border border-amber-400/50 bg-amber-500/20 text-amber-200 animate-pulse'
@@ -5008,7 +5223,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           data-uprize-stage-btn="aitheros"
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('aitheros')}
-          title="Tier 2: AitherOS — Sovereign AI operator workstation"
+          title="Tier 2: AitherOS — Personal + Work Hybrid (Living 1M Particles, Spatial XR, Planet Earth & awscope)"
           className={`rounded-full px-3 py-1 font-medium transition ${
             stageSwitching === 'aitheros'
               ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 animate-pulse'
@@ -5022,7 +5237,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           data-uprize-stage-btn="uprizeos"
           aria-pressed="true"
           onClick={() => void handleSwitchStage('uprizeos')}
-          title="Tier 3: UprizeOS — Business & Organization Server OS (Server Manager, ZeroAuthy DC, OccupySaaS, Caddy Ingress · Active)"
+          title="Tier 3: UprizeOS — Pure Business & Work OS (Server Manager + 10-Headed Hydra Desk · Active)"
           className="rounded-full border border-emerald-400/45 bg-emerald-500/18 px-3 py-1 font-semibold text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.22)]"
         >
           ▲ UprizeOS
@@ -5081,26 +5296,28 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 ? '⚡ Local $0'
                 : '⚡ Local 1st'}
         </button>
-        <button
-          type="button"
-          aria-pressed={extensionsOpen && extensionsTab !== 'backends'}
-          onClick={() => {
-            if (extensionsOpen && extensionsTab !== 'backends') {
-              toggleExtensions(false)
-            } else {
-              setExtensionsTab('packs')
-              toggleExtensions(true)
-            }
-          }}
-          title="Extensions, Packs, Skills & Hardware Models (Alt+X)"
-          className={`rounded-full px-3 py-1 font-medium transition ${
-            extensionsOpen && extensionsTab !== 'backends'
-              ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
-              : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-emerald-200'
-          }`}
-        >
-          ✦ Shop
-        </button>
+        {shellMode !== 'hydra' && (
+          <button
+            type="button"
+            aria-pressed={extensionsOpen && extensionsTab !== 'backends'}
+            onClick={() => {
+              if (extensionsOpen && extensionsTab !== 'backends') {
+                toggleExtensions(false)
+              } else {
+                setExtensionsTab('packs')
+                toggleExtensions(true)
+              }
+            }}
+            title="Extensions, Packs, Skills & Hardware Models (Alt+X)"
+            className={`rounded-full px-3 py-1 font-medium transition ${
+              extensionsOpen && extensionsTab !== 'backends'
+                ? 'border border-emerald-400/50 bg-emerald-500/20 font-semibold text-emerald-200'
+                : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-emerald-200'
+            }`}
+          >
+            ✦ Shop
+          </button>
+        )}
         <button
           type="button"
           aria-pressed={brainOpen}
@@ -5138,22 +5355,24 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         >
           🛡 Proton
         </button>
-        <button
-          type="button"
-          onClick={() => openOnboarding('demo')}
-          data-uprize-demo-pill="true"
-          title="Open 60-second Enterprise & SMB Demo Flow (WorkOS, CRM, Backends, A2UI & XR)"
-          className="rounded-full border border-amber-400/35 bg-amber-500/12 px-3 py-1 font-medium text-amber-200 transition hover:bg-amber-500/22"
-        >
-          ▶ Demo
-        </button>
+        {shellMode !== 'hydra' && (
+          <button
+            type="button"
+            onClick={() => openOnboarding('demo')}
+            data-uprize-demo-pill="true"
+            title="Open 60-second Enterprise & SMB Demo Flow (Identity, CRM, Backends, A2UI & XR)"
+            className="rounded-full border border-amber-400/35 bg-amber-500/12 px-3 py-1 font-medium text-amber-200 transition hover:bg-amber-500/22"
+          >
+            ▶ Demo
+          </button>
+        )}
         <button
           type="button"
           onClick={() => openBasicWindow('workos')}
-          title="WorkOS — Identity, Trust, AuthKit, Radar & OccupySaaS Deploy"
+          title="Enterprise Identity & Trust — WorkOS-compatible SSO, SCIM, AuthKit, Radar & Audit"
           className="rounded-full border border-transparent px-3 py-1 font-medium text-slate-300 transition hover:bg-white/[0.06] hover:text-emerald-200"
         >
-          🏛 WorkOS
+          🏛 Identity
         </button>
         <button
           type="button"
@@ -5168,7 +5387,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           type="button"
           onClick={() => openBasicWindow('occupysaas')}
           data-uprize-suite-pill="true"
-          title="Occupy Hydra 8-Head Business Suite — ZeroAuthy, SalesCompel, Gidora, SignXLine, Sophidora, Servidora, SereneHR, Whisperwell + Hydra Ops"
+          title="Occupy Hydra 10-Headed Business Suite — ZeroAuthy, SalesCompel, Gidora, SignXLine, Sophidora, Servidora, SereneHR, Whisperwell, Greetwell, DataWell + Hydra Ops"
           className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-3 py-1 font-medium text-emerald-200 transition hover:bg-emerald-500/22"
         >
           ⬡ Suite
@@ -5176,11 +5395,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         <button
           type="button"
           onClick={() => {
-            setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a' })
+            setA2aLaunchCmd({ nonce: Date.now(), tab: 'a2a', org: hydraOrg })
             openBasicWindow('a2a_studio')
           }}
           data-uprize-a2a-pill="true"
-          title="A2A/1.0 · MCP-to-UI Studio · 14 Agents, 31 Tools & 60s Hydra Morning Brief"
+          title="A2A/1.0 · MCP-to-UI Studio · 16 Agents, 38 Tools & 60s Hydra Morning Brief"
           className="rounded-full border border-cyan-400/45 bg-cyan-500/16 px-3 py-1 font-semibold text-cyan-100 transition hover:bg-cyan-500/28"
         >
           ✦ A2A · MCP
@@ -5198,59 +5417,65 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         >
           ⚙ MCP-UI
         </button>
-        <button
-          type="button"
-          aria-pressed={xrGlassMode}
-          onClick={toggleXrGlassMode}
-          data-uprize-xr-glass-pill="true"
-          title="XREAL AR Optical-See-Through OLED Glass Mode (#000000 true-transparent background)"
-          className={`rounded-full px-3 py-1 font-medium transition ${
-            xrGlassMode
-              ? 'border border-cyan-400/60 bg-cyan-500/20 font-semibold text-cyan-200'
-              : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-cyan-200'
-          }`}
-        >
-          {xrConnected ? '🥽 XREAL' : '🥽 XR'}
-        </button>
-        <button
-          type="button"
-          aria-pressed={xrHudOpen}
-          onClick={() => {
-            if (!xrOptics.enabled) updateXrOptics({ enabled: true })
-            setXrHudOpen((v) => !v)
-          }}
-          data-uprize-xr-deck-pill="true"
-          title="Open Spatial XR Command Deck (Air-Pad, $1 Air-Runes, 4-Bank Stratagems, Optics & Macros)"
-          className={`rounded-full px-3 py-1 font-medium transition ${
-            xrHudOpen
-              ? 'border border-cyan-400/60 bg-cyan-500/20 font-semibold text-cyan-200'
-              : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-cyan-200'
-          }`}
-        >
-          ✋ XR Deck
-        </button>
+        {shellMode !== 'hydra' && (
+          <>
+            <button
+              type="button"
+              aria-pressed={xrGlassMode}
+              onClick={toggleXrGlassMode}
+              data-uprize-xr-glass-pill="true"
+              title="XREAL AR Optical-See-Through OLED Glass Mode (#000000 true-transparent background)"
+              className={`rounded-full px-3 py-1 font-medium transition ${
+                xrGlassMode
+                  ? 'border border-cyan-400/60 bg-cyan-500/20 font-semibold text-cyan-200'
+                  : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-cyan-200'
+              }`}
+            >
+              {xrConnected ? '🥽 XREAL' : '🥽 XR'}
+            </button>
+            <button
+              type="button"
+              aria-pressed={xrHudOpen}
+              onClick={() => {
+                if (!xrOptics.enabled) updateXrOptics({ enabled: true })
+                setXrHudOpen((v) => !v)
+              }}
+              data-uprize-xr-deck-pill="true"
+              title="Open Spatial XR Command Deck (Air-Pad, $1 Air-Runes, 4-Bank Stratagems, Optics & Macros)"
+              className={`rounded-full px-3 py-1 font-medium transition ${
+                xrHudOpen
+                  ? 'border border-cyan-400/60 bg-cyan-500/20 font-semibold text-cyan-200'
+                  : 'border border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-cyan-200'
+              }`}
+            >
+              ✋ XR Deck
+            </button>
+          </>
+        )}
       </div>
 
-      {/* XREAL Spatial XR Command Deck & Floating Pinch-First Quick Rail */}
-      <XrSpatialHud
-        optics={xrOptics}
-        open={xrHudOpen}
-        initialTab={xrHudTab}
-        workspace={workspace}
-        hostStatus={xrHostStatus}
-        onClose={() => setXrHudOpen(false)}
-        onOpenTab={(t) => {
-          setXrHudTab(t)
-          setXrHudOpen(true)
-        }}
-        onUpdateOptics={updateXrOptics}
-        onExecuteAction={executeXrAction}
-        onSelectWorkspace={selectWorkspace}
-        onOpenRadial={() => { setRolodexOpen(false); setRadialOpen((v) => !v); firePulse() }}
-        onToggleVoice={triggerVoice}
-        onSpreadWindowsArc={spreadWindowsInXrArc}
-        onHostStatusChange={setXrHostStatus}
-      />
+      {/* XREAL Spatial XR Command Deck & Floating Pinch-First Quick Rail (hidden in distraction-free Hydra Desk mode) */}
+      {shellMode !== 'hydra' && (
+        <XrSpatialHud
+          optics={xrOptics}
+          open={xrHudOpen}
+          initialTab={xrHudTab}
+          workspace={workspace}
+          hostStatus={xrHostStatus}
+          onClose={() => setXrHudOpen(false)}
+          onOpenTab={(t) => {
+            setXrHudTab(t)
+            setXrHudOpen(true)
+          }}
+          onUpdateOptics={updateXrOptics}
+          onExecuteAction={executeXrAction}
+          onSelectWorkspace={selectWorkspace}
+          onOpenRadial={() => { setRolodexOpen(false); setRadialOpen((v) => !v); firePulse() }}
+          onToggleVoice={triggerVoice}
+          onSpreadWindowsArc={spreadWindowsInXrArc}
+          onHostStatusChange={setXrHostStatus}
+        />
+      )}
 
       {/* Desktop Bottom OS Taskbar + Open Windows Tray + 2-Axis Adaptive Action Bar */}
       <div className="hidden md:block">

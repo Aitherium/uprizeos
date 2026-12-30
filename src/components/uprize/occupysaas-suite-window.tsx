@@ -139,6 +139,7 @@ export type OccupySaasTab =
 export interface OccupySaasLaunchCommand {
   nonce: number
   tab?: OccupySaasTab
+  org?: string
 }
 
 export interface OccupySaasSuiteWindowProps {
@@ -346,8 +347,9 @@ export function OccupySaasSuiteWindow({
   }, [initialTab])
 
   useEffect(() => {
+    if (launchCommand?.org) setOrg(launchCommand.org)
     if (launchCommand?.tab) setTab(launchCommand.tab)
-  }, [launchCommand?.nonce, launchCommand?.tab])
+  }, [launchCommand?.nonce, launchCommand?.org, launchCommand?.tab])
 
   const summonHeadAgent = (headId: OccupySaasAppId) => {
     const meta = HEAD_AGENT_META[headId]
@@ -509,7 +511,7 @@ export function OccupySaasSuiteWindow({
     if ((r.ok && r.data?.ok) || (hy.ok && hy.data?.ok)) {
       setBanner({
         kind: 'ok',
-        text: `Seeded 8-Head Occupy Hydra demo records for '${org}' across Gidora, SignXLine, Sophidora, Servidora, SereneHR, Whisperwell & Hydra Ops.`,
+        text: `Seeded 10-Headed Occupy Hydra demo records for '${org}' across all 10 heads (incl. SereneHR, Whisperwell, Greetwell, DataWell) & Hydra Ops.`,
       })
       await refreshAll()
     } else {

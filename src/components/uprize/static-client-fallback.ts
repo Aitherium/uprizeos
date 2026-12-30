@@ -2406,21 +2406,21 @@ export function getStaticA2aAgents(orgInput = 'acme'): A2aAgentsResponse {
     {
       id: 'hydra',
       handle: '@hydra',
-      name: 'Hydra · 8-Head Suite Coordinator',
+      name: 'Hydra · 10-Headed Suite Coordinator',
       role: 'Occupy Hydra Cross-App Fabric Spirit',
       category: 'spirit',
       hydra_head: 'all',
       accent: '#10B981',
-      description: 'Spans all 8 Apache-2.0 Occupy Hydra heads to coordinate Hire→Onboard, Deal→Delivery, and Incident→KB chains.',
-      capabilities: ['8-head-orchestration', 'cross-app-handoff', 'a2ui-v0.9', 'playbook-dispatch'],
+      description: 'Spans all 10 Apache-2.0 Occupy Hydra heads to coordinate Hire→Onboard, Deal→Delivery, Ticket→Resolution, and Incident→KB chains.',
+      capabilities: ['10-head-orchestration', 'cross-app-handoff', 'a2ui-v0.9', 'playbook-dispatch'],
       mcp_tools: ['hydra-ops.brief.get', 'hydra-ops.playbook.run', 'zeroauthy.oidc.wire'],
       a2ui_catalogs: [A2UI_BASIC_CATALOG_URL],
       trust_tier_floor: 'T1',
       suggested_prompts: [
-        'Open a live 8-head Occupy Hydra health & workflow command deck',
+        'Open a live 10-headed Occupy Hydra health & workflow command deck',
         'Preview the Hire-to-Onboard cross-app playbook',
       ],
-      handoff_targets: ['hydra-ops-agent', 'serenehr-agent', 'salescompel-agent', 'servidora-agent'],
+      handoff_targets: ['hydra-ops-agent', 'serenehr-agent', 'salescompel-agent', 'servidora-agent', 'greetwell-agent', 'datawell-agent'],
       status: 'ready',
     },
     // 8 Occupy Hydra Head Agents
@@ -3406,23 +3406,104 @@ export function getStaticMcpUiCatalog(orgInput = 'acme'): McpUiCatalogResponse {
   }
 }
 
-export function buildClientMcpUiInvokePreview(req: McpUiInvokeRequest): McpUiInvokeResponse {
-  const org = normalizeOrgSlug(req.org || 'acme')
-  const catalog = getStaticMcpUiCatalog(org)
-  const meta = catalog.tools?.find((t) => t.pack === req.pack && t.tool === req.tool)
-  const trustTier: A2aTrustTier = meta?.trust_tier || 'T1'
-  const isHardT2Action =
-    trustTier === 'T2' &&
-    req.dry_run !== true &&
-    req.arguments?.dry_run !== true &&
-    !(
-      req.pack === 'hydra-ops' &&
-      req.tool === 'playbook.run' &&
-      !['terminate_kill_switch', 'cve_to_patch'].includes(String(req.arguments?.playbook_id || ''))
-    )
+export interface McpInvokeGateDecision {
+  allowed: boolean
+  org: string
+  trustTier: A2aTrustTier
+  requiresApproval: boolean
+  suggestedCardId?: string
+  reason?: string
+}
 
-  if (isHardT2Action && !(req.confirm_t2 && String(req.approval_card_id || '').trim())) {
-    const cardId = `dc_${req.pack.replace(/[^a-z0-9]/g, '')}_${Date.now().toString(36).slice(-5)}`
+/**
+ * Shared fail-closed client authorization & T2 approval gate enforced identically
+ * before BOTH live `:47940` invocation AND offline static-preview fallback.
+ * Normalizes tenant `org` slug and blocks unapproved non-dry-run T2 actions.
+ */
+export function evaluateMcpInvokeGate(
+  pack: string,
+  tool: string,
+  args: Record<string, unknown> = {},
+  opts: { org?: string; dryRun?: boolean; confirmT2?: boolean; approvalCardId?: string } = {},
+): McpInvokeGateDecision {
+  const org = normalizeOrgSlug(opts.org || (typeof args.org === 'string' ? args.org : 'acme'))
+  const catalog = getStaticMcpUiCatalog(org)
+  const meta = catalog.tools?.find((t) => t.pack === pack && t.tool === tool)
+  const trustTier: A2aTrustTier = meta?.trust_tier || 'T1'
+  const isDry = opts.dryRun === true || args?.dry_run === true
+  const isHardT2Playbook =
+    pack === 'hydra-ops' &&
+    tool === 'playbook.run' &&
+    ['terminate_kill_switch', 'cve_to_patch'].includes(String(args?.playbook_id || ''))
+  const requiresApproval =
+    !isDry &&
+    (isHardT2Playbook ||
+      (trustTier === 'T2' && !(pack === 'hydra-ops' && tool === 'playbook.run')))
+
+  if (requiresApproval && !(opts.confirmT2 === true && String(opts.approvalCardId || '').trim())) {
+    const suggestedCardId = `DC-${pack.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6)}-${Date.now().toString(36).slice(-4).toUpperCase()}`
+    return {
+      allowed: false,
+      org,
+      trustTier: 'T2',
+      requiresApproval: true,
+      suggestedCardId,
+      reason: `Fail-closed T2 safety gate (org=${org}): ${pack}.${tool} requires confirm_t2=true and an explicit Decision Card ID (${suggestedCardId}).`,
+    }
+  }
+  return {
+    allowed: true,
+    org,
+    trustTier,
+    requiresApproval: false,
+  }
+}
+
+export type HydraSceneResolution =
+  | { kind: 'a2a_studio'; tab: 'a2a' | 'mcp' | 'hydra'; org: string; scope: 'hydra-control-plane' }
+  | { kind: 'occupysaas'; tab: 'serenehr' | 'whisperwell' | 'greetwell' | 'datawell'; org: string; scope: 'occupy-hydra-head' }
+  | { kind: 'hydra_desk'; org: string; scope: 'hydra-desk-shell' }
+
+/**
+ * Deterministic, tenant-scoped Hydra & Hydra Desk scene router.
+ *  - `hydra-desk` / `hydra_desk` / `workos-mode` (alias)        -> enters pure-business Hydra Desk mode (`shellMode: 'hydra'`)
+ *  - `a2a` / `mcp-ui` / `hydra` / `hydra-ops` / `morning-brief` -> opens `a2a_studio` (Control Plane & 60s Brief)
+ *  - `serenehr` / `whisperwell` / `greetwell` / `datawell`      -> opens `occupysaas` focused to that Hydra head
+ * All routes sanitize and bind an explicit tenant `org` slug before dispatch.
+ */
+export function resolveHydraSceneRoute(rawScene: string, rawOrg?: string | null): HydraSceneResolution | null {
+  const k = String(rawScene || '').trim().toLowerCase()
+  const org = normalizeOrgSlug(rawOrg || 'acme')
+  if (k === 'hydra-desk' || k === 'hydra_desk' || k === 'workos-mode' || k === 'workos_mode' || k === 'hydra-workos') {
+    return { kind: 'hydra_desk', org, scope: 'hydra-desk-shell' }
+  }
+  if (k === 'a2a' || k === 'a2a-studio' || k === 'a2a_studio') {
+    return { kind: 'a2a_studio', tab: 'a2a', org, scope: 'hydra-control-plane' }
+  }
+  if (k === 'mcp-ui' || k === 'mcp' || k === 'mcp-studio') {
+    return { kind: 'a2a_studio', tab: 'mcp', org, scope: 'hydra-control-plane' }
+  }
+  if (k === 'hydra' || k === 'hydra-ops' || k === 'morning-brief') {
+    return { kind: 'a2a_studio', tab: 'hydra', org, scope: 'hydra-control-plane' }
+  }
+  if (k === 'serenehr' || k === 'whisperwell' || k === 'greetwell' || k === 'datawell') {
+    return { kind: 'occupysaas', tab: k, org, scope: 'occupy-hydra-head' }
+  }
+  return null
+}
+
+export function buildClientMcpUiInvokePreview(req: McpUiInvokeRequest): McpUiInvokeResponse {
+  const gate = evaluateMcpInvokeGate(req.pack, req.tool, req.arguments || {}, {
+    org: req.org,
+    dryRun: req.dry_run,
+    confirmT2: req.confirm_t2,
+    approvalCardId: req.approval_card_id,
+  })
+  const org = gate.org
+  const trustTier: A2aTrustTier = gate.trustTier
+
+  if (!gate.allowed) {
+    const cardId = gate.suggestedCardId || `DC-${req.pack.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6)}-001`
     return {
       ok: false,
       pack: req.pack,
@@ -3431,7 +3512,7 @@ export function buildClientMcpUiInvokePreview(req: McpUiInvokeRequest): McpUiInv
       approval_required: true,
       approval_card_id: cardId,
       error: 'approval_required',
-      detail: `Fail-closed T2 safety gate: ${req.pack}.${req.tool} requires confirm_t2=true and an explicit Decision Card ID (${cardId}).`,
+      detail: gate.reason || `Fail-closed T2 safety gate: ${req.pack}.${req.tool} requires confirm_t2=true and an explicit Decision Card ID (${cardId}).`,
     }
   }
 
@@ -3912,7 +3993,7 @@ export function getStaticHydraOpsBrief(orgInput = 'acme'): HydraOpsBriefResponse
         receipt_id: 'rcpt_t0_1002',
         action: 'whisperwell.digest_post',
         hydra_head: 'whisperwell',
-        summary: 'Posted overnight 8-head health check to #morning-brief (0 outages)',
+        summary: 'Posted overnight 10-head health check to #morning-brief (0 outages)',
         sha256: '7c2e1b9a4d5f8e0123456789abcdef0123456789abcdef0123456789abcdef01',
         reversible: true,
         rolled_back: false,

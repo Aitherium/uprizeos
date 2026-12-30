@@ -21,6 +21,12 @@ import {
 import { McpUiPanel, McpUiProjectorCard } from '@/components/a2ui/a2ui-block'
 import { AgentWorkBeadspace } from '@/components/uprize/agent-work-beadspace'
 import { WaybarTopBar, type WaybarTopBarProps } from '@/components/uprize/waybar-top-bar'
+import {
+  HydraDeskRail,
+  HYDRA_DESK_BUSINESS_GROUPS,
+  HYDRA_DESK_FKEY_SLOTS,
+} from '@/components/uprize/hydra-desk-rail'
+import { describeOsTier } from '@/lib/context-envelope'
 import { OFFLINE_AWDIVE_STATUS } from '@/components/uprize/awdive-bridge'
 import { parseShellCommand } from '@/components/uprize/voice-command-engine'
 import { UPRIZE_BASIC_APPS, UPRIZE_DEFAULT_ROLODEX } from '@/components/uprize/uprize-basics'
@@ -30,6 +36,7 @@ import {
   buildClientMcpUiInvokePreview,
   buildClientMcpUiProjection,
   buildStaticPlaybookPreview,
+  evaluateMcpInvokeGate,
   getOccupySaasStaticPreview,
   getServerManagerStaticCatalog,
   getStaticA2aAgents,
@@ -41,6 +48,7 @@ import {
   getStaticSereneHrPreview,
   getStaticSovereignFoundationRoles,
   getStaticWhisperwellPreview,
+  resolveHydraSceneRoute,
 } from '@/components/uprize/static-client-fallback'
 import {
   approveHydraT1Batch,
@@ -175,6 +183,51 @@ test('30+ MCP-to-UI tools compile error-free A2UI v0.9 forms and enforce fail-cl
       `Projection errors for ${t.pack}.${t.tool}: ${JSON.stringify(parsed.errors)}`,
     )
   }
+
+  // Fail-closed T2 pre-gate & offline fallback enforce identical authorization rules
+  const gateBlocked = evaluateMcpInvokeGate(
+    'uprize-server',
+    'join_code.create',
+    { label: 'Prod Fleet' },
+    { org: 'Acme Corp!!', dryRun: false },
+  )
+  assert.equal(gateBlocked.allowed, false)
+  assert.equal(gateBlocked.requiresApproval, true)
+  assert.equal(gateBlocked.trustTier, 'T2')
+  assert.equal(gateBlocked.org, 'acmecorp')
+  assert.ok(gateBlocked.suggestedCardId)
+
+  const gatePlaybookBlocked = evaluateMcpInvokeGate(
+    'hydra-ops',
+    'playbook.run',
+    { playbook_id: 'terminate_kill_switch' },
+    { org: 'acme', dryRun: false },
+  )
+  assert.equal(gatePlaybookBlocked.allowed, false)
+  assert.equal(gatePlaybookBlocked.requiresApproval, true)
+
+  const gateDryAllowed = evaluateMcpInvokeGate(
+    'hydra-ops',
+    'playbook.run',
+    { playbook_id: 'terminate_kill_switch' },
+    { org: 'acme', dryRun: true },
+  )
+  assert.equal(gateDryAllowed.allowed, true)
+
+  const gateConfirmed = evaluateMcpInvokeGate(
+    'uprize-server',
+    'join_code.create',
+    { label: 'Prod Fleet' },
+    { org: 'acme', dryRun: false, confirmT2: true, approvalCardId: 'DC-2026-JOIN-01' },
+  )
+  assert.equal(gateConfirmed.allowed, true)
+
+  // McpUiPanel / McpUiProjectorCard renders cleanly for T0 & T2 tools
+  const panelHtml = renderToStaticMarkup(
+    React.createElement(McpUiPanel, { pack: 'uprize-server', toolName: 'join_code.create' }),
+  )
+  assert.ok(panelHtml.includes('data-uprize-mcp-ui="true"'))
+  assert.equal(/standby/i.test(panelHtml), false)
 
   // Fail-closed T2 enforcement without confirm_t2 + approval_card_id
   const blocked = buildClientMcpUiInvokePreview({
@@ -630,6 +683,7 @@ test('AG-UI event bus emits A2A_HANDOFF & APPROVAL_REQUIRED, shell wires a2a_stu
   // Zero STANDBY regressions across all new/touched UI files
   for (const rel of [
     'src/components/uprize/a2a-mcp-studio-window.tsx',
+    'src/components/uprize/hydra-desk-rail.tsx',
     'src/components/uprize/dynamic-ai-windows.tsx',
     'src/components/uprize/occupysaas-suite-window.tsx',
     'src/components/a2ui/a2ui-block.tsx',
@@ -685,4 +739,181 @@ test('AG-UI event bus emits A2A_HANDOFF & APPROVAL_REQUIRED, shell wires a2a_stu
   } finally {
     ;(globalThis as { window?: unknown }).window = origWin
   }
+})
+
+test('Hydra Desk pure-business mode: voice intents, 10-head rail, F1-F10 slots, scene routing & 4-OS positioning', () => {
+  // 1. Voice intents map both Hydra Desk & legacy WorkOS aliases cleanly to shell_mode='hydra'
+  for (const phrase of [
+    'hydra desk',
+    'hydra desk mode',
+    'hydra work mode',
+    'work mode',
+    'workos mode',
+    'enter workos',
+    'switch to workos',
+    'enter hydra desk',
+    'business mode',
+  ]) {
+    assert.deepEqual(
+      parseShellCommand(phrase),
+      { kind: 'shell_mode', mode: 'hydra' },
+      `Expected "${phrase}" to enter hydra mode`,
+    )
+  }
+  assert.deepEqual(parseShellCommand('spatial mode'), { kind: 'shell_mode', mode: 'workspace' })
+  assert.deepEqual(parseShellCommand('exit hydra desk'), { kind: 'shell_mode', mode: 'workspace' })
+
+  // 2. HydraDeskRail renders all 5 Business Job groups, all 10 Occupy Hydra heads, live T1/T2 badge, and zero spatial clutter
+  const railHtml = renderToStaticMarkup(
+    React.createElement(HydraDeskRail, {
+      org: 'acme',
+      t1PendingCount: 3,
+      t2PendingCount: 2,
+      activeWindowId: 'salescompel',
+      onOpenBasicWindow: () => {},
+      onOpenA2aStudio: () => {},
+      onOpenOccupyHead: () => {},
+      onOpenBrain: () => {},
+      onSummonAgentUi: () => {},
+      onSwitchToSpatial: () => {},
+    }),
+  )
+  assert.ok(railHtml.includes('data-hydra-desk-rail="true"'))
+  assert.ok(railHtml.includes('Hydra Desk'))
+  assert.ok(railHtml.includes('data-hydra-desk-brief-badge="true"'))
+  assert.ok(railHtml.includes('3 T1'))
+  assert.ok(railHtml.includes('2 T2'))
+
+  for (const group of ['Autopilot &amp; AI', 'Revenue &amp; Customers', 'Build &amp; Operate', 'People &amp; Comms', 'Work Basics']) {
+    assert.ok(railHtml.includes(group), `Missing Business Job group ${group}`)
+  }
+  assert.equal(HYDRA_DESK_BUSINESS_GROUPS.length, 5)
+
+  const tenHeads = [
+    ['salescompel', 'salescompel-agent'],
+    ['signxline', 'signxline-agent'],
+    ['greetwell', 'greetwell-agent'],
+    ['gidora', 'gidora-agent'],
+    ['sophidora', 'sophidora-agent'],
+    ['servidora', 'servidora-agent'],
+    ['datawell', 'datawell-agent'],
+    ['serenehr', 'serenehr-agent'],
+    ['whisperwell', 'whisperwell-agent'],
+    ['zeroauthy', 'zeroauthy-agent'],
+  ]
+  for (const [appId, agentId] of tenHeads) {
+    assert.ok(railHtml.includes(`data-hydra-desk-app="${appId}"`), `Missing Hydra Desk app ${appId}`)
+    assert.ok(railHtml.includes(`data-hydra-desk-summon="${agentId}"`), `Missing ✨ summon button for ${agentId}`)
+  }
+  // Zero consumer/spatial clutter or legacy mode name inside HydraDeskRail
+  for (const forbidden of ['Shop', 'Planet Earth', 'XR Deck', 'Demo', 'WorkOS', 'STANDBY']) {
+    assert.equal(railHtml.includes(forbidden), false, `HydraDeskRail must not include "${forbidden}"`)
+  }
+
+  // 3. Dedicated Hydra Desk F1–F10 Action Bar shortcuts
+  assert.equal(HYDRA_DESK_FKEY_SLOTS.length, 10)
+  assert.deepEqual(
+    HYDRA_DESK_FKEY_SLOTS.map((s) => `${s.key} ${s.label}`),
+    [
+      'F1 Morning Brief',
+      'F2 A2A/MCP',
+      'F3 Summon Hydra',
+      'F4 SalesCompel',
+      'F5 SignXLine',
+      'F6 Gidora',
+      'F7 Greetwell',
+      'F8 Whisperwell',
+      'F9 Server Mgr',
+      'F10 Voice Ops',
+    ],
+  )
+
+  // 4. Waybar renders 1-click Hydra Desk toggle pill cleanly
+  const waybarHydraHtml = renderToStaticMarkup(
+    React.createElement(WaybarTopBar, {
+      accentHex: '#10B981',
+      workspace: 1,
+      shellMode: 'hydra',
+      dateTimeText: 'Tue 09:00',
+      openWindows: [],
+      voiceListening: false,
+      voiceTranscript: '',
+      ttsEnabled: false,
+      fieldOnly: false,
+      activeAgentsCount: 16,
+      totalBeadsCount: 8,
+      computePct: 12,
+      taskCount: 3,
+      densityLabel: '524K',
+      fps: 60,
+      sceneName: 'Obsidian',
+      rolodexOpen: false,
+      radialOpen: false,
+      copilotOpen: false,
+      onSelectWorkspace: () => {},
+      onSpawnDynamicApp: () => {},
+      onSelectShellMode: () => {},
+      onOpenFiles: () => {},
+      onOpenTerminal: () => {},
+      onOpenBrowser: () => {},
+      onOpenSettings: () => {},
+      onFocusWindow: () => {},
+      onToggleVoice: () => {},
+      onToggleTts: () => {},
+      onToggleFieldOnly: () => {},
+      onToggleRolodex: () => {},
+      onToggleRadial: () => {},
+      onToggleCopilot: () => {},
+      onOpenTaskDrawer: () => {},
+      onOpenOnboarding: () => {},
+      onCycleDensity: () => {},
+      onCycleScene: () => {},
+      onShowDesktop: () => {},
+      awdiveStatus: OFFLINE_AWDIVE_STATUS,
+      onOpenA2aStudio: () => {},
+    } satisfies WaybarTopBarProps),
+  )
+  assert.ok(waybarHydraHtml.includes('data-waybar-hydra-desk-toggle="true"'))
+  assert.ok(waybarHydraHtml.includes('Hydra Desk'))
+  assert.equal(/standby/i.test(waybarHydraHtml), false)
+
+  // 5. Tenant-scoped deterministic scene router
+  assert.deepEqual(resolveHydraSceneRoute('hydra-desk', 'Aitherium!'), {
+    kind: 'hydra_desk',
+    org: 'aitherium',
+    scope: 'hydra-desk-shell',
+  })
+  assert.deepEqual(resolveHydraSceneRoute('workos-mode', 'acme'), {
+    kind: 'hydra_desk',
+    org: 'acme',
+    scope: 'hydra-desk-shell',
+  })
+  assert.deepEqual(resolveHydraSceneRoute('morning-brief', 'occupysaas'), {
+    kind: 'a2a_studio',
+    tab: 'hydra',
+    org: 'occupysaas',
+    scope: 'hydra-control-plane',
+  })
+  assert.deepEqual(resolveHydraSceneRoute('greetwell', 'acme'), {
+    kind: 'occupysaas',
+    tab: 'greetwell',
+    org: 'acme',
+    scope: 'occupy-hydra-head',
+  })
+
+  // 6. 4-OS positioning descriptors match HomeOS / AitherOS / UprizeOS / FAIRIES split
+  assert.ok(/Personal & Family Only/i.test(describeOsTier('hearth').role))
+  assert.ok(/Personal \+ Work Hybrid/i.test(describeOsTier('aitheros').role))
+  assert.ok(/Living Particles/i.test(describeOsTier('aitheros').role))
+  assert.ok(/Pure Business & Work/i.test(describeOsTier('uprizeos').role))
+  assert.ok(/Hydra Desk/i.test(describeOsTier('uprizeos').role))
+  assert.ok(/Supercomputer/i.test(describeOsTier('fairies').role))
+
+  // 7. Shell defaults to Hydra Desk, persists to localStorage, supports ?mode=workos & hides consumer clutter
+  const appSrc = readSrc('src/components/os/apps/uprize-os-app.tsx')
+  assert.ok(appSrc.includes("useState<UprizeShellMode>('hydra')"))
+  assert.ok(appSrc.includes("qMode === 'workos'"))
+  assert.ok(appSrc.includes('SHELL_MODE_STORAGE_KEY'))
+  assert.ok(appSrc.includes("shellMode !== 'hydra'"))
+  assert.ok(appSrc.includes('data-hydra-desk-backdrop="true"'))
 })

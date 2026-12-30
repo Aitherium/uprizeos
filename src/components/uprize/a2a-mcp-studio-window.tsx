@@ -79,6 +79,7 @@ import {
   buildClientMcpUiInvokePreview,
   buildClientMcpUiProjection,
   buildStaticPlaybookPreview,
+  evaluateMcpInvokeGate,
   getStaticA2aAgents,
   getStaticHydraOpsBrief,
   getStaticMcpUiCatalog,
@@ -89,7 +90,7 @@ export type A2aStudioTab = 'a2a' | 'mcp' | 'hydra'
 export interface A2aMcpStudioLaunchCommand {
   nonce: number
   tab?: A2aStudioTab
-  org?: 'acme' | 'aitherium' | 'occupysaas'
+  org?: string
   summonAgentId?: string
   summonPrompt?: string
   mcpPack?: string
@@ -500,19 +501,52 @@ export function A2aMcpStudioWindow({
       opts: { dryRun?: boolean; confirmT2?: boolean; approvalCardId?: string } = {},
     ) => {
       const runId = `mcp_${Date.now().toString(36)}`
+      // Fail-closed client T2 approval & tenant scoping pre-gate before network dispatch
+      const gate = evaluateMcpInvokeGate(pack, tool, args, {
+        org,
+        dryRun: opts.dryRun,
+        confirmT2: opts.confirmT2,
+        approvalCardId: opts.approvalCardId,
+      })
+      if (!gate.allowed) {
+        const suggestedId = gate.suggestedCardId || `DC-${pack.toUpperCase().slice(0, 6)}-001`
+        setPendingT2Gate({
+          kind: 'mcp',
+          pack,
+          tool,
+          arguments: args,
+          suggestedCardId: suggestedId,
+          reason: gate.reason || `Fail-closed T2 gate: ${pack}.${tool} requires confirm_t2 + Decision Card ID.`,
+        })
+        setT2CardIdInput(suggestedId)
+        setT2ConfirmChecked(false)
+        agUiBus.emit({
+          type: 'APPROVAL_REQUIRED',
+          runId,
+          trustTier: 'T2',
+          label: `T2 Gate: ${pack}.${tool}`,
+          detail: suggestedId,
+        })
+        setBanner({
+          kind: 'err',
+          text: `T2 Approval Gate (fail-closed): confirm Decision Card ${suggestedId} to execute ${pack}.${tool}.`,
+        })
+        return
+      }
+
       setBusy(`invoke:${pack}.${tool}`)
       agUiBus.emit({
         type: 'TOOL_CALL_START',
         runId,
         label: `${pack}.${tool}`,
-        trustTier: selectedTool.trust_tier,
+        trustTier: gate.trustTier,
       })
       try {
         const res = await invokeMcpUiTool({
           pack,
           tool,
           arguments: args,
-          org,
+          org: gate.org,
           dry_run: opts.dryRun,
           confirm_t2: opts.confirmT2,
           approval_card_id: opts.approvalCardId,
@@ -680,25 +714,29 @@ export function A2aMcpStudioWindow({
   // Handle programmatic launch commands (from voice intents, ?scene=, Occupy Hydra cards)
   useEffect(() => {
     if (!launchCommand) return
-    if (launchCommand.org) setOrg(launchCommand.org)
+    const nextOrg: 'acme' | 'aitherium' | 'occupysaas' | null =
+      launchCommand.org === 'acme' || launchCommand.org === 'aitherium' || launchCommand.org === 'occupysaas'
+        ? launchCommand.org
+        : null
+    if (nextOrg) setOrg(nextOrg)
     if (launchCommand.tab) setTab(launchCommand.tab)
     if (launchCommand.summonAgentId) {
       const target =
         agents.find((a) => a.id === launchCommand.summonAgentId) ||
-        getStaticA2aAgents(org).agents?.find((a) => a.id === launchCommand.summonAgentId)
+        getStaticA2aAgents(nextOrg || org).agents?.find((a) => a.id === launchCommand.summonAgentId)
       if (target) {
         void summonAgentUi(target, launchCommand.summonPrompt)
       }
     }
     if (launchCommand.mcpPack && launchCommand.mcpTool) {
-      const allTools = mcpCatalog.tools || getStaticMcpUiCatalog(org).tools || []
+      const allTools = mcpCatalog.tools || getStaticMcpUiCatalog(nextOrg || org).tools || []
       const match =
         allTools.find((t) => t.pack === launchCommand.mcpPack && t.tool === launchCommand.mcpTool) ||
         allTools.find((t) => t.pack === launchCommand.mcpPack)
       if (match) {
         setTab('mcp')
         setMcpPackFilter(match.pack)
-        void projectToolSchema(match, launchCommand.org || org)
+        void projectToolSchema(match, nextOrg || org)
       }
     }
     if (launchCommand.playbookId) {
@@ -713,14 +751,14 @@ export function A2aMcpStudioWindow({
     try {
       const r = await seedHydraDemo(org)
       if (r.ok && r.data?.ok) {
-        setBanner({ kind: 'ok', text: r.data.summary || `Seeded all 8 Occupy Hydra heads + Morning Brief for '${org}'.` })
+        setBanner({ kind: 'ok', text: r.data.summary || `Seeded all 10 Occupy Hydra heads + Morning Brief for '${org}'.` })
         await refreshAll(org)
       } else {
         setBrief(getStaticHydraOpsBrief(org))
         setBanner({
           kind: 'info',
           text: r.offline
-            ? `Refreshed 8-Head Occupy Hydra + Morning Brief preview for '${org}' (connect :47940 for live SQLite seed).`
+            ? `Refreshed 10-Headed Occupy Hydra + Morning Brief preview for '${org}' (connect :47940 for live SQLite seed).`
             : r.error || 'Seed failed.',
         })
       }

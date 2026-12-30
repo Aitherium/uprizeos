@@ -16,6 +16,7 @@ import { invokeMcpUiTool, platformFetch, type McpUiInvokeResponse } from '@/comp
 import {
   buildClientMcpUiInvokePreview,
   buildClientMcpUiProjection,
+  evaluateMcpInvokeGate,
 } from '@/components/uprize/static-client-fallback'
 
 export interface A2uiBlockProps {
@@ -263,6 +264,7 @@ function TabsView({ c, ...p }: NodeProps & { c: A2uiComponent }) {
 export interface McpUiProjectorProps {
   pack?: string
   toolName?: string
+  org?: string
   schema?: Record<string, unknown>
   accentHex?: string
   autoProject?: boolean
@@ -278,6 +280,7 @@ export interface McpUiProjectorProps {
 export function McpUiProjectorCard({
   pack: initialPack = 'salescompel',
   toolName: initialTool = 'deals.list',
+  org: initialOrg = 'acme',
   schema,
   accentHex = '#10B981',
   autoProject = false,
@@ -302,21 +305,45 @@ export function McpUiProjectorCard({
   const [t2CardId, setT2CardId] = useState('')
   const [error, setError] = useState('')
 
+  const activeGatePreview = evaluateMcpInvokeGate(pack, tool, {}, { org: initialOrg, dryRun: true })
+
   const executeInvoke = useCallback(
     async (
       args: Record<string, unknown>,
-      opts: { dryRun?: boolean; confirmT2?: boolean; approvalCardId?: string } = {},
+      opts: { org?: string; dryRun?: boolean; confirmT2?: boolean; approvalCardId?: string } = {},
     ) => {
-      setInvoking(true)
       setError('')
+      const cleanArgs: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(args || {})) {
+        if (k !== 'pack' && k !== 'tool' && k !== 'trust_tier') cleanArgs[k] = v
+      }
+
+      // Fail-closed client authorization & T2 approval pre-gate (enforced identically on live & offline paths)
+      const gate = evaluateMcpInvokeGate(pack, tool, cleanArgs, {
+        org: opts.org ?? initialOrg,
+        dryRun: opts.dryRun,
+        confirmT2: opts.confirmT2,
+        approvalCardId: opts.approvalCardId,
+      })
+      if (!gate.allowed) {
+        const cid = gate.suggestedCardId || `DC-${pack.toUpperCase().slice(0, 6)}-001`
+        setT2Pending({
+          args: cleanArgs,
+          cardId: cid,
+          reason: gate.reason || `Fail-closed T2 gate: ${pack}.${tool} requires confirm_t2 + Decision Card ID.`,
+        })
+        setT2CardId(cid)
+        setT2Confirm(false)
+        setLastEvent(`Approval required (${cid})`)
+        return
+      }
+
+      setInvoking(true)
       try {
-        const cleanArgs: Record<string, unknown> = {}
-        for (const [k, v] of Object.entries(args || {})) {
-          if (k !== 'pack' && k !== 'tool' && k !== 'trust_tier') cleanArgs[k] = v
-        }
         const res = await invokeMcpUiTool({
           pack,
           tool,
+          org: gate.org,
           arguments: cleanArgs,
           dry_run: opts.dryRun,
           confirm_t2: opts.confirmT2,
@@ -326,6 +353,7 @@ export function McpUiProjectorCard({
           ? buildClientMcpUiInvokePreview({
               pack,
               tool,
+              org: gate.org,
               arguments: cleanArgs,
               dry_run: opts.dryRun,
               confirm_t2: opts.confirmT2,
@@ -347,18 +375,26 @@ export function McpUiProjectorCard({
         }
         setT2Pending(null)
         setInvokeResult(data)
-        setLastEvent(
-          res.offline
-            ? `Preview invoked ${pack}.${tool} (${data.receipt_id || 'preview'})`
-            : res.ok
-              ? `Live invoked ${pack}.${tool} · receipt ${data.receipt_id || data.audit_event_id || 'ok'}`
-              : `Invoke error: ${res.error || data.error || 'failed'}`,
-        )
+        if (!res.offline && !res.ok) {
+          const errMsg = res.error || data?.detail || data?.error || `Invocation failed for ${pack}.${tool}`
+          setError(errMsg)
+          setLastEvent(`Invoke error: ${errMsg}`)
+        } else {
+          setLastEvent(
+            res.offline
+              ? `Preview invoked ${pack}.${tool} [org=${gate.org}] (${data.receipt_id || 'preview'})`
+              : `Live invoked ${pack}.${tool} [org=${gate.org}] · receipt ${data.receipt_id || data.audit_event_id || 'ok'}`,
+          )
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : `Failed to invoke ${pack}.${tool}`
+        setError(msg)
+        setLastEvent(`Invoke error: ${msg}`)
       } finally {
         setInvoking(false)
       }
     },
-    [pack, tool],
+    [initialOrg, pack, tool],
   )
 
   const project = useCallback(async (pName = pack, tName = tool) => {
@@ -472,11 +508,19 @@ export function McpUiProjectorCard({
             Synthesizes interactive forms &amp; F1–F10 hotbar actions from any awpack / MCP tool schema
           </div>
         </div>
-        {via && (
-          <span className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] text-emerald-200">
-            {via}
+        <div className="flex items-center gap-1.5">
+          <span
+            data-mcp-policy-badge="true"
+            className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-slate-300"
+          >
+            org:{activeGatePreview.org} · {activeGatePreview.trustTier}
           </span>
-        )}
+          {via && (
+            <span className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] text-emerald-200">
+              {via}
+            </span>
+          )}
+        </div>
       </div>
       <div className="mb-2.5 flex flex-wrap gap-1.5">
         <input

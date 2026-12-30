@@ -3264,6 +3264,7 @@ export interface ServerGpoPolicy {
   ai_routing_mode: RoutingMode | string
   pinned_apps: string[]
   default_shell_tier?: OsTierId | string
+  default_shell_mode?: 'hydra' | 'workspace' | 'zen' | 'power' | string
   awpatch_mode?: ServerPatchMode | string
   awpatch_signer_pubkey?: string
   updated_at?: string

@@ -70,10 +70,12 @@ import {
 import {
   fetchLocalTelemetry,
   invokeNativeSpatial,
+  isDesktopHostOrigin,
   isNativeSpatialDesktop,
   postLocalDriveAction,
   subscribeNativeOsState,
   subscribeNativeScene,
+  subscribeNativeTier,
   switchNativeStage,
   type NativeDriveState,
   type NativeOsState,
@@ -710,11 +712,41 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     })
   }, [firePulse])
 
+  // Track timestamp of user-initiated tier switches so stale 1.5s OS-state polls never bounce the UI back
+  const lastLocalTierSwitchRef = useRef<number>(0)
+
+  // Subscribe to instant native OS tier switches (`uprize:tier` pushed by aither-desktop socket)
+  useEffect(() => {
+    return subscribeNativeTier((tier) => {
+      lastLocalTierSwitchRef.current = Date.now()
+      setStageSwitching(null)
+      if (tier === 'aitheros') {
+        setActiveOsTier('aitheros')
+        setShellMode('workspace')
+      } else if (tier === 'uprizeos') {
+        setActiveOsTier('uprizeos')
+        setShellMode('hydra')
+      }
+      firePulse()
+    })
+  }, [firePulse])
+
   // Subscribe to live native spatial desktop OS state (`uprize:os-state`)
   useEffect(() => {
     setIsNativeHost(isNativeSpatialDesktop())
     return subscribeNativeOsState((state) => {
       setNativeOsState(state)
+      const hostTier = String(state.uiShell || state.stage || '').trim().toLowerCase()
+      if (
+        (hostTier === 'aitheros' || hostTier === 'uprizeos') &&
+        Date.now() - lastLocalTierSwitchRef.current > 2200
+      ) {
+        setActiveOsTier((prev) => {
+          if (prev === hostTier) return prev
+          setShellMode(hostTier === 'aitheros' ? 'workspace' : 'hydra')
+          return hostTier
+        })
+      }
     })
   }, [])
 
@@ -3742,22 +3774,25 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
   const handleSwitchStage = useCallback(
     async (target: ProgressionStageId) => {
+      if (stageSwitching !== null) return
       if (target === 'aitheros') {
+        lastLocalTierSwitchRef.current = Date.now()
         setActiveOsTier('aitheros')
         setShellMode('workspace')
         pushDispatch('STAGE', 'Switched to ◈ AitherOS — Personal + Work Hybrid (Spatial UI + Living 1M Particles)')
         firePulse()
-        if (isNativeSpatialDesktop()) {
+        if (isDesktopHostOrigin()) {
           void switchNativeStage('aitheros')
         }
         return
       }
       if (target === 'uprizeos') {
+        lastLocalTierSwitchRef.current = Date.now()
         setActiveOsTier('uprizeos')
         setShellMode('hydra')
         pushDispatch('STAGE', 'Switched to ▲ UprizeOS — Pure Business Spatial UI (Calm Obsidian · 10-Headed Hydra Desk)')
         firePulse()
-        if (isNativeSpatialDesktop()) {
+        if (isDesktopHostOrigin()) {
           void switchNativeStage('uprizeos')
         }
         return
@@ -3792,7 +3827,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       }
       setTimeout(() => setStageSwitching(null), 1600)
     },
-    [firePulse, openBasicWindow, pushDispatch],
+    [firePulse, openBasicWindow, pushDispatch, stageSwitching],
   )
 
   useEffect(() => {
@@ -4385,11 +4420,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               </aside>
             )}
 
-            {/* ── DESKTOP FIRST-VISIT ORIENTATION / OCCUPYSAAS PILL ── */}
-            {showWelcomePill && !onboardingOpen && shellMode !== 'hydra' && (
+            {/* ── DESKTOP FIRST-VISIT ORIENTATION / OCCUPYSAAS PILL (web demo only — never nag native desktop users to Download) ── */}
+            {showWelcomePill && !onboardingOpen && !isNativeHost && shellMode !== 'hydra' && (
               <div className="pointer-events-auto absolute left-1/2 top-3 z-30 hidden -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-400/35 bg-[#060B12]/88 px-3 py-1.5 font-mono text-[10px] backdrop-blur-xl shadow-2xl md:flex">
                 <Rocket className="h-3.5 w-3.5 text-emerald-400" />
-                <span className="text-slate-200">New to UprizeOS?</span>
+                <span className="text-slate-200">{isAitherOsParticleMode ? 'New to AitherOS?' : 'New to UprizeOS?'}</span>
                 <button
                   type="button"
                   onClick={() => openOnboarding('tour')}
@@ -5291,7 +5326,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         data-uprize-stage-pill="true"
         role="group"
         aria-label="4-Tier OS progression: HomeOS, AitherOS, UprizeOS, FAIRIES"
-        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] left-5 z-30 hidden items-center gap-0.5 rounded-full border border-emerald-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
+        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] left-5 md:left-[264px] z-30 hidden items-center gap-0.5 rounded-full border border-emerald-400/22 bg-[#06090F]/88 p-1 font-sans text-[11.5px] shadow-[0_10px_30px_rgba(0,0,0,0.65)] backdrop-blur-2xl md:flex"
       >
         <button
           type="button"

@@ -46,6 +46,8 @@ export interface NativeOsState {
   }>
   activeApp?: string
   a2uiCount?: number
+  uiShell?: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies' | string
+  stage?: string
   services?: Record<string, boolean>
   drive?: NativeDriveState
 }
@@ -101,6 +103,24 @@ export function subscribeNativeScene(cb: (scene: string) => void): () => void {
   }
 }
 
+/** Subscribes to live native OS tier switches (`window` `'uprize:tier'`). */
+export function subscribeNativeTier(
+  cb: (tier: 'aitheros' | 'uprizeos') => void,
+): () => void {
+  if (typeof window === 'undefined') return () => {}
+  const handler = (event: Event) => {
+    const custom = event as CustomEvent<{ tier?: string; stage?: string } | null>
+    const raw = String(custom.detail?.tier || custom.detail?.stage || '').trim().toLowerCase()
+    if (raw === 'aitheros' || raw === 'uprizeos') {
+      cb(raw)
+    }
+  }
+  window.addEventListener('uprize:tier', handler)
+  return () => {
+    window.removeEventListener('uprize:tier', handler)
+  }
+}
+
 /** Subscribes to live native OS state snapshots (`window` `'uprize:os-state'`). */
 export function subscribeNativeOsState(cb: (state: NativeOsState) => void): () => void {
   if (typeof window === 'undefined') return () => {}
@@ -118,7 +138,7 @@ export function subscribeNativeOsState(cb: (state: NativeOsState) => void): () =
 }
 
 /** True only when hosted by awnix-uprize-desktop (:47940) or native WebKitGTK layer-shell. */
-function isDesktopHostOrigin(): boolean {
+export function isDesktopHostOrigin(): boolean {
   if (typeof window === 'undefined') return false
   if (isNativeSpatialDesktop()) return true
   return isLoopbackHostname() && String(window.location?.port || '') === '47940'

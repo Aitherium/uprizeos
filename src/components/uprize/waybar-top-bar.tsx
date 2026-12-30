@@ -1062,7 +1062,7 @@ export function WaybarTopBar({
             data-uprize-waybar-quota="true"
             onClick={onOpenBackends}
             title={quotaTitle || 'AI Usage & Quota Headroom'}
-            className="hidden h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 font-mono text-[10px] text-slate-200 transition hover:border-white/[0.16] hover:bg-white/[0.06] xl:flex"
+            className="hidden h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-white/[0.08] bg-white/[0.025] px-2 font-mono text-[10px] text-slate-200 transition hover:border-white/[0.16] hover:bg-white/[0.06] xl:flex"
           >
             <span>{quotaLabel}</span>
           </button>

@@ -3794,7 +3794,7 @@ export function UprizeBasicWindowHost({
   onPlatformCommandTabChange,
   onSpawnPlatformChildWindow,
   workspaceSlug = 'openaw',
-  connectWorkspaceInitialTab = 'harnesses',
+  connectWorkspaceInitialTab = 'aither_stack',
   onConnectWorkspaceTabChange,
   onOpenMcpStudio,
   onLaunchNativeApp,

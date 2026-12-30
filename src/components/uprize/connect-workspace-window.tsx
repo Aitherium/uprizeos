@@ -4,17 +4,20 @@
    UNIVERSAL + CONNECT WORKSPACE OS WINDOW
 
    Aitherium Engineering Dark Glass floating OS window for connecting:
-     Tab 1 · Coding Agents — Google Antigravity, Claude Code, Codex, Cursor,
+     Tab 1 · Aither Stack — Native awdk (:8099), awsh (:8362), awnode (:8150/:8126),
+             and awdaemons (:8182/:47931) fleet probe & 1-click stack binding +
+             sovereign daemon health strip & copyable --stack / install commands.
+     Tab 2 · Coding Agents — Google Antigravity, Claude Code, Codex, Cursor,
              Windsurf, Hermes (1-click auto-wire on awnix0 or instant copyable
              command + .mcp.json / TOML / YAML on public static web) + live
              two-way connected sessions.
-     Tab 2 · Remote MCPs — Streamable-HTTP MCP URLs + presets (Linear, Notion,
+     Tab 3 · Remote MCPs — Streamable-HTTP MCP URLs + presets (Linear, Notion,
              Figma, Stripe, Sentry, GitHub), OAuth 2.1 PKCE / AitherSecrets,
              agent capability envelope binding, Read-Auto vs Write-Gated counts.
-     Tab 3 · Local PC & mcp.json — Paste mcp.json (npx/uvx stdio servers with
+     Tab 4 · Local PC & mcp.json — Paste mcp.json (npx/uvx stdio servers with
              awrun + awwall confinement & env_keys-only secret hygiene) +
              a30.link RFC 8628 device-code pairing card.
-     Tab 4 · External Agents (A2A / ACP) — Register /.well-known/agent.json or
+     Tab 5 · External Agents (A2A / ACP) — Register /.well-known/agent.json or
              local ACP agent with tight allowed_namespaces + <=4 Read-Auto hops
              and fail-closed Write-Gated Decision Cards.
 
@@ -30,13 +33,18 @@ import {
   Check,
   Code2,
   Copy,
+  Cpu,
+  Download,
   FileJson,
   Globe,
   Laptop,
+  Layers,
   Link2,
   Loader2,
+  Package,
   Plug,
   RefreshCw,
+  Server,
   Shield,
   Terminal,
   Trash2,
@@ -45,10 +53,14 @@ import {
 } from 'lucide-react'
 import {
   AGENT_CAPABILITY_ENVELOPES,
+  AITHER_STACK_INSTALL_COMMAND,
   buildHarnessConnectCommands,
   classifyMcpToolAccess,
+  connectAitherStack,
   connectCodingHarness,
+  fetchConnectStack,
   fetchConnectStatus,
+  getStaticConnectStack,
   getStaticConnectStatus,
   isPlatformBridgeAvailable,
   MCP_MAX_READ_HOPS,
@@ -60,20 +72,29 @@ import {
   removeConnectedResource,
   sanitizeWorkspaceSlug,
   validateRemoteHttpsUrl,
+  type AitherStackComponentId,
+  type AitherStackComponentInfo,
   type ConnectedAgentRecord,
   type ConnectedMcpRecord,
   type ConnectHarnessId,
   type ConnectHarnessInfo,
+  type ConnectStackResponse,
   type ConnectStatusResponse,
   type RemoteMcpPreset,
 } from './platform-bridge'
 
-export type ConnectWorkspaceTab = 'harnesses' | 'remote_mcp' | 'local_mcp' | 'external_agents'
+export type ConnectWorkspaceTab =
+  | 'aither_stack'
+  | 'harnesses'
+  | 'remote_mcp'
+  | 'local_mcp'
+  | 'external_agents'
 
 export interface ConnectWorkspaceWindowProps {
   workspace?: string
   accentHex?: string
   initialTab?: ConnectWorkspaceTab
+  aitherStack?: ConnectStackResponse | null
   onTabChange?: (tab: ConnectWorkspaceTab) => void
   onOpenMcpStudio?: () => void
   onOpenTerminal?: () => void
@@ -114,10 +135,32 @@ function StatusDot({ online, warn }: { online?: boolean; warn?: boolean }) {
   )
 }
 
+function StackComponentIcon({ id }: { id: AitherStackComponentId }) {
+  const cls = 'h-3.5 w-3.5 shrink-0 text-[var(--dg-muted,#64748b)]'
+  switch (id) {
+    case 'awdk':
+      return <Package className={cls} strokeWidth={1.6} />
+    case 'awsh':
+      return <Terminal className={cls} strokeWidth={1.6} />
+    case 'awnode':
+      return <Cpu className={cls} strokeWidth={1.6} />
+    case 'awdaemons':
+      return <Server className={cls} strokeWidth={1.6} />
+  }
+}
+
+function normalizeAntigravityPath(h: ConnectHarnessInfo): string {
+  if (h.id === 'antigravity' && (!h.config_path || h.config_path === '~/.gemini/config/mcp_config.json')) {
+    return '~/.gemini/antigravity/mcp_config.json'
+  }
+  return h.config_path || ''
+}
+
 export function ConnectWorkspaceWindow({
   workspace = 'openaw',
   accentHex,
-  initialTab = 'harnesses',
+  initialTab = 'aither_stack',
+  aitherStack = null,
   onTabChange,
   onOpenMcpStudio,
   onOpenTerminal,
@@ -135,6 +178,7 @@ export function ConnectWorkspaceWindow({
   const [banner, setBanner] = useState<{ kind: 'ok' | 'info' | 'err'; text: string } | null>(null)
 
   const [status, setStatus] = useState<ConnectStatusResponse>(() => getStaticConnectStatus(workspace))
+  const [stack, setStack] = useState<ConnectStackResponse>(() => aitherStack || getStaticConnectStack(workspace))
   const [expandedSnippet, setExpandedSnippet] = useState<ConnectHarnessId | null>(null)
   const [dryRunPreview, setDryRunPreview] = useState<string | null>(null)
 
@@ -186,6 +230,7 @@ export function ConnectWorkspaceWindow({
     const cleanWs = sanitizeWorkspaceSlug(targetWs)
     if (!isPlatformBridgeAvailable()) {
       setLiveBridge(false)
+      setStack(aitherStack && aitherStack.workspace === cleanWs ? aitherStack : getStaticConnectStack(cleanWs))
       setStatus((prev) => {
         const nextBase = getStaticConnectStatus(cleanWs)
         // Preserve user's locally staged items in web preview session
@@ -199,22 +244,73 @@ export function ConnectWorkspaceWindow({
     }
     setLoading(true)
     try {
-      const res = await fetchConnectStatus(cleanWs)
-      if (res.ok && res.data && Array.isArray(res.data.harnesses)) {
-        setStatus(res.data)
-        setLiveBridge(true)
+      const [statusRes, stackRes] = await Promise.all([
+        fetchConnectStatus(cleanWs),
+        fetchConnectStack(cleanWs),
+      ])
+      let bridgeOk = false
+      if (statusRes.ok && statusRes.data && Array.isArray(statusRes.data.harnesses)) {
+        setStatus(statusRes.data)
+        bridgeOk = true
       } else {
         setStatus(getStaticConnectStatus(cleanWs))
-        setLiveBridge(false)
       }
+      if (stackRes.ok && stackRes.data && Array.isArray(stackRes.data.components)) {
+        setStack(stackRes.data)
+        bridgeOk = true
+      } else {
+        setStack(aitherStack && aitherStack.workspace === cleanWs ? aitherStack : getStaticConnectStack(cleanWs))
+      }
+      setLiveBridge(bridgeOk)
     } finally {
       setLoading(false)
     }
-  }, [wsSlug])
+  }, [aitherStack, wsSlug])
 
   useEffect(() => {
     void refreshStatus(wsSlug)
   }, [refreshStatus, wsSlug])
+
+  const handleStackAction = async (
+    component: 'all' | AitherStackComponentId,
+    action: 'connect' | 'disconnect' | 'probe' = 'connect',
+  ) => {
+    setBusy(`stack:${component}:${action}`)
+    try {
+      if (isPlatformBridgeAvailable()) {
+        const res = await connectAitherStack(wsSlug, component, action)
+        if (res.ok && res.data?.stack) {
+          setStack(res.data.stack)
+          setLiveBridge(true)
+          const label = component === 'all' ? 'full Aither Stack' : component
+          setBanner({
+            kind: 'ok',
+            text:
+              action === 'probe'
+                ? `Re-probed ${label}: ${res.data.stack.healthy_count}/${res.data.stack.total} live · ${res.data.stack.connected_count}/${res.data.stack.total} connected.`
+                : action === 'disconnect'
+                  ? `Disconnected ${label} from w/${wsSlug}.`
+                  : `Bound ${label} to w/${wsSlug} (${res.data.stack.store_path || '~/.aither/stack_bindings.json'}, 0600, zero raw tokens).`,
+          })
+          return
+        }
+        setBanner({ kind: 'err', text: res.error || `Failed to ${action} ${component}.` })
+        return
+      }
+      if (action === 'probe') {
+        await refreshStatus(wsSlug)
+        setBanner({ kind: 'info', text: `Cloud web view refreshed for w/${wsSlug} — run ${stack.stack_command} locally.` })
+        return
+      }
+      const cmd =
+        component === 'all'
+          ? stack.stack_command || `adk connect w/${wsSlug} --stack`
+          : `adk connect w/${wsSlug} --${component}`
+      await copyText(`stack:${component}`, cmd, `${component === 'all' ? 'Aither Stack' : component} command`)
+    } finally {
+      setBusy(null)
+    }
+  }
 
   const handleAutoWire = async (harness: ConnectHarnessId | 'all', dryRun = false) => {
     setBusy(`wire:${harness}`)
@@ -565,8 +661,10 @@ export function ConnectWorkspaceWindow({
       {/* ── Compact Hairline Telemetry Strip ── */}
       <div className="grid shrink-0 grid-cols-2 border-b border-white/[0.06] bg-white/[0.015] font-mono text-[11px] tabular-nums sm:grid-cols-4 sm:divide-x sm:divide-white/[0.06]">
         <div className="flex items-baseline justify-between px-4 py-2 sm:flex-col sm:gap-0.5">
-          <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Protocol</span>
-          <span className="text-[11.5px] text-[var(--dg-fg,#f1f5f9)]">--routed · {MCP_META_TOOLS.length} meta-tools</span>
+          <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Aither Stack</span>
+          <span className="text-[11.5px] text-[var(--dg-fg,#f1f5f9)]">
+            {stack.connected_count}/{stack.total} wired · {stack.healthy_count} live
+          </span>
         </div>
         <div className="flex items-baseline justify-between px-4 py-2 sm:flex-col sm:gap-0.5">
           <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Coding Harnesses</span>
@@ -576,7 +674,9 @@ export function ConnectWorkspaceWindow({
         </div>
         <div className="flex items-baseline justify-between px-4 py-2 sm:flex-col sm:gap-0.5">
           <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">BYO MCPs</span>
-          <span className="text-[11.5px] text-[var(--dg-fg,#f1f5f9)]">{status.connected_mcps.length} connected</span>
+          <span className="text-[11.5px] text-[var(--dg-fg,#f1f5f9)]">
+            {status.connected_mcps.length} connected · --routed ({MCP_META_TOOLS.length})
+          </span>
         </div>
         <div className="flex items-baseline justify-between px-4 py-2 sm:flex-col sm:gap-0.5">
           <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">External Agents</span>
@@ -605,10 +705,11 @@ export function ConnectWorkspaceWindow({
         </div>
       )}
 
-      {/* ── 4 Underline Segmented Tabs ── */}
-      <div className="flex shrink-0 items-center gap-6 overflow-x-auto border-b border-white/[0.07] px-5">
+      {/* ── 5 Underline Segmented Tabs ── */}
+      <div className="flex shrink-0 items-center gap-5 overflow-x-auto border-b border-white/[0.07] px-5">
         {(
           [
+            { id: 'aither_stack' as ConnectWorkspaceTab, label: 'Aither Stack', count: `${stack.connected_count}/${stack.total}`, icon: Layers },
             { id: 'harnesses' as ConnectWorkspaceTab, label: 'Coding Agents', count: status.harnesses.length, icon: Code2 },
             { id: 'remote_mcp' as ConnectWorkspaceTab, label: 'Remote MCPs', count: status.connected_mcps.filter((m) => m.transport === 'http').length, icon: Globe },
             { id: 'local_mcp' as ConnectWorkspaceTab, label: 'Local PC & mcp.json', count: status.connected_mcps.filter((m) => m.transport === 'stdio').length, icon: Laptop },
@@ -623,14 +724,14 @@ export function ConnectWorkspaceWindow({
               type="button"
               data-connect-tab={item.id}
               onClick={() => selectTab(item.id)}
-              className={`-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 py-2.5 text-[12.5px] font-medium transition-colors ${
+              className={`-mb-px inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-[12.5px] font-medium transition-colors ${
                 active
                   ? 'text-[var(--dg-fg,#f1f5f9)]'
                   : 'border-transparent text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg-dim,#94a3b8)]'
               }`}
               style={active ? { borderBottomColor: activeAccent } : undefined}
             >
-              <Icon className="h-3.5 w-3.5" strokeWidth={1.6} style={active ? { color: activeAccent } : undefined} />
+              <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} style={active ? { color: activeAccent } : undefined} />
               <span>{item.label}</span>
               <span className="font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#64748b)]">{item.count}</span>
             </button>
@@ -641,7 +742,246 @@ export function ConnectWorkspaceWindow({
       {/* ── Tab Viewport ── */}
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {/* ════════════════════════════════════════════════════════════════
-            TAB 1 · CODING AGENTS
+            TAB 1 · AITHER STACK (awdk · awsh · awnode · awdaemons)
+           ════════════════════════════════════════════════════════════════ */}
+        {tab === 'aither_stack' && (
+          <div className="space-y-4" data-connect-panel="aither_stack">
+            {/* Single-CTA Stack Header Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                <button
+                  type="button"
+                  data-connect-stack-all="true"
+                  disabled={busy === 'stack:all:connect'}
+                  onClick={() => void handleStackAction('all', 'connect')}
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 font-medium text-[#07080b] transition hover:brightness-110 disabled:opacity-45"
+                  style={{ backgroundColor: activeAccent }}
+                >
+                  <Layers className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
+                  <span>{liveBridge ? 'Connect Full Stack' : 'Copy Full Stack Command'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-connect-stack-copy-cmd="true"
+                  onClick={() =>
+                    void copyText(
+                      'stack-cmd-all',
+                      stack.stack_command || `adk connect w/${wsSlug} --stack`,
+                      '--stack command',
+                    )
+                  }
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.08] bg-white/[0.02] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
+                >
+                  {copiedKey === 'stack-cmd-all' ? (
+                    <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} style={{ color: activeAccent }} />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+                  )}
+                  <span>Copy --stack Cmd</span>
+                </button>
+                <button
+                  type="button"
+                  data-connect-stack-copy-install="true"
+                  onClick={() =>
+                    void copyText(
+                      'stack-install',
+                      stack.install_command || AITHER_STACK_INSTALL_COMMAND,
+                      'Aither Stack install one-liner',
+                    )
+                  }
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.08] bg-white/[0.02] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+                  <span>Copy Install</span>
+                </button>
+                <button
+                  type="button"
+                  data-connect-stack-reprobe="true"
+                  disabled={busy === 'stack:all:probe' || loading}
+                  onClick={() => void handleStackAction('all', 'probe')}
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-45"
+                >
+                  {busy === 'stack:all:probe' || loading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" strokeWidth={1.6} />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+                  )}
+                  <span>Re-Probe</span>
+                </button>
+              </div>
+              <span className="font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]">
+                {stack.store_path || '~/.aither/stack_bindings.json'} · 0600 · zero raw secrets
+              </span>
+            </div>
+
+            {/* 4 Canonical Aither Stack Components */}
+            <section
+              className="overflow-hidden rounded-lg border border-white/[0.07]"
+              style={{ backgroundColor: surfaceBg }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-3.5 py-2.5">
+                <h3 className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                  Native Aither Stack Components
+                </h3>
+                <span className="font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]">
+                  {stack.stack_command}
+                </span>
+              </div>
+              <div className="divide-y divide-white/[0.06]">
+                {stack.components.map((comp: AitherStackComponentInfo) => {
+                  const isConnected = comp.connected || comp.status === 'connected'
+                  const isLive = comp.healthy || comp.status === 'live' || isConnected
+                  const portText = comp.port ? (String(comp.port).startsWith(':') ? String(comp.port) : `:${comp.port}`) : null
+                  return (
+                    <div
+                      key={comp.id}
+                      data-connect-stack-component={comp.id}
+                      className="px-3.5 py-3 transition-colors hover:bg-white/[0.02]"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <StackComponentIcon id={comp.id} />
+                            <span className="font-mono text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                              {comp.name}
+                            </span>
+                            {portText && (
+                              <span className="rounded border border-white/[0.08] bg-black/30 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--dg-fg-dim,#94a3b8)]">
+                                {portText}
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--dg-muted,#64748b)]">
+                              <StatusDot online={isLive} warn={comp.status === 'detected'} />
+                              <span>{comp.status}</span>
+                            </span>
+                          </div>
+                          <div className="mt-1 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                            {comp.role}
+                          </div>
+                          <div className="mt-0.5 truncate font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]">
+                            {comp.detail} · <span className="text-[var(--dg-fg-dim,#94a3b8)]">{comp.command}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2 font-mono text-[10.5px]">
+                          {liveBridge && (
+                            <>
+                              <button
+                                type="button"
+                                data-connect-stack-btn={comp.id}
+                                disabled={busy === `stack:${comp.id}:connect`}
+                                onClick={() => void handleStackAction(comp.id, 'connect')}
+                                className="rounded px-2 py-1 text-[var(--dg-accent,#38bdf8)] hover:bg-white/[0.06] disabled:opacity-45"
+                              >
+                                {isConnected ? 'Re-Sync' : 'Connect'}
+                              </button>
+                              {isConnected && (
+                                <button
+                                  type="button"
+                                  disabled={busy === `stack:${comp.id}:disconnect`}
+                                  onClick={() => void handleStackAction(comp.id, 'disconnect')}
+                                  className="rounded px-2 py-1 text-[var(--dg-muted,#64748b)] hover:bg-white/[0.05] hover:text-[var(--dg-urgent,#fda4af)] disabled:opacity-45"
+                                >
+                                  Unbind
+                                </button>
+                              )}
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            data-copy-stack-cmd={comp.id}
+                            onClick={() => void copyText(`stack-cmd:${comp.id}`, comp.command, `${comp.name} connect command`)}
+                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 py-1 text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/[0.05] hover:text-[var(--dg-fg,#f1f5f9)]"
+                          >
+                            {copiedKey === `stack-cmd:${comp.id}` ? (
+                              <Check className="h-3 w-3 shrink-0" strokeWidth={1.6} style={{ color: activeAccent }} />
+                            ) : (
+                              <Copy className="h-3 w-3 shrink-0" strokeWidth={1.6} />
+                            )}
+                            <span>Copy Cmd</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+
+            {/* Compact Sovereign Daemons Health Strip */}
+            <section
+              data-connect-daemons-strip="true"
+              className="overflow-hidden rounded-lg border border-white/[0.07]"
+              style={{ backgroundColor: surfaceBg }}
+            >
+              <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2">
+                <h3 className="text-[12px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                  Sovereign Fleet Daemons
+                </h3>
+                <span className="font-mono text-[10px] tabular-nums text-[var(--dg-muted,#64748b)]">
+                  {stack.daemons.filter((d) => d.healthy).length}/{stack.daemons.length} live
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-px bg-white/[0.05] sm:grid-cols-3">
+                {stack.daemons.map((d) => (
+                  <div
+                    key={d.id}
+                    data-connect-daemon={d.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 font-mono text-[10.5px]"
+                    style={{ backgroundColor: deepBg }}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <StatusDot online={d.healthy} />
+                        <span className="truncate text-[var(--dg-fg,#f1f5f9)]">{d.name}</span>
+                      </div>
+                      <div className="truncate pl-3 text-[9.5px] text-[var(--dg-muted,#64748b)]">
+                        {d.role}
+                      </div>
+                    </div>
+                    <span className="shrink-0 tabular-nums text-[10px] text-[var(--dg-muted,#64748b)]">
+                      :{d.port}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Cloud / Remote Workstation Quick-Start Footer */}
+            {!liveBridge && (
+              <section
+                data-connect-stack-web-fallback="true"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[0.07] px-3.5 py-2.5 font-mono text-[10.5px]"
+                style={{ backgroundColor: surfaceBg }}
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-[var(--dg-fg-dim,#94a3b8)]">
+                    Install &amp; bind your workstation to <span className="text-[var(--dg-fg,#f1f5f9)]">w/{wsSlug}</span>:
+                  </div>
+                  <div className="truncate text-[var(--dg-muted,#64748b)]">
+                    {stack.install_command || AITHER_STACK_INSTALL_COMMAND} &amp;&amp; {stack.stack_command}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void copyText(
+                      'stack-bootstrap',
+                      `${stack.install_command || AITHER_STACK_INSTALL_COMMAND} && ${stack.stack_command}`,
+                      'bootstrap + --stack command',
+                    )
+                  }
+                  className="shrink-0 whitespace-nowrap rounded border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 text-[var(--dg-accent,#38bdf8)] hover:bg-white/[0.07]"
+                >
+                  Copy One-Liner
+                </button>
+              </section>
+            )}
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            TAB 2 · CODING AGENTS
            ════════════════════════════════════════════════════════════════ */}
         {tab === 'harnesses' && (
           <div className="space-y-5" data-connect-panel="harnesses">
@@ -718,7 +1058,7 @@ export function ConnectWorkspaceWindow({
                             </span>
                           </div>
                           <div className="mt-0.5 truncate font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]">
-                            {h.config_path} · <span className="text-[var(--dg-fg-dim,#94a3b8)]">{h.command}</span>
+                            {normalizeAntigravityPath(h)} · <span className="text-[var(--dg-fg-dim,#94a3b8)]">{h.command}</span>
                           </div>
                         </div>
 
@@ -769,7 +1109,7 @@ export function ConnectWorkspaceWindow({
                       {isOpen && (
                         <div className="mt-2.5 rounded-md border border-white/[0.07] bg-black/35 p-2.5">
                           <div className="mb-1.5 flex items-center justify-between font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
-                            <span>{h.config_path}</span>
+                            <span>{normalizeAntigravityPath(h)}</span>
                             <button
                               type="button"
                               onClick={() => void copyText(`snip:${h.id}`, h.snippet, `${h.name} config`)}

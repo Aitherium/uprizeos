@@ -4305,6 +4305,57 @@ export interface ConnectedAgentRecord {
   created_at?: string
 }
 
+export type AitherStackComponentId = 'awdk' | 'awsh' | 'awnode' | 'awdaemons'
+export type AitherStackStatusKind = 'connected' | 'live' | 'detected' | 'offline'
+
+export interface AitherStackComponentInfo {
+  id: AitherStackComponentId
+  name: string
+  role: string
+  port: string | number | null
+  status: AitherStackStatusKind
+  healthy: boolean
+  connected: boolean
+  endpoint: string
+  config_path: string
+  command: string
+  detail: string
+  metrics?: Record<string, unknown>
+}
+
+export interface AitherStackDaemonInfo {
+  id: string
+  name: string
+  port: number
+  healthy: boolean
+  role: string
+}
+
+export interface ConnectStackResponse {
+  ok?: boolean
+  workspace: string
+  mcp_url: string
+  stack_command: string
+  install_command?: string
+  store_path: string
+  connected_count: number
+  healthy_count: number
+  total: number
+  components: AitherStackComponentInfo[]
+  daemons: AitherStackDaemonInfo[]
+  error?: string | null
+  detail?: string
+}
+
+export interface ConnectStackActionResponse {
+  ok?: boolean
+  action?: 'connect' | 'disconnect' | 'probe'
+  component?: 'all' | AitherStackComponentId
+  stack?: ConnectStackResponse
+  error?: string | null
+  detail?: string
+}
+
 export interface ConnectStatusResponse {
   ok?: boolean
   ts?: string
@@ -4320,6 +4371,12 @@ export interface ConnectStatusResponse {
   sessions: ConnectSessionInfo[]
   connected_mcps: ConnectedMcpRecord[]
   connected_agents: ConnectedAgentRecord[]
+  stack_summary?: {
+    connected_count: number
+    healthy_count: number
+    total: number
+    stack_command: string
+  }
   counts?: {
     harnesses_installed?: number
     harnesses_connected?: number
@@ -4561,7 +4618,7 @@ export function buildHarnessConnectCommands(workspace = 'openaw') {
       installed: false,
       connected: false,
       connected_target: null,
-      config_path: '~/.gemini/config/mcp_config.json',
+      config_path: '~/.gemini/antigravity/mcp_config.json',
       binary: 'agy',
       command: commands.antigravity,
       snippet: mcpJsonPretty,
@@ -4740,6 +4797,106 @@ export function getStaticConnectStatus(workspace = 'openaw'): ConnectStatusRespo
     },
   }
 }
+
+export const AITHER_STACK_INSTALL_COMMAND = 'curl -fsSL https://a30.sh/install | sh'
+
+export function getStaticConnectStack(workspace = 'openaw'): ConnectStackResponse {
+  const ws = sanitizeWorkspaceSlug(workspace)
+  const mcpUrl = `https://mcp.aitherium.com/w/${ws}/mcp`
+  return {
+    ok: true,
+    workspace: ws,
+    mcp_url: mcpUrl,
+    stack_command: `adk connect w/${ws} --stack`,
+    install_command: AITHER_STACK_INSTALL_COMMAND,
+    store_path: '~/.aither/stack_bindings.json',
+    connected_count: 0,
+    healthy_count: 0,
+    total: 4,
+    components: [
+      {
+        id: 'awdk',
+        name: 'awdk',
+        role: 'Developer Kit · CLI · 37 Packs · 112 Skills',
+        port: ':8099',
+        status: 'offline',
+        healthy: false,
+        connected: false,
+        endpoint: 'http://127.0.0.1:8099/health',
+        config_path: '~/.aither/stack_bindings.json',
+        command: `adk connect w/${ws} --awdk`,
+        detail: 'adk CLI · OAuth 2.1 · 37 awpack packs · 112 awskills · routed 3 meta-tools',
+      },
+      {
+        id: 'awsh',
+        name: 'awsh',
+        role: 'Sovereign Shell · Unified Agent Sessions',
+        port: ':8362',
+        status: 'offline',
+        healthy: false,
+        connected: false,
+        endpoint: 'http://127.0.0.1:8362/health',
+        config_path: `~/.aither/workspaces/${ws}.json`,
+        command: `adk connect w/${ws} --awsh`,
+        detail: 'Two-way unified coding harness & shell session mesh (:8362)',
+      },
+      {
+        id: 'awnode',
+        name: 'awnode',
+        role: 'Compute & Mesh Node · Router & awzeal',
+        port: ':8150 / :8126',
+        status: 'offline',
+        healthy: false,
+        connected: false,
+        endpoint: 'http://127.0.0.1:8150/v1/models',
+        config_path: '~/.aither/stack_bindings.json',
+        command: `adk connect w/${ws} --awnode`,
+        detail: 'AitherMesh 100.64.0.x · local $0 spines (aitherzeal-35b · bonsai2.5-27b)',
+      },
+      {
+        id: 'awdaemons',
+        name: 'awdaemons',
+        role: 'Sovereign Fleet Daemons · MCP · WorldModel · MicroSec',
+        port: ':8182 / :47931',
+        status: 'offline',
+        healthy: false,
+        connected: false,
+        endpoint: 'http://127.0.0.1:8182/health',
+        config_path: '~/.aither/stack_bindings.json',
+        command: `adk connect w/${ws} --awdaemons`,
+        detail: '6 sovereign fleet daemons · 0600 bindings · zero raw secrets on disk',
+      },
+    ],
+    daemons: [
+      { id: 'awdesk', name: 'awdesk', port: 47931, healthy: false, role: 'Desktop Shell' },
+      { id: 'aither-desktop', name: 'aither-desktop', port: 47936, healthy: false, role: 'OS Compositor' },
+      { id: 'awnix-bridge', name: 'awnix-bridge', port: 47942, healthy: false, role: 'Platform Bridge' },
+      { id: 'mcp-gateway', name: 'MCP Gateway', port: 8182, healthy: false, role: 'Routed MCP' },
+      { id: 'world-model', name: 'WorldModel', port: 8197, healthy: false, role: 'JEPA State' },
+      { id: 'microsec', name: 'MicroSec', port: 8240, healthy: false, role: 'Autonomous SOC' },
+    ],
+  }
+}
+
+export const fetchConnectStack = (workspace = 'openaw') =>
+  platformFetch<ConnectStackResponse>(
+    `/api/connect/stack?workspace=${enc(sanitizeWorkspaceSlug(workspace))}`,
+    { timeoutMs: 8000 },
+  )
+
+export const connectAitherStack = (
+  workspace = 'openaw',
+  component: 'all' | AitherStackComponentId = 'all',
+  action: 'connect' | 'disconnect' | 'probe' = 'connect',
+) =>
+  platformFetch<ConnectStackActionResponse>('/api/connect/stack', {
+    body: {
+      workspace: sanitizeWorkspaceSlug(workspace),
+      component,
+      action,
+    },
+    timeoutMs: 12000,
+  })
 
 export const fetchConnectStatus = (workspace = 'openaw') =>
   platformFetch<ConnectStatusResponse>(

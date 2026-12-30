@@ -6,15 +6,18 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   AGENT_CAPABILITY_ENVELOPES,
+  AITHER_STACK_INSTALL_COMMAND,
   AWBRICKS_102_CATALOG,
   AWPACK_37_CATALOG,
   AWSKILLS_112_CATALOG,
   buildHarnessConnectCommands,
   buildStaticMcpToolInvoke,
   classifyMcpToolAccess,
+  connectAitherStack,
   connectCodingHarness,
   DECOY_TOOLS_QUARANTINE,
   dispatchPlatformAction,
+  fetchConnectStack,
   fetchConnectStatus,
   fetchNativeAppsCatalog,
   fetchPacksSkillsCatalog,
@@ -23,6 +26,7 @@ import {
   FLAGSHIP_10_NATIVE_APPS,
   FORGE_62_PERSONAS,
   FORGE_DIVISIONS_ORDER,
+  getStaticConnectStack,
   getStaticConnectStatus,
   getStaticMcpToolsSearch,
   getStaticNativeAppsCatalog,
@@ -49,6 +53,8 @@ import { FairiesResearchSoftwareWindow } from '@/components/uprize/fairies-resea
 import { AgentWorkBeadspace } from '@/components/uprize/agent-work-beadspace'
 import { A2aMcpStudioWindow } from '@/components/uprize/a2a-mcp-studio-window'
 import { ConnectWorkspaceWindow } from '@/components/uprize/connect-workspace-window'
+import { UprizeBasicWindowHost, type BasicOsWindow } from '@/components/uprize/uprize-basic-windows'
+import { WaybarTopBar } from '@/components/uprize/waybar-top-bar'
 
 const ROOT = process.cwd()
 
@@ -332,6 +338,10 @@ test('Universal + Connect helpers generate scoped configs, strip mcp.json secret
     bundle.harnesses.map((h) => h.id),
     ['antigravity', 'claude', 'codex', 'cursor', 'windsurf', 'hermes'],
   )
+  assert.equal(
+    bundle.harnesses.find((h) => h.id === 'antigravity')?.config_path,
+    '~/.gemini/antigravity/mcp_config.json',
+  )
   assert.ok(bundle.harnesses.find((h) => h.id === 'codex')?.snippet.includes('[mcp_servers.aitherium_w_my_lab]'))
   assert.ok(bundle.harnesses.find((h) => h.id === 'hermes')?.snippet.includes('routed: true'))
 
@@ -373,6 +383,8 @@ test('Universal + Connect helpers generate scoped configs, strip mcp.json secret
     ;(globalThis as { window?: unknown }).window = { location: { hostname: 'fairies.space', port: '' } }
     const results = await Promise.all([
       fetchConnectStatus('my-lab'),
+      fetchConnectStack('my-lab'),
+      connectAitherStack('my-lab', 'all', 'connect'),
       connectCodingHarness('antigravity', 'my-lab', true),
       registerByoMcp({ name: 'Linear', transport: 'http', url: 'https://mcp.linear.app/mcp' }),
       registerExternalAgent({ name: 'qa', protocol: 'a2a', agent_card_url: 'https://agent.example.com/.well-known/agent.json' }),
@@ -384,16 +396,67 @@ test('Universal + Connect helpers generate scoped configs, strip mcp.json secret
       assert.equal(r.status, 0)
     }
     assert.equal(getStaticConnectStatus('my-lab').harnesses.length, 6)
+    const staticStack = getStaticConnectStack('my-lab')
+    assert.equal(staticStack.workspace, 'my-lab')
+    assert.equal(staticStack.stack_command, 'adk connect w/my-lab --stack')
+    assert.equal(staticStack.install_command, AITHER_STACK_INSTALL_COMMAND)
+    assert.equal(staticStack.store_path, '~/.aither/stack_bindings.json')
+    assert.equal(staticStack.total, 4)
+    assert.deepEqual(
+      staticStack.components.map((c) => c.id),
+      ['awdk', 'awsh', 'awnode', 'awdaemons'],
+    )
+    assert.deepEqual(
+      staticStack.daemons.map((d) => d.id),
+      ['awdesk', 'aither-desktop', 'awnix-bridge', 'mcp-gateway', 'world-model', 'microsec'],
+    )
+    assert.equal(JSON.stringify(staticStack).includes('deepseek-v4-flash-pool'), false)
   } finally {
     ;(globalThis as { window?: unknown }).window = origWin
   }
 })
 
-test('ConnectWorkspaceWindow renders all 4 tabs in Aitherium Engineering Dark Glass with zero emojis', () => {
+test('ConnectWorkspaceWindow defaults to Tab 1 Aither Stack, renders all 5 tabs, 4 components, 6 daemons, and preserves ownerTier isolation & Waybar nowrap', () => {
+  // Default render (no initialTab) MUST land on Tab 1: Aither Stack
+  const stackHtml = renderToStaticMarkup(React.createElement(ConnectWorkspaceWindow, { workspace: 'openaw' }))
+  assert.ok(stackHtml.includes('data-connect-workspace-window="true"'))
+  assert.ok(stackHtml.includes('data-connect-panel="aither_stack"'))
+  assert.ok(stackHtml.includes('data-connect-stack-all="true"'))
+  assert.ok(stackHtml.includes('Copy Full Stack Command'))
+  assert.ok(stackHtml.includes('Copy Install'))
+  assert.ok(stackHtml.includes('Re-Probe'))
+  assert.ok(stackHtml.includes('adk connect w/openaw --stack'))
+  assert.ok(stackHtml.includes('curl -fsSL https://a30.sh/install | sh'))
+  for (const tabId of ['aither_stack', 'harnesses', 'remote_mcp', 'local_mcp', 'external_agents']) {
+    assert.ok(stackHtml.includes(`data-connect-tab="${tabId}"`), `Missing connect tab ${tabId}`)
+  }
+  for (const compId of ['awdk', 'awsh', 'awnode', 'awdaemons']) {
+    assert.ok(stackHtml.includes(`data-connect-stack-component="${compId}"`), `Missing stack component ${compId}`)
+    assert.ok(stackHtml.includes(`data-copy-stack-cmd="${compId}"`), `Missing copy cmd for ${compId}`)
+  }
+  assert.ok(stackHtml.includes('data-connect-daemons-strip="true"'))
+  for (const daemonId of ['awdesk', 'aither-desktop', 'awnix-bridge', 'mcp-gateway', 'world-model', 'microsec']) {
+    assert.ok(stackHtml.includes(`data-connect-daemon="${daemonId}"`), `Missing daemon ${daemonId}`)
+  }
+  assert.equal(stackHtml.includes('deepseek-v4-flash-pool'), false)
+
+  // Explicit aitherStack prop surfaces connected counts & live ports cleanly
+  const customStack = getStaticConnectStack('acme-lab')
+  customStack.connected_count = 3
+  customStack.healthy_count = 4
+  customStack.components[0].connected = true
+  customStack.components[0].status = 'connected'
+  const liveStackHtml = renderToStaticMarkup(
+    React.createElement(ConnectWorkspaceWindow, { workspace: 'acme-lab', aitherStack: customStack }),
+  )
+  assert.ok(liveStackHtml.includes('3/4 wired · 4 live'))
+  assert.ok(liveStackHtml.includes('adk connect w/acme-lab --stack'))
+
   const hHtml = renderToStaticMarkup(React.createElement(ConnectWorkspaceWindow, { workspace: 'openaw', initialTab: 'harnesses' }))
   assert.ok(hHtml.includes('data-connect-workspace-window="true"'))
   assert.ok(hHtml.includes('data-connect-panel="harnesses"'))
   assert.ok(hHtml.includes('https://mcp.aitherium.com/w/openaw/mcp'))
+  assert.ok(hHtml.includes('~/.gemini/antigravity/mcp_config.json'))
   assert.ok(hHtml.includes('web · copy &amp; pair'))
   for (const id of ['antigravity', 'claude', 'codex', 'cursor', 'windsurf', 'hermes']) {
     assert.ok(hHtml.includes(`data-connect-harness="${id}"`), `Missing harness row ${id}`)
@@ -415,6 +478,114 @@ test('ConnectWorkspaceWindow renders all 4 tabs in Aitherium Engineering Dark Gl
   assert.ok(eHtml.includes('data-connect-panel="external_agents"'))
   assert.ok(eHtml.includes('A2A/1.0 (/.well-known/agent.json)'))
   assert.ok(eHtml.includes('ACP Local Agent Binary'))
+
+  // ownerTier isolation: UprizeBasicWindowHost renders only the tier-filtered connect_workspace window (and defaults to Aither Stack)
+  const fairiesConnectWin: BasicOsWindow = {
+    id: 'connect_workspace',
+    ownerTier: 'fairies',
+    title: 'Connect · Agents & MCP',
+    minimized: false,
+    maximized: false,
+    x: 24,
+    y: 24,
+    w: 920,
+    h: 600,
+    z: 10,
+  }
+  const fairiesHostHtml = renderToStaticMarkup(
+    React.createElement(UprizeBasicWindowHost, {
+      windows: [fairiesConnectWin],
+      focusedId: 'connect_workspace',
+      swept: false,
+      accentHex: '#38BDF8',
+      shellMode: 'workspace',
+      density: 524288,
+      sceneId: 0,
+      ttsEnabled: false,
+      workspaceSlug: 'openaw',
+      onFocus: () => {},
+      onMove: () => {},
+      onResize: () => {},
+      onToggleMaximize: () => {},
+      onMinimize: () => {},
+      onClose: () => {},
+      onCustomize: () => {},
+      onUndoCustom: () => {},
+      onToggleNative: () => {},
+      onRunCommand: () => {},
+      onGenerateFromText: () => {},
+      onChangeShellMode: () => {},
+      onChangeDensity: () => {},
+      onChangeScene: () => {},
+      onToggleTts: () => {},
+    }),
+  )
+  assert.ok(fairiesHostHtml.includes('data-uprize-window="connect_workspace"'))
+  assert.ok(fairiesHostHtml.includes('data-connect-panel="aither_stack"'))
+
+  const uprizeFiltered = [fairiesConnectWin].filter((w) => (w.ownerTier ?? 'uprizeos') === 'uprizeos')
+  assert.equal(uprizeFiltered.length, 0, 'FAIRIES connect_workspace window must never bleed into UprizeOS tier')
+  const appSrc = readOwned('src/components/os/apps/uprize-os-app.tsx')
+  assert.ok(
+    appSrc.includes("targetId === 'platform_command' ? 'fairies' : activeOsTier"),
+    'connect_workspace must bind ownerTier to activeOsTier for strict tier isolation',
+  )
+  assert.ok(
+    appSrc.includes("useState<ConnectWorkspaceTab>('aither_stack')"),
+    'uprize-os-app must default ConnectWorkspaceWindow to Tab 1 aither_stack',
+  )
+
+  // WaybarTopBar $0 · 40/40 quota pill + + Connect button stay single-line (whitespace-nowrap shrink-0)
+  const wbHtml = renderToStaticMarkup(
+    React.createElement(WaybarTopBar, {
+      accentHex: '#38BDF8',
+      workspace: 1,
+      shellMode: 'hydra',
+      dateTimeText: 'Wed 30 Dec 15:15',
+      openWindows: [],
+      voiceListening: false,
+      voiceTranscript: '',
+      ttsEnabled: false,
+      fieldOnly: false,
+      activeAgentsCount: 2,
+      totalBeadsCount: 5,
+      computePct: 12,
+      taskCount: 0,
+      densityLabel: '524K',
+      fps: 60,
+      sceneName: 'Nebula',
+      rolodexOpen: false,
+      radialOpen: false,
+      copilotOpen: false,
+      quotaLabel: '$0 · 40/40',
+      onSelectWorkspace: () => {},
+      onSpawnDynamicApp: () => {},
+      onSelectShellMode: () => {},
+      onOpenFiles: () => {},
+      onOpenTerminal: () => {},
+      onOpenBrowser: () => {},
+      onOpenSettings: () => {},
+      onFocusWindow: () => {},
+      onToggleVoice: () => {},
+      onToggleTts: () => {},
+      onToggleFieldOnly: () => {},
+      onToggleRolodex: () => {},
+      onToggleRadial: () => {},
+      onToggleCopilot: () => {},
+      onOpenTaskDrawer: () => {},
+      onOpenOnboarding: () => {},
+      onCycleDensity: () => {},
+      onCycleScene: () => {},
+      onShowDesktop: () => {},
+      onOpenConnectWorkspace: () => {},
+      activeOsTier: 'uprizeos',
+    }),
+  )
+  const quotaIdx = wbHtml.indexOf('data-uprize-waybar-quota="true"')
+  assert.ok(quotaIdx >= 0, 'Waybar quota pill must render')
+  const quotaChunk = wbHtml.slice(quotaIdx, quotaIdx + 360)
+  assert.ok(quotaChunk.includes('whitespace-nowrap'), 'Waybar $0 · 40/40 pill must include whitespace-nowrap')
+  assert.ok(quotaChunk.includes('shrink-0'), 'Waybar $0 · 40/40 pill must include shrink-0')
 })
 
 test('Law #0 & Aitherium Engineering Dark Glass policy: zero emojis, --dg-* tokens, zero banned teal/cyan, zero WorkOS, zero STANDBY, LF-only', () => {
@@ -442,6 +613,7 @@ test('Law #0 & Aitherium Engineering Dark Glass policy: zero emojis, --dg-* toke
     }
     assert.equal(/WorkOS/.test(content), false, `Forbidden 'WorkOS' copy found in ${rel}`)
     assert.equal(/standby/i.test(content), false, `Forbidden 'standby' copy found in ${rel}`)
+    assert.equal(/deepseek-v4-flash-pool/i.test(content), false, `Retired model deepseek-v4-flash-pool found in ${rel}`)
   }
   for (const rel of uiFiles) {
     const content = readOwned(rel)

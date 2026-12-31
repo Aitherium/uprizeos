@@ -5954,6 +5954,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                         </button>
                         <button
                           type="button"
+                          data-fairies-store-pill="true"
+                          onClick={() => { setExtensionsTab('apps'); toggleExtensions(true) }}
+                          className="rounded-lg border border-amber-400/35 bg-amber-500/12 px-2 py-1 text-[10.5px] font-semibold text-amber-200 hover:bg-amber-500/22"
+                        >
+                          ⊞ Store
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setEarthExpanded(true)}
                           className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25"
                         >
@@ -6447,6 +6455,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       </button>
                       <button
                         type="button"
+                        data-fairies-store-pill="true"
+                        onClick={() => { setExtensionsTab('apps'); toggleExtensions(true) }}
+                        className="rounded-lg border border-amber-400/35 bg-amber-500/12 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/22"
+                      >
+                        ⊞ Store
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setEarthExpanded(true)}
                         className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
                       >
@@ -6482,6 +6498,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                         className="rounded-lg border border-white/[0.12] bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-white hover:border-sky-400/50"
                       >
                         ☰ Apps
+                      </button>
+                      <button
+                        type="button"
+                        data-uprize-store-pill="true"
+                        onClick={() => { setExtensionsTab('apps'); toggleExtensions(true) }}
+                        className="rounded-lg border border-amber-400/35 bg-amber-500/12 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/22"
+                      >
+                        ⊞ Store
                       </button>
                       <button
                         type="button"

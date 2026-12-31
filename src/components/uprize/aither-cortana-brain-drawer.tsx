@@ -13,17 +13,32 @@
      • Browse: clean local headless page extraction via Obscura
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   prefersReducedMotion,
   scheduleVisibilityAwareInterval,
   type VisibilityIntervalHandle,
 } from '@/lib/perf-budget'
 import {
+  A30_SPECIALISTS,
+  OPENCOPILOT_LANES,
+  askAitherSearchOrA30,
+  dispatchOpenCopilotTask,
+  getA30SpecialistMeta,
+  getTierCapabilities,
+  inferA30Specialist,
+  type A30SpecialistId,
+  type OpenCopilotLaneId,
+  type SovereignOsTierId,
+  type TrinityAnswerResult,
+} from '@/lib/sovereign-trinity'
+import {
   ArrowDown,
   BookOpen,
   Building2,
   CheckCircle2,
+  Code2,
+  Compass,
   CornerDownLeft,
   ExternalLink,
   GitBranch,
@@ -65,7 +80,49 @@ import {
 export const AITHER_BRAIN_DRAWER_MARKER = 'uprize-aither-two-tier-brain-v2'
 
 export type BrainDrawerTab = 'memory' | 'search' | 'research' | 'graph' | 'browse'
+export type BrainEngineMode = 'aither_local' | 'opencopilot' | 'a30'
 type ScopeMode = 'personal' | 'company' | 'both'
+
+export const BRAIN_ENGINE_OPTIONS: readonly {
+  id: BrainEngineMode
+  label: string
+  hint: string
+}[] = [
+  { id: 'aither_local', label: 'Aither Local', hint: 'Local Brain memory, search, research & code graph' },
+  { id: 'opencopilot', label: 'openCopilot', hint: 'Sovereign Fusion & BYOK coding and PR verification' },
+  { id: 'a30', label: 'a30.sh A2A', hint: 'Local AitherSearch + 5-specialist cited synthesis' },
+] as const
+
+/** Returns the tier-filtered engine list for AitherBrainDrawer (HomeOS -> AitherOS -> UprizeOS -> Fairies). */
+export function getBrainEnginesForTier(
+  tier?: string | null,
+): Array<{ id: BrainEngineMode; label: string; hint: string }> {
+  const caps = getTierCapabilities(tier, 'uprizeos')
+  const list: Array<{ id: BrainEngineMode; label: string; hint: string }> = [
+    { id: 'aither_local', label: 'Aither Local', hint: 'Local Brain memory, search, research & browse' },
+  ]
+  if (caps.openCopilot) {
+    list.push({
+      id: 'opencopilot',
+      label: 'openCopilot',
+      hint: 'Sovereign Fusion & BYOK coding and PR verification',
+    })
+  }
+  if (caps.a30Specialists) {
+    list.push({
+      id: 'a30',
+      label: 'a30.sh A2A',
+      hint: 'Local AitherSearch + 5-specialist cited synthesis',
+    })
+  } else if (caps.aitherSearch) {
+    list.push({
+      id: 'a30',
+      label: 'AitherSearch',
+      hint: 'Calm local-first cited web search answers',
+    })
+  }
+  return list
+}
 
 const DRAWER_TABS: readonly { id: BrainDrawerTab; label: string }[] = [
   { id: 'memory', label: 'Memory' },
@@ -123,7 +180,12 @@ interface PendingPromotion {
 export interface AitherBrainDrawerProps {
   open: boolean
   accentHex: string
+  tier?: SovereignOsTierId | string
+  osPreset?: string
   initialTab?: BrainDrawerTab
+  initialEngine?: BrainEngineMode
+  initialOpenCopilotLane?: OpenCopilotLaneId
+  initialA30Specialist?: A30SpecialistId
   onOpenChange: (open: boolean) => void
   onOpenInWorkspace?: (prompt: string) => void
 }
@@ -131,11 +193,56 @@ export interface AitherBrainDrawerProps {
 export const AitherBrainDrawer = memo(function AitherBrainDrawer({
   open,
   accentHex,
+  tier,
+  osPreset,
   initialTab = 'memory',
+  initialEngine = 'aither_local',
+  initialOpenCopilotLane = 'sovereign',
+  initialA30Specialist = 'auto',
   onOpenChange,
   onOpenInWorkspace,
 }: AitherBrainDrawerProps) {
-  const [tab, setTab] = useState<BrainDrawerTab>(initialTab)
+  const explicitTier = tier ?? osPreset
+  const [docOsTier, setDocOsTier] = useState<string | undefined>(() => {
+    if (explicitTier || typeof document === 'undefined') return undefined
+    return document.documentElement?.dataset?.osTier || document.documentElement?.getAttribute?.('data-os-tier') || undefined
+  })
+  useEffect(() => {
+    if (explicitTier || typeof document === 'undefined') return
+    const sync = () =>
+      setDocOsTier(
+        document.documentElement?.dataset?.osTier ||
+          document.documentElement?.getAttribute?.('data-os-tier') ||
+          undefined,
+      )
+    sync()
+    if (typeof MutationObserver === 'undefined') return
+    const obs = new MutationObserver(sync)
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-os-tier'] })
+    return () => obs.disconnect()
+  }, [explicitTier])
+  const tierCaps = useMemo(
+    () => getTierCapabilities(explicitTier ?? docOsTier, 'uprizeos'),
+    [explicitTier, docOsTier],
+  )
+  const engineOptions = useMemo(() => getBrainEnginesForTier(tierCaps.id), [tierCaps.id])
+  const visibleTabs = useMemo(
+    () => (tierCaps.openCopilot ? DRAWER_TABS : DRAWER_TABS.filter((t) => t.id !== 'graph')),
+    [tierCaps.openCopilot],
+  )
+  const [tab, setTab] = useState<BrainDrawerTab>(() =>
+    initialTab === 'graph' && !tierCaps.openCopilot ? 'memory' : initialTab,
+  )
+  const effectiveTab: BrainDrawerTab =
+    tab === 'graph' && !tierCaps.openCopilot ? 'memory' : tab
+  const [engine, setEngine] = useState<BrainEngineMode>(() =>
+    initialEngine === 'opencopilot' && !tierCaps.openCopilot ? 'aither_local' : initialEngine,
+  )
+  const [copilotLane, setCopilotLane] = useState<OpenCopilotLaneId>(initialOpenCopilotLane)
+  const [a30Specialist, setA30Specialist] = useState<A30SpecialistId>(initialA30Specialist)
+  const [trinityResult, setTrinityResult] = useState<TrinityAnswerResult | null>(null)
+  const effectiveEngine: BrainEngineMode =
+    engine === 'opencopilot' && !tierCaps.openCopilot ? 'aither_local' : engine
   const [mode, setMode] = useState<ScopeMode>(() => {
     if (typeof window === 'undefined') return 'personal'
     const raw = window.localStorage.getItem(SCOPE_STORAGE_KEY)
@@ -170,8 +277,8 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
   const bridge = bridgeLive
 
   useEffect(() => {
-    setTab(initialTab)
-  }, [initialTab])
+    setTab(initialTab === 'graph' && !tierCaps.openCopilot ? 'memory' : initialTab)
+  }, [initialTab, tierCaps.openCopilot])
 
   const refreshStatus = useCallback(async () => {
     const r = await getBrainStatus()
@@ -194,22 +301,22 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
       return
     }
     void refreshStatus()
-    if (tab === 'graph' && bridge && !graphStats) {
+    if (effectiveTab === 'graph' && bridge && !graphStats) {
       void getCodeGraphStats().then((r) => {
         if (r.ok) setGraphStats((r.data.stats as Record<string, unknown>) || (r.data as unknown as Record<string, unknown>))
       })
     }
-  }, [open, tab, bridge, graphStats, refreshStatus])
+  }, [open, effectiveTab, bridge, graphStats, refreshStatus])
 
   // Auto-focus active composer input cleanly when drawer opens or switches tabs
   useEffect(() => {
     if (!open) return
     const timer = window.setTimeout(() => {
-      if (tab === 'browse') browseRef.current?.focus({ preventScroll: true })
+      if (effectiveTab === 'browse') browseRef.current?.focus({ preventScroll: true })
       else queryRef.current?.focus({ preventScroll: true })
     }, 60)
     return () => window.clearTimeout(timer)
-  }, [open, tab])
+  }, [open, effectiveTab])
 
   // Auto-grow multiline composer smoothly up to 108px
   useEffect(() => {
@@ -217,7 +324,7 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${Math.min(108, Math.max(32, el.scrollHeight))}px`
-  }, [query, tab])
+  }, [query, effectiveTab])
 
   // Single-Esc dismissal (closes pending confirmation card first if open, else closes Brain Drawer)
   useEffect(() => {
@@ -255,7 +362,7 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
 
   // Smart auto-scroll for streaming Deep Research updates without fighting manual scroll
   useEffect(() => {
-    if (tab !== 'research' || !researchJob) return
+    if (effectiveTab !== 'research' || !researchJob) return
     const el = bodyScrollRef.current
     if (!el) return
     if (autoScrollRef.current) {
@@ -267,7 +374,7 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
     } else {
       setShowJumpBottom(true)
     }
-  }, [tab, researchJob?.report_md, researchJob?.summary, researchJob?.status])
+  }, [effectiveTab, researchJob?.report_md, researchJob?.summary, researchJob?.status])
 
   const handleBodyScroll = () => {
     const el = bodyScrollRef.current
@@ -440,12 +547,59 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
     }
   }
 
+  const runTrinityQuery = async (
+    overrideQuery?: string,
+    overrideEngine?: BrainEngineMode,
+    overrideSpecialist?: A30SpecialistId,
+  ) => {
+    const q = (overrideQuery ?? query).trim()
+    const targetEngine = overrideEngine ?? effectiveEngine
+    if (!q || targetEngine === 'aither_local') return
+    if (targetEngine === 'opencopilot' && !tierCaps.openCopilot) return
+    if (overrideEngine && overrideEngine !== engine) {
+      setEngine(overrideEngine)
+    }
+    setBusy(true)
+    setNotice(null)
+    autoScrollRef.current = true
+    try {
+      const requestedSpec: A30SpecialistId = tierCaps.a30Specialists
+        ? overrideSpecialist ?? a30Specialist
+        : 'auto'
+      const res =
+        targetEngine === 'opencopilot'
+          ? await dispatchOpenCopilotTask(q, { lane: copilotLane, tier: tierCaps.id })
+          : await askAitherSearchOrA30(q, {
+              specialist: requestedSpec,
+              mode: effectiveTab === 'research' ? 'deep' : 'quick',
+              tier: tierCaps.id,
+            })
+      setTrinityResult(
+        !tierCaps.a30Specialists && targetEngine === 'a30'
+          ? { ...res, routeLabel: 'AitherSearch', specialistName: undefined }
+          : res,
+      )
+      if (!res.ok) {
+        setNotice({
+          tone: res.source === 'offline' ? 'warn' : 'err',
+          text: res.error || 'Engine did not return a response right now.',
+        })
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const runCurrentTabQuery = (override?: string) => {
-    if (tab === 'memory') void runMemorySearch(override)
-    else if (tab === 'search') void runWebSearch(override)
-    else if (tab === 'research') void runDeepResearch(override)
-    else if (tab === 'graph') void runGraphQuery(override)
-    else if (tab === 'browse') void runBrowse(override)
+    if (effectiveEngine !== 'aither_local') {
+      void runTrinityQuery(override)
+      return
+    }
+    if (effectiveTab === 'memory') void runMemorySearch(override)
+    else if (effectiveTab === 'search') void runWebSearch(override)
+    else if (effectiveTab === 'research') void runDeepResearch(override)
+    else if (effectiveTab === 'graph') void runGraphQuery(override)
+    else if (effectiveTab === 'browse') void runBrowse(override)
   }
 
   const beginPromote = async (hit: BrainHit) => {
@@ -509,6 +663,7 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
     <aside
       ref={drawerRef}
       data-uprize-brain-drawer="true"
+      data-brain-tier={tierCaps.id}
       data-state={open ? 'open' : 'closed'}
       aria-label="Aither Two-Tier Brain and Local Intelligence"
       aria-hidden={!open}
@@ -532,7 +687,9 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
             Aither Intelligence
           </div>
           <div className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-[#f1f5f9]">
-            Brain · Search · Research · Graph · Browse
+            {tierCaps.openCopilot
+              ? 'Brain · Search · Research · Graph · Browse'
+              : 'Brain · Search · Research · Browse'}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -575,31 +732,151 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
         aria-label="Aither Brain capabilities"
         className="flex gap-1 overflow-x-auto border-b border-white/[0.07] bg-[#07080b]/70 px-3 py-2"
       >
-        {DRAWER_TABS.map((t) => (
+        {visibleTabs.map((t) => (
           <button
             key={t.id}
             type="button"
             role="tab"
-            aria-selected={tab === t.id}
+            aria-selected={effectiveTab === t.id}
             onClick={() => {
               setTab(t.id)
               setNotice(null)
             }}
             className={`shrink-0 rounded-full px-3 py-1 font-mono text-[10.5px] transition-[background-color,border-color,color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-              tab === t.id
+              effectiveTab === t.id
                 ? 'font-semibold text-slate-950'
                 : 'border border-white/[0.09] bg-white/[0.03] text-[#cbd5e1] hover:border-white/[0.18] hover:text-white'
             }`}
-            style={tab === t.id ? { backgroundColor: accentHex } : undefined}
+            style={effectiveTab === t.id ? { backgroundColor: accentHex } : undefined}
           >
             {t.label}
           </button>
         ))}
       </div>
 
+      {/* Engine Switcher (tier-progressive: HomeOS -> AitherOS -> UprizeOS -> Fairies) */}
+      <div
+        data-brain-engine-switcher="true"
+        className="shrink-0 space-y-1.5 border-b border-white/[0.07] bg-[#090b10]/85 px-3.5 py-2"
+      >
+        <div
+          role="radiogroup"
+          aria-label="Brain intelligence engine"
+          className={`grid gap-1 rounded-xl border border-white/[0.09] bg-[#07080b]/90 p-0.5 font-mono text-[10px] ${
+            engineOptions.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
+          }`}
+        >
+          {engineOptions.map((opt) => {
+            const active = effectiveEngine === opt.id
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                data-brain-engine={opt.id}
+                title={opt.hint}
+                onClick={() => {
+                  setEngine(opt.id)
+                  setNotice(null)
+                }}
+                className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 transition-[background-color,color,border-color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                  active
+                    ? 'bg-[#141824] font-semibold text-[#f1f5f9] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                    : 'text-[#94a3b8] hover:bg-white/[0.04] hover:text-[#f1f5f9]'
+                }`}
+              >
+                {opt.id === 'aither_local' ? (
+                  <Sparkles className="h-3 w-3 shrink-0" style={{ color: active ? accentHex : undefined }} />
+                ) : opt.id === 'opencopilot' ? (
+                  <Code2 className="h-3 w-3 shrink-0" style={{ color: active ? '#38bdf8' : undefined }} />
+                ) : (
+                  <Compass className="h-3 w-3 shrink-0" style={{ color: active ? '#a78bfa' : undefined }} />
+                )}
+                <span className="truncate">{opt.label}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {effectiveEngine === 'opencopilot' && tierCaps.openCopilot && (
+          <div
+            data-brain-lane-picker="true"
+            className="flex items-center gap-1 overflow-x-auto pb-0.5 font-mono text-[9.5px]"
+          >
+            {OPENCOPILOT_LANES.map((ln) => {
+              const active = copilotLane === ln.id
+              return (
+                <button
+                  key={ln.id}
+                  type="button"
+                  aria-pressed={active}
+                  data-brain-lane={ln.id}
+                  title={`${ln.summary} (${ln.costHint})`}
+                  onClick={() => setCopilotLane(ln.id)}
+                  className={`shrink-0 rounded-[6px] border px-2 py-0.5 transition-[background-color,border-color,color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                    active
+                      ? 'border-sky-400/50 bg-sky-500/18 font-semibold text-sky-100'
+                      : 'border-white/[0.08] bg-white/[0.02] text-[#94a3b8] hover:border-white/[0.16] hover:text-[#f1f5f9]'
+                  }`}
+                >
+                  {ln.label}
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {effectiveEngine === 'a30' && tierCaps.a30Specialists && (
+          <div
+            data-brain-specialist-picker="true"
+            className="flex items-center gap-1 overflow-x-auto pb-0.5 font-mono text-[9.5px]"
+          >
+            <button
+              type="button"
+              aria-pressed={a30Specialist === 'auto'}
+              data-brain-specialist="auto"
+              title="Auto-select best a30.sh specialist"
+              onClick={() => setA30Specialist('auto')}
+              className={`shrink-0 rounded-[6px] border px-2 py-0.5 transition-[background-color,border-color,color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                a30Specialist === 'auto'
+                  ? 'border-violet-400/50 bg-violet-500/18 font-semibold text-violet-100'
+                  : 'border-white/[0.08] bg-white/[0.02] text-[#94a3b8] hover:border-white/[0.16] hover:text-[#f1f5f9]'
+              }`}
+            >
+              Auto
+            </button>
+            {A30_SPECIALISTS.map((sp) => {
+              const active = a30Specialist === sp.id
+              return (
+                <button
+                  key={sp.id}
+                  type="button"
+                  aria-pressed={active}
+                  data-brain-specialist={sp.id}
+                  title={`${sp.name} · ${sp.role} — ${sp.hint}`}
+                  onClick={() => setA30Specialist(sp.id)}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-[6px] border px-2 py-0.5 transition-[background-color,border-color,color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                    active
+                      ? 'border-violet-400/50 bg-violet-500/18 font-semibold text-violet-100'
+                      : 'border-white/[0.08] bg-white/[0.02] text-[#94a3b8] hover:border-white/[0.16] hover:text-[#f1f5f9]'
+                  }`}
+                >
+                  <span
+                    className="inline-block h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: sp.accent }}
+                  />
+                  <span>{sp.name}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Input / Scope Header per tab */}
       <div className="space-y-2 border-b border-white/[0.07] bg-[#090b10]/70 px-3.5 py-2.5">
-        {tab === 'memory' && (
+        {effectiveEngine === 'aither_local' && effectiveTab === 'memory' && (
           <div
             role="radiogroup"
             aria-label="Brain scope"
@@ -635,7 +912,7 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
           </div>
         )}
 
-        {tab === 'browse' ? (
+        {effectiveEngine === 'aither_local' && effectiveTab === 'browse' ? (
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -698,18 +975,26 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
                 }
               }}
               placeholder={
-                tab === 'memory'
-                  ? 'Search Aither personal & team memory…'
-                  : tab === 'search'
-                    ? 'Search the web via local AitherSearch…'
-                    : tab === 'research'
-                      ? 'Ask a Deep Research question…'
-                      : 'Query codebase symbols, files, or dependencies…'
+                effectiveEngine === 'opencopilot'
+                  ? 'Ask openCopilot to review code, verify a PR, or plan a refactor…'
+                  : effectiveEngine === 'a30'
+                    ? tierCaps.a30Specialists
+                      ? a30Specialist !== 'auto'
+                        ? `Ask ${getA30SpecialistMeta(a30Specialist).name} via AitherSearch & a30.sh…`
+                        : 'Ask AitherSearch or an a30.sh specialist (Plutus, Themis, Lyra, Hera, Vera)…'
+                      : 'Search the web with calm local AitherSearch…'
+                    : effectiveTab === 'memory'
+                      ? 'Search Aither personal & team memory…'
+                      : effectiveTab === 'search'
+                        ? 'Search the web via local AitherSearch…'
+                        : effectiveTab === 'research'
+                          ? 'Ask a Deep Research question…'
+                          : 'Query codebase symbols, files, or dependencies…'
               }
               aria-label="Aither Brain query composer"
               className="max-h-[108px] min-h-[32px] w-full resize-none bg-transparent py-1 font-mono text-[11.5px] leading-snug text-[#f1f5f9] placeholder:text-[#7b8ba1] focus:outline-none"
             />
-            {tab === 'research' && (
+            {effectiveEngine === 'aither_local' && effectiveTab === 'research' && (
               <select
                 value={researchDepth}
                 onChange={(e) => setResearchDepth(e.target.value === 'deep' ? 'deep' : 'standard')}
@@ -722,7 +1007,7 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
             )}
             <button
               type="submit"
-              disabled={!bridge || busy || !query.trim()}
+              disabled={(effectiveEngine === 'aither_local' && !bridge) || busy || !query.trim()}
               aria-label="Run query"
               title="Run (Enter)"
               className="mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#cbd5e1] transition-colors duration-[140ms] hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 disabled:opacity-40"
@@ -733,11 +1018,11 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
         )}
 
         <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[#7b8ba1]">
-          {tab === 'memory' || tab === 'research' ? (
+          {effectiveEngine === 'aither_local' && (effectiveTab === 'memory' || effectiveTab === 'research') ? (
             <>
               <span className="inline-flex items-center gap-1">
                 {mode === 'personal' ? <Lock className="h-3 w-3" /> : <Building2 className="h-3 w-3" />}
-                {tab === 'research'
+                {effectiveTab === 'research'
                   ? 'Cited local research · save to Brain'
                   : mode === 'personal'
                     ? 'Private · stays on device'
@@ -763,7 +1048,7 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
       </div>
 
       {/* Friendly Offline Guidance Banner */}
-      {!bridge && (
+      {effectiveEngine === 'aither_local' && !bridge && (
         <div
           data-brain-offline-banner="true"
           className="mx-3.5 mt-2.5 flex items-center justify-between gap-2.5 rounded-xl border border-amber-400/30 bg-amber-500/[0.08] px-3 py-2 text-[11px] text-amber-100"
@@ -853,7 +1138,120 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
           onScroll={handleBodyScroll}
           className="h-full space-y-2.5 overflow-y-auto overflow-x-hidden p-3.5"
         >
-          {tab === 'memory' && (
+          {effectiveEngine !== 'aither_local' && (
+            <div data-brain-trinity-panel={effectiveEngine} className="space-y-2.5">
+              {trinityResult && trinityResult.ok ? (
+                <div
+                  data-brain-trinity-result="true"
+                  className="rounded-xl border border-white/[0.10] bg-[#090b10]/94 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-200">
+                      {effectiveEngine === 'opencopilot' ? (
+                        <Code2 className="h-3.5 w-3.5 text-sky-300" />
+                      ) : (
+                        <Compass className="h-3.5 w-3.5 text-violet-300" />
+                      )}
+                      <span>{trinityResult.routeLabel}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {typeof trinityResult.latencyMs === 'number' && (
+                        <span className="font-mono text-[9.5px] tabular-nums text-[#7b8ba1]">
+                          {trinityResult.latencyMs}ms
+                        </span>
+                      )}
+                      {onOpenInWorkspace && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenInWorkspace(
+                              `Continue with ${trinityResult.routeLabel}: ${trinityResult.answer.slice(0, 420)}`,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-[#e2e8f0] transition-colors duration-[140ms] hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          <span>Open in Workspace</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-2.5 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-[#e2e8f0]">
+                    {trinityResult.answer}
+                  </div>
+                  {trinityResult.citations.length > 0 && (
+                    <div className="mt-3 space-y-1.5 border-t border-white/[0.08] pt-2.5">
+                      <div className="font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[#94a3b8]">
+                        Cited Sources ({trinityResult.citations.length})
+                      </div>
+                      {trinityResult.citations.slice(0, 6).map((c, idx) => (
+                        <div
+                          key={`${c.url || c.title}:${idx}`}
+                          className="rounded-lg border border-white/[0.08] bg-[#07080b]/85 px-2.5 py-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="min-w-0 truncate text-[11.5px] font-medium text-[#f1f5f9]">
+                              {c.title}
+                            </span>
+                            {c.url && /^https?:\/\//i.test(c.url) && (
+                              <a
+                                href={c.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Open ${c.title}`}
+                                className="shrink-0 rounded p-0.5 text-sky-300 hover:bg-sky-500/15"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                          </div>
+                          {c.snippet && (
+                            <p className="mt-0.5 line-clamp-2 text-[11px] text-[#94a3b8]">{c.snippet}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3 rounded-xl border border-dashed border-white/[0.10] bg-[#090b10]/55 p-5 text-center">
+                  <div className="text-[12px] text-[#94a3b8]">
+                    {effectiveEngine === 'opencopilot'
+                      ? 'Sovereign Fusion & BYOK coding and PR verification powered by openCopilot.'
+                      : tierCaps.a30Specialists
+                        ? 'Local-first AitherSearch with 5-specialist a30.sh escalation (Plutus, Themis, Lyra, Hera & Vera).'
+                        : 'Calm local-first cited web search powered by AitherSearch.'}
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {(effectiveEngine === 'opencopilot'
+                      ? [
+                          'Verify PR diff & security hygiene',
+                          'Audit TypeScript types & perf budgets',
+                          'Draft unit tests for edge cases',
+                        ]
+                      : tierCaps.a30Specialists
+                        ? A30_SPECIALISTS.slice(0, 4).map((s) => s.samplePrompt)
+                        : TAB_SUGGESTIONS.search
+                    ).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => {
+                          setQuery(s)
+                          void runTrinityQuery(s)
+                        }}
+                        className="rounded-[6px] border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 text-[11px] text-[#cbd5e1] transition-colors duration-[140ms] hover:border-white/[0.18] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {effectiveEngine === 'aither_local' && effectiveTab === 'memory' && (
             <>
               {hits.map((hit, idx) => {
                 const scope = String(hit.scope || 'personal')
@@ -957,11 +1355,23 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
             </>
           )}
 
-          {tab === 'search' && (
+          {effectiveEngine === 'aither_local' && effectiveTab === 'search' && (
             <>
               {webSource && (
-                <div className="font-mono text-[10.5px] tabular-nums text-sky-300">
-                  Source: {webSource} · {webHits.length} result{webHits.length === 1 ? '' : 's'}
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums text-sky-300">
+                  <span>
+                    Source: {webSource} · {webHits.length} result{webHits.length === 1 ? '' : 's'}
+                  </span>
+                  {tierCaps.a30Specialists && query.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => void runTrinityQuery(query, 'a30', inferA30Specialist(query))}
+                      className="inline-flex items-center gap-1 rounded-[6px] border border-violet-400/40 bg-violet-500/14 px-2 py-0.5 text-[10px] text-violet-100 transition-colors duration-[140ms] hover:bg-violet-500/24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                    >
+                      <Compass className="h-3 w-3" />
+                      <span>Ask a30.sh ({getA30SpecialistMeta(inferA30Specialist(query)).name})</span>
+                    </button>
+                  )}
                 </div>
               )}
               {webHits.map((w, i) => (
@@ -1025,7 +1435,7 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
             </>
           )}
 
-          {tab === 'research' && (
+          {effectiveEngine === 'aither_local' && effectiveTab === 'research' && (
             <div className="space-y-2.5">
               {researchJob ? (
                 <div className="rounded-xl border border-sky-400/25 bg-[#090b10]/92 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
@@ -1098,7 +1508,7 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
             </div>
           )}
 
-          {tab === 'graph' && (
+          {effectiveEngine === 'aither_local' && effectiveTab === 'graph' && tierCaps.openCopilot && (
             <div className="space-y-2.5">
               {graphMetrics.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.09] bg-[#090b10]/90 px-3 py-2.5">
@@ -1151,7 +1561,7 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
             </div>
           )}
 
-          {tab === 'browse' && (
+          {effectiveEngine === 'aither_local' && effectiveTab === 'browse' && (
             <div className="space-y-2.5">
               {browseResult ? (
                 <div className="rounded-xl border border-white/[0.09] bg-[#090b10]/92 p-3.5">

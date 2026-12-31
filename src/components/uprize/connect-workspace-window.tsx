@@ -31,6 +31,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertCircle,
+  ArrowUpCircle,
   Bot,
   Check,
   ChevronDown,
@@ -38,22 +39,30 @@ import {
   Copy,
   Cpu,
   Download,
+  ExternalLink,
   FileJson,
   Globe,
   Laptop,
   Layers,
   Link2,
   Loader2,
+  Lock,
   Package,
   Plug,
   RefreshCw,
+  RotateCcw,
   Server,
   Shield,
   Terminal,
   Trash2,
+  Unlock,
   Wrench,
   X,
 } from 'lucide-react'
+import {
+  getTierCapabilities,
+  useResolvedSovereignTier,
+} from '@/lib/sovereign-trinity'
 import {
   AGENT_CAPABILITY_ENVELOPES,
   AITHER_STACK_INSTALL_COMMAND,
@@ -69,6 +78,7 @@ import {
   MCP_MAX_READ_HOPS,
   MCP_META_TOOLS,
   parseMcpJsonSnippet,
+  platformFetch,
   registerByoMcp,
   registerExternalAgent,
   REMOTE_MCP_PRESETS,
@@ -93,11 +103,43 @@ export type ConnectWorkspaceTab =
   | 'local_mcp'
   | 'external_agents'
 
+export interface AwpackPackageEntry {
+  name: string
+  kind: string
+  installedVersion: string
+  latestVersion: string
+  updateAvailable: boolean
+  held: boolean
+  rollbackAvailable: boolean
+  verified: boolean
+  summary: string
+}
+
+export interface AwcodeStatusSummary {
+  installed: boolean
+  version: string
+  latestVersion: string
+  updateAvailable: boolean
+  binaryPath: string
+}
+
+export interface AwpackManagerSnapshot {
+  live: boolean
+  repoId: string
+  signedPackageCount: number
+  lastCheckedAt: string | null
+  packages: AwpackPackageEntry[]
+  updatesCount: number
+  awcode: AwcodeStatusSummary
+}
+
 export interface ConnectWorkspaceWindowProps {
   workspace?: string
   accentHex?: string
+  osTier?: string
   initialTab?: ConnectWorkspaceTab
   aitherStack?: ConnectStackResponse | null
+  initialAwpackStatus?: Partial<AwpackManagerSnapshot> | null
   onTabChange?: (tab: ConnectWorkspaceTab) => void
   onOpenMcpStudio?: () => void
   onOpenTerminal?: () => void
@@ -250,15 +292,272 @@ function describeStackStatus(comp: AitherStackComponentInfo): {
   }
 }
 
+const STATIC_AWPACK_PACKAGES: readonly AwpackPackageEntry[] = [
+  {
+    name: 'awdk',
+    kind: 'brick',
+    installedVersion: '0.4.0',
+    latestVersion: '0.4.0',
+    updateAvailable: false,
+    held: false,
+    rollbackAvailable: false,
+    verified: true,
+    summary: 'Core Aither SDK, awpack CLI, and workspace connector runtime.',
+  },
+  {
+    name: 'awcode',
+    kind: 'app',
+    installedVersion: '0.1.0',
+    latestVersion: '0.1.0',
+    updateAvailable: false,
+    held: false,
+    rollbackAvailable: false,
+    verified: true,
+    summary: 'Native Aitherium coding IDE with awsh terminal and signed updates.',
+  },
+  {
+    name: 'awsh',
+    kind: 'brick',
+    installedVersion: '0.4.0',
+    latestVersion: '0.4.0',
+    updateAvailable: false,
+    held: false,
+    rollbackAvailable: false,
+    verified: true,
+    summary: 'Sovereign shell with local-first intent routing and receipts.',
+  },
+  {
+    name: 'awnode',
+    kind: 'service',
+    installedVersion: '0.4.0',
+    latestVersion: '0.4.0',
+    updateAvailable: false,
+    held: false,
+    rollbackAvailable: false,
+    verified: true,
+    summary: 'Local node bridge, peer supervisor, and GPU posture daemon.',
+  },
+  {
+    name: 'aitheros-ui',
+    kind: 'ui',
+    installedVersion: '1.0.0',
+    latestVersion: '1.0.0',
+    updateAvailable: false,
+    held: false,
+    rollbackAvailable: false,
+    verified: true,
+    summary: 'Signed AitherOS / UprizeOS desktop shell and Hearth experience.',
+  },
+  {
+    name: 'awpatch.live-rules',
+    kind: 'toolpack',
+    installedVersion: '1.0.0',
+    latestVersion: '1.0.0',
+    updateAvailable: false,
+    held: false,
+    rollbackAvailable: false,
+    verified: true,
+    summary: 'Ed25519-signed policy and security patch ruleset.',
+  },
+]
+
+export function getStaticAwpackSnapshot(
+  override?: Partial<AwpackManagerSnapshot> | null,
+): AwpackManagerSnapshot {
+  const packages = override?.packages
+    ? override.packages.map((p) => ({ ...p }))
+    : STATIC_AWPACK_PACKAGES.map((p) => ({ ...p }))
+  const updatesCount =
+    typeof override?.updatesCount === 'number'
+      ? override.updatesCount
+      : packages.filter((p) => p.updateAvailable && !p.held).length
+  const awcodePkg = packages.find((p) => p.name === 'awcode')
+  const awcode: AwcodeStatusSummary = override?.awcode || {
+    installed: false,
+    version: awcodePkg?.installedVersion || '0.1.0',
+    latestVersion: awcodePkg?.latestVersion || '0.1.0',
+    updateAvailable: Boolean(awcodePkg?.updateAvailable),
+    binaryPath: '~/.local/bin/awcode',
+  }
+  return {
+    live: Boolean(override?.live),
+    repoId: override?.repoId || 'aitherium-official',
+    signedPackageCount: override?.signedPackageCount ?? 45,
+    lastCheckedAt: override?.lastCheckedAt ?? null,
+    packages,
+    updatesCount,
+    awcode,
+  }
+}
+
+export function normalizeAwpackPayload(raw: unknown): AwpackManagerSnapshot | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+  const hasSnapshotFields =
+    Array.isArray(obj.packages) ||
+    Array.isArray(obj.stack) ||
+    Array.isArray(obj.items) ||
+    Array.isArray(obj.installed) ||
+    Array.isArray(obj.updates) ||
+    Array.isArray(obj.available_updates) ||
+    (obj.awcode !== null && typeof obj.awcode === 'object')
+  if (!hasSnapshotFields) return null
+  const holdsRaw = obj.holds
+  const heldSet = new Set<string>()
+  if (Array.isArray(holdsRaw)) {
+    for (const h of holdsRaw) if (typeof h === 'string') heldSet.add(h)
+  } else if (holdsRaw && typeof holdsRaw === 'object') {
+    for (const [k, v] of Object.entries(holdsRaw as Record<string, unknown>)) {
+      if (v) heldSet.add(k)
+    }
+  }
+
+  const updateMap = new Map<string, Record<string, unknown>>()
+  const rawUpdates = Array.isArray(obj.updates)
+    ? obj.updates
+    : Array.isArray(obj.available_updates)
+      ? obj.available_updates
+      : []
+  for (const item of rawUpdates) {
+    if (item && typeof item === 'object') {
+      const rec = item as Record<string, unknown>
+      const name = String(rec.name || rec.package || rec.id || '').trim()
+      if (name) updateMap.set(name, rec)
+    }
+  }
+
+  const rawPkgs = Array.isArray(obj.packages)
+    ? obj.packages
+    : Array.isArray(obj.stack)
+      ? obj.stack
+      : Array.isArray(obj.items)
+        ? obj.items
+        : Array.isArray(obj.installed)
+          ? obj.installed
+          : []
+
+  const byName = new Map<string, AwpackPackageEntry>()
+  for (const item of rawPkgs) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const name = String(rec.name || rec.package || rec.id || '').trim()
+    if (!name) continue
+    const upd = updateMap.get(name)
+    const installedVersion = String(
+      rec.installed_version || rec.installedVersion || rec.current_version || rec.version || '0.0.0',
+    )
+    const latestVersion = String(
+      upd?.latest_version ||
+        upd?.target_version ||
+        upd?.available_version ||
+        upd?.version ||
+        rec.latest_version ||
+        rec.latestVersion ||
+        rec.available_version ||
+        installedVersion,
+    )
+    const held = Boolean(rec.held || heldSet.has(name))
+    const updateAvailable = Boolean(
+      upd ||
+        rec.update_available ||
+        rec.updateAvailable ||
+        (latestVersion && installedVersion && latestVersion !== installedVersion),
+    )
+    byName.set(name, {
+      name,
+      kind: String(rec.kind || rec.category || 'brick'),
+      installedVersion,
+      latestVersion,
+      updateAvailable,
+      held,
+      rollbackAvailable: Boolean(
+        rec.rollback_available ?? rec.rollbackAvailable ?? rec.has_rollback ?? rec.previous_version,
+      ),
+      verified: rec.verified !== false,
+      summary: sanitizeHumanDetail(String(rec.summary || rec.description || '')),
+    })
+  }
+
+  for (const [name, upd] of updateMap.entries()) {
+    if (!byName.has(name)) {
+      const installedVersion = String(upd.installed_version || upd.current_version || '0.0.0')
+      const latestVersion = String(upd.latest_version || upd.target_version || upd.version || installedVersion)
+      byName.set(name, {
+        name,
+        kind: String(upd.kind || 'brick'),
+        installedVersion,
+        latestVersion,
+        updateAvailable: true,
+        held: Boolean(upd.held || heldSet.has(name)),
+        rollbackAvailable: Boolean(upd.rollback_available ?? upd.previous_version),
+        verified: upd.verified !== false,
+        summary: sanitizeHumanDetail(String(upd.summary || upd.description || '')),
+      })
+    }
+  }
+
+  const packages = byName.size > 0 ? Array.from(byName.values()) : STATIC_AWPACK_PACKAGES.map((p) => ({ ...p }))
+  const rawAwcode = (obj.awcode && typeof obj.awcode === 'object' ? obj.awcode : {}) as Record<string, unknown>
+  const awcodePkg = packages.find((p) => p.name === 'awcode')
+  const awcodeInstalled = Boolean(rawAwcode.installed ?? rawAwcode.present ?? rawAwcode.available ?? false)
+  const awcodeVer = String(rawAwcode.version || rawAwcode.installed_version || awcodePkg?.installedVersion || '0.1.0')
+  const awcodeLatest = String(rawAwcode.latest_version || awcodePkg?.latestVersion || awcodeVer)
+
+  const updatesCount =
+    typeof obj.updates_count === 'number'
+      ? obj.updates_count
+      : typeof obj.available_count === 'number'
+        ? obj.available_count
+        : typeof obj.available_updates === 'number'
+          ? obj.available_updates
+          : packages.filter((p) => p.updateAvailable && !p.held).length
+
+  const reposArr = Array.isArray(obj.repos) ? (obj.repos as Record<string, unknown>[]) : []
+  const repoId = String(
+    obj.repo_id ||
+      (obj.repo && typeof obj.repo === 'object' ? (obj.repo as Record<string, unknown>).id : obj.repo) ||
+      reposArr[0]?.id ||
+      'aitherium-official',
+  )
+
+  return {
+    live: true,
+    repoId,
+    signedPackageCount: Number(obj.signed_package_count || obj.repo_package_count || obj.total_packages || 45),
+    lastCheckedAt: typeof obj.last_checked_at === 'string'
+      ? obj.last_checked_at
+      : typeof obj.checked_at === 'string'
+        ? obj.checked_at
+        : typeof obj.updated_at === 'string'
+          ? obj.updated_at
+          : null,
+    packages,
+    updatesCount,
+    awcode: {
+      installed: awcodeInstalled,
+      version: awcodeVer,
+      latestVersion: awcodeLatest,
+      updateAvailable: Boolean(rawAwcode.update_available ?? awcodePkg?.updateAvailable ?? awcodeLatest !== awcodeVer),
+      binaryPath: String(rawAwcode.binary_path || rawAwcode.path || '~/.local/bin/awcode'),
+    },
+  }
+}
+
 export function ConnectWorkspaceWindow({
   workspace = 'openaw',
   accentHex,
+  osTier,
   initialTab = 'aither_stack',
   aitherStack = null,
+  initialAwpackStatus = null,
   onTabChange,
   onOpenMcpStudio,
   onOpenTerminal,
 }: ConnectWorkspaceWindowProps) {
+  const resolvedTier = useResolvedSovereignTier(osTier, 'uprizeos')
+  const tierCaps = useMemo(() => getTierCapabilities(resolvedTier, 'uprizeos'), [resolvedTier])
+  const showDevAwpackStack = tierCaps.openCopilot
+
   const activeAccent = accentHex ? `var(--dg-accent, ${accentHex})` : 'var(--dg-accent, #38bdf8)'
   const surfaceBg = 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 82%, transparent)'
   const elevatedBg = 'var(--dg-bg-elevated, #141824)'
@@ -274,6 +573,7 @@ export function ConnectWorkspaceWindow({
 
   const [status, setStatus] = useState<ConnectStatusResponse>(() => getStaticConnectStatus(workspace))
   const [stack, setStack] = useState<ConnectStackResponse>(() => aitherStack || getStaticConnectStack(workspace))
+  const [awpack, setAwpack] = useState<AwpackManagerSnapshot>(() => getStaticAwpackSnapshot(initialAwpackStatus))
   const [dryRunPreview, setDryRunPreview] = useState<string | null>(null)
 
   // Tab 3: Remote MCP form
@@ -359,9 +659,13 @@ export function ConnectWorkspaceWindow({
       }
       setLoading(true)
       try {
-        const [statusRes, stackRes] = await Promise.all([
+        const [statusRes, stackRes, awpackRes] = await Promise.all([
           fetchConnectStatus(cleanWs),
           fetchConnectStack(cleanWs),
+          platformFetch<Record<string, unknown>>(
+            `/api/awpack/status?tier=${encodeURIComponent(resolvedTier)}`,
+            { timeoutMs: 5000 },
+          ),
         ])
         let bridgeOk = false
         if (statusRes.ok && statusRes.data && Array.isArray(statusRes.data.harnesses)) {
@@ -376,13 +680,194 @@ export function ConnectWorkspaceWindow({
         } else {
           setStack(aitherStack && aitherStack.workspace === cleanWs ? aitherStack : getStaticConnectStack(cleanWs))
         }
+        if (awpackRes.ok && awpackRes.data) {
+          const parsed = normalizeAwpackPayload(awpackRes.data)
+          if (parsed) setAwpack(parsed)
+          bridgeOk = true
+        } else if (!initialAwpackStatus) {
+          setAwpack(getStaticAwpackSnapshot(null))
+        }
         setLiveBridge(bridgeOk)
       } finally {
         setLoading(false)
       }
     },
-    [aitherStack, wsSlug],
+    [aitherStack, initialAwpackStatus, resolvedTier, wsSlug],
   )
+
+  const handleAwpackCheck = async () => {
+    setBusy('awpack:check')
+    try {
+      if (!isPlatformBridgeAvailable()) {
+        await copyText('awpack-check', 'awpack repo sync && awpack check', 'awpack check command')
+        return
+      }
+      const res = await platformFetch<Record<string, unknown>>('/api/awpack/check', {
+        method: 'POST',
+        body: { sync: true, tier: resolvedTier },
+        timeoutMs: 30000,
+      })
+      if (res.ok && res.data) {
+        const parsed = normalizeAwpackPayload(res.data)
+        if (parsed) {
+          setAwpack(parsed)
+          setBanner({
+            kind: 'ok',
+            text:
+              parsed.updatesCount > 0
+                ? `Checked ${parsed.repoId}: ${parsed.updatesCount} signed update(s) ready to apply.`
+                : `Checked ${parsed.repoId}: all installed packages are up to date.`,
+          })
+          return
+        }
+      }
+      setBanner({ kind: 'err', text: res.error || 'Could not sync signed awpack repositories.' })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleAwpackUpgrade = async (pkgName?: string) => {
+    const key = pkgName ? `awpack:upgrade:${pkgName}` : 'awpack:upgrade:all'
+    setBusy(key)
+    try {
+      if (!isPlatformBridgeAvailable()) {
+        const cmd = pkgName
+          ? `awpack upgrade --package ${pkgName} --apply --execute`
+          : 'awpack upgrade --apply --execute'
+        await copyText(key, cmd, pkgName ? `${pkgName} upgrade command` : 'awpack upgrade command')
+        return
+      }
+      const res = await platformFetch<Record<string, unknown>>('/api/awpack/upgrade', {
+        method: 'POST',
+        body: pkgName
+          ? { apply: true, execute: true, package: pkgName, packages: [pkgName], tier: resolvedTier }
+          : { apply: true, execute: true, tier: resolvedTier },
+        timeoutMs: 90000,
+      })
+      if (res.ok) {
+        const parsed = normalizeAwpackPayload(res.data)
+        if (parsed) setAwpack(parsed)
+        else await refreshStatus(wsSlug)
+        setBanner({
+          kind: 'ok',
+          text: pkgName
+            ? `Applied signed awpack update for ${pkgName}.`
+            : 'Applied all available signed awpack updates.',
+        })
+        return
+      }
+      setBanner({ kind: 'err', text: res.error || `Failed to upgrade ${pkgName || 'awpack packages'}.` })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleAwpackHold = async (pkg: AwpackPackageEntry) => {
+    const nextHold = !pkg.held
+    const key = `awpack:hold:${pkg.name}`
+    setBusy(key)
+    try {
+      if (!isPlatformBridgeAvailable()) {
+        const cmd = nextHold ? `awpack hold ${pkg.name}` : `awpack unhold ${pkg.name}`
+        await copyText(key, cmd, `${pkg.name} ${nextHold ? 'hold' : 'unhold'} command`)
+        return
+      }
+      const res = await platformFetch<Record<string, unknown>>('/api/awpack/hold', {
+        method: 'POST',
+        body: { package: pkg.name, hold: nextHold, action: nextHold ? 'hold' : 'unhold', tier: resolvedTier },
+        timeoutMs: 15000,
+      })
+      if (res.ok) {
+        const parsed = normalizeAwpackPayload(res.data)
+        if (parsed) {
+          setAwpack(parsed)
+        } else {
+          setAwpack((prev) => {
+            const nextPkgs = prev.packages.map((p) => (p.name === pkg.name ? { ...p, held: nextHold } : p))
+            return {
+              ...prev,
+              packages: nextPkgs,
+              updatesCount: nextPkgs.filter((p) => p.updateAvailable && !p.held).length,
+            }
+          })
+        }
+        setBanner({
+          kind: 'ok',
+          text: nextHold
+            ? `Pinned ${pkg.name} at v${pkg.installedVersion} (skipped during automatic upgrades).`
+            : `Released hold on ${pkg.name}.`,
+        })
+        return
+      }
+      setBanner({ kind: 'err', text: res.error || `Could not update hold state for ${pkg.name}.` })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleAwpackRollback = async (pkg: AwpackPackageEntry) => {
+    const key = `awpack:rollback:${pkg.name}`
+    setBusy(key)
+    try {
+      if (!isPlatformBridgeAvailable()) {
+        await copyText(key, `awpack rollback --execute ${pkg.name}`, `${pkg.name} rollback command`)
+        return
+      }
+      const res = await platformFetch<Record<string, unknown>>('/api/awpack/rollback', {
+        method: 'POST',
+        body: { package: pkg.name, execute: true, tier: resolvedTier },
+        timeoutMs: 45000,
+      })
+      if (res.ok) {
+        const parsed = normalizeAwpackPayload(res.data)
+        if (parsed) setAwpack(parsed)
+        else await refreshStatus(wsSlug)
+        setBanner({ kind: 'ok', text: `Rolled back ${pkg.name} to its previous signed snapshot.` })
+        return
+      }
+      setBanner({ kind: 'err', text: res.error || `Rollback failed for ${pkg.name}.` })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const handleAwcodeAction = async (action: 'launch' | 'install') => {
+    const key = `awcode:${action}`
+    setBusy(key)
+    try {
+      if (!isPlatformBridgeAvailable()) {
+        const cmd = action === 'install' ? 'awnix-awcode --install' : 'awnix-awcode'
+        await copyText(key, cmd, `AwCode ${action} command`)
+        return
+      }
+      if (action === 'install' && awpack.awcode.installed && awpack.awcode.updateAvailable) {
+        await handleAwpackUpgrade('awcode')
+        return
+      }
+      const res = await platformFetch<Record<string, unknown>>('/api/awcode/launch', {
+        method: 'POST',
+        body: { action, install: action === 'install', tier: resolvedTier },
+        timeoutMs: 30000,
+      })
+      if (res.ok) {
+        const detail = typeof res.data?.detail === 'string' ? res.data.detail : ''
+        setBanner({
+          kind: 'ok',
+          text:
+            detail ||
+            (action === 'install'
+              ? 'AwCode native IDE install/update triggered via local bridge.'
+              : 'Focused or launched AwCode Native IDE.'),
+        })
+        if (action === 'install') await refreshStatus(wsSlug)
+        return
+      }
+      setBanner({ kind: 'err', text: res.error || `Could not ${action} AwCode Native IDE.` })
+    } finally {
+      setBusy(null)
+    }
+  }
 
   useEffect(() => {
     void refreshStatus(wsSlug)
@@ -1360,6 +1845,331 @@ export function ConnectWorkspaceWindow({
                   </div>
                 </details>
               </section>
+            )}
+
+            {/* ── Tier-Aware awpack Package Manager & AwCode Native IDE ── */}
+            {!showDevAwpackStack ? (
+              <section
+                data-awpack-homeos-card="true"
+                className="overflow-hidden rounded-xl border border-white/[0.08]"
+                style={{ backgroundColor: surfaceBg }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Package className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} style={{ color: activeAccent }} />
+                      <h3 className="text-[13px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                        System &amp; UI Updates
+                      </h3>
+                      <StatusPill
+                        tone={awpack.updatesCount > 0 ? 'warn' : 'good'}
+                        label={
+                          awpack.updatesCount > 0
+                            ? `${awpack.updatesCount} update${awpack.updatesCount === 1 ? '' : 's'} ready`
+                            : 'Up to date'
+                        }
+                      />
+                    </div>
+                    <p className="mt-1 text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                      Ed25519-signed AitherOS &amp; Hearth UI updates. Full developer stack and AwCode unlock on AitherOS (Tier 2+).
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px]">
+                    <button
+                      type="button"
+                      data-awpack-check-btn="true"
+                      disabled={busy === 'awpack:check'}
+                      onClick={() => void handleAwpackCheck()}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.07] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-45 ${FOCUS_RING}`}
+                    >
+                      {busy === 'awpack:check' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.6} />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} />
+                      )}
+                      <span>Check for Updates</span>
+                    </button>
+                    {awpack.updatesCount > 0 && (
+                      <button
+                        type="button"
+                        data-awpack-apply-all-btn="true"
+                        disabled={busy === 'awpack:upgrade:all'}
+                        onClick={() => void handleAwpackUpgrade('aitheros-ui')}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-[#07080b] transition-opacity hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
+                        style={{ backgroundColor: activeAccent }}
+                      >
+                        <ArrowUpCircle className="h-3.5 w-3.5" strokeWidth={1.7} />
+                        <span>Apply Update</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <>
+                {/* Dedicated AwCode Native IDE Launch / Install Row */}
+                <section
+                  data-connect-awcode-row="true"
+                  className="overflow-hidden rounded-xl border border-white/[0.08]"
+                  style={{ backgroundColor: surfaceBg }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.09]"
+                          style={{ backgroundColor: elevatedBg }}
+                        >
+                          <Code2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} style={{ color: activeAccent }} />
+                        </span>
+                        <h3 className="text-[13.5px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                          AwCode Native IDE
+                        </h3>
+                        <StatusPill
+                          tone={
+                            awpack.awcode.updateAvailable
+                              ? 'warn'
+                              : awpack.awcode.installed
+                                ? 'good'
+                                : 'muted'
+                          }
+                          label={
+                            awpack.awcode.updateAvailable
+                              ? `v${awpack.awcode.version} → v${awpack.awcode.latestVersion}`
+                              : awpack.awcode.installed
+                                ? `Installed · v${awpack.awcode.version}`
+                                : `Ready · v${awpack.awcode.latestVersion}`
+                          }
+                        />
+                        <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 font-mono text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">
+                          {tierCaps.name} · Ed25519
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                        Native Aitherium coding IDE with singleton window focus, awsh terminal fallback, and signed awpack updates.
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                      <button
+                        type="button"
+                        data-awcode-launch-btn="true"
+                        disabled={busy === 'awcode:launch'}
+                        onClick={() => void handleAwcodeAction('launch')}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-[#07080b] transition-opacity hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
+                        style={{ backgroundColor: activeAccent }}
+                      >
+                        {busy === 'awcode:launch' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.7} />
+                        ) : (
+                          <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.7} />
+                        )}
+                        <span>{liveBridge ? 'Launch AwCode' : 'Copy Launch Cmd'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-awcode-install-btn="true"
+                        disabled={busy === 'awcode:install' || busy === 'awpack:upgrade:awcode'}
+                        onClick={() => void handleAwcodeAction('install')}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-white/[0.18] hover:bg-white/[0.07] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-45 ${FOCUS_RING}`}
+                      >
+                        {busy === 'awcode:install' || busy === 'awpack:upgrade:awcode' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.6} />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" strokeWidth={1.6} />
+                        )}
+                        <span>
+                          {awpack.awcode.updateAvailable
+                            ? 'Update AwCode'
+                            : awpack.awcode.installed
+                              ? 'Reinstall'
+                              : liveBridge
+                                ? 'Install AwCode'
+                                : 'Copy Install Cmd'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Native awpack Package Manager Card */}
+                <section
+                  data-connect-awpack-manager="true"
+                  className="overflow-hidden rounded-xl border border-white/[0.08]"
+                  style={{ backgroundColor: surfaceBg }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-4 py-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Package className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} style={{ color: activeAccent }} />
+                        <h3 className="text-[13.5px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                          awpack Package Manager
+                        </h3>
+                        <StatusPill
+                          tone={awpack.updatesCount > 0 ? 'warn' : awpack.live ? 'good' : 'muted'}
+                          label={
+                            awpack.updatesCount > 0
+                              ? `${awpack.updatesCount} update${awpack.updatesCount === 1 ? '' : 's'} ready`
+                              : awpack.live
+                                ? 'All up to date'
+                                : `${awpack.signedPackageCount} signed packages`
+                          }
+                          dataAttr={{ 'data-awpack-update-pill': 'true' }}
+                        />
+                      </div>
+                      <p className="mt-0.5 font-mono text-[10.5px] text-[var(--dg-muted,#7b8ba1)]">
+                        {awpack.repoId} · Ed25519 verified · {awpack.packages.length} tracked aw* packages
+                        {awpack.lastCheckedAt ? ` · synced ${awpack.lastCheckedAt}` : ''}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                      <button
+                        type="button"
+                        data-awpack-check-btn="true"
+                        disabled={busy === 'awpack:check'}
+                        onClick={() => void handleAwpackCheck()}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-white/[0.18] hover:bg-white/[0.07] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-45 ${FOCUS_RING}`}
+                      >
+                        {busy === 'awpack:check' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.6} />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} />
+                        )}
+                        <span>Check for Updates</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-awpack-apply-all-btn="true"
+                        disabled={busy === 'awpack:upgrade:all' || (liveBridge && awpack.updatesCount === 0)}
+                        onClick={() => void handleAwpackUpgrade()}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-[#07080b] transition-opacity hover:opacity-90 disabled:opacity-40 ${FOCUS_RING}`}
+                        style={{ backgroundColor: activeAccent }}
+                      >
+                        {busy === 'awpack:upgrade:all' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.7} />
+                        ) : (
+                          <ArrowUpCircle className="h-3.5 w-3.5" strokeWidth={1.7} />
+                        )}
+                        <span>
+                          {awpack.updatesCount > 0 ? `Apply Updates (${awpack.updatesCount})` : 'Apply Updates'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Signed aw* Stack Package Rows */}
+                  <div className="divide-y divide-white/[0.06]">
+                    {awpack.packages.slice(0, 8).map((pkg) => (
+                      <div
+                        key={pkg.name}
+                        data-awpack-pkg={pkg.name}
+                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-white/[0.02]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-[12px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                              {pkg.name}
+                            </span>
+                            <span className="rounded-md border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">
+                              {pkg.kind}
+                            </span>
+                            {pkg.updateAvailable ? (
+                              <span
+                                data-awpack-version-diff={pkg.name}
+                                className="rounded-full border border-amber-400/35 bg-amber-500/12 px-2 py-0.5 font-mono text-[10px] tabular-nums text-amber-200"
+                              >
+                                v{pkg.installedVersion} → v{pkg.latestVersion}
+                              </span>
+                            ) : (
+                              <span className="font-mono text-[10.5px] tabular-nums text-[var(--dg-fg-dim,#94a3b8)]">
+                                v{pkg.installedVersion}
+                              </span>
+                            )}
+                            {pkg.held && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/12 px-2 py-0.5 font-mono text-[9.5px] text-amber-200">
+                                <Lock className="h-2.5 w-2.5" strokeWidth={1.8} />
+                                <span>Held</span>
+                              </span>
+                            )}
+                          </div>
+                          {pkg.summary && (
+                            <p className="mt-0.5 truncate text-[11px] text-[var(--dg-muted,#7b8ba1)]">
+                              {pkg.summary}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10.5px]">
+                          {pkg.updateAvailable && !pkg.held && (
+                            <button
+                              type="button"
+                              data-awpack-apply-pkg={pkg.name}
+                              disabled={busy === `awpack:upgrade:${pkg.name}`}
+                              onClick={() => void handleAwpackUpgrade(pkg.name)}
+                              className={`rounded-md border border-emerald-400/35 bg-emerald-500/12 px-2 py-1 font-medium text-emerald-200 transition-colors hover:bg-emerald-500/22 disabled:opacity-45 ${FOCUS_RING}`}
+                            >
+                              Apply
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            data-awpack-hold-pkg={pkg.name}
+                            disabled={busy === `awpack:hold:${pkg.name}`}
+                            onClick={() => void handleAwpackHold(pkg)}
+                            className={`inline-flex items-center gap-1 rounded-md border border-white/[0.09] bg-white/[0.03] px-2 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.08] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-45 ${FOCUS_RING}`}
+                            title={pkg.held ? `Unhold ${pkg.name}` : `Pin ${pkg.name} to skip automatic upgrades`}
+                          >
+                            {pkg.held ? (
+                              <Unlock className="h-3 w-3 text-amber-300" strokeWidth={1.6} />
+                            ) : (
+                              <Lock className="h-3 w-3" strokeWidth={1.6} />
+                            )}
+                            <span>{pkg.held ? 'Unhold' : 'Hold'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-awpack-rollback-pkg={pkg.name}
+                            disabled={busy === `awpack:rollback:${pkg.name}` || (liveBridge && !pkg.rollbackAvailable)}
+                            onClick={() => void handleAwpackRollback(pkg)}
+                            className={`inline-flex items-center gap-1 rounded-md border border-white/[0.09] bg-white/[0.03] px-2 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-amber-400/35 hover:text-amber-200 disabled:opacity-40 ${FOCUS_RING}`}
+                            title={`Roll back ${pkg.name} to previous verified snapshot`}
+                          >
+                            <RotateCcw className="h-3 w-3" strokeWidth={1.6} />
+                            <span>Rollback</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Collapsible CLI & Signed Repo Details */}
+                  <details
+                    data-connect-awpack-details="true"
+                    className="dg-connect-details border-t border-white/[0.06] bg-black/25"
+                  >
+                    <summary
+                      className={`flex cursor-pointer list-none items-center justify-between px-4 py-2 text-[11px] text-[var(--dg-muted,#7b8ba1)] transition-colors hover:text-[var(--dg-fg-dim,#94a3b8)] ${FOCUS_RING}`}
+                    >
+                      <span>Details · awpack CLI &amp; signed repository</span>
+                      <ChevronDown className="dg-connect-chevron h-3.5 w-3.5 transition-transform duration-150" strokeWidth={1.6} />
+                    </summary>
+                    <div className="space-y-1.5 border-t border-white/[0.06] px-4 py-2.5 font-mono text-[10.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[var(--dg-muted,#7b8ba1)]">Sync &amp; check updates</span>
+                        <code className="text-[var(--dg-fg,#f1f5f9)]">awpack repo sync &amp;&amp; awpack check</code>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[var(--dg-muted,#7b8ba1)]">Apply verified upgrades</span>
+                        <code className="text-[var(--dg-fg,#f1f5f9)]">awpack upgrade --apply --execute</code>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[var(--dg-muted,#7b8ba1)]">Install / focus AwCode</span>
+                        <code className="text-[var(--dg-fg,#f1f5f9)]">awnix-awcode --install</code>
+                      </div>
+                    </div>
+                  </details>
+                </section>
+              </>
             )}
           </div>
         )}

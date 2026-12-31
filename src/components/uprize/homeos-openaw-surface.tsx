@@ -5,8 +5,10 @@ import {
   ArrowUpRight,
   Check,
   Copy,
+  Download,
   FolderOpen,
   Globe2,
+  LayoutGrid,
   Loader2,
   MessageSquare,
   Plus,
@@ -30,10 +32,36 @@ import {
   type OpenawSearchResult,
 } from './openaw-cloud-bridge'
 import { isPlatformBridgeAvailable, searchBrain } from './platform-bridge'
+import {
+  CANONICAL_ECOSYSTEM_APPS,
+  fetchEcosystemAppsCatalog,
+  installEcosystemApp,
+  type EcosystemAppItem,
+} from '@/lib/ecosystem-apps'
+import {
+  A30_SPECIALISTS,
+  OPENCOPILOT_LANES,
+  askAitherSearchOrA30,
+  dispatchOpenCopilotTask,
+  filterEcosystemAppsForTier,
+  getA30SpecialistMeta,
+  getInitialSovereignTrinitySnapshot,
+  getOpenAwQuickLaunchApps,
+  getTierCapabilities,
+  startTrinityStatusPoller,
+  useResolvedSovereignTier,
+  type A30SpecialistId,
+  type OpenCopilotLaneId,
+  type SovereignOsTierId,
+  type SovereignTrinitySnapshot,
+} from '@/lib/sovereign-trinity'
 
-export type HomeOsTab = 'ask' | 'feed' | 'spaces' | 'messages' | 'notes'
+export type HomeOsTab = 'ask' | 'apps' | 'feed' | 'spaces' | 'messages' | 'notes'
+type AskEngineMode = 'openaw' | 'a30' | 'opencopilot'
 
 export interface HomeOsOpenAwSurfaceProps {
+  /** Progressive OS tier ('hearth' | 'aitheros' | 'uprizeos' | 'fairies'). Defaults to Tier 1 HomeOS ('hearth'). */
+  tier?: SovereignOsTierId | string
   zenMode?: boolean
   onExitZen?: () => void
   onOpenFiles?: () => void
@@ -68,13 +96,30 @@ function getCalmGreeting(): string {
 }
 
 function HomeOsOpenAwSurfaceImpl({
+  tier,
   zenMode = false,
   onExitZen,
   onOpenFiles,
   onOpenBrowser,
   onSwitchTier,
 }: HomeOsOpenAwSurfaceProps) {
+  const resolvedTier = useResolvedSovereignTier(tier, 'hearth')
+  const tierCaps = getTierCapabilities(resolvedTier)
   const [tab, setTab] = useState<HomeOsTab>('ask')
+  const [askMode, setAskMode] = useState<AskEngineMode>('openaw')
+  const [specialist, setSpecialist] = useState<A30SpecialistId>('auto')
+  const [copilotLane, setCopilotLane] = useState<OpenCopilotLaneId>('sovereign')
+  const effectiveAskMode: AskEngineMode =
+    askMode === 'opencopilot' && !tierCaps.openCopilot ? 'openaw' : askMode
+  const [trinityStatus, setTrinityStatus] = useState<SovereignTrinitySnapshot>(() =>
+    getInitialSovereignTrinitySnapshot(),
+  )
+  const [storeApps, setStoreApps] = useState<EcosystemAppItem[]>(() => [...CANONICAL_ECOSYSTEM_APPS])
+  const [storeLive, setStoreLive] = useState(false)
+  const [storeQuery, setStoreQuery] = useState('')
+  const [storeCategory, setStoreCategory] = useState<string>('All')
+  const [installingSlug, setInstallingSlug] = useState<string | null>(null)
+  const [storeToast, setStoreToast] = useState('')
   const [query, setQuery] = useState('')
   const [activeQuery, setActiveQuery] = useState('')
   const [searching, setSearching] = useState(false)
@@ -139,6 +184,23 @@ function HomeOsOpenAwSurfaceImpl({
   }, [loadFeedAndSpaces])
 
   useEffect(() => {
+    const poller = startTrinityStatusPoller((snap) => setTrinityStatus(snap), { intervalMs: 30_000 })
+    return () => poller.stop()
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void fetchEcosystemAppsCatalog().then((cat) => {
+      if (!active) return
+      if (cat.apps.length > 0) setStoreApps(cat.apps)
+      setStoreLive(cat.live)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
     if (typeof window === 'undefined') return
     try {
       window.localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes))
@@ -178,52 +240,142 @@ function HomeOsOpenAwSurfaceImpl({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [tab, answer, results.length, searchError])
 
-  const executeAskOrSearch = useCallback(async (rawQuery: string) => {
-    const q = rawQuery.trim()
-    if (!q) return
-    const epoch = ++searchEpochRef.current
-    setTab('ask')
-    setQuery(q)
-    setActiveQuery(q)
-    setSearching(true)
-    setSearchError('')
-    setAnswer('')
-    setAnswerModel('')
-    setResults([])
-    try {
-      const live = await searchOpenawLive(q)
-      if (searchEpochRef.current !== epoch) return
-      if (live.ok && (live.answer || live.results.length > 0)) {
-        setAnswer(live.answer || '')
-        setAnswerModel(live.model || 'openAW')
-        setResults(live.results)
-        return
-      }
-      if (isPlatformBridgeAvailable()) {
-        const br = await searchBrain(q, ['personal'])
-        if (searchEpochRef.current !== epoch) return
-        const hits = br.data?.results || []
-        if (br.ok && hits.length > 0) {
-          setAnswer(`Found ${hits.length} personal memory match${hits.length === 1 ? '' : 'es'} on this device.`)
-          setAnswerModel('Personal Memory')
-          setResults(
-            hits.map((h) => ({
-              title: h.title || h.source_app || 'Memory Hit',
-              url: '',
-              snippet: h.snippet || h.text || h.content || '',
-              source: 'Personal Memory',
-            })),
+  const executeAskOrSearch = useCallback(
+    async (
+      rawQuery: string,
+      opts?: { mode?: AskEngineMode; specialistOverride?: A30SpecialistId; laneOverride?: OpenCopilotLaneId },
+    ) => {
+      const q = rawQuery.trim()
+      if (!q) return
+      const requestedMode = opts?.mode ?? effectiveAskMode
+      const mode: AskEngineMode =
+        requestedMode === 'opencopilot' && !tierCaps.openCopilot ? 'openaw' : requestedMode
+      const spec = tierCaps.a30Specialists ? (opts?.specialistOverride ?? specialist) : 'auto'
+      const lane = opts?.laneOverride ?? copilotLane
+      const epoch = ++searchEpochRef.current
+      setTab('ask')
+      if (opts?.mode && (opts.mode !== 'opencopilot' || tierCaps.openCopilot)) setAskMode(opts.mode)
+      if (opts?.specialistOverride && tierCaps.a30Specialists) setSpecialist(opts.specialistOverride)
+      if (opts?.laneOverride) setCopilotLane(opts.laneOverride)
+      setQuery(q)
+      setActiveQuery(q)
+      setSearching(true)
+      setSearchError('')
+      setAnswer('')
+      setAnswerModel('')
+      setResults([])
+      try {
+        if (mode === 'opencopilot' && tierCaps.openCopilot) {
+          const res = await dispatchOpenCopilotTask(q, { lane, workspaceSlug: activeSlug, tier: resolvedTier })
+          if (searchEpochRef.current !== epoch) return
+          if (res.ok && (res.answer || res.citations.length > 0)) {
+            setAnswer(res.answer)
+            setAnswerModel(res.routeLabel)
+            setResults(res.citations)
+            return
+          }
+          setSearchError(res.error || 'Could not reach openCopilot right now — try again or switch engines.')
+          return
+        }
+
+        if (mode === 'a30') {
+          const res = await askAitherSearchOrA30(q, { specialist: spec, tier: resolvedTier })
+          if (searchEpochRef.current !== epoch) return
+          if (res.ok && (res.answer || res.citations.length > 0)) {
+            setAnswer(res.answer)
+            setAnswerModel(res.routeLabel)
+            setResults(res.citations)
+            return
+          }
+          setSearchError(
+            res.error ||
+              (tierCaps.a30Specialists
+                ? 'Could not reach AitherSearch or a30.sh right now — check your connection or switch engines.'
+                : 'Could not reach AitherSearch right now — check your connection or switch engines.'),
           )
           return
         }
+
+        const live = await searchOpenawLive(q)
+        if (searchEpochRef.current !== epoch) return
+        if (live.ok && (live.answer || live.results.length > 0)) {
+          setAnswer(live.answer || '')
+          setAnswerModel(live.model || 'openAW')
+          setResults(live.results)
+          return
+        }
+        if (isPlatformBridgeAvailable()) {
+          const br = await searchBrain(q, ['personal'])
+          if (searchEpochRef.current !== epoch) return
+          const hits = br.data?.results || []
+          if (br.ok && hits.length > 0) {
+            setAnswer(`Found ${hits.length} personal memory match${hits.length === 1 ? '' : 'es'} on this device.`)
+            setAnswerModel('Personal Memory')
+            setResults(
+              hits.map((h) => ({
+                title: h.title || h.source_app || 'Memory Hit',
+                url: '',
+                snippet: h.snippet || h.text || h.content || '',
+                source: 'Personal Memory',
+              })),
+            )
+            return
+          }
+        }
+        setSearchError(live.error || 'Live search returned no results — check your connection or try another question.')
+      } finally {
+        if (searchEpochRef.current === epoch) {
+          setSearching(false)
+        }
       }
-      setSearchError(live.error || 'Live search returned no results — check your connection or try another question.')
+    },
+    [activeSlug, copilotLane, effectiveAskMode, resolvedTier, specialist, tierCaps.a30Specialists, tierCaps.openCopilot],
+  )
+
+  const handleInstallApp = async (app: EcosystemAppItem) => {
+    if (installingSlug) return
+    setInstallingSlug(app.slug)
+    try {
+      const res = await installEcosystemApp(app.slug, activeSlug)
+      if (res.ok) {
+        setStoreApps((prev) => prev.map((it) => (it.slug === app.slug ? { ...it, installed: true } : it)))
+        setStoreToast(res.message)
+        window.setTimeout(() => setStoreToast((cur) => (cur === res.message ? '' : cur)), 2400)
+      }
     } finally {
-      if (searchEpochRef.current === epoch) {
-        setSearching(false)
-      }
+      setInstallingSlug(null)
     }
-  }, [])
+  }
+
+  const launchInOsApp = (url: string) => {
+    if (onOpenBrowser) {
+      onOpenBrowser(url)
+      return
+    }
+    if (typeof window !== 'undefined' && /^https?:\/\//i.test(url)) {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    }
+  }
+
+  const quickLaunchApps = useMemo(() => getOpenAwQuickLaunchApps(resolvedTier, 4), [resolvedTier])
+  const tierStoreApps = useMemo(
+    () => filterEcosystemAppsForTier(storeApps, resolvedTier),
+    [storeApps, resolvedTier],
+  )
+  const storeCategories = useMemo(() => {
+    const cats = Array.from(new Set(tierStoreApps.map((a) => a.category))).slice(0, 6)
+    return ['All', ...cats]
+  }, [tierStoreApps])
+  const filteredStoreApps = useMemo(() => {
+    const q = storeQuery.trim().toLowerCase()
+    return tierStoreApps.filter((a) => {
+      if (storeCategory !== 'All' && a.category !== storeCategory) return false
+      if (q && !a.name.toLowerCase().includes(q) && !a.tagline.toLowerCase().includes(q) && !a.category.toLowerCase().includes(q)) {
+        return false
+      }
+      return true
+    })
+  }, [tierStoreApps, storeCategory, storeQuery])
 
   const runAskOrSearch = async (e?: React.FormEvent) => {
     e?.preventDefault()
@@ -377,6 +529,7 @@ function HomeOsOpenAwSurfaceImpl({
   return (
     <div
       data-homeos-openaw-surface="true"
+      data-homeos-tier={tierCaps.id}
       className="pointer-events-auto flex h-full w-full flex-col overflow-hidden bg-[var(--dg-bg-deep,#07080b)] text-[var(--dg-fg,#f1f5f9)]"
       style={{
         contain: 'layout paint',
@@ -409,6 +562,7 @@ function HomeOsOpenAwSurfaceImpl({
           {(
             [
               { id: 'ask', label: 'Ask & Search', Icon: Search },
+              { id: 'apps', label: 'openAW Apps', Icon: LayoutGrid },
               { id: 'feed', label: 'Feed', Icon: Sparkles },
               { id: 'spaces', label: 'Spaces', Icon: Globe2 },
               { id: 'messages', label: 'Messages', Icon: MessageSquare },
@@ -443,13 +597,19 @@ function HomeOsOpenAwSurfaceImpl({
               Exit Zen
             </button>
           )}
-          {!zenMode && onSwitchTier && (
+          {!zenMode && onSwitchTier && tierCaps.nextTier && (
             <button
               type="button"
-              onClick={() => onSwitchTier('aitheros')}
+              onClick={() => onSwitchTier(tierCaps.nextTier as 'aitheros' | 'uprizeos' | 'fairies')}
               className={`ml-1.5 flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.04] px-2.5 py-1.5 text-[11.5px] font-medium text-sky-200 transition-[background-color,border-color] duration-150 hover:border-sky-400/45 hover:bg-sky-500/12 ${FOCUS_RING}`}
             >
-              <span>◈ AitherOS</span>
+              <span>
+                {tierCaps.nextTier === 'aitheros'
+                  ? '◈ AitherOS'
+                  : tierCaps.nextTier === 'uprizeos'
+                    ? '⚡ UprizeOS'
+                    : '✦ Fairies'}
+              </span>
               <ArrowUpRight className="h-3 w-3 opacity-75" />
             </button>
           )}
@@ -475,6 +635,192 @@ function HomeOsOpenAwSurfaceImpl({
               </div>
             )}
 
+            {/* Progressive Sovereign Engine Switcher (Tier 1 HomeOS: openAW + AitherSearch; Tier 2+: +openCopilot; Tier 3/4: +a30.sh 5 Specialists) */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  className="inline-flex items-center gap-1 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)]/90 p-1"
+                  role="group"
+                  aria-label="Search & AI engine mode"
+                  data-homeos-engine-switcher="true"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={effectiveAskMode === 'openaw'}
+                    onClick={() => setAskMode('openaw')}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-[background-color,color] duration-[140ms] ${FOCUS_RING} ${
+                      effectiveAskMode === 'openaw'
+                        ? 'bg-[#f5a642]/18 text-[#fde68a]'
+                        : 'text-[var(--dg-fg-dim,#94a3b8)] hover:text-[var(--dg-fg,#f1f5f9)]'
+                    }`}
+                  >
+                    openAW Live
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={effectiveAskMode === 'a30'}
+                    onClick={() => setAskMode('a30')}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-[background-color,color] duration-[140ms] ${FOCUS_RING} ${
+                      effectiveAskMode === 'a30'
+                        ? 'bg-[#a78bfa]/20 text-[#ddd6fe]'
+                        : 'text-[var(--dg-fg-dim,#94a3b8)] hover:text-[var(--dg-fg,#f1f5f9)]'
+                    }`}
+                  >
+                    {tierCaps.a30Specialists ? 'AitherSearch · a30.sh' : 'AitherSearch'}
+                  </button>
+                  {tierCaps.openCopilot && (
+                    <button
+                      type="button"
+                      data-homeos-opencopilot-engine="true"
+                      aria-pressed={effectiveAskMode === 'opencopilot'}
+                      onClick={() => setAskMode('opencopilot')}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition-[background-color,color] duration-[140ms] ${FOCUS_RING} ${
+                        effectiveAskMode === 'opencopilot'
+                          ? 'bg-sky-500/20 text-sky-200'
+                          : 'text-[var(--dg-fg-dim,#94a3b8)] hover:text-[var(--dg-fg,#f1f5f9)]'
+                      }`}
+                    >
+                      openCopilot
+                    </button>
+                  )}
+                </div>
+
+                {/* Calm Tier-Aware Sovereign Status Strip */}
+                <div
+                  className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]"
+                  data-homeos-trinity-bar="true"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setTab('apps')}
+                    title={trinityStatus.openaw.detail}
+                    className={`inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-0.5 text-[var(--dg-fg-dim,#94a3b8)] transition hover:border-[#f5a642]/40 hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#f5a642]" />
+                    <span>openAW</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAskMode('a30')}
+                    title={
+                      tierCaps.a30Specialists
+                        ? trinityStatus.a30.detail
+                        : 'Local-first AitherSearch with calm cited answers'
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-0.5 text-[var(--dg-fg-dim,#94a3b8)] transition hover:border-[#a78bfa]/40 hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                  >
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{
+                        backgroundColor: trinityStatus.a30.state === 'local' ? '#34d399' : '#a78bfa',
+                      }}
+                    />
+                    <span>
+                      {tierCaps.a30Specialists
+                        ? trinityStatus.a30.label
+                        : trinityStatus.a30.state === 'local'
+                          ? 'Local Search Live'
+                          : 'AitherSearch Ready'}
+                    </span>
+                  </button>
+                  {tierCaps.openCopilot && (
+                    <button
+                      type="button"
+                      data-homeos-trinity-opencopilot="true"
+                      onClick={() => setAskMode('opencopilot')}
+                      title={trinityStatus.opencopilot.detail}
+                      className={`inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-0.5 text-[var(--dg-fg-dim,#94a3b8)] transition hover:border-sky-400/40 hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#38bdf8]" />
+                      <span>openCopilot</span>
+                    </button>
+                  )}
+                  {tierCaps.allUnlocked && (
+                    <span
+                      data-homeos-all-unlocked="true"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#34d399]/35 bg-[#34d399]/10 px-2.5 py-0.5 text-[#a7f3d0]"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#34d399]" />
+                      <span>All Unlocked</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {effectiveAskMode === 'a30' && tierCaps.a30Specialists && (
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  role="group"
+                  aria-label="a30.sh Specialists"
+                  data-homeos-a30-specialists="true"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={specialist === 'auto'}
+                    onClick={() => setSpecialist('auto')}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${FOCUS_RING} ${
+                      specialist === 'auto'
+                        ? 'border-white/[0.20] bg-white/[0.10] text-[var(--dg-fg,#f1f5f9)]'
+                        : 'border-white/[0.07] bg-white/[0.02] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.16] hover:text-[var(--dg-fg,#f1f5f9)]'
+                    }`}
+                  >
+                    Auto Route
+                  </button>
+                  {A30_SPECIALISTS.map((sp) => {
+                    const active = specialist === sp.id
+                    return (
+                      <button
+                        key={sp.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSpecialist(sp.id)}
+                        title={`${sp.name} — ${sp.domain}`}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${FOCUS_RING} ${
+                          active
+                            ? 'border-white/[0.22] bg-white/[0.10] text-[var(--dg-fg,#f1f5f9)]'
+                            : 'border-white/[0.07] bg-white/[0.02] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.16] hover:text-[var(--dg-fg,#f1f5f9)]'
+                        }`}
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: sp.accent }} />
+                        <span>{sp.name}</span>
+                        <span className="hidden text-[10px] text-[#7b8ba1] sm:inline">· {sp.role}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+
+              {effectiveAskMode === 'opencopilot' && tierCaps.openCopilot && (
+                <div
+                  className="flex flex-wrap items-center gap-1.5"
+                  role="group"
+                  aria-label="openCopilot lanes"
+                  data-homeos-opencopilot-lanes="true"
+                >
+                  {OPENCOPILOT_LANES.map((lane) => {
+                    const active = copilotLane === lane.id
+                    return (
+                      <button
+                        key={lane.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setCopilotLane(lane.id)}
+                        title={lane.summary}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${FOCUS_RING} ${
+                          active
+                            ? 'border-sky-400/45 bg-sky-500/15 text-sky-100'
+                            : 'border-white/[0.07] bg-white/[0.02] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.16] hover:text-[var(--dg-fg,#f1f5f9)]'
+                        }`}
+                      >
+                        <span>{lane.label}</span>
+                        <span className="text-[10px] text-[#7b8ba1]">· {lane.costHint}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
             {/* Intent-First Search / Ask Bar */}
             <form
               onSubmit={(e) => void runAskOrSearch(e)}
@@ -486,7 +832,17 @@ function HomeOsOpenAwSurfaceImpl({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 aria-label="Ask openAW or search the live web"
-                placeholder="Ask anything or search the live web…"
+                placeholder={
+                  effectiveAskMode === 'opencopilot' && tierCaps.openCopilot
+                    ? 'Ask openCopilot to review a diff, plan a refactor, or verify a PR…'
+                    : effectiveAskMode === 'a30'
+                      ? tierCaps.a30Specialists
+                        ? specialist === 'auto'
+                          ? 'Ask local AitherSearch or route to Plutus, Themis, Lyra, Hera, Vera…'
+                          : `Ask ${getA30SpecialistMeta(specialist).name} (${getA30SpecialistMeta(specialist).role})…`
+                        : 'Search with local AitherSearch for calm cited answers…'
+                      : 'Ask anything or search the live web…'
+                }
                 className="min-w-0 flex-1 bg-transparent py-2 text-[13px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[#7b8ba1] focus:outline-none"
               />
               {query && !searching && (
@@ -580,6 +936,16 @@ function HomeOsOpenAwSurfaceImpl({
                     </span>
                   </div>
                   <div className="flex items-center gap-1">
+                    {effectiveAskMode !== 'a30' && activeQuery && (
+                      <button
+                        type="button"
+                        onClick={() => void executeAskOrSearch(activeQuery, { mode: 'a30' })}
+                        className={`inline-flex items-center gap-1 rounded-lg border border-[#a78bfa]/35 bg-[#a78bfa]/12 px-2 py-1 text-[11px] font-medium text-[#ddd6fe] transition hover:border-[#a78bfa]/55 hover:bg-[#a78bfa]/20 ${FOCUS_RING}`}
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        <span>{tierCaps.a30Specialists ? 'Ask a30.sh' : 'AitherSearch'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={copyAnswerText}
@@ -691,18 +1057,20 @@ function HomeOsOpenAwSurfaceImpl({
 
                   <button
                     type="button"
-                    onClick={() => setTab('spaces')}
+                    onClick={() => setTab('apps')}
                     className={`group rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)]/85 p-4 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-[border-color,background-color,transform] duration-150 hover:border-[#f5a642]/45 hover:bg-[var(--dg-bg-elevated,#141824)]/80 active:scale-[0.99] ${FOCUS_RING}`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-400/30 bg-sky-500/12 text-sky-300">
-                        <Globe2 className="h-4 w-4" />
+                        <LayoutGrid className="h-4 w-4" />
                       </span>
                       <ArrowUpRight className="h-3.5 w-3.5 text-[#7b8ba1] transition group-hover:text-sky-300" />
                     </div>
-                    <div className="mt-3 text-[13px] font-semibold text-[var(--dg-fg,#f1f5f9)]">Spaces</div>
+                    <div className="mt-3 text-[13px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                      openAW Apps
+                    </div>
                     <div className="mt-0.5 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
-                      Active: s/{activeSlug}
+                      {tierStoreApps.length} apps · AitherOne &amp; Store
                     </div>
                   </button>
 
@@ -725,6 +1093,172 @@ function HomeOsOpenAwSurfaceImpl({
                     </div>
                   </button>
                 </div>
+
+                {/* Inline openAW Workspace Quick-Launch Row (opens right inside the OS) */}
+                <div className="rounded-xl border border-white/[0.07] bg-[var(--dg-bg-surface,#0c0e13)]/70 p-3">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--dg-fg-dim,#94a3b8)]">
+                      openAW Workspace Quick-Launch
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTab('apps')}
+                      className={`text-[11px] font-medium text-[#f5a642] hover:underline ${FOCUS_RING} rounded`}
+                    >
+                      Browse all {tierStoreApps.length} apps →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {quickLaunchApps.map((app) => (
+                      <button
+                        key={app.slug}
+                        type="button"
+                        onClick={() => launchInOsApp(app.launchUrl)}
+                        className={`flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[var(--dg-bg-deep,#07080b)]/75 px-2.5 py-2 text-left transition hover:border-[#f5a642]/40 hover:bg-[var(--dg-bg-elevated,#141824)] ${FOCUS_RING}`}
+                      >
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/[0.10] bg-white/[0.05] font-mono text-[10px] font-semibold text-[#f5a642]">
+                          {app.icon}
+                        </span>
+                        <span className="min-w-0 truncate text-xs font-medium text-[var(--dg-fg,#f1f5f9)]">
+                          {app.name}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'apps' && (
+          <div className="mx-auto max-w-3xl space-y-4" data-homeos-apps-tab="true">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
+                    openAW Workspace &amp; App Store
+                  </h2>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 font-mono text-[10px] ${
+                      storeLive
+                        ? 'border-[#34d399]/35 bg-[#34d399]/12 text-[#34d399]'
+                        : 'border-white/[0.10] bg-white/[0.04] text-[var(--dg-fg-dim,#94a3b8)]'
+                    }`}
+                  >
+                    {storeLive ? 'Synced' : 'Catalog Ready'}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--dg-fg-dim,#94a3b8)]">
+                  Install apps to s/{activeSlug} or launch them directly inside your OS window
+                </p>
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7b8ba1]" />
+                <input
+                  value={storeQuery}
+                  onChange={(e) => setStoreQuery(e.target.value)}
+                  aria-label="Search openAW apps"
+                  placeholder="Search apps…"
+                  className={`w-48 rounded-lg border border-white/[0.09] bg-[var(--dg-bg-surface,#0c0e13)] py-1.5 pl-8 pr-3 text-xs text-[var(--dg-fg,#f1f5f9)] placeholder:text-[#7b8ba1] ${FOCUS_RING}`}
+                />
+              </div>
+            </div>
+
+            {storeToast && (
+              <div
+                role="status"
+                className="flex items-center gap-1.5 rounded-xl border border-[#34d399]/35 bg-[#34d399]/10 px-3.5 py-2 text-xs text-[#a7f3d0]"
+              >
+                <Check className="h-3.5 w-3.5 text-[#34d399]" />
+                <span>{storeToast}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {storeCategories.map((cat) => {
+                const active = storeCategory === cat
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setStoreCategory(cat)}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${FOCUS_RING} ${
+                      active
+                        ? 'border-[#f5a642]/45 bg-[#f5a642]/14 text-[var(--dg-fg,#f1f5f9)]'
+                        : 'border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.16] hover:text-[var(--dg-fg,#f1f5f9)]'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                )
+              })}
+            </div>
+
+            {filteredStoreApps.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-white/[0.12] bg-[var(--dg-bg-surface,#0c0e13)]/70 p-6 text-center text-xs text-[var(--dg-fg-dim,#94a3b8)]">
+                No apps match &ldquo;{storeQuery}&rdquo;.{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStoreQuery('')
+                    setStoreCategory('All')
+                  }}
+                  className={`font-medium text-[#f5a642] underline underline-offset-2 ${FOCUS_RING}`}
+                >
+                  Clear filters
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {filteredStoreApps.slice(0, 16).map((app) => (
+                  <div
+                    key={app.slug}
+                    className="flex flex-col justify-between gap-3 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)]/90 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] transition-[border-color] duration-150 hover:border-white/[0.16]"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.10] bg-white/[0.05] font-mono text-[11px] font-semibold text-[#f5a642]">
+                        {app.icon}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[13px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                            {app.name}
+                          </span>
+                          <span className="shrink-0 rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                            {app.category}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">
+                          {app.tagline}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        disabled={Boolean(app.installed) || installingSlug === app.slug}
+                        onClick={() => void handleInstallApp(app)}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${FOCUS_RING} ${
+                          app.installed
+                            ? 'border-[#34d399]/35 bg-[#34d399]/12 text-[#34d399]'
+                            : 'border-white/[0.10] bg-white/[0.04] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.18] hover:text-[var(--dg-fg,#f1f5f9)]'
+                        }`}
+                      >
+                        {app.installed ? <Check className="h-3 w-3" /> : <Download className="h-3 w-3" />}
+                        <span>{app.installed ? 'Installed' : installingSlug === app.slug ? 'Installing…' : 'Install'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => launchInOsApp(app.launchUrl)}
+                        className={`inline-flex items-center gap-1 rounded-lg bg-[#f5a642] px-2.5 py-1 text-[11px] font-semibold text-[#07080b] transition-[opacity,box-shadow,transform] duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-92 active:scale-[0.98] motion-reduce:transition-none ${FOCUS_RING}`}
+                      >
+                        <span>Open in OS</span>
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>

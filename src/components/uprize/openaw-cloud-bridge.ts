@@ -1,3 +1,4 @@
+import { CoalescedAsyncCache } from '@/lib/perf-budget'
 import type {
   DataWellEvent,
   DataWellMonitor,
@@ -925,3 +926,107 @@ export async function fetchOpenawWfpApps(slugOverride?: string): Promise<Deploye
     }))
     .filter((a) => Boolean(a.id))
 }
+
+export interface OpenawWorkspaceSummary {
+  slug: string
+  live: boolean
+  spacesCount: number
+  appsCount: number
+  storeUrl: string
+  aitherOneUrl: string
+  checkedAt: number
+}
+
+const wsSummaryCachesByFetch = new WeakMap<typeof fetch, CoalescedAsyncCache<OpenawWorkspaceSummary>>()
+let fallbackWsSummaryCache = new CoalescedAsyncCache<OpenawWorkspaceSummary>({
+  maxEntries: 16,
+  defaultTtlMs: 15_000,
+  offlineBaseCooldownMs: 10_000,
+  offlineMaxCooldownMs: 60_000,
+})
+
+function getWsSummaryCache(): CoalescedAsyncCache<OpenawWorkspaceSummary> {
+  if (typeof globalThis.fetch === 'function') {
+    let cache = wsSummaryCachesByFetch.get(globalThis.fetch)
+    if (!cache) {
+      cache = new CoalescedAsyncCache<OpenawWorkspaceSummary>({
+        maxEntries: 16,
+        defaultTtlMs: 15_000,
+        offlineBaseCooldownMs: 10_000,
+        offlineMaxCooldownMs: 60_000,
+      })
+      wsSummaryCachesByFetch.set(globalThis.fetch, cache)
+    }
+    return cache
+  }
+  return fallbackWsSummaryCache
+}
+
+export function resetOpenawWorkspaceSummaryCache(): void {
+  fallbackWsSummaryCache = new CoalescedAsyncCache<OpenawWorkspaceSummary>({
+    maxEntries: 16,
+    defaultTtlMs: 15_000,
+    offlineBaseCooldownMs: 10_000,
+    offlineMaxCooldownMs: 60_000,
+  })
+  if (typeof globalThis.fetch === 'function') {
+    wsSummaryCachesByFetch.delete(globalThis.fetch)
+  }
+}
+
+/** Cached, in-flight deduplicated openAW Workspace & App Store summary for inline OS surfaces. */
+export async function fetchOpenawWorkspaceSummary(
+  slugOverride?: string,
+  opts?: { force?: boolean },
+): Promise<OpenawWorkspaceSummary> {
+  const ctx = getOpenawContext()
+  const slug = (slugOverride || ctx.slug || DEFAULT_SLUG).trim().toLowerCase()
+  const base = (ctx.apiBase || DEFAULT_API_BASE).replace(/\/+$/, '')
+
+  return getWsSummaryCache().run(
+    `oaw_summary:${base}:${slug}`,
+    async () => {
+      const [wsRes, storeRes] = await Promise.allSettled([
+        openawFetch<{ workspaces?: Array<Record<string, unknown>>; projects?: Array<Record<string, unknown>> }>(
+          '/api/workspaces?limit=12',
+          { timeoutMs: 4000 },
+        ),
+        openawFetch<{ apps?: Array<Record<string, unknown>> }>('/api/store/apps', { timeoutMs: 4000 }),
+      ])
+      const wsList =
+        wsRes.status === 'fulfilled' && wsRes.value.ok
+          ? wsRes.value.data.workspaces || wsRes.value.data.projects || []
+          : []
+      const appList =
+        storeRes.status === 'fulfilled' && storeRes.value.ok && Array.isArray(storeRes.value.data.apps)
+          ? storeRes.value.data.apps
+          : []
+      const live =
+        (wsRes.status === 'fulfilled' && wsRes.value.ok) ||
+        (storeRes.status === 'fulfilled' && storeRes.value.ok)
+      return {
+        slug,
+        live,
+        spacesCount: wsList.length,
+        appsCount: appList.length,
+        storeUrl: `${base}/store`,
+        aitherOneUrl: `${base}/one`,
+        checkedAt: Date.now(),
+      }
+    },
+    {
+      force: opts?.force,
+      ttlMs: 15_000,
+      offlineFallback: () => ({
+        slug,
+        live: false,
+        spacesCount: 0,
+        appsCount: 0,
+        storeUrl: `${base}/store`,
+        aitherOneUrl: `${base}/one`,
+        checkedAt: Date.now(),
+      }),
+    },
+  )
+}
+

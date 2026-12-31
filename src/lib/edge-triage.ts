@@ -17,6 +17,7 @@ import {
   type AitherContextEnvelopeV1,
 } from './context-envelope'
 import { recordSwarmTelemetry } from './quota-telemetry'
+import { CoalescedAsyncCache } from './perf-budget'
 
 function scrubPayloadField(val: unknown, maxChars: number): string {
   if (val === undefined || val === null) return ''
@@ -119,47 +120,96 @@ const DEFAULT_WORKERS = {
   gateway: 'https://gateway.aitherium.com',
 } as const
 
+interface EndpointProbeResult {
+  ok: boolean
+  status: number
+  latencyMs: number
+  json?: Record<string, unknown>
+  cfColo?: string
+  error?: string
+}
+
+let edgeProbeEpoch = 0
+const edgeProbeCacheByFetch = new WeakMap<
+  typeof fetch,
+  { epoch: number; cache: CoalescedAsyncCache<EndpointProbeResult> }
+>()
+
+function getEdgeProbeCache(fx: typeof fetch): CoalescedAsyncCache<EndpointProbeResult> {
+  const existing = edgeProbeCacheByFetch.get(fx)
+  if (existing && existing.epoch === edgeProbeEpoch) {
+    return existing.cache
+  }
+  const cache = new CoalescedAsyncCache<EndpointProbeResult>({
+    maxEntries: 48,
+    defaultTtlMs: 8_000,
+    offlineBaseCooldownMs: 8_000,
+    offlineMaxCooldownMs: 60_000,
+  })
+  edgeProbeCacheByFetch.set(fx, { epoch: edgeProbeEpoch, cache })
+  return cache
+}
+
+export function resetEdgeTelemetryCache(): void {
+  edgeProbeEpoch++
+}
+
 async function probeEndpoint(
   url: string,
   fetchImpl: typeof fetch,
   timeoutMs = 2000,
-): Promise<{ ok: boolean; status: number; latencyMs: number; json?: Record<string, unknown>; cfColo?: string; error?: string }> {
-  const t0 = Date.now()
-  try {
-    const res = await fetchImpl(url, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(timeoutMs),
-    })
-    const latencyMs = Math.max(1, Date.now() - t0)
-    const cfRay = res.headers.get('cf-ray') || ''
-    const cfColo = cfRay.includes('-') ? cfRay.split('-').pop() : undefined
-    const json = (await res.json().catch(() => undefined)) as Record<string, unknown> | undefined
-    return {
-      ok: res.ok,
-      status: res.status,
-      latencyMs,
-      json,
-      cfColo: (json?.cf_colo as string | undefined) || cfColo,
-      error: res.ok ? undefined : `HTTP ${res.status}`,
-    }
-  } catch (err) {
-    return {
-      ok: false,
-      status: 0,
-      latencyMs: Math.max(1, Date.now() - t0),
-      error: err instanceof Error ? err.message : 'Unreachable',
-    }
-  }
+  opts?: { force?: boolean; ttlMs?: number },
+): Promise<EndpointProbeResult> {
+  const cache = getEdgeProbeCache(fetchImpl)
+  return cache.run(
+    url,
+    async () => {
+      const t0 = Date.now()
+      try {
+        const res = await fetchImpl(url, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(timeoutMs),
+        })
+        const latencyMs = Math.max(1, Date.now() - t0)
+        const cfRay = res.headers.get('cf-ray') || ''
+        const cfColo = cfRay.includes('-') ? cfRay.split('-').pop() : undefined
+        const json = (await res.json().catch(() => undefined)) as Record<string, unknown> | undefined
+        return {
+          ok: res.ok,
+          status: res.status,
+          latencyMs,
+          json,
+          cfColo: (json?.cf_colo as string | undefined) || cfColo,
+          error: res.ok ? undefined : `HTTP ${res.status}`,
+        }
+      } catch (err) {
+        return {
+          ok: false,
+          status: 0,
+          latencyMs: Math.max(1, Date.now() - t0),
+          error: err instanceof Error ? err.message : 'Unreachable',
+        }
+      }
+    },
+    {
+      force: opts?.force,
+      ttlMs: opts?.ttlMs ?? 8_000,
+      isOffline: (r) => !r.ok && (r.status === 0 || r.status >= 500),
+    },
+  )
 }
 
 export async function collectEdgeTelemetry(opts?: {
   env?: EdgeTelemetryEnv
   fetchImpl?: typeof fetch
+  force?: boolean
+  ttlMs?: number
 }): Promise<TelemetrySummaryResponse> {
   const env = opts?.env || (typeof process !== 'undefined' ? (process.env as EdgeTelemetryEnv) : {})
   const fx = opts?.fetchImpl || fetch
   const localEnabled = env.UPRIZE_LOCAL_DESKTOP === '1'
+  const probeOpts = { force: opts?.force, ttlMs: opts?.ttlMs }
 
   const fairiesUrl = (env.FAIRIES_SPACE_URL || DEFAULT_WORKERS.fairies).replace(/\/$/, '')
   const s100kUrl = (env.SWARM100K_URL || DEFAULT_WORKERS.swarm100k).replace(/\/$/, '')
@@ -167,10 +217,10 @@ export async function collectEdgeTelemetry(opts?: {
   const gwUrl = (env.AITHER_GATEWAY_URL || DEFAULT_WORKERS.gateway).replace(/\/$/, '')
 
   const [pFairies, p100k, p10k, pGw] = await Promise.all([
-    probeEndpoint(`${fairiesUrl}/api/health`, fx),
-    probeEndpoint(`${s100kUrl}/health`, fx),
-    probeEndpoint(`${s10kUrl}/health`, fx),
-    probeEndpoint(`${gwUrl}/health`, fx),
+    probeEndpoint(`${fairiesUrl}/api/health`, fx, 2000, probeOpts),
+    probeEndpoint(`${s100kUrl}/health`, fx, 2000, probeOpts),
+    probeEndpoint(`${s10kUrl}/health`, fx, 2000, probeOpts),
+    probeEndpoint(`${gwUrl}/health`, fx, 2000, probeOpts),
   ])
 
   const edge_workers: EdgeWorkerStatus[] = [
@@ -236,10 +286,10 @@ export async function collectEdgeTelemetry(opts?: {
     const awdiveUrl = (env.AWDIVE_URL || 'http://127.0.0.1:9452').replace(/\/$/, '')
 
     const [pQ, pF, pMs, pAw] = await Promise.all([
-      probeEndpoint(`${quotaUrl}/quota/usage`, fx, 1500),
-      probeEndpoint(`${fusionUrl}/v1/fusion/usage`, fx, 1500),
-      probeEndpoint(`${microsecUrl}/health`, fx, 1500),
-      probeEndpoint(`${awdiveUrl}/status`, fx, 1500),
+      probeEndpoint(`${quotaUrl}/quota/usage`, fx, 1500, probeOpts),
+      probeEndpoint(`${fusionUrl}/v1/fusion/usage`, fx, 1500, probeOpts),
+      probeEndpoint(`${microsecUrl}/health`, fx, 1500, probeOpts),
+      probeEndpoint(`${awdiveUrl}/status`, fx, 1500, probeOpts),
     ])
 
     microswarms.push(

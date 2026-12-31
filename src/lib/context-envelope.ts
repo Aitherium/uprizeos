@@ -130,66 +130,87 @@ const SENSITIVE_TITLE_RE =
 
 const ZERO_WIDTH_BIDI_RE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]/g
 const CTRL_SPACE_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g
+const CONTROL_OR_BIDI_ANY_RE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/
+const MULTI_SPACE_RE = /[ \t]{2,}/g
+const MULTI_SPACE_TEST_RE = /[ \t]{2}/
 
 function normalizeControlText(raw: string): string {
-  return String(raw || '').replace(ZERO_WIDTH_BIDI_RE, '').replace(CTRL_SPACE_RE, ' ')
+  const s = String(raw || '')
+  if (!s || !CONTROL_OR_BIDI_ANY_RE.test(s)) return s
+  return s.replace(ZERO_WIDTH_BIDI_RE, '').replace(CTRL_SPACE_RE, ' ')
 }
 
-const SECRET_PATTERNS: ReadonlyArray<{ kind: string; re: RegExp; replacement: string }> = [
+const SECRET_PATTERNS: ReadonlyArray<{
+  kind: string
+  re: RegExp
+  replacement: string
+  mightMatch?: (s: string) => boolean
+}> = [
   {
     kind: 'pem_private_key',
     re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
     replacement: '[REDACTED:PEM_KEY]',
+    mightMatch: (s) => s.includes('PRIVATE KEY'),
   },
   {
     kind: 'aws_access_key',
     re: /(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
     replacement: '[REDACTED:AWS_KEY]',
+    mightMatch: (s) => s.includes('AKIA') || s.includes('ASIA'),
   },
   {
     kind: 'github_token',
     re: /(?<![A-Za-z0-9])(?:(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,255}|github_pat_[A-Za-z0-9_]{20,255})\b/g,
     replacement: '[REDACTED:GITHUB_TOKEN]',
+    mightMatch: (s) => s.includes('_') && (s.includes('gh') || s.includes('github_pat_')),
   },
   {
     kind: 'slack_token',
     re: /(?<![A-Za-z0-9])xox[baprs]-[A-Za-z0-9-]{10,128}\b/g,
     replacement: '[REDACTED:SLACK_TOKEN]',
+    mightMatch: (s) => s.includes('xox'),
   },
   {
     kind: 'google_api_key',
     re: /(?<![A-Za-z0-9])AIza[0-9A-Za-z\-_]{20,64}\b/g,
     replacement: '[REDACTED:API_KEY]',
+    mightMatch: (s) => s.includes('AIza'),
   },
   {
     kind: 'openai_like_key',
     re: /(?<![A-Za-z0-9])sk-(?:proj-|live-|test-)?[A-Za-z0-9_\-]{16,128}\b/g,
     replacement: '[REDACTED:SECRET_KEY]',
+    mightMatch: (s) => s.includes('sk-'),
   },
   {
     kind: 'bearer_jwt',
     re: /\b(?:Bearer\s+)?eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b/g,
     replacement: '[REDACTED:JWT]',
+    mightMatch: (s) => s.includes('eyJ'),
   },
   {
     kind: 'kv_secret_quoted',
     re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*(?:\\"(?:[^"\\\r\n]|\\[^"\r\n])*\\"|\\'(?:[^'\\\r\n]|\\[^'\r\n])*\\'|"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')/gi,
     replacement: '$1=[REDACTED]',
+    mightMatch: (s) => s.includes(':') || s.includes('='),
   },
   {
     kind: 'kv_secret',
     re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*((?:\\?['"])?)[^\s'"\n,}\]]{4,}\2/gi,
     replacement: '$1=[REDACTED]',
+    mightMatch: (s) => s.includes(':') || s.includes('='),
   },
   {
     kind: 'kv_secret_unclosed',
     re: /\b(password|passwd|passphrase|secret|api_key|apikey|access_token|refresh_token|private_key)(?:\\?['"])?\s*[:=]\s*(?:\\?['"])[^\r\n]+/gi,
     replacement: '$1=[REDACTED]',
+    mightMatch: (s) => s.includes(':') || s.includes('='),
   },
   {
     kind: 'card_pan',
     re: /\b(?:\d{4}[-\s]?){3}\d{4}\b/g,
     replacement: '[REDACTED:CARD]',
+    mightMatch: (s) => s.length >= 16,
   },
 ]
 
@@ -212,16 +233,23 @@ export function scrubSensitiveText(
   let out = normalizeControlText(raw)
   const kinds: string[] = []
   let redacted = false
-  for (const pat of SECRET_PATTERNS) {
-    pat.re.lastIndex = 0
-    if (pat.re.test(out)) {
-      redacted = true
-      kinds.push(pat.kind)
+  if (out.length >= 9) {
+    for (let i = 0; i < SECRET_PATTERNS.length; i++) {
+      const pat = SECRET_PATTERNS[i]
+      if (pat.mightMatch && !pat.mightMatch(out)) continue
       pat.re.lastIndex = 0
-      out = out.replace(pat.re, pat.replacement)
+      if (pat.re.test(out)) {
+        redacted = true
+        kinds.push(pat.kind)
+        pat.re.lastIndex = 0
+        out = out.replace(pat.re, pat.replacement)
+      }
     }
   }
-  out = out.replace(/[ \t]{2,}/g, ' ').trim()
+  if (MULTI_SPACE_TEST_RE.test(out)) {
+    out = out.replace(MULTI_SPACE_RE, ' ')
+  }
+  out = out.trim()
   if (maxChars <= 0) {
     out = ''
   } else if (out.length > maxChars) {

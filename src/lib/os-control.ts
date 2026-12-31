@@ -14,6 +14,7 @@
 
 import { hasLocalNodeOptIn, isLoopbackHostname } from './local-node-optin'
 import type { OsTierId } from './context-envelope'
+import { OfflineCooldownTracker } from './perf-budget'
 
 export const OS_CONTROL_SCHEMA_V1 = 'aither.os_control.v1' as const
 
@@ -112,6 +113,34 @@ const DEFAULT_CLIENT_STATE: ClientOsState = {
 let inMemoryState: ClientOsState = { ...DEFAULT_CLIENT_STATE }
 let inMemoryReceipts: OsControlReceipt[] = []
 
+const stateParseCache = new WeakMap<object, { raw: string; state: ClientOsState }>()
+const receiptsParseCache = new WeakMap<object, { raw: string; receipts: OsControlReceipt[] }>()
+
+let hostCooldownEpoch = 0
+const hostCooldownByFetch = new WeakMap<
+  typeof fetch,
+  { epoch: number; tracker: OfflineCooldownTracker }
+>()
+
+function getHostCooldownTracker(fx: typeof fetch): OfflineCooldownTracker {
+  const existing = hostCooldownByFetch.get(fx)
+  if (existing && existing.epoch === hostCooldownEpoch) {
+    return existing.tracker
+  }
+  const tracker = new OfflineCooldownTracker({
+    baseMs: 12_000,
+    maxMs: 60_000,
+    multiplier: 2,
+    maxEntries: 16,
+  })
+  hostCooldownByFetch.set(fx, { epoch: hostCooldownEpoch, tracker })
+  return tracker
+}
+
+export function resetOsControlHostCooldowns(): void {
+  hostCooldownEpoch++
+}
+
 function resolveStorage(deps?: OsControlDeps): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
   if (deps?.storage) return deps.storage
   if (typeof window !== 'undefined' && window.localStorage) return window.localStorage
@@ -124,9 +153,16 @@ export function readClientOsState(deps?: OsControlDeps): ClientOsState {
   try {
     const raw = store.getItem(CLIENT_STATE_KEY)
     if (!raw) return { ...inMemoryState }
+    const hit = stateParseCache.get(store)
+    if (hit && hit.raw === raw) {
+      inMemoryState = hit.state
+      return { ...hit.state }
+    }
     const parsed = JSON.parse(raw) as Partial<ClientOsState>
     if (parsed && typeof parsed === 'object') {
-      inMemoryState = { ...DEFAULT_CLIENT_STATE, ...parsed }
+      const merged: ClientOsState = { ...DEFAULT_CLIENT_STATE, ...parsed }
+      inMemoryState = merged
+      stateParseCache.set(store, { raw, state: merged })
     }
   } catch {
     /* ignore */
@@ -135,11 +171,14 @@ export function readClientOsState(deps?: OsControlDeps): ClientOsState {
 }
 
 function writeClientOsState(next: ClientOsState, deps?: OsControlDeps): void {
-  inMemoryState = { ...next }
+  const copy = { ...next }
+  inMemoryState = copy
   const store = resolveStorage(deps)
   if (!store) return
   try {
-    store.setItem(CLIENT_STATE_KEY, JSON.stringify(next))
+    const serialized = JSON.stringify(copy)
+    store.setItem(CLIENT_STATE_KEY, serialized)
+    stateParseCache.set(store, { raw: serialized, state: copy })
   } catch {
     /* ignore */
   }
@@ -151,9 +190,15 @@ export function getLatestOsControlReceipts(deps?: OsControlDeps): OsControlRecei
   try {
     const raw = store.getItem(CLIENT_RECEIPTS_KEY)
     if (raw) {
+      const hit = receiptsParseCache.get(store)
+      if (hit && hit.raw === raw) {
+        inMemoryReceipts = hit.receipts
+        return [...hit.receipts]
+      }
       const parsed = JSON.parse(raw)
       if (Array.isArray(parsed)) {
         inMemoryReceipts = parsed
+        receiptsParseCache.set(store, { raw, receipts: parsed })
       }
     }
   } catch {
@@ -167,7 +212,9 @@ function pushReceipt(receipt: OsControlReceipt, deps?: OsControlDeps): void {
   const store = resolveStorage(deps)
   if (!store) return
   try {
-    store.setItem(CLIENT_RECEIPTS_KEY, JSON.stringify(inMemoryReceipts))
+    const serialized = JSON.stringify(inMemoryReceipts)
+    store.setItem(CLIENT_RECEIPTS_KEY, serialized)
+    receiptsParseCache.set(store, { raw: serialized, receipts: inMemoryReceipts })
   } catch {
     /* ignore */
   }
@@ -176,8 +223,11 @@ function pushReceipt(receipt: OsControlReceipt, deps?: OsControlDeps): void {
 export function resetClientOsControlState(deps?: OsControlDeps): void {
   inMemoryState = { ...DEFAULT_CLIENT_STATE }
   inMemoryReceipts = []
+  hostCooldownEpoch++
   const store = resolveStorage(deps)
   if (store) {
+    stateParseCache.delete(store)
+    receiptsParseCache.delete(store)
     try {
       store.removeItem(CLIENT_STATE_KEY)
       store.removeItem(CLIENT_RECEIPTS_KEY)
@@ -510,6 +560,7 @@ export async function applyOsControlWithReadBack(
   const fx = deps?.fetchImpl || fetch
   const allowFallback = deps?.allowClientStoreFallback ?? !deps?.strictHostOnly
   const optedIn = deps?.optInOverride !== undefined ? deps.optInOverride : hasLocalNodeOptIn()
+  const hostCooldown = !deps?.strictHostOnly && allowFallback ? getHostCooldownTracker(fx) : null
 
   if (!controlId) {
     return {
@@ -550,6 +601,7 @@ export async function applyOsControlWithReadBack(
   if (controlId === 'os.undo') {
     if (optedIn) {
       const desktopBase = (deps?.desktop47936Url || 'http://127.0.0.1:47936').replace(/\/$/, '')
+      if (!hostCooldown?.isCooling(desktopBase)) {
       try {
         const res = await fx(`${desktopBase}/os/undo`, {
           method: 'POST',
@@ -557,6 +609,7 @@ export async function applyOsControlWithReadBack(
           body: JSON.stringify({}),
           signal: AbortSignal.timeout(2200),
         })
+        hostCooldown?.recordSuccess(desktopBase)
         if (!res.ok) {
           const rcpt: OsControlResult = {
             ok: false,
@@ -631,6 +684,7 @@ export async function applyOsControlWithReadBack(
         pushReceipt(rcpt, deps)
         return rcpt
       } catch (err) {
+        hostCooldown?.recordFailure(desktopBase)
         if (deps?.strictHostOnly || !allowFallback) {
           return {
             ok: false,
@@ -646,6 +700,7 @@ export async function applyOsControlWithReadBack(
             error: err instanceof Error ? err.message : 'Supervisor :47936 unreachable',
           }
         }
+      }
       }
     }
     const prevReceipts = getLatestOsControlReceipts(deps)
@@ -697,6 +752,7 @@ export async function applyOsControlWithReadBack(
       controlId === 'ui.reduce_motion.set'
         ? { section: 'motion', reduce_motion: patch.reduce_motion }
         : { section: 'calm', enabled: patch.calm_enabled }
+    if (!hostCooldown?.isCooling(careBase)) {
     try {
       const postRes = await fx(`${careBase}/api/desktop/settings`, {
         method: 'POST',
@@ -704,6 +760,7 @@ export async function applyOsControlWithReadBack(
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(2500),
       })
+      hostCooldown?.recordSuccess(careBase)
       if (!postRes.ok) {
         const rcpt: OsControlResult = {
           ok: false,
@@ -807,6 +864,7 @@ export async function applyOsControlWithReadBack(
       pushReceipt(rcpt, deps)
       return rcpt
     } catch (err) {
+      hostCooldown?.recordFailure(careBase)
       if (deps?.strictHostOnly || !allowFallback) {
         return {
           ok: false,
@@ -823,6 +881,7 @@ export async function applyOsControlWithReadBack(
         }
       }
     }
+    }
   }
 
   // 2. UprizeOS Desktop Host (:47940) for os.tier, model.routing_mode, model.posture
@@ -833,6 +892,8 @@ export async function applyOsControlWithReadBack(
         ? ''
         : 'http://127.0.0.1:47940')
     ).replace(/\/$/, '')
+    const hostCooldownKey = hostBase || 'same-origin-47940'
+    if (!hostCooldown?.isCooling(hostCooldownKey)) {
     try {
       const targetUrl =
         controlId === 'os.tier'
@@ -853,6 +914,7 @@ export async function applyOsControlWithReadBack(
         body: JSON.stringify(postBody),
         signal: AbortSignal.timeout(2500),
       })
+      hostCooldown?.recordSuccess(hostCooldownKey)
       if (!postRes.ok) {
         const rcpt: OsControlResult = {
           ok: false,
@@ -960,6 +1022,7 @@ export async function applyOsControlWithReadBack(
       pushReceipt(rcpt, deps)
       return rcpt
     } catch (err) {
+      hostCooldown?.recordFailure(hostCooldownKey)
       if (deps?.strictHostOnly || !allowFallback) {
         return {
           ok: false,
@@ -976,11 +1039,13 @@ export async function applyOsControlWithReadBack(
         }
       }
     }
+    }
   }
 
   // 3. System OS Control Supervisor (:47936/os/*) for audio/display/net/power/status
   if (optedIn && /^(?:audio|display|net|power|os\.(?:status|confirm))/.test(controlId)) {
     const desktopBase = (deps?.desktop47936Url || 'http://127.0.0.1:47936').replace(/\/$/, '')
+    if (!hostCooldown?.isCooling(desktopBase)) {
     try {
       const isStatus = controlId === 'os.status'
       const needsPreRead =
@@ -1141,6 +1206,7 @@ export async function applyOsControlWithReadBack(
       if (match) {
         writeClientOsState(mergeVerifiedHostIntoClient(cur, patch, stateDoc, controlId), deps)
       }
+      hostCooldown?.recordSuccess(desktopBase)
       const rcpt: OsControlResult = {
         ok: match,
         schema: OS_CONTROL_SCHEMA_V1,
@@ -1157,6 +1223,7 @@ export async function applyOsControlWithReadBack(
       pushReceipt(rcpt, deps)
       return rcpt
     } catch (err) {
+      hostCooldown?.recordFailure(desktopBase)
       if (deps?.strictHostOnly || !allowFallback) {
         return {
           ok: false,
@@ -1172,6 +1239,7 @@ export async function applyOsControlWithReadBack(
           error: err instanceof Error ? err.message : 'Supervisor :47936 unreachable',
         }
       }
+    }
     }
   }
 

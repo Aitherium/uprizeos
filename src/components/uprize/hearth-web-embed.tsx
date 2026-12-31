@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ThemePaletteId } from './native-bridge'
 import type { BasicWindowId } from './uprize-basic-windows'
 import type { A2aStudioTab } from './a2a-mcp-studio-window'
@@ -251,6 +251,7 @@ async function fetchDirectOpenawAi(
         : {}),
     }
   }
+  const errStatus = resHit?.status || askHit?.status || searchHit?.status || 0
   const errMsg =
     String(
       (resHit?.data?.error as Record<string, unknown> | undefined)?.message ||
@@ -260,7 +261,9 @@ async function fetchDirectOpenawAi(
     ).trim() ||
     (askHit?.status === 401 || searchHit?.status === 401 || resHit?.status === 401
       ? 'Sign in to openAW to continue live search & Agent Mode.'
-      : `Live openAW search unavailable (HTTP ${resHit?.status || askHit?.status || searchHit?.status || 'network'}).`)
+      : errStatus >= 500
+        ? 'openAW live search is temporarily busy — please try again in a moment.'
+        : 'Could not reach openAW live search right now — check your connection and try again.')
   return { ok: false, answer: '', results: [], error: errMsg }
 }
 
@@ -279,7 +282,7 @@ export interface HearthWebEmbedProps {
   onSwitchTier: (tier: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies' | 'zen') => void
 }
 
-export function HearthWebEmbed({
+function HearthWebEmbedImpl({
   tier,
   appearance,
   org,
@@ -294,6 +297,7 @@ export function HearthWebEmbed({
   onSwitchTier,
 }: HearthWebEmbedProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const [frameReady, setFrameReady] = useState(false)
 
   const effectiveTheme = tier === 'hearth' ? 'hearth' : appearance === 'hearth' ? 'aither' : appearance
 
@@ -304,13 +308,12 @@ export function HearthWebEmbed({
     qs.set('theme', effectiveTheme)
     if (org) qs.set('slug', org)
     if (hidePrompt) qs.set('hidePrompt', '1')
-    return `/hearth/?${qs.toString()}`
+    return `/hearth/index.html?${qs.toString()}`
     // Keep iframe mounted across theme/org switches; live updates travel via postMessage.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tier])
 
-  // Sync live tier/theme/embed_config updates down into /hearth/
-  useEffect(() => {
+  const syncEmbedState = useCallback(() => {
     const win = iframeRef.current?.contentWindow
     if (!win) return
     try {
@@ -319,7 +322,19 @@ export function HearthWebEmbed({
     } catch {
       /* ignore */
     }
-  }, [tier, effectiveTheme, org, hidePrompt])
+  }, [tier, effectiveTheme, hidePrompt])
+
+  // Calm Obsidian DarkGlass reveal on tier switch with fast safety release
+  useEffect(() => {
+    setFrameReady(false)
+    const releaseTimer = window.setTimeout(() => setFrameReady(true), 900)
+    return () => window.clearTimeout(releaseTimer)
+  }, [tier])
+
+  // Sync live tier/theme/embed_config updates down into /hearth/
+  useEffect(() => {
+    syncEmbedState()
+  }, [syncEmbedState, org])
 
   // Handle native OS actions / AI requests bubbled up from /hearth/
   useEffect(() => {
@@ -394,7 +409,9 @@ export function HearthWebEmbed({
           const tab = String((d as { tab?: string }).tab || '').trim().toLowerCase()
           const app = String((d as { app?: string }).app || '').trim().toLowerCase()
           if (tab === 'terminal' || app === 'terminal') onOpenBasicWindow('terminal')
-          else if (tab === 'files' || app === 'files') onOpenBasicWindow('files')
+          else if (tab === 'files' || app === 'files' || tab === 'notes' || app === 'notes') onOpenBasicWindow('files')
+          else if (tab === 'browser' || app === 'browser') onOpenBasicWindow('browser')
+          else if (tab === 'settings' || app === 'settings') onOpenBasicWindow('settings')
           else if (tab === 'mcp' || app === 'mcp') onOpenA2aStudio('mcp')
           else if (d.prompt || (d as { title?: string }).title) {
             onRunAiPrompt(String(d.prompt || (d as { title?: string }).title), 'create')
@@ -452,7 +469,7 @@ export function HearthWebEmbed({
                 type: 'openaw:ai_result',
                 requestId: reqId,
                 ok: false,
-                error: ('error' in liveRes && liveRes.error) || 'Live search & AI synthesis unavailable right now.',
+                error: ('error' in liveRes && liveRes.error) || 'Could not reach openAW live search right now — try again in a moment.',
               },
               window.location.origin,
             )
@@ -478,8 +495,9 @@ export function HearthWebEmbed({
         }
         if (act === 'app.open' || appName) {
           if (appName === 'terminal' || appName === 'awsh') onOpenBasicWindow('terminal')
-          else if (appName === 'files' || appName === 'strata') onOpenBasicWindow('files')
-          else if (appName === 'browser' || appName === 'photos' || appName === 'calendar') {
+          else if (appName === 'files' || appName === 'strata' || appName === 'notes') onOpenBasicWindow('files')
+          else if (appName === 'browser') onOpenBasicWindow('browser', url)
+          else if (appName === 'photos' || appName === 'calendar') {
             if (url) onOpenBasicWindow('browser', url)
             else onRunAiPrompt(`Open interactive ${appName} workspace`, 'create')
           } else if (appName === 'settings' || appName === 'calm') onOpenBasicWindow('settings')
@@ -505,20 +523,50 @@ export function HearthWebEmbed({
     return () => window.removeEventListener('message', onMsg)
   }, [onOpenA2aStudio, onOpenBasicWindow, onOpenOccupyHead, onOpenOnboarding, onOpenSwarms, onRunAiPrompt, onSwitchTier])
 
+  const accentColor = tier === 'hearth' ? '#f5a642' : '#38bdf8'
+
   return (
     <div
       data-hearth-web-embed="true"
       data-hearth-shell={tier}
       data-embedded={isEmbedded ? 'true' : 'false'}
-      className="pointer-events-auto relative h-full w-full overflow-hidden bg-transparent"
+      style={{ contain: 'layout paint' }}
+      className="pointer-events-auto relative h-full w-full overflow-hidden bg-[var(--dg-bg-deep,#07080b)]"
     >
       <iframe
         ref={iframeRef}
         src={initialSrc}
         title={tier === 'aitheros' ? 'AitherOS Living Seed Desktop' : 'HomeOS Living Seed Desktop'}
+        onLoad={() => {
+          syncEmbedState()
+          setFrameReady(true)
+        }}
         className="h-full w-full border-0 bg-transparent"
         allow="clipboard-read; clipboard-write"
       />
+      <div
+        data-hearth-loading-veil="true"
+        aria-hidden={frameReady}
+        className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-[var(--dg-bg-deep,#07080b)] transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+          frameReady ? 'opacity-0' : 'opacity-100'
+        }`}
+        style={{
+          backgroundImage: `radial-gradient(640px 280px at 50% 0%, ${accentColor}16, transparent 70%)`,
+        }}
+      >
+        <div className="flex items-center gap-2.5 rounded-xl border border-white/[0.09] bg-[var(--dg-bg-surface,#0c0e13)]/94 px-4 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-md">
+          <span
+            className="h-2 w-2 animate-pulse rounded-full"
+            style={{ backgroundColor: accentColor }}
+          />
+          <span className="text-xs font-medium tracking-[-0.01em] text-[var(--dg-fg,#f1f5f9)]">
+            {tier === 'aitheros' ? 'Opening AitherOS…' : 'Opening HomeOS…'}
+          </span>
+        </div>
+      </div>
     </div>
   )
 }
+
+export const HearthWebEmbed = memo(HearthWebEmbedImpl)
+export default HearthWebEmbed

@@ -23,7 +23,10 @@ import {
   BookOpen,
   Bot,
   Briefcase,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  Copy,
   Cpu,
   ExternalLink,
   FileSignature,
@@ -48,6 +51,7 @@ import {
   Ticket,
   Users,
   Wrench,
+  X,
 } from 'lucide-react'
 import {
   AGENT_CAPABILITY_ENVELOPES,
@@ -375,6 +379,21 @@ export function OccupySaasSuiteWindow({
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err' | 'info'; text: string } | null>(null)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [modalError, setModalError] = useState<string | null>(null)
+
+  const copySnippet = useCallback((key: string, value: string, label: string) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(value)
+      }
+      setCopiedKey(key)
+      setBanner({ kind: 'ok', text: `Copied ${label}.` })
+      window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1600)
+    } catch {
+      setBanner({ kind: 'info', text: `Ready to copy ${label}.` })
+    }
+  }, [])
 
   const [status, setStatus] = useState<OccupySaasStatusResponse | null>(null)
   const [statusOffline, setStatusOffline] = useState(!bridgeAvailable)
@@ -517,7 +536,7 @@ export function OccupySaasSuiteWindow({
         if (res.ok) {
           setBanner({
             kind: 'ok',
-            text: res.data?.detail || `Enabled ${pack.label} (${pack.id}) via awnix0 bridge ✓`,
+            text: res.data?.detail || `Enabled ${pack.label} (${pack.id}) via local Aither bridge.`,
           })
           return
         }
@@ -526,7 +545,7 @@ export function OccupySaasSuiteWindow({
         onSummonAgentUi(pack.ownerPersona, pack.prompt)
         setBanner({
           kind: 'info',
-          text: `Opened ${pack.label} (${pack.id}) via @${pack.ownerPersona} — connect awnix0 to install live pack.`,
+          text: `Opened ${pack.label} (${pack.id}) via @${pack.ownerPersona} — connect local Aither bridge to install live pack.`,
         })
       } else if (onGenerateFromText) {
         onGenerateFromText(pack.prompt)
@@ -545,7 +564,7 @@ export function OccupySaasSuiteWindow({
         if (res.ok && (res.data?.launched || res.data?.focused)) {
           setBanner({
             kind: 'ok',
-            text: `Launched ${suite === 'aitherone' ? 'AitherOne Office Suite' : 'Proton Suite'} (${res.data.method || 'native'}) ✓`,
+            text: `Launched ${suite === 'aitherone' ? 'AitherOne Office Suite' : 'Proton Suite'} (${res.data.method || 'native'}).`,
           })
           return
         }
@@ -557,7 +576,7 @@ export function OccupySaasSuiteWindow({
       } else {
         if (onSpawnChildWindow) onSpawnChildWindow({ basicId: 'files', title: 'AitherOne Office & Files' })
         else if (onGenerateFromText) onGenerateFromText('Open AitherOne Office Suite & Workspace Files')
-        setBanner({ kind: 'info', text: 'Opened AitherOne Office & Workspace Files (connect awnix0 for native desktop app).' })
+        setBanner({ kind: 'info', text: 'Opened AitherOne Office & Workspace Files (connect local Aither bridge for native desktop app).' })
       }
     } finally {
       setBusy(null)
@@ -789,7 +808,7 @@ export function OccupySaasSuiteWindow({
         kind: 'ok',
         text: r.ok
           ? `Verified workspace w/${org} integrations (${wiredList.join(', ') || 'baseline'}).`
-          : `Integration profile staged (${wiredList.join(', ') || 'baseline'}) — connect awnix0 (:47940) to write host Quadlets.`,
+          : `Integration profile staged (${wiredList.join(', ') || 'baseline'}) — connect local Aither bridge to write host Quadlets.`,
       })
       return
     }
@@ -818,8 +837,8 @@ export function OccupySaasSuiteWindow({
       const planSummary = dryRun
         ? `Dry-run deployment plan staged for w/${org}: ${selectedApps.length} Occupy Hydra head(s) (${selectedApps.join(', ')}) using engine '${engine}'.`
         : r.ok
-          ? `Workspace w/${org} cloud suite activated across ${selectedApps.length} head(s); connect awnix0 (:47940) for local Podman Quadlets.`
-          : `Staged ${selectedApps.length} head(s) for w/${org} (${engine}); connect awnix0 (:47940) to execute host systemd units.`
+          ? `Workspace w/${org} cloud suite activated across ${selectedApps.length} head(s); connect local Aither bridge for local Podman Quadlets.`
+          : `Staged ${selectedApps.length} head(s) for w/${org} (${engine}); connect local Aither bridge to execute host systemd units.`
       setBanner({ kind: 'ok', text: planSummary })
       return
     }
@@ -857,7 +876,7 @@ export function OccupySaasSuiteWindow({
       setBusy(null)
       setBanner({
         kind: 'info',
-        text: `${appId} is active via workspace w/${org} cloud APIs; local Podman unit ${action} runs on awnix0 (:47940).`,
+        text: `${appId} is active via workspace w/${org} cloud APIs; local Podman unit ${action} runs on the local Aither bridge.`,
       })
       return
     }
@@ -1187,7 +1206,7 @@ export function OccupySaasSuiteWindow({
       setBanner({ kind: 'ok', text: `Indexed ${app}:${id} into AitherNexus Company Brain.` })
       await refreshAll()
     } else {
-      setBanner({ kind: 'info', text: r.data?.error === 'nexus_offline' ? 'AitherNexus (:8225) is offline on this host.' : (r.error || 'Sync failed.') })
+      setBanner({ kind: 'info', text: r.data?.error === 'nexus_offline' ? 'AitherNexus is offline on this host.' : (r.error || 'Sync failed.') })
     }
   }
 
@@ -1639,7 +1658,7 @@ export function OccupySaasSuiteWindow({
           pendingIds.includes(c.id) ? { ...c, status: 'approved' } : c,
         ),
       }))
-      setBanner({ kind: 'info', text: `Preview approved ${pendingIds.length} T1 cards (connect :47940 for live awdit receipt).` })
+      setBanner({ kind: 'info', text: `Preview approved ${pendingIds.length} T1 cards (connect local Aither bridge for live awdit receipt).` })
     } else {
       setBanner({ kind: 'err', text: r.error || 'Failed to approve T1 batch.' })
     }
@@ -1702,7 +1721,26 @@ export function OccupySaasSuiteWindow({
     )
   }
 
+  const FOCUS_RING =
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dg-accent,#38bdf8)]/70 focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--dg-bg-deep,#07080b)]'
+
+  // Escape dismisses feedback banner when no Level-2/3 modal is open
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (smallModal || drill) return
+      if (banner) {
+        e.stopPropagation()
+        setBanner(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [banner, drill, smallModal])
+
   const pendingT1 = (hydraBrief.t1_brief_cards || []).filter((c) => c.status === 'pending').length
+  const isBusyOrLoading = loading || busy !== null
 
   const tabs: ReadonlyArray<{ id: OccupySaasTab; label: string; icon: typeof Layers }> = [
     { id: 'suite', label: `Suite (${apps.length} Heads)`, icon: Layers },
@@ -1727,25 +1765,67 @@ export function OccupySaasSuiteWindow({
       }}
       className={`relative flex h-full min-h-0 flex-col font-sans ${embedded ? '' : ''}`}
     >
+      <style>{`
+        @keyframes dgOccupyProgress {
+          0% { transform: translateX(-100%); }
+          100% { transform: translateX(300%); }
+        }
+        .dg-occupy-progress-bar {
+          animation: dgOccupyProgress 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+        }
+        .dg-occupy-details > summary::-webkit-details-marker { display: none; }
+        .dg-occupy-details[open] .dg-occupy-chevron { transform: rotate(180deg); }
+        @media (prefers-reduced-motion: reduce) {
+          .dg-occupy-progress-bar { animation: none; transform: translateX(0); width: 100%; opacity: 0.45; }
+        }
+        [data-reduce-motion="true"] .dg-occupy-progress-bar {
+          animation: none;
+          transform: translateX(0);
+          width: 100%;
+          opacity: 0.45;
+        }
+      `}</style>
+
+      {/* Specular top hairline */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none h-px w-full shrink-0"
+        style={{
+          background:
+            'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.14) 35%, rgba(255,255,255,0.14) 65%, transparent 100%)',
+        }}
+      />
+
       {/* ── Header Strip ── */}
       <div
         style={{
-          background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 82%, transparent)',
-          borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+          background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 86%, transparent)',
+          borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.08))',
         }}
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b px-5 py-3"
       >
-        <div className="flex items-center gap-2.5">
-          <Layers className="h-4 w-4 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h2 className="text-[14px] font-medium tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.09]"
+            style={{ backgroundColor: 'var(--dg-bg-elevated, #141824)' }}
+          >
+            <Layers className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="truncate text-[14.5px] font-semibold tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
                 Uprize Hydra Desk · 10-Headed Business Suite
               </h2>
-              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] ${
+                  statusOffline
+                    ? 'border-amber-400/30 bg-amber-500/10 text-amber-200'
+                    : 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
+                }`}
+              >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    statusOffline ? 'bg-amber-400' : 'bg-emerald-400'
+                    statusOffline ? 'bg-amber-400' : 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]'
                   }`}
                 />
                 <span>
@@ -1755,7 +1835,7 @@ export function OccupySaasSuiteWindow({
                 </span>
               </span>
             </div>
-            <p className="font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
+            <p className="mt-0.5 truncate text-[11px] text-[var(--dg-muted,#7b8ba1)]">
               Apache-2.0 10-Headed Occupy Hydra — ZeroAuthy · SalesCompel · Gidora · SignXLine · Sophidora · Servidora · SereneHR · Whisperwell · Greetwell · DataWell
             </p>
           </div>
@@ -1766,22 +1846,23 @@ export function OccupySaasSuiteWindow({
             aria-label="Organization slug"
             value={org}
             onChange={(e) => setOrg(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-            className="w-24 rounded-md border border-white/[0.08] bg-white/[0.02] px-2 py-1 text-[11px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-[var(--dg-accent,#38bdf8)]"
+            className={`w-24 rounded-lg border border-white/[0.09] bg-black/35 px-2.5 py-1.5 text-[11px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-[var(--dg-accent,#38bdf8)] ${FOCUS_RING}`}
             placeholder="openaw"
           />
           <button
             type="button"
             disabled={busy === 'seed'}
             onClick={() => void runSeedDemo()}
-            className="flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-slate-200 transition hover:border-white/[0.16] hover:bg-white/[0.07] disabled:opacity-45"
+            className={`flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-slate-200 transition-colors hover:border-white/[0.16] hover:bg-white/[0.07] disabled:opacity-45 ${FOCUS_RING}`}
           >
             <Sparkles className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
             <span>Seed Demo</span>
           </button>
           <button
             type="button"
+            disabled={loading}
             onClick={() => void refreshAll()}
-            className="flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-slate-300 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white"
+            className={`flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-slate-300 transition-colors hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-white disabled:opacity-45 ${FOCUS_RING}`}
           >
             {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.6} /> : <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} />}
             <span>Refresh</span>
@@ -1789,33 +1870,51 @@ export function OccupySaasSuiteWindow({
         </div>
       </div>
 
+      {/* Non-jumping 2px loading hairline */}
+      <div className="relative h-[2px] w-full shrink-0 overflow-hidden bg-transparent" aria-hidden="true">
+        {isBusyOrLoading && (
+          <div
+            className="dg-occupy-progress-bar h-full w-1/3 rounded-full"
+            style={{ backgroundColor: accentHex }}
+          />
+        )}
+      </div>
+
       {/* ── Feedback Banner ── */}
       {banner && (
         <div
-          className={`flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 font-mono text-[10.5px] ${
+          role="status"
+          aria-live="polite"
+          className={`flex shrink-0 items-center justify-between gap-2 border-b px-5 py-2 text-[11.5px] ${
             banner.kind === 'ok'
-              ? 'border-sky-400/25 bg-sky-500/10 text-sky-200'
+              ? 'border-emerald-400/20 bg-emerald-500/10 text-emerald-200'
               : banner.kind === 'err'
-                ? 'border-rose-400/25 bg-rose-500/10 text-rose-200'
-                : 'border-sky-400/25 bg-sky-500/10 text-sky-200'
+                ? 'border-rose-400/20 bg-rose-500/10 text-rose-200'
+                : 'border-white/[0.08] bg-white/[0.03] text-slate-200'
           }`}
         >
           <span className="truncate">{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)} className="text-slate-400 hover:text-white">
-            ✕
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            aria-label="Dismiss notification"
+            className={`shrink-0 rounded-md p-1 text-current opacity-75 hover:opacity-100 ${FOCUS_RING}`}
+          >
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
       {/* ── Main OS Workspace: Quiet Sidebar Navigation + Clean Level-1 Canvas ── */}
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         <nav
+          role="tablist"
           aria-label="OccupySaaS Hydra Navigation"
           style={{
-            background: 'color-mix(in srgb, var(--dg-bg-base, #090b10) 90%, transparent)',
-            borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+            background: 'color-mix(in srgb, var(--dg-bg-base, #090b10) 92%, transparent)',
+            borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.08))',
           }}
-          className="flex shrink-0 items-center gap-1 overflow-x-auto border-b px-2.5 py-1.5 font-sans text-[12px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:w-48 md:flex-col md:items-stretch md:overflow-x-hidden md:overflow-y-auto md:border-b-0 md:border-r md:p-2"
+          className="flex shrink-0 items-center gap-1 overflow-x-auto border-b px-2.5 py-2 font-sans text-[12px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:w-52 md:flex-col md:items-stretch md:overflow-x-hidden md:overflow-y-auto md:border-b-0 md:border-r md:p-2.5"
         >
           {tabs.map((t) => {
             const Icon = t.icon
@@ -1824,12 +1923,14 @@ export function OccupySaasSuiteWindow({
               <button
                 key={t.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 data-occupysaas-tab={t.id}
                 onClick={() => {
                   setTab(t.id)
                   setDrill(null)
                 }}
-                className={`flex shrink-0 items-center gap-2 rounded-md border-l-2 px-2.5 py-1.5 text-left transition ${
+                className={`flex shrink-0 items-center gap-2 rounded-lg border-l-2 px-2.5 py-2 text-left transition-colors duration-150 ${FOCUS_RING} ${
                   active
                     ? 'border-[var(--dg-accent,#38bdf8)] bg-white/[0.06] font-medium text-[var(--dg-fg,#f1f5f9)]'
                     : 'border-transparent text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/[0.03] hover:text-white'
@@ -1843,7 +1944,7 @@ export function OccupySaasSuiteWindow({
         </nav>
 
         {/* ── Tab Body ── */}
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 pb-14">
         {/* TAB 1: SUITE OVERVIEW & BUSINESS INTEGRATIONS */}
         {tab === 'suite' && (
           <div className="space-y-4">
@@ -1853,23 +1954,27 @@ export function OccupySaasSuiteWindow({
                   key={app.id}
                   data-occupysaas-app-card={app.id}
                   style={{
-                    background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 76%, transparent)',
-                    borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+                    background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 82%, transparent)',
+                    borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.08))',
                   }}
-                  className="flex flex-col justify-between rounded-lg border p-3.5 transition hover:border-white/[0.15]"
+                  className="flex flex-col justify-between rounded-xl border p-4 transition-colors duration-150 hover:border-white/[0.16]"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-2">
                           <span
-                            className="inline-block h-2 w-2 rounded-full"
-                            style={{ backgroundColor: app.healthy ? '#38BDF8' : app.quadlet_staged ? '#F59E0B' : '#64748B' }}
+                            className={`inline-block h-2 w-2 rounded-full ${
+                              app.healthy
+                                ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]'
+                                : app.quadlet_staged
+                                  ? 'bg-amber-400'
+                                  : 'bg-slate-500'
+                            }`}
                           />
-                          <h3 className="text-xs font-bold text-white">{app.name}</h3>
-                          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[9px] text-slate-300">
-                            :{app.host_port}
-                          </span>
+                          <h3 className="text-[13px] font-semibold text-white" title={`Local port :${app.host_port}`}>
+                            {app.name}
+                          </h3>
                         </div>
                         <p className="mt-0.5 font-mono text-[10px] text-sky-300/90">
                           Replaces {app.replaces} · {app.category}
@@ -1878,17 +1983,17 @@ export function OccupySaasSuiteWindow({
                       <span
                         className={`rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase ${
                           app.healthy
-                            ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
+                            ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
                             : app.quadlet_staged
-                              ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
-                              : 'border-white/[0.12] bg-white/[0.04] text-slate-400'
+                              ? 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+                              : 'border-white/[0.10] bg-white/[0.04] text-[var(--dg-fg-dim,#94a3b8)]'
                         }`}
                       >
                         {app.healthy ? 'Live' : app.quadlet_staged ? 'Staged' : 'Ledger'}
                       </span>
                     </div>
-                    <p className="mt-2 text-[11px] leading-relaxed text-slate-300">{app.summary}</p>
-                    <div className="mt-2 flex flex-wrap gap-1 font-mono text-[9px] text-slate-400">
+                    <p className="mt-2 text-[11.5px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">{app.summary}</p>
+                    <div className="mt-2.5 flex flex-wrap gap-1 font-mono text-[9px] text-[var(--dg-muted,#7b8ba1)]">
                       <span className="rounded bg-black/40 px-1.5 py-0.5">{app.release}</span>
                       <span className="rounded bg-black/40 px-1.5 py-0.5">{app.license}</span>
                       <span
@@ -1903,18 +2008,23 @@ export function OccupySaasSuiteWindow({
                         return (
                           <span
                             data-suite-systemd-unit={unit.unit}
-                            className={`rounded px-1.5 py-0.5 ${
+                            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
                               unit.active || unit.port_open
-                                ? 'bg-sky-500/15 text-sky-200'
-                                : 'bg-white/[0.05] text-slate-400'
+                                ? 'bg-emerald-500/12 text-emerald-200'
+                                : 'bg-white/[0.05] text-[var(--dg-muted,#7b8ba1)]'
                             }`}
                           >
-                            {unit.active ? '●' : '○'} {unit.unit}
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                unit.active || unit.port_open ? 'bg-emerald-400' : 'bg-slate-500'
+                              }`}
+                            />
+                            <span>{unit.unit}</span>
                           </span>
                         )
                       })()}
                       {app.mesh_routed && (
-                        <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200">AitherMesh</span>
+                        <span className="rounded bg-emerald-500/12 px-1.5 py-0.5 text-emerald-200">AitherMesh</span>
                       )}
                     </div>
                   </div>
@@ -1924,7 +2034,7 @@ export function OccupySaasSuiteWindow({
                       <button
                         type="button"
                         onClick={() => onOpenWindow('zeroauthy')}
-                        className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-sky-200 hover:bg-sky-500/25"
+                        className={`rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-sky-200 hover:bg-sky-500/25 ${FOCUS_RING}`}
                       >
                         Open Console
                       </button>
@@ -1933,7 +2043,7 @@ export function OccupySaasSuiteWindow({
                       <button
                         type="button"
                         onClick={() => onOpenWindow('salescompel')}
-                        className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-sky-200 hover:bg-sky-500/25"
+                        className={`rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-sky-200 hover:bg-sky-500/25 ${FOCUS_RING}`}
                       >
                         Open CRM
                       </button>
@@ -1949,7 +2059,7 @@ export function OccupySaasSuiteWindow({
                       <button
                         type="button"
                         onClick={() => setTab(app.id as OccupySaasTab)}
-                        className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-sky-200 hover:bg-sky-500/25"
+                        className={`rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-sky-200 hover:bg-sky-500/25 ${FOCUS_RING}`}
                       >
                         Open Workspace
                       </button>
@@ -1958,7 +2068,7 @@ export function OccupySaasSuiteWindow({
                       type="button"
                       data-hydra-summon-agent={app.id}
                       onClick={() => summonHeadAgent(app.id)}
-                      className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2 py-1 text-sky-200 hover:bg-sky-500/22"
+                      className={`flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2 py-1 text-sky-200 hover:bg-sky-500/22 ${FOCUS_RING}`}
                       title={`Summon @${HEAD_AGENT_META[app.id].agentId} floating A2UI window`}
                     >
                       <Bot className="h-2.5 w-2.5" />
@@ -1968,7 +2078,7 @@ export function OccupySaasSuiteWindow({
                       type="button"
                       data-hydra-mcp-ui={app.id}
                       onClick={() => openHeadMcpUi(app.id)}
-                      className="flex items-center gap-1 rounded-lg border border-violet-400/35 bg-violet-500/12 px-2 py-1 text-violet-200 hover:bg-violet-500/22"
+                      className={`flex items-center gap-1 rounded-lg border border-violet-400/35 bg-violet-500/12 px-2 py-1 text-violet-200 hover:bg-violet-500/22 ${FOCUS_RING}`}
                       title={`Project ${HEAD_AGENT_META[app.id].pack}.${HEAD_AGENT_META[app.id].tool} in MCP-to-UI Studio`}
                     >
                       <Wrench className="h-2.5 w-2.5" />
@@ -1978,7 +2088,7 @@ export function OccupySaasSuiteWindow({
                       type="button"
                       disabled={busy === `ctrl:${app.id}`}
                       onClick={() => void runAppControl(app.id, app.healthy ? 'stop' : 'start')}
-                      className="flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2 py-1 text-slate-300 hover:bg-white/[0.09] disabled:opacity-40"
+                      className={`flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2 py-1 text-slate-300 hover:bg-white/[0.09] disabled:opacity-40 ${FOCUS_RING}`}
                     >
                       {app.healthy ? <Square className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
                       <span>{app.healthy ? 'Stop' : 'Start'}</span>
@@ -1987,7 +2097,7 @@ export function OccupySaasSuiteWindow({
                       href={app.repo}
                       target="_blank"
                       rel="noreferrer"
-                      className="ml-auto flex items-center gap-0.5 text-slate-400 hover:text-white"
+                      className={`ml-auto flex items-center gap-0.5 rounded p-0.5 text-slate-400 hover:text-white ${FOCUS_RING}`}
                       title={`Upstream Apache-2.0 repo: ${app.repo}`}
                     >
                       <ExternalLink className="h-3 w-3" />
@@ -1998,15 +2108,15 @@ export function OccupySaasSuiteWindow({
             </div>
 
             {/* Business Integrations Fabric */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                     <Link2 className="h-3.5 w-3.5 text-sky-400" />
                     <span>Aitherium Business Integrations Fabric</span>
                   </h3>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
-                    Auto-wires ZeroAuthy OIDC SSO, AitherStrata S3 buckets, AitherMail SMTP, AitherNexus Company Brain & cross-app workflows.
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                    Auto-wires ZeroAuthy OIDC SSO, AitherStrata S3 buckets, AitherMail SMTP, AitherNexus Company Brain &amp; cross-app workflows.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 font-mono text-[10.5px]">
@@ -2014,7 +2124,7 @@ export function OccupySaasSuiteWindow({
                     type="button"
                     disabled={busy === 'wire'}
                     onClick={() => void runWireIntegrations()}
-                    className="flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                    className={`flex items-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/12 px-3 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/22 disabled:opacity-45 ${FOCUS_RING}`}
                   >
                     <Wrench className="h-3.5 w-3.5" />
                     <span>Wire Business Integrations</span>
@@ -2022,9 +2132,9 @@ export function OccupySaasSuiteWindow({
                   <button
                     type="button"
                     onClick={() => setTab('deploy')}
-                    className="flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/25"
+                    className={`flex items-center gap-1.5 rounded-lg border border-white/[0.10] bg-white/[0.04] px-3 py-1.5 font-semibold text-slate-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
                   >
-                    <Rocket className="h-3.5 w-3.5" />
+                    <Rocket className="h-3.5 w-3.5 text-sky-400" />
                     <span>Deploy Suite →</span>
                   </button>
                 </div>
@@ -2034,36 +2144,40 @@ export function OccupySaasSuiteWindow({
                 {[
                   {
                     label: 'ZeroAuthy / AitherIdentity OIDC',
-                    val: status?.business_integrations?.oidc_sso?.issuer || 'https://127.0.0.1:8443',
+                    val: status?.business_integrations?.oidc_sso?.issuer || 'Local OIDC Provider',
                     live: Boolean(status?.business_integrations?.oidc_sso?.live),
                     sub: 'SSO for CRM, Jira, Wiki & ITSM',
                   },
                   {
                     label: 'AitherStrata S3 Storage',
-                    val: status?.business_integrations?.strata_s3?.url || 'http://127.0.0.1:8119',
+                    val: status?.business_integrations?.strata_s3?.url || 'Local Strata S3 Store',
                     live: Boolean(status?.business_integrations?.strata_s3?.live),
                     sub: 'Attachments for Gidora, Sophidora & SignXLine',
                   },
                   {
                     label: 'AitherMail / Proton SMTP',
-                    val: status?.business_integrations?.aithermail_smtp?.addr || '127.0.0.1:1025',
+                    val: status?.business_integrations?.aithermail_smtp?.addr || 'Local SMTP Relay',
                     live: Boolean(status?.business_integrations?.aithermail_smtp?.live),
                     sub: 'Signing invites, alerts & ticket mail',
                   },
                   {
                     label: 'AitherNexus Company Brain',
-                    val: status?.business_integrations?.company_brain_nexus?.url || 'http://127.0.0.1:8225',
+                    val: status?.business_integrations?.company_brain_nexus?.url || 'Local Nexus RAG',
                     live: Boolean(status?.business_integrations?.company_brain_nexus?.live),
                     sub: 'Unified RAG across Deals, Issues, Docs & ITSM',
                   },
                 ].map((item) => (
-                  <div key={item.label} className="rounded-xl border border-white/[0.08] bg-black/40 p-2.5">
+                  <div key={item.label} className="rounded-xl border border-white/[0.08] bg-black/35 p-3">
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-semibold text-slate-200">{item.label}</span>
-                      <span className={`h-2 w-2 rounded-full ${item.live ? 'bg-sky-400' : 'bg-slate-500'}`} />
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          item.live ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]' : 'bg-slate-500'
+                        }`}
+                      />
                     </div>
                     <div className="mt-1 truncate text-[10px] text-sky-300">{item.val}</div>
-                    <div className="mt-1 text-[9.5px] text-slate-400">{item.sub}</div>
+                    <div className="mt-1 text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">{item.sub}</div>
                   </div>
                 ))}
               </div>
@@ -2073,21 +2187,21 @@ export function OccupySaasSuiteWindow({
             <section
               data-occupysaas-native-launchers="true"
               style={{
-                background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 76%, transparent)',
-                borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+                background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 82%, transparent)',
+                borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.08))',
               }}
-              className="rounded-lg border p-4 space-y-3.5"
+              className="space-y-3.5 rounded-xl border p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                     <Server className="h-3.5 w-3.5 text-sky-400" />
                     <span>Live awnix Systemd Units · SMB Field Kit · Office &amp; Proton Suites</span>
                   </h3>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                     {unitsLive
-                      ? `Live systemd unit telemetry from awnix0 (${systemdUnits.filter((u) => u.active || u.port_open).length}/${systemdUnits.length} active)`
-                      : 'Static Preview · Connect awnix0 (:47940) for live systemd unit control & native app launch'}
+                      ? `Live systemd unit telemetry (${systemdUnits.filter((u) => u.active || u.port_open).length}/${systemdUnits.length} active)`
+                      : 'Static Preview · Connect local workstation bridge for live systemd unit control & native app launch'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
@@ -2096,7 +2210,7 @@ export function OccupySaasSuiteWindow({
                     data-launch-aitherone-office="true"
                     disabled={busy === 'suite:aitherone'}
                     onClick={() => void launchNativeBusinessSuite('aitherone')}
-                    className="flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                    className={`flex items-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/22 disabled:opacity-45 ${FOCUS_RING}`}
                   >
                     <Briefcase className="h-3 w-3" />
                     <span>AitherOne Office Suite</span>
@@ -2106,7 +2220,7 @@ export function OccupySaasSuiteWindow({
                     data-launch-proton-suite="true"
                     disabled={busy === 'suite:proton'}
                     onClick={() => void launchNativeBusinessSuite('proton')}
-                    className="flex items-center gap-1.5 rounded-lg border border-violet-400/40 bg-violet-500/15 px-2.5 py-1.5 font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-45"
+                    className={`flex items-center gap-1.5 rounded-lg border border-violet-400/35 bg-violet-500/12 px-2.5 py-1.5 font-semibold text-violet-200 hover:bg-violet-500/22 disabled:opacity-45 ${FOCUS_RING}`}
                   >
                     <Lock className="h-3 w-3" />
                     <span>Proton Suite</span>
@@ -2120,20 +2234,20 @@ export function OccupySaasSuiteWindow({
                     <span
                       key={u.unit}
                       data-occupysaas-unit-pill={u.unit}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 ${
+                      title={u.port ? `${u.unit} (:${u.port})` : u.unit}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 ${
                         u.active || u.port_open
-                          ? 'border-sky-400/40 bg-sky-500/12 text-sky-200'
-                          : 'border-white/[0.08] bg-black/40 text-slate-400'
+                          ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+                          : 'border-white/[0.08] bg-black/35 text-[var(--dg-muted,#7b8ba1)]'
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
-                          u.active || u.port_open ? 'bg-sky-400 shadow-[0_0_6px_#38BDF8]' : 'bg-slate-600'
+                          u.active || u.port_open ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]' : 'bg-slate-600'
                         }`}
                       />
                       <span>{u.unit}</span>
-                      {u.port ? <span className="text-slate-500">:{u.port}</span> : null}
-                      <span className="uppercase text-[8.5px] opacity-80">{u.state || (u.active ? 'active' : 'preview')}</span>
+                      <span className="text-[8.5px] uppercase opacity-80">{u.state || (u.active ? 'active' : 'preview')}</span>
                     </span>
                   ))}
                 </div>
@@ -2151,14 +2265,14 @@ export function OccupySaasSuiteWindow({
                       data-smb-pack-launcher={pk.id}
                       disabled={busy === `pack:${pk.id}`}
                       onClick={() => void launchSmbPack(pk)}
-                      className="flex flex-col justify-between rounded-xl border border-white/[0.09] bg-black/45 p-2.5 text-left transition hover:border-amber-400/45 hover:bg-amber-500/[0.07] disabled:opacity-45"
+                      className={`flex flex-col justify-between rounded-xl border border-white/[0.08] bg-black/35 p-2.5 text-left transition-colors hover:border-amber-400/45 hover:bg-amber-500/[0.07] disabled:opacity-45 ${FOCUS_RING}`}
                     >
                       <div>
                         <div className="flex items-center justify-between gap-1">
                           <span className="truncate text-[11px] font-semibold text-white">{pk.label}</span>
                           <span className="font-mono text-[8.5px] text-amber-300">@{pk.ownerPersona}</span>
                         </div>
-                        <p className="mt-1 line-clamp-2 font-mono text-[9px] text-slate-400">{pk.sub}</p>
+                        <p className="mt-1 line-clamp-2 font-mono text-[9px] text-[var(--dg-muted,#7b8ba1)]">{pk.sub}</p>
                       </div>
                       <span className="mt-2 inline-flex items-center gap-1 font-mono text-[9px] font-semibold text-sky-300">
                         <Play className="h-2.5 w-2.5" />
@@ -2215,10 +2329,10 @@ export function OccupySaasSuiteWindow({
                     type="button"
                     data-deploy-engine={engCard.id}
                     onClick={() => setEngine(engCard.id)}
-                    className={`rounded-xl border p-3 text-left transition ${
+                    className={`rounded-xl border p-3 text-left transition-colors ${FOCUS_RING} ${
                       active
-                        ? 'border-sky-400/60 bg-sky-500/15'
-                        : 'border-white/[0.09] bg-[#090F1B] hover:border-white/[0.2]'
+                        ? 'border-sky-400/55 bg-sky-500/12'
+                        : 'border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] hover:border-white/[0.18]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -2227,33 +2341,36 @@ export function OccupySaasSuiteWindow({
                         {engCard.label}
                       </span>
                       <span
-                        className={`rounded-full px-1.5 py-0.5 text-[9px] uppercase ${
-                          engCard.ready ? 'bg-sky-500/20 text-sky-200' : 'bg-white/[0.06] text-slate-400'
+                        className={`rounded-full px-2 py-0.5 text-[9px] uppercase ${
+                          engCard.ready
+                            ? 'bg-emerald-500/15 text-emerald-200'
+                            : 'bg-white/[0.06] text-[var(--dg-muted,#7b8ba1)]'
                         }`}
                       >
                         {engCard.ready ? 'Ready' : 'Offline'}
                       </span>
                     </div>
-                    <div className="mt-1.5 truncate text-[9.5px] text-slate-400">{engCard.detail}</div>
+                    <div className="mt-1.5 truncate text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">{engCard.detail}</div>
                   </button>
                 )
               })}
             </div>
 
             {/* Deployment Configuration Form */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4 space-y-3.5">
+            <section className="space-y-3.5 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-xs font-bold text-white">1-Click OccupySaaS Business Deployment</h3>
-                  <p className="font-mono text-[10px] text-slate-400">
-                    Generates mode-0600 secrets, PostgreSQL init SQL, AitherZero `.psd1` answer file, and Podman Quadlets — then dispatches via your chosen engine.
+                  <h3 className="text-[13px] font-semibold text-white">1-Click OccupySaaS Business Deployment</h3>
+                  <p className="text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                    Generates mode-0600 secrets, PostgreSQL init SQL, AitherZero{' '}
+                    <code className="font-mono text-[10.5px] text-sky-200">.psd1</code> answer file, and Podman Quadlets — then dispatches via your chosen engine.
                   </p>
                 </div>
                 <select
                   aria-label="Deploy engine"
                   value={engine}
                   onChange={(e) => setEngine(e.target.value as OccupySaasDeployEngine)}
-                  className="rounded-lg border border-white/[0.14] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none"
+                  className={`rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white outline-none ${FOCUS_RING}`}
                 >
                   <option value="auto">Engine: Auto (Comet → AitherZero → Quadlet)</option>
                   <option value="aitherzero">Engine: AitherZero (.psd1 + pwsh)</option>
@@ -2271,10 +2388,10 @@ export function OccupySaasSuiteWindow({
                     type="button"
                     data-deploy-bundle={b.id}
                     onClick={() => selectBundle(b.id)}
-                    className={`rounded-full border px-3 py-1 transition ${
+                    className={`rounded-full border px-3 py-1 transition-colors ${FOCUS_RING} ${
                       bundle === b.id
-                        ? 'border-sky-400/55 bg-sky-500/20 font-semibold text-white'
-                        : 'border-white/[0.1] bg-black/35 text-slate-300 hover:bg-white/[0.07]'
+                        ? 'border-sky-400/55 bg-sky-500/18 font-semibold text-white'
+                        : 'border-white/[0.09] bg-black/35 text-slate-300 hover:bg-white/[0.07]'
                     }`}
                   >
                     {b.name}
@@ -2291,15 +2408,16 @@ export function OccupySaasSuiteWindow({
                     <button
                       key={aid}
                       type="button"
+                      title={meta ? `${meta.name} (:${meta.host_port})` : aid}
                       onClick={() => toggleApp(aid)}
-                      className={`rounded-lg border px-2.5 py-1 transition ${
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 transition-colors ${FOCUS_RING} ${
                         on
-                          ? 'border-sky-400/50 bg-sky-500/15 text-sky-100'
-                          : 'border-white/[0.08] bg-black/30 text-slate-500 hover:text-slate-300'
+                          ? 'border-emerald-400/45 bg-emerald-500/12 text-emerald-100'
+                          : 'border-white/[0.08] bg-black/30 text-[var(--dg-muted,#7b8ba1)] hover:text-slate-200'
                       }`}
                     >
-                      {on ? '✓ ' : '+ '}
-                      {meta?.name || aid} (:{meta?.host_port})
+                      {on ? <Check className="h-3 w-3 text-emerald-300" /> : <Plus className="h-3 w-3" />}
+                      <span>{meta?.name || aid}</span>
                     </button>
                   )
                 })}
@@ -2336,7 +2454,7 @@ export function OccupySaasSuiteWindow({
                   data-deploy-action="dry-run"
                   disabled={busy !== null}
                   onClick={() => void runDeploy(true)}
-                  className="flex items-center gap-1.5 rounded-xl border border-sky-400/45 bg-sky-500/15 px-3.5 py-2 font-semibold text-sky-100 hover:bg-sky-500/25 disabled:opacity-45"
+                  className={`flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/12 px-3.5 py-2 font-semibold text-sky-100 hover:bg-sky-500/22 disabled:opacity-45 ${FOCUS_RING}`}
                 >
                   {busy === 'plan' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
                   <span>Dry-Run Plan (.psd1 + Quadlets)</span>
@@ -2346,7 +2464,8 @@ export function OccupySaasSuiteWindow({
                   data-deploy-action="apply"
                   disabled={busy !== null}
                   onClick={() => void runDeploy(false)}
-                  className="flex items-center gap-1.5 rounded-xl border border-sky-400/55 bg-sky-500/20 px-4 py-2 font-bold text-white hover:bg-sky-500/30 disabled:opacity-45"
+                  className={`flex items-center gap-1.5 rounded-lg px-4 py-2 font-bold text-[#07080b] transition-opacity hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
+                  style={{ backgroundColor: accentHex }}
                 >
                   {busy === 'deploy' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Rocket className="h-3.5 w-3.5" />}
                   <span>Deploy Selected ({selectedApps.length} Apps)</span>
@@ -2354,12 +2473,12 @@ export function OccupySaasSuiteWindow({
               </div>
 
               {lastDeploy && (
-                <div className="rounded-xl border border-white/[0.1] bg-black/50 p-3 font-mono text-[10.5px]">
+                <div className="rounded-xl border border-white/[0.10] bg-black/40 p-3 font-mono text-[10.5px]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-sky-300">
+                    <span className="font-semibold text-emerald-200">
                       {lastDeploy.summary}
                     </span>
-                    <span className="rounded bg-white/[0.08] px-2 py-0.5 text-[9.5px] uppercase text-slate-200">
+                    <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[9.5px] uppercase text-slate-200">
                       {lastDeploy.engine_used} · {lastDeploy.status}
                     </span>
                   </div>
@@ -2367,27 +2486,53 @@ export function OccupySaasSuiteWindow({
                     <div className="mt-1 text-sky-300">awrun job: {lastDeploy.awrun_job_id}</div>
                   )}
                   {lastDeploy.psd1_preview && (
-                    <pre className="mt-2 max-h-40 overflow-auto rounded-lg border border-white/[0.06] bg-[#04070D] p-2.5 text-[10px] text-slate-300">
-                      {lastDeploy.psd1_preview}
-                    </pre>
+                    <details data-occupysaas-psd1-details="true" className="dg-occupy-details mt-2 rounded-lg border border-white/[0.07] bg-[#06080d]">
+                      <summary className={`flex cursor-pointer list-none items-center justify-between px-3 py-1.5 text-[10px] text-slate-300 hover:text-white ${FOCUS_RING} rounded-lg`}>
+                        <span>Details · Generated .psd1 answer file</span>
+                        <ChevronDown className="dg-occupy-chevron h-3.5 w-3.5 transition-transform duration-150" />
+                      </summary>
+                      <div className="border-t border-white/[0.06] p-2.5">
+                        <div className="mb-1.5 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => copySnippet('psd1', lastDeploy.psd1_preview || '', '.psd1 answer file')}
+                            className={`inline-flex items-center gap-1 rounded-md border border-white/[0.10] bg-white/[0.04] px-2 py-0.5 text-[9.5px] text-sky-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
+                          >
+                            {copiedKey === 'psd1' ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+                            <span>{copiedKey === 'psd1' ? 'Copied' : 'Copy .psd1'}</span>
+                          </button>
+                        </div>
+                        <pre className="max-h-40 overflow-auto text-[10px] text-slate-300">
+                          {lastDeploy.psd1_preview}
+                        </pre>
+                      </div>
+                    </details>
                   )}
                 </div>
               )}
             </section>
 
             {/* Deploy History & awrun Queue */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
-              <h3 className="text-xs font-bold text-white">Recent Deployments &amp; awrun Queue ({deployRuns.length})</h3>
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
+              <h3 className="text-[13px] font-semibold text-white">Recent Deployments &amp; awrun Queue ({deployRuns.length})</h3>
               {deployRuns.length === 0 ? (
-                <p className="mt-2 font-mono text-[10.5px] text-slate-400">
-                  No deployments recorded yet. Run a Dry-Run Plan or Deploy above to generate audited receipts.
-                </p>
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-white/[0.10] p-3.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                  <span>No deployments recorded yet. Preview a Dry-Run Plan to inspect generated Quadlets and secrets.</span>
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => void runDeploy(true)}
+                    className={`rounded-md border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 font-mono text-[10px] font-semibold text-sky-200 hover:bg-sky-500/22 ${FOCUS_RING}`}
+                  >
+                    Run Dry-Run Plan
+                  </button>
+                </div>
               ) : (
                 <div className="mt-2.5 space-y-1.5 font-mono text-[10.5px]">
                   {deployRuns.map((run) => (
                     <div
                       key={run.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/40 px-3 py-2"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/35 px-3 py-2"
                     >
                       <div>
                         <span className="font-semibold text-white">{run.org}/{run.bundle}</span>
@@ -2395,10 +2540,10 @@ export function OccupySaasSuiteWindow({
                         {run.awrun_job_id && <span className="ml-2 text-sky-300">awrun:{run.awrun_job_id}</span>}
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="rounded bg-sky-500/15 px-2 py-0.5 text-[9.5px] uppercase text-sky-200">
+                        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9.5px] uppercase text-emerald-200">
                           {run.status}
                         </span>
-                        <span className="text-[9.5px] text-slate-500">{run.created_at}</span>
+                        <span className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">{run.created_at}</span>
                       </div>
                     </div>
                   ))}
@@ -2412,7 +2557,7 @@ export function OccupySaasSuiteWindow({
         {tab === 'gidora' && (
           <div className="space-y-4">
             {renderHeadAgentBar('gidora', 'Gidora')}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5 font-mono text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] px-4 py-3 font-mono text-[11px]">
               <div className="text-slate-300">
                 <span className="font-bold text-white">Gidora Issues</span> · Click any issue to drill down
               </div>
@@ -2422,7 +2567,7 @@ export function OccupySaasSuiteWindow({
                     type="button"
                     data-spawn-child-window="true"
                     onClick={() => onSpawnChildWindow({ hydraTab: 'servidora', title: 'Servidora ITSM' })}
-                    className="rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 text-[10px] text-slate-200 hover:border-sky-400/45"
+                    className={`rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 text-[10px] text-slate-200 hover:border-sky-400/45 ${FOCUS_RING}`}
                   >
                     Open Servidora ↗
                   </button>
@@ -2430,8 +2575,11 @@ export function OccupySaasSuiteWindow({
                 <button
                   type="button"
                   data-new-record-btn="true"
-                  onClick={() => setSmallModal({ kind: 'create_gidora' })}
-                  className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1 font-semibold text-white hover:bg-sky-500/30"
+                  onClick={() => {
+                    setModalError(null)
+                    setSmallModal({ kind: 'create_gidora' })
+                  }}
+                  className={`flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1 font-semibold text-white hover:bg-sky-500/30 ${FOCUS_RING}`}
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>New Issue</span>
@@ -2439,63 +2587,109 @@ export function OccupySaasSuiteWindow({
               </div>
             </div>
 
+            {issues.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-white/[0.10] bg-[var(--dg-bg-surface,#0c0e13)] p-5 text-[12px] text-[var(--dg-fg-dim,#94a3b8)]">
+                <div>
+                  <div className="font-semibold text-white">No Gidora issues tracked yet</div>
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-muted,#7b8ba1)]">
+                    Create a sprint issue or seed sample workspace data to see the 4-column board in action.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 font-mono text-[10.5px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalError(null)
+                      setSmallModal({ kind: 'create_gidora' })
+                    }}
+                    className={`rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-white hover:bg-sky-500/30 ${FOCUS_RING}`}
+                  >
+                    + New Issue
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runSeedDemo()}
+                    className={`rounded-lg border border-white/[0.10] bg-white/[0.04] px-3 py-1.5 text-slate-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
+                  >
+                    Seed Demo
+                  </button>
+                </div>
+              </div>
+            ) : (
             <div className="grid gap-3 md:grid-cols-4">
               {(['todo', 'in_progress', 'in_review', 'done'] as const).map((col) => {
                 const colIssues = issues.filter((i) => i.status === col)
                 return (
-                  <div key={col} className="rounded-2xl border border-white/[0.08] bg-[#090F1B] p-3">
-                    <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-slate-400">
+                  <div key={col} className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-3">
+                    <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[var(--dg-muted,#7b8ba1)]">
                       <span>{col.replace('_', ' ')}</span>
-                      <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-200">{colIssues.length}</span>
+                      <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-slate-200">{colIssues.length}</span>
                     </div>
                     <div className="space-y-2">
-                      {colIssues.map((iss) => (
-                        <div
-                          key={iss.id}
-                          data-hydra-record={`gidora:${iss.id}`}
-                          onClick={() => setDrill({ kind: 'gidora', id: iss.id })}
-                          className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/45 p-2.5 text-[11px] transition hover:border-sky-400/45"
-                        >
-                          <div className="flex items-center justify-between gap-1 font-mono text-[9.5px]">
-                            <span className="font-bold text-sky-300">{iss.issue_key}</span>
-                            <span className="uppercase text-amber-300">{iss.priority}</span>
-                          </div>
-                          <div className="mt-1 font-medium text-white">{iss.title}</div>
-                          <div className="mt-2 flex flex-wrap gap-1 font-mono text-[9px]">
-                            {col !== 'done' && (
+                      {colIssues.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-white/[0.07] px-2.5 py-4 text-center font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
+                          Empty column
+                        </div>
+                      ) : (
+                        colIssues.map((iss) => (
+                          <div
+                            key={iss.id}
+                            data-hydra-record={`gidora:${iss.id}`}
+                            onClick={() => setDrill({ kind: 'gidora', id: iss.id })}
+                            className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/35 p-2.5 text-[11px] transition-colors hover:border-sky-400/45"
+                          >
+                            <div className="flex items-center justify-between gap-1 font-mono text-[9.5px]">
+                              <span className="font-bold text-sky-300">{iss.issue_key}</span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 uppercase ${
+                                  iss.priority === 'critical'
+                                    ? 'bg-rose-500/15 text-rose-200'
+                                    : iss.priority === 'high'
+                                      ? 'bg-amber-500/15 text-amber-200'
+                                      : 'bg-white/[0.06] text-slate-300'
+                                }`}
+                              >
+                                {iss.priority}
+                              </span>
+                            </div>
+                            <div className="mt-1 font-medium text-white">{iss.title}</div>
+                            <div className="mt-2 flex flex-wrap gap-1 font-mono text-[9px]">
+                              {col !== 'done' && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    void handleTransitionIssue(
+                                      iss,
+                                      col === 'todo' ? 'in_progress' : col === 'in_progress' ? 'in_review' : 'done',
+                                    )
+                                  }}
+                                  className={`flex items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200 hover:bg-sky-500/25 ${FOCUS_RING}`}
+                                >
+                                  <ArrowRight className="h-2.5 w-2.5" />
+                                  Advance
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation()
-                                  void handleTransitionIssue(
-                                    iss,
-                                    col === 'todo' ? 'in_progress' : col === 'in_progress' ? 'in_review' : 'done',
-                                  )
+                                  void handleSyncNexus('gidora', iss.id)
                                 }}
-                                className="flex items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-200 hover:bg-sky-500/25"
+                                className={`rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-300 hover:bg-white/[0.12] ${FOCUS_RING}`}
                               >
-                                <ArrowRight className="h-2.5 w-2.5" />
-                                Advance
+                                Brain
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                void handleSyncNexus('gidora', iss.id)
-                              }}
-                              className="rounded bg-white/[0.06] px-1.5 py-0.5 text-slate-300 hover:bg-white/[0.12]"
-                            >
-                              Brain
-                            </button>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        ))
+                      )}
                     </div>
                   </div>
                 )
               })}
             </div>
+            )}
           </div>
         )}
 
@@ -2503,7 +2697,7 @@ export function OccupySaasSuiteWindow({
         {tab === 'signxline' && (
           <div className="space-y-4">
             {renderHeadAgentBar('signxline', 'SignXLine')}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5 font-mono text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] px-4 py-3 font-mono text-[11px]">
               <div className="text-slate-300">
                 <span className="font-bold text-white">SignXLine Envelopes</span> · Click any envelope to inspect SHA-256 seal
               </div>
@@ -2514,7 +2708,7 @@ export function OccupySaasSuiteWindow({
                       aria-label="Draft contract from SalesCompel deal"
                       value={selectedDealId}
                       onChange={(e) => setSelectedDealId(e.target.value)}
-                      className="rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[10px] text-slate-200"
+                      className={`rounded-lg border border-white/[0.12] bg-black/45 px-2 py-1 text-[10px] text-slate-200 ${FOCUS_RING}`}
                     >
                       <option value="">Deal ({deals.length})…</option>
                       {deals.map((d) => (
@@ -2527,7 +2721,7 @@ export function OccupySaasSuiteWindow({
                       type="button"
                       disabled={!selectedDealId || busy === 'signx:deal'}
                       onClick={() => void handleEnvelopeFromDeal()}
-                      className="rounded-lg border border-sky-400/45 bg-sky-500/15 px-2 py-1 text-[10px] font-semibold text-sky-100 disabled:opacity-45"
+                      className={`rounded-lg border border-sky-400/45 bg-sky-500/15 px-2 py-1 text-[10px] font-semibold text-sky-100 disabled:opacity-45 ${FOCUS_RING}`}
                     >
                       Draft Contract
                     </button>
@@ -2536,8 +2730,11 @@ export function OccupySaasSuiteWindow({
                 <button
                   type="button"
                   data-new-record-btn="true"
-                  onClick={() => setSmallModal({ kind: 'create_signxline' })}
-                  className="flex items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/20 px-3 py-1 font-semibold text-amber-100 hover:bg-amber-500/30"
+                  onClick={() => {
+                    setModalError(null)
+                    setSmallModal({ kind: 'create_signxline' })
+                  }}
+                  className={`flex items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/20 px-3 py-1 font-semibold text-amber-100 hover:bg-amber-500/30 ${FOCUS_RING}`}
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>New Envelope</span>
@@ -2545,28 +2742,59 @@ export function OccupySaasSuiteWindow({
               </div>
             </div>
 
+            {envelopes.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-white/[0.10] bg-[var(--dg-bg-surface,#0c0e13)] p-5 text-[12px] text-[var(--dg-fg-dim,#94a3b8)]">
+                <div>
+                  <div className="font-semibold text-white">No eSignature envelopes yet</div>
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-muted,#7b8ba1)]">
+                    Send an agreement for Ed25519/SHA-256 sealed signing or seed demo envelopes.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 font-mono text-[10.5px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalError(null)
+                      setSmallModal({ kind: 'create_signxline' })
+                    }}
+                    className={`rounded-lg border border-amber-400/45 bg-amber-500/20 px-3 py-1.5 font-semibold text-amber-100 hover:bg-amber-500/30 ${FOCUS_RING}`}
+                  >
+                    + New Envelope
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runSeedDemo()}
+                    className={`rounded-lg border border-white/[0.10] bg-white/[0.04] px-3 py-1.5 text-slate-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
+                  >
+                    Seed Demo
+                  </button>
+                </div>
+              </div>
+            ) : (
             <div className="space-y-2">
               {envelopes.map((env) => (
                 <div
                   key={env.id}
                   data-hydra-record={`signxline:${env.id}`}
                   onClick={() => setDrill({ kind: 'signxline', id: env.id })}
-                  className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5 transition hover:border-sky-400/45"
+                  className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] px-4 py-3 transition-colors hover:border-sky-400/45"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-white">{env.title}</span>
                       <span
-                        className={`rounded-full px-2 py-0.5 font-mono text-[9.5px] uppercase ${
+                        className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] uppercase ${
                           env.status === 'signed'
-                            ? 'bg-sky-500/20 text-sky-200'
-                            : 'bg-amber-500/20 text-amber-200'
+                            ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                            : env.status === 'voided'
+                              ? 'border-rose-400/35 bg-rose-500/12 text-rose-200'
+                              : 'border-amber-400/35 bg-amber-500/12 text-amber-200'
                         }`}
                       >
                         {env.status}
                       </span>
                     </div>
-                    <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                    <div className="mt-0.5 font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                       {env.recipient_name || 'Signer'} {env.recipient_email ? `<${env.recipient_email}>` : ''}
                       {env.linked_account ? ` · ${env.linked_account}` : ''}
                       {env.seal_sha256 ? ` · SHA-256: ${env.seal_sha256.slice(0, 16)}…` : ''}
@@ -2580,7 +2808,7 @@ export function OccupySaasSuiteWindow({
                           e.stopPropagation()
                           void handleSignEnvelope(env)
                         }}
-                        className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 hover:bg-sky-500/30"
+                        className={`rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-100 hover:bg-emerald-500/25 ${FOCUS_RING}`}
                       >
                         Mark Signed + Seal
                       </button>
@@ -2591,7 +2819,7 @@ export function OccupySaasSuiteWindow({
                         e.stopPropagation()
                         void handleSyncNexus('signxline', env.id)
                       }}
-                      className="rounded-lg border border-white/[0.12] bg-white/[0.04] px-2 py-1 text-slate-300 hover:bg-white/[0.1]"
+                      className={`rounded-lg border border-white/[0.12] bg-white/[0.04] px-2 py-1 text-slate-300 hover:bg-white/[0.1] ${FOCUS_RING}`}
                     >
                       Index Brain
                     </button>
@@ -2599,6 +2827,7 @@ export function OccupySaasSuiteWindow({
                 </div>
               ))}
             </div>
+            )}
           </div>
         )}
 
@@ -2606,7 +2835,7 @@ export function OccupySaasSuiteWindow({
         {tab === 'sophidora' && (
           <div className="space-y-4">
             {renderHeadAgentBar('sophidora', 'Sophidora')}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5 font-mono text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] px-4 py-3 font-mono text-[11px]">
               <div className="text-slate-300">
                 <span className="font-bold text-white">Sophidora Knowledge Base</span> · Click any page to read revisions &amp; link issues
               </div>
@@ -2617,22 +2846,55 @@ export function OccupySaasSuiteWindow({
                   setEditingPageId(null)
                   setNewPageTitle('')
                   setNewPageBody('')
+                  setModalError(null)
                   setSmallModal({ kind: 'create_sophidora' })
                 }}
-                className="flex items-center gap-1 rounded-lg border border-violet-400/45 bg-violet-500/20 px-3 py-1 font-semibold text-violet-100 hover:bg-violet-500/30"
+                className={`flex items-center gap-1 rounded-lg border border-violet-400/45 bg-violet-500/20 px-3 py-1 font-semibold text-violet-100 hover:bg-violet-500/30 ${FOCUS_RING}`}
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>New Wiki Page</span>
               </button>
             </div>
 
+            {pages.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-white/[0.10] bg-[var(--dg-bg-surface,#0c0e13)] p-5 text-[12px] text-[var(--dg-fg-dim,#94a3b8)]">
+                <div>
+                  <div className="font-semibold text-white">No Sophidora wiki pages published yet</div>
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-muted,#7b8ba1)]">
+                    Draft an engineering runbook or seed sample docs to ground Greetwell and Company Brain.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 font-mono text-[10.5px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingPageId(null)
+                      setNewPageTitle('')
+                      setNewPageBody('')
+                      setModalError(null)
+                      setSmallModal({ kind: 'create_sophidora' })
+                    }}
+                    className={`rounded-lg border border-violet-400/45 bg-violet-500/20 px-3 py-1.5 font-semibold text-violet-100 hover:bg-violet-500/30 ${FOCUS_RING}`}
+                  >
+                    + New Wiki Page
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runSeedDemo()}
+                    className={`rounded-lg border border-white/[0.10] bg-white/[0.04] px-3 py-1.5 text-slate-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
+                  >
+                    Seed Demo
+                  </button>
+                </div>
+              </div>
+            ) : (
             <div className="grid gap-2.5 md:grid-cols-2">
               {pages.map((pg) => (
                 <div
                   key={pg.id}
                   data-hydra-record={`sophidora:${pg.id}`}
                   onClick={() => setDrill({ kind: 'sophidora', id: pg.id })}
-                  className="cursor-pointer rounded-xl border border-white/[0.09] bg-[#090F1B] p-3 transition hover:border-sky-400/45"
+                  className="cursor-pointer rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-3.5 transition-colors hover:border-sky-400/45"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -2641,19 +2903,19 @@ export function OccupySaasSuiteWindow({
                       </span>
                       <span className="text-xs font-semibold text-white">{pg.title}</span>
                     </div>
-                    <span className="font-mono text-[9.5px] text-slate-400">v{pg.version}</span>
+                    <span className="font-mono text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">v{pg.version}</span>
                   </div>
                   <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap font-mono text-[10.5px] text-slate-300">
                     {pg.body_markdown}
                   </p>
-                  <div className="mt-2 flex gap-2 font-mono text-[10px]">
+                  <div className="mt-2.5 flex gap-2 font-mono text-[10px]">
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation()
                         void handleSyncNexus('sophidora', pg.id)
                       }}
-                      className="rounded bg-sky-500/15 px-2 py-0.5 text-sky-200 hover:bg-sky-500/25"
+                      className={`rounded bg-sky-500/15 px-2 py-0.5 text-sky-200 hover:bg-sky-500/25 ${FOCUS_RING}`}
                     >
                       Index to Company Brain
                     </button>
@@ -2661,6 +2923,7 @@ export function OccupySaasSuiteWindow({
                 </div>
               ))}
             </div>
+            )}
           </div>
         )}
 
@@ -2668,7 +2931,7 @@ export function OccupySaasSuiteWindow({
         {tab === 'servidora' && (
           <div className="space-y-4">
             {renderHeadAgentBar('servidora', 'Servidora')}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5 font-mono text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] px-4 py-3 font-mono text-[11px]">
               <div className="text-slate-300">
                 <span className="font-bold text-white">Servidora Incidents</span> · Click any ticket to drill down &amp; spawn Server/Gidora
               </div>
@@ -2678,7 +2941,7 @@ export function OccupySaasSuiteWindow({
                     type="button"
                     data-spawn-child-window="true"
                     onClick={() => onSpawnChildWindow({ basicId: 'server_manager', title: 'Server Manager' })}
-                    className="rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 text-[10px] text-slate-200 hover:border-sky-400/45"
+                    className={`rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 text-[10px] text-slate-200 hover:border-sky-400/45 ${FOCUS_RING}`}
                   >
                     Open Server Manager ↗
                   </button>
@@ -2686,8 +2949,11 @@ export function OccupySaasSuiteWindow({
                 <button
                   type="button"
                   data-new-record-btn="true"
-                  onClick={() => setSmallModal({ kind: 'create_servidora' })}
-                  className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1 font-semibold text-white hover:bg-sky-500/30"
+                  onClick={() => {
+                    setModalError(null)
+                    setSmallModal({ kind: 'create_servidora' })
+                  }}
+                  className={`flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1 font-semibold text-white hover:bg-sky-500/30 ${FOCUS_RING}`}
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>File Incident</span>
@@ -2695,21 +2961,62 @@ export function OccupySaasSuiteWindow({
               </div>
             </div>
 
+            {incidents.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-white/[0.10] bg-[var(--dg-bg-surface,#0c0e13)] p-5 text-[12px] text-[var(--dg-fg-dim,#94a3b8)]">
+                <div>
+                  <div className="font-semibold text-white">Zero open IT incidents</div>
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-muted,#7b8ba1)]">
+                    File an incident ticket or seed demo data to test Servidora → Gidora escalation.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 font-mono text-[10.5px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalError(null)
+                      setSmallModal({ kind: 'create_servidora' })
+                    }}
+                    className={`rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-white hover:bg-sky-500/30 ${FOCUS_RING}`}
+                  >
+                    + File Incident
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runSeedDemo()}
+                    className={`rounded-lg border border-white/[0.10] bg-white/[0.04] px-3 py-1.5 text-slate-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
+                  >
+                    Seed Demo
+                  </button>
+                </div>
+              </div>
+            ) : (
             <div className="space-y-2">
               {incidents.map((inc) => (
                 <div
                   key={inc.id}
                   data-hydra-record={`servidora:${inc.id}`}
                   onClick={() => setDrill({ kind: 'servidora', id: inc.id })}
-                  className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.09] bg-[#090F1B] px-3.5 py-2.5 transition hover:border-sky-400/45"
+                  className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] px-4 py-3 transition-colors hover:border-sky-400/45"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]">
                       <span className="font-bold text-sky-300">{inc.number}</span>
-                      <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
+                          inc.priority === 'P1'
+                            ? 'bg-rose-500/20 text-rose-200'
+                            : 'bg-amber-500/20 text-amber-200'
+                        }`}
+                      >
                         {inc.priority}
                       </span>
-                      <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] uppercase text-slate-300">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[9.5px] uppercase ${
+                          inc.state === 'resolved'
+                            ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                            : 'border-white/[0.09] bg-white/[0.04] text-slate-300'
+                        }`}
+                      >
                         {inc.state}
                       </span>
                       {inc.linked_gidora_key && (
@@ -2729,7 +3036,7 @@ export function OccupySaasSuiteWindow({
                           e.stopPropagation()
                           void handleEscalateIncident(inc)
                         }}
-                        className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-sky-200 hover:bg-sky-500/25"
+                        className={`rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-sky-200 hover:bg-sky-500/25 ${FOCUS_RING}`}
                       >
                         Escalate → Gidora
                       </button>
@@ -2741,7 +3048,7 @@ export function OccupySaasSuiteWindow({
                           e.stopPropagation()
                           void handleResolveIncident(inc)
                         }}
-                        className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-sky-200 hover:bg-sky-500/25"
+                        className={`rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-emerald-200 hover:bg-emerald-500/25 ${FOCUS_RING}`}
                       >
                         Resolve
                       </button>
@@ -2752,7 +3059,7 @@ export function OccupySaasSuiteWindow({
                         e.stopPropagation()
                         void handleSyncNexus('servidora', inc.id)
                       }}
-                      className="rounded-lg border border-white/[0.12] bg-white/[0.04] px-2 py-1 text-slate-300"
+                      className={`rounded-lg border border-white/[0.12] bg-white/[0.04] px-2 py-1 text-slate-300 hover:bg-white/[0.09] ${FOCUS_RING}`}
                     >
                       Brain
                     </button>
@@ -2760,6 +3067,7 @@ export function OccupySaasSuiteWindow({
                 </div>
               ))}
             </div>
+            )}
           </div>
         )}
 
@@ -2768,7 +3076,7 @@ export function OccupySaasSuiteWindow({
           <div className="space-y-4" data-occupysaas-panel="serenehr">
             {renderHeadAgentBar('serenehr', 'SereneHR')}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-pink-400/30 bg-pink-500/[0.07] px-4 py-2.5 font-mono text-[10.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-pink-400/30 bg-pink-500/[0.07] px-4 py-2.5 font-mono text-[10.5px]">
               <div className="flex items-center gap-2 text-pink-100">
                 <Lock className="h-3.5 w-3.5 text-pink-300" />
                 <span className="font-bold">ADA Medical Vault Isolation Active</span>
@@ -2776,20 +3084,23 @@ export function OccupySaasSuiteWindow({
                   — Segregated medical records are strictly excluded from HR directory APIs &amp; LLM prompts.
                 </span>
               </div>
-              <span className="rounded-full border border-pink-400/45 bg-pink-500/20 px-2 py-0.5 text-[9px] font-bold uppercase text-pink-100">
+              <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-0.5 text-[9px] font-bold uppercase text-emerald-200">
                 ADA Vault Isolated
               </span>
             </div>
 
             <div className="grid gap-4 lg:grid-cols-2">
-              <section className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <section className="space-y-3 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold text-white">Employee Directory ({employees.length})</h3>
+                  <h3 className="text-[13px] font-semibold text-white">Employee Directory ({employees.length})</h3>
                   <button
                     type="button"
                     data-new-record-btn="true"
-                    onClick={() => setSmallModal({ kind: 'create_emp' })}
-                    className="flex items-center gap-1 rounded-lg border border-pink-400/45 bg-pink-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-pink-100 hover:bg-pink-500/30"
+                    onClick={() => {
+                      setModalError(null)
+                      setSmallModal({ kind: 'create_emp' })
+                    }}
+                    className={`flex items-center gap-1 rounded-lg border border-pink-400/45 bg-pink-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-pink-100 hover:bg-pink-500/30 ${FOCUS_RING}`}
                   >
                     <Plus className="h-3 w-3" />
                     <span>Add Employee</span>
@@ -2801,14 +3112,14 @@ export function OccupySaasSuiteWindow({
                       key={emp.id}
                       data-hydra-record={`serenehr:${emp.id}`}
                       onClick={() => setDrill({ kind: 'serenehr', id: emp.id })}
-                      className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/45 px-3 py-2 transition hover:border-sky-400/45"
+                      className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/35 px-3 py-2.5 transition-colors hover:border-sky-400/45"
                     >
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-semibold text-white">{emp.name}</span>
                           <span className="font-mono text-[9.5px] text-pink-300">{emp.employee_code || emp.id}</span>
                         </div>
-                        <div className="font-mono text-[10px] text-slate-400">
+                        <div className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                           {emp.role} · {emp.department} · {emp.email}
                         </div>
                       </div>
@@ -2818,7 +3129,7 @@ export function OccupySaasSuiteWindow({
                             ADA Isolated
                           </span>
                         )}
-                        <span className="rounded bg-white/[0.07] px-1.5 py-0.5 uppercase text-slate-200">
+                        <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 uppercase text-emerald-200">
                           {emp.status || 'active'}
                         </span>
                       </div>
@@ -2828,13 +3139,16 @@ export function OccupySaasSuiteWindow({
               </section>
 
               <div className="space-y-4">
-                <section className="space-y-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+                <section className="space-y-2.5 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold text-white">PTO Requests &amp; Approvals ({ptoRequests.length})</h3>
+                    <h3 className="text-[13px] font-semibold text-white">PTO Requests &amp; Approvals ({ptoRequests.length})</h3>
                     <button
                       type="button"
-                      onClick={() => setSmallModal({ kind: 'create_pto' })}
-                      className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-sky-100"
+                      onClick={() => {
+                        setModalError(null)
+                        setSmallModal({ kind: 'create_pto' })
+                      }}
+                      className={`rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-sky-100 hover:bg-sky-500/30 ${FOCUS_RING}`}
                     >
                       + Request PTO
                     </button>
@@ -2843,11 +3157,11 @@ export function OccupySaasSuiteWindow({
                     {ptoRequests.map((pto) => (
                       <div
                         key={pto.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/45 px-3 py-2 font-mono text-[10px]"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/35 px-3 py-2 font-mono text-[10px]"
                       >
                         <div>
                           <span className="font-semibold text-white">{pto.employee_name || pto.employee_id}</span>
-                          <span className="ml-2 text-slate-400">
+                          <span className="ml-2 text-[var(--dg-muted,#7b8ba1)]">
                             {pto.start_date} → {pto.end_date} · {pto.reason}
                           </span>
                         </div>
@@ -2858,7 +3172,7 @@ export function OccupySaasSuiteWindow({
                                 type="button"
                                 disabled={busy === `pto:${pto.id}`}
                                 onClick={() => void handleUpdatePto(pto.id, 'approved')}
-                                className="rounded bg-sky-500/20 px-2 py-0.5 text-sky-200 hover:bg-sky-500/30 disabled:opacity-45"
+                                className={`rounded bg-emerald-500/20 px-2 py-0.5 text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-45 ${FOCUS_RING}`}
                               >
                                 Approve
                               </button>
@@ -2866,13 +3180,19 @@ export function OccupySaasSuiteWindow({
                                 type="button"
                                 disabled={busy === `pto:${pto.id}`}
                                 onClick={() => void handleUpdatePto(pto.id, 'denied')}
-                                className="rounded bg-rose-500/20 px-2 py-0.5 text-rose-200 hover:bg-rose-500/30 disabled:opacity-45"
+                                className={`rounded bg-rose-500/20 px-2 py-0.5 text-rose-200 hover:bg-rose-500/30 disabled:opacity-45 ${FOCUS_RING}`}
                               >
                                 Deny
                               </button>
                             </>
                           ) : (
-                            <span className="rounded bg-sky-500/15 px-2 py-0.5 uppercase text-sky-200">
+                            <span
+                              className={`rounded-full border px-2 py-0.5 uppercase ${
+                                pto.status === 'approved'
+                                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                                  : 'border-rose-400/35 bg-rose-500/12 text-rose-200'
+                              }`}
+                            >
                               {pto.status}
                             </span>
                           )}
@@ -2882,19 +3202,25 @@ export function OccupySaasSuiteWindow({
                   </div>
                 </section>
 
-                <section className="space-y-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
-                  <h3 className="text-xs font-bold text-white">Cross-Head Onboarding Checklist ({onboardingItems.length})</h3>
+                <section className="space-y-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
+                  <h3 className="text-[13px] font-semibold text-white">Cross-Head Onboarding Checklist ({onboardingItems.length})</h3>
                   <div className="space-y-1.5 font-mono text-[10px]">
                     {onboardingItems.map((it) => (
                       <div
                         key={it.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/40 px-2.5 py-1.5"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/35 px-2.5 py-1.5"
                       >
                         <div className="min-w-0">
                           <span className="text-sky-300">[{it.owner_head}]</span>{' '}
                           <span className="text-slate-200">{it.step}</span>
                         </div>
-                        <span className="shrink-0 rounded bg-white/[0.07] px-1.5 py-0.5 uppercase text-slate-300">
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 uppercase ${
+                            it.status === 'done'
+                              ? 'bg-emerald-500/15 text-emerald-200'
+                              : 'bg-white/[0.07] text-slate-300'
+                          }`}
+                        >
                           {it.status}
                         </span>
                       </div>
@@ -2912,14 +3238,17 @@ export function OccupySaasSuiteWindow({
             {renderHeadAgentBar('whisperwell', 'Whisperwell')}
 
             <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-              <aside className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <aside className="space-y-3 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-white">Zulip /api/v1/* Streams ({streams.length})</h3>
+                  <h3 className="text-[12.5px] font-semibold text-white">Zulip /api/v1/* Streams ({streams.length})</h3>
                   <button
                     type="button"
                     data-new-record-btn="true"
-                    onClick={() => setSmallModal({ kind: 'create_stream' })}
-                    className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2 py-0.5 font-mono text-[10.5px] text-sky-100"
+                    onClick={() => {
+                      setModalError(null)
+                      setSmallModal({ kind: 'create_stream' })
+                    }}
+                    className={`rounded-lg border border-sky-400/45 bg-sky-500/20 px-2 py-0.5 font-mono text-[10.5px] text-sky-100 hover:bg-sky-500/30 ${FOCUS_RING}`}
                   >
                     + Stream
                   </button>
@@ -2930,29 +3259,29 @@ export function OccupySaasSuiteWindow({
                       key={st.id}
                       type="button"
                       onClick={() => setActiveStream(st.name)}
-                      className={`w-full rounded-xl border p-2.5 text-left transition ${
+                      className={`w-full rounded-xl border p-2.5 text-left transition-colors ${FOCUS_RING} ${
                         activeStream === st.name
                           ? 'border-sky-400/55 bg-sky-500/15 text-white'
-                          : 'border-white/[0.07] bg-black/40 text-slate-300 hover:border-white/[0.18]'
+                          : 'border-white/[0.07] bg-black/35 text-slate-300 hover:border-white/[0.18]'
                       }`}
                     >
                       <div className="font-bold text-sky-200">{st.name}</div>
-                      <div className="mt-0.5 line-clamp-2 text-[9.5px] text-slate-400">{st.description}</div>
+                      <div className="mt-0.5 line-clamp-2 text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">{st.description}</div>
                     </button>
                   ))}
                 </div>
               </aside>
 
-              <section className="flex flex-col justify-between gap-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
+              <section className="flex flex-col justify-between gap-3 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between border-b border-white/[0.07] pb-2">
                     <div>
-                      <h3 className="text-xs font-bold text-white">{activeStream}</h3>
-                      <p className="font-mono text-[10px] text-slate-400">
+                      <h3 className="text-[13px] font-semibold text-white">{activeStream}</h3>
+                      <p className="text-[11px] text-[var(--dg-muted,#7b8ba1)]">
                         Whisperwell · Click any message to drill down &amp; link Gidora/Servidora
                       </p>
                     </div>
-                    <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9.5px] text-sky-200">
+                    <span className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[9.5px] text-emerald-200">
                       Zulip /api/v1/*
                     </span>
                   </div>
@@ -2964,7 +3293,7 @@ export function OccupySaasSuiteWindow({
                           key={msg.id}
                           data-hydra-record={`whisperwell:${msg.id}`}
                           onClick={() => setDrill({ kind: 'whisperwell', id: msg.id })}
-                          className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/45 p-3 transition hover:border-sky-400/45"
+                          className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/35 p-3 transition-colors hover:border-sky-400/45"
                         >
                           <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
                             <div className="flex items-center gap-2">
@@ -2973,7 +3302,7 @@ export function OccupySaasSuiteWindow({
                                 {msg.topic}
                               </span>
                             </div>
-                            <span className="text-[9px] text-slate-500">
+                            <span className="text-[9px] text-[var(--dg-muted,#7b8ba1)]">
                               {msg.relayed ? 'AitherRelay' : 'Sovereign Ledger'}
                             </span>
                           </div>
@@ -2983,30 +3312,36 @@ export function OccupySaasSuiteWindow({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-2 border-t border-white/[0.07] pt-3 font-mono text-[11px]">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void handlePostWhisperwell()
+                  }}
+                  className="flex flex-wrap gap-2 border-t border-white/[0.07] pt-3 font-mono text-[11px]"
+                >
                   <input
+                    aria-label="Whisperwell message topic"
                     value={newMsgTopic}
                     onChange={(e) => setNewMsgTopic(e.target.value)}
                     placeholder="topic"
-                    className="w-28 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none"
+                    className={`w-28 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none ${FOCUS_RING}`}
                   />
                   <input
+                    aria-label="Whisperwell message body"
                     value={newMsgBody}
                     onChange={(e) => setNewMsgBody(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && void handlePostWhisperwell()}
                     placeholder={`Message ${activeStream}…`}
-                    className="min-w-[180px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none"
+                    className={`min-w-[180px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING}`}
                   />
                   <button
-                    type="button"
+                    type="submit"
                     disabled={busy === 'ww:msg'}
-                    onClick={() => void handlePostWhisperwell()}
-                    className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
+                    className={`flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45 ${FOCUS_RING}`}
                   >
                     <Send className="h-3.5 w-3.5" />
                     <span>Send</span>
                   </button>
-                </div>
+                </form>
               </section>
             </div>
           </div>
@@ -3017,20 +3352,23 @@ export function OccupySaasSuiteWindow({
           <div className="space-y-4" data-occupysaas-panel="greetwell">
             {renderHeadAgentBar('greetwell', 'Greetwell')}
 
-            <div className="grid gap-4 lg:grid-cols-[1fr_290px]">
+            <div className="grid gap-4 lg:grid-cols-[1fr_296px]">
               <div className="space-y-3">
-                <section className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/25 bg-[#090F1B] px-3.5 py-2.5 font-mono text-[11px]">
-                  <div className="flex items-center gap-2">
+                <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] px-4 py-3 font-mono text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold text-white">Greetwell Shared Inbox ({conversations.length})</span>
-                    <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[9.5px] font-bold text-sky-200">
+                    <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2.5 py-0.5 text-[9.5px] font-bold text-emerald-200">
                       $0.00 / resolution Local AI
                     </span>
                   </div>
                   <button
                     type="button"
                     data-new-record-btn="true"
-                    onClick={() => setSmallModal({ kind: 'create_greetwell' })}
-                    className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1 font-semibold text-sky-100 hover:bg-sky-500/30"
+                    onClick={() => {
+                      setModalError(null)
+                      setSmallModal({ kind: 'create_greetwell' })
+                    }}
+                    className={`rounded-lg border border-sky-400/45 bg-sky-500/20 px-3 py-1 font-semibold text-sky-100 hover:bg-sky-500/30 ${FOCUS_RING}`}
                   >
                     + New Thread
                   </button>
@@ -3043,7 +3381,7 @@ export function OccupySaasSuiteWindow({
                       data-greetwell-conv={conv.id}
                       data-hydra-record={`greetwell:${conv.id}`}
                       onClick={() => setDrill({ kind: 'greetwell', id: conv.id })}
-                      className="cursor-pointer space-y-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 transition hover:border-sky-400/45"
+                      className="cursor-pointer space-y-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4 transition-colors hover:border-sky-400/45"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
@@ -3056,7 +3394,7 @@ export function OccupySaasSuiteWindow({
                               {conv.priority}
                             </span>
                             {conv.ai_resolved && (
-                              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-bold text-sky-200">
+                              <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 font-bold text-emerald-200">
                                 $0.00 AI Resolved
                               </span>
                             )}
@@ -3067,7 +3405,7 @@ export function OccupySaasSuiteWindow({
                             )}
                           </div>
                           <div className="mt-1 text-xs font-semibold text-white">{conv.subject}</div>
-                          <div className="font-mono text-[10px] text-slate-400">
+                          <div className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                             {conv.customer_name} &lt;{conv.customer_email}&gt;
                             {conv.linked_kb_page ? ` · KB: ${conv.linked_kb_page}` : ''}
                           </div>
@@ -3077,7 +3415,7 @@ export function OccupySaasSuiteWindow({
                         </span>
                       </div>
 
-                      <p className="rounded-xl border border-white/[0.07] bg-black/45 p-2.5 text-xs text-slate-200">
+                      <p className="rounded-lg border border-white/[0.07] bg-black/35 p-2.5 text-xs text-slate-200">
                         {conv.message}
                       </p>
 
@@ -3086,9 +3424,9 @@ export function OccupySaasSuiteWindow({
                           {conv.replies.map((rep, idx) => (
                             <div
                               key={rep.id || idx}
-                              className="rounded-lg border border-sky-400/25 bg-sky-500/[0.08] px-2.5 py-1.5 text-[11px]"
+                              className="rounded-lg border border-emerald-400/25 bg-emerald-500/[0.07] px-2.5 py-1.5 text-[11px]"
                             >
-                              <div className="font-mono text-[9.5px] font-semibold text-sky-200">{rep.sender}</div>
+                              <div className="font-mono text-[9.5px] font-semibold text-emerald-200">{rep.sender}</div>
                               <div className="mt-0.5 text-slate-200">{rep.body}</div>
                             </div>
                           ))}
@@ -3097,19 +3435,26 @@ export function OccupySaasSuiteWindow({
 
                       <div className="flex flex-wrap items-center gap-1.5 pt-1 font-mono text-[10px]" onClick={(e) => e.stopPropagation()}>
                         <input
+                          aria-label={`Reply to ${conv.subject}`}
                           value={gwReplyDrafts[conv.id] ?? ''}
                           onChange={(e) =>
                             setGwReplyDrafts((prev) => ({ ...prev, [conv.id]: e.target.value }))
                           }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault()
+                              void handleReplyConversation(conv, { aiResolved: true })
+                            }
+                          }}
                           placeholder="Reply to customer…"
-                          className="min-w-[160px] flex-1 rounded-lg border border-white/[0.12] bg-black/50 px-2 py-1 text-white outline-none"
+                          className={`min-w-[160px] flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1 text-white outline-none ${FOCUS_RING}`}
                         />
                         <button
                           type="button"
                           data-greetwell-ai-reply={conv.id}
                           disabled={busy === `gw:${conv.id}`}
                           onClick={() => void handleReplyConversation(conv, { aiResolved: true })}
-                          className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
+                          className={`rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-45 ${FOCUS_RING}`}
                         >
                           $0.00/resolution Local AI Reply
                         </button>
@@ -3118,7 +3463,7 @@ export function OccupySaasSuiteWindow({
                           data-greetwell-escalate-gidora={conv.id}
                           disabled={busy === `gw:${conv.id}`}
                           onClick={() => void handleReplyConversation(conv, { escalateGidora: true })}
-                          className="rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                          className={`rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45 ${FOCUS_RING}`}
                         >
                           Escalate Bug → Gidora
                         </button>
@@ -3130,39 +3475,61 @@ export function OccupySaasSuiteWindow({
 
               <aside
                 data-greetwell-widget-preview="true"
-                className="flex flex-col justify-between rounded-2xl border border-sky-400/30 bg-[#08121A] p-4"
+                className="flex flex-col justify-between rounded-xl border border-sky-400/25 bg-[var(--dg-bg-surface,#0c0e13)] p-4"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-sky-300">
                       Website Chat Widget Preview
                     </span>
-                    <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[8.5px] text-sky-100">
-                      :8093 · Embed
+                    <span
+                      title="Greetwell embed endpoint (:8093)"
+                      className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 font-mono text-[8.5px] text-emerald-200"
+                    >
+                      Live Embed
                     </span>
                   </div>
-                  <div className="rounded-2xl border border-white/[0.1] bg-[#050911] p-3 space-y-2">
+                  <div className="space-y-2 rounded-xl border border-white/[0.09] bg-[#06080d] p-3">
                     <div className="flex items-center gap-2 border-b border-white/[0.08] pb-2">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-sky-500/25 text-xs text-sky-200">
-                        ✦
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-sky-500/20 text-sky-200">
+                        <Sparkles className="h-3.5 w-3.5" />
                       </span>
                       <div>
                         <div className="text-xs font-bold text-white">{org.toUpperCase()} Help Center</div>
-                        <div className="font-mono text-[9px] text-sky-300">
+                        <div className="font-mono text-[9px] text-emerald-300">
                           Powered by Greetwell · $0.00 Local AI
                         </div>
                       </div>
                     </div>
-                    <div className="rounded-xl bg-white/[0.05] p-2 text-[11px] text-slate-200">
+                    <div className="rounded-lg bg-white/[0.05] p-2 text-[11px] text-slate-200">
                       Hi! Ask anything about your account, SSO setup, or open orders — grounded live in Sophidora KB + SalesCompel.
                     </div>
-                    <div className="rounded-xl border border-sky-400/25 bg-sky-500/10 p-2 font-mono text-[9.5px] text-sky-100">
+                    <div className="rounded-lg border border-sky-400/25 bg-sky-500/10 p-2 font-mono text-[9.5px] text-sky-100">
                       Zero per-resolution Fin fees · Escalates confirmed bugs straight to Gidora + DataWell .anb audit receipt.
                     </div>
                   </div>
                 </div>
-                <div className="mt-3 rounded-lg border border-white/[0.08] bg-black/50 p-2 font-mono text-[9px] text-slate-400">
-                  &lt;script src=&quot;https://support.{org}.internal/widget.js&quot; async&gt;&lt;/script&gt;
+                <div className="mt-3 space-y-1.5">
+                  <div className="flex items-center justify-between font-mono text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">
+                    <span>Embed snippet</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copySnippet(
+                          'gw-embed',
+                          `<script src="https://support.${org}.internal/widget.js" async></script>`,
+                          'Greetwell embed script',
+                        )
+                      }
+                      className={`inline-flex items-center gap-1 text-sky-300 hover:underline ${FOCUS_RING} rounded`}
+                    >
+                      {copiedKey === 'gw-embed' ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+                      <span>{copiedKey === 'gw-embed' ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto rounded-lg border border-white/[0.08] bg-black/45 p-2 font-mono text-[9px] text-slate-300">
+                    &lt;script src=&quot;https://support.{org}.internal/widget.js&quot; async&gt;&lt;/script&gt;
+                  </div>
                 </div>
               </aside>
             </div>
@@ -3175,19 +3542,22 @@ export function OccupySaasSuiteWindow({
             {renderHeadAgentBar('datawell', 'DataWell')}
 
             <div className="grid gap-4 lg:grid-cols-2">
-              <section className="space-y-3 rounded-2xl border border-violet-400/25 bg-[#090F1B] p-4">
+              <section className="space-y-3 rounded-xl border border-violet-400/25 bg-[var(--dg-bg-surface,#0c0e13)] p-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-xs font-bold text-white">SLO Monitors ({dwMonitors.length})</h3>
-                    <span className="rounded-full border border-violet-400/40 bg-violet-500/15 px-2 py-0.5 font-mono text-[9px] text-violet-200">
+                    <h3 className="text-[13px] font-semibold text-white">SLO Monitors ({dwMonitors.length})</h3>
+                    <span className="rounded-full border border-violet-400/35 bg-violet-500/12 px-2 py-0.5 font-mono text-[9px] text-violet-200">
                       OTLP · Datadog API
                     </span>
                   </div>
                   <button
                     type="button"
                     data-new-record-btn="true"
-                    onClick={() => setSmallModal({ kind: 'create_dw_mon' })}
-                    className="rounded-lg border border-violet-400/45 bg-violet-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-violet-100"
+                    onClick={() => {
+                      setModalError(null)
+                      setSmallModal({ kind: 'create_dw_mon' })
+                    }}
+                    className={`rounded-lg border border-violet-400/45 bg-violet-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-violet-100 hover:bg-violet-500/30 ${FOCUS_RING}`}
                   >
                     + Monitor
                   </button>
@@ -3199,21 +3569,21 @@ export function OccupySaasSuiteWindow({
                       data-datawell-monitor={m.id}
                       data-hydra-record={`datawell_mon:${m.id}`}
                       onClick={() => setDrill({ kind: 'datawell_mon', id: m.id })}
-                      className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/45 p-3 transition hover:border-sky-400/45"
+                      className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/35 p-3 transition-colors hover:border-sky-400/45"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-white">{m.name}</span>
                         <div className="flex items-center gap-1.5 font-mono text-[9.5px]">
                           {typeof m.slo_pct === 'number' && (
-                            <span className="text-sky-300">{m.slo_pct}% SLO</span>
+                            <span className="text-emerald-300">{m.slo_pct}% SLO</span>
                           )}
-                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 uppercase text-sky-200">
+                          <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 uppercase text-emerald-200">
                             {m.status || 'ok'}
                           </span>
                         </div>
                       </div>
                       <div className="mt-1 font-mono text-[10px] text-violet-300">{m.query}</div>
-                      <div className="mt-1 font-mono text-[9.5px] text-slate-400">
+                      <div className="mt-1 font-mono text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">
                         target: {m.target_head} · threshold: {String(m.threshold)} · severity: {m.severity}
                       </div>
                     </div>
@@ -3221,20 +3591,23 @@ export function OccupySaasSuiteWindow({
                 </div>
               </section>
 
-              <section className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
+              <section className="space-y-3 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-xs font-bold text-white">
+                    <h3 className="text-[13px] font-semibold text-white">
                       Live Events &amp; Chronicle .anb Sealed Replay Receipts ({dwEvents.length})
                     </h3>
-                    <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9px] text-sky-200">
+                    <span className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9px] text-emerald-200">
                       awseal + .anb
                     </span>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setSmallModal({ kind: 'create_dw_ev' })}
-                    className="rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-sky-100"
+                    onClick={() => {
+                      setModalError(null)
+                      setSmallModal({ kind: 'create_dw_ev' })
+                    }}
+                    className={`rounded-lg border border-sky-400/45 bg-sky-500/20 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-sky-100 hover:bg-sky-500/30 ${FOCUS_RING}`}
                   >
                     + Ingest
                   </button>
@@ -3246,7 +3619,7 @@ export function OccupySaasSuiteWindow({
                       data-datawell-event={ev.id}
                       data-hydra-record={`datawell_ev:${ev.id}`}
                       onClick={() => setDrill({ kind: 'datawell_ev', id: ev.id })}
-                      className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/45 p-2.5 transition hover:border-sky-400/45"
+                      className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/35 p-2.5 transition-colors hover:border-sky-400/45"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-white">
@@ -3256,8 +3629,8 @@ export function OccupySaasSuiteWindow({
                           {String(ev.value)}
                         </span>
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[9.5px] text-slate-400">
-                        {ev.receipt_id && <span className="text-sky-300">receipt: {ev.receipt_id}</span>}
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">
+                        {ev.receipt_id && <span className="text-emerald-300">receipt: {ev.receipt_id}</span>}
                         {ev.chronicle_anb && (
                           <span className="truncate text-sky-300">Chronicle: {ev.chronicle_anb}</span>
                         )}
@@ -3273,13 +3646,13 @@ export function OccupySaasSuiteWindow({
         {/* TAB 11: HYDRA OPS QUICK BRIEF */}
         {tab === 'hydra_ops' && (
           <div className="space-y-4" data-occupysaas-panel="hydra_ops">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-400/30 bg-[#090F1B] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/25 bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div>
-                <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                   <ShieldCheck className="h-4 w-4 text-sky-400" />
                   <span>Hydra Ops · 60-Second Morning Brief Quick Deck</span>
                 </h3>
-                <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                   {pendingT1} T1 pending · {(hydraBrief.t2_decision_cards || []).filter((c) => c.status === 'pending').length} Hard T2 Decision Cards · {(hydraBrief.playbooks || []).length} Cross-App Playbooks
                 </p>
               </div>
@@ -3288,7 +3661,7 @@ export function OccupySaasSuiteWindow({
                   type="button"
                   disabled={pendingT1 === 0 || busy === 'hydra:t1'}
                   onClick={() => void handleQuickApproveT1()}
-                  className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-40"
+                  className={`rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-3 py-1.5 font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-40 ${FOCUS_RING}`}
                 >
                   1-Click Approve T1 ({pendingT1})
                 </button>
@@ -3296,7 +3669,7 @@ export function OccupySaasSuiteWindow({
                   <button
                     type="button"
                     onClick={() => onOpenWindow('a2a_studio')}
-                    className="rounded-lg border border-sky-400/45 bg-sky-500/15 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/25"
+                    className={`rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/25 ${FOCUS_RING}`}
                   >
                     Open Full A2A · MCP Studio →
                   </button>
@@ -3310,16 +3683,24 @@ export function OccupySaasSuiteWindow({
                   key={c.id}
                   data-hydra-record={`hydra_t1:${c.id}`}
                   onClick={() => setDrill({ kind: 'hydra_t1', id: c.id })}
-                  className="cursor-pointer rounded-xl border border-white/[0.08] bg-[#090F1B] p-3 transition hover:border-sky-400/45"
+                  className="cursor-pointer rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-3.5 transition-colors hover:border-sky-400/45"
                 >
                   <div className="flex items-center justify-between font-mono text-[9.5px]">
                     <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-bold text-amber-200">
                       T1 · {c.hydra_head}
                     </span>
-                    <span className="uppercase text-slate-300">{c.status}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 uppercase ${
+                        c.status === 'approved'
+                          ? 'bg-emerald-500/15 text-emerald-200'
+                          : 'bg-amber-500/15 text-amber-200'
+                      }`}
+                    >
+                      {c.status}
+                    </span>
                   </div>
                   <div className="mt-1 text-xs font-semibold text-white">{c.title}</div>
-                  <p className="mt-0.5 text-[11px] text-slate-400">{c.summary}</p>
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">{c.summary}</p>
                 </div>
               ))}
             </div>
@@ -3790,255 +4171,405 @@ export function OccupySaasSuiteWindow({
                                     ? 'New SLO Monitor'
                                     : 'Ingest DataWell Event'
           }
-          onClose={() => setSmallModal(null)}
+          onClose={() => {
+            setModalError(null)
+            setSmallModal(null)
+          }}
         >
           {smallModal.kind === 'add_note' && (
-            <div className="space-y-3">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const txt = noteDraft.trim()
+                if (!txt) {
+                  setModalError('Enter a note or subtask before saving.')
+                  return
+                }
+                setRecordNotes((p) => ({
+                  ...p,
+                  [smallModal.key]: [...(p[smallModal.key] || []), { id: String(Date.now()), text: txt, at: new Date().toLocaleTimeString() }],
+                }))
+                setModalError(null)
+                setSmallModal(null)
+              }}
+              className="space-y-3"
+            >
               <textarea
                 rows={3}
                 value={noteDraft}
-                onChange={(e) => setNoteDraft(e.target.value)}
+                onChange={(e) => {
+                  setNoteDraft(e.target.value)
+                  if (modalError) setModalError(null)
+                }}
                 placeholder="Enter note, subtask, or verification entry…"
-                className="w-full rounded-lg border border-white/[0.14] bg-black/50 p-2.5 font-mono text-[11px] text-white outline-none focus:border-sky-400"
+                className={`w-full rounded-lg border bg-black/50 p-2.5 font-mono text-[11px] text-white outline-none ${FOCUS_RING} ${
+                  modalError ? 'border-rose-400/55' : 'border-white/[0.14] focus:border-sky-400'
+                }`}
               />
+              {modalError && <div className="font-mono text-[10px] text-rose-300">{modalError}</div>}
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.14] px-3 py-1.5 font-mono text-[11px] text-slate-300">Cancel</button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const txt = noteDraft.trim()
-                    if (!txt) return
-                    setRecordNotes((p) => ({
-                      ...p,
-                      [smallModal.key]: [...(p[smallModal.key] || []), { id: String(Date.now()), text: txt, at: new Date().toLocaleTimeString() }],
-                    }))
-                    setSmallModal(null)
-                  }}
-                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-mono text-[11px] font-bold text-[#03101E]"
-                >
-                  Save Item
-                </button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.14] px-3 py-1.5 font-mono text-[11px] text-slate-300 hover:bg-white/[0.06] ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-mono text-[11px] font-bold text-[#03101E] hover:opacity-90 ${FOCUS_RING}`}>Save Item</button>
               </div>
-            </div>
+            </form>
           )}
 
           {smallModal.kind === 'edit_record' && (
-            <div className="space-y-3 font-mono text-[11px]">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const t = editTitleDraft.trim()
+                const b = editBodyDraft.trim()
+                if (!t && !b) {
+                  setModalError('Enter a title or details to apply.')
+                  return
+                }
+                if (drill?.kind === 'gidora') {
+                  setIssues((prev) => prev.map((x) => (x.id === drill.id ? { ...x, title: t || x.title, description: b } : x)))
+                } else if (drill?.kind === 'signxline') {
+                  setEnvelopes((prev) => prev.map((x) => (x.id === drill.id ? { ...x, title: t || x.title, recipient_email: b || x.recipient_email } : x)))
+                } else if (drill?.kind === 'sophidora') {
+                  setPages((prev) => prev.map((x) => (x.id === drill.id ? { ...x, title: t || x.title, body_markdown: b || x.body_markdown, version: (x.version || 1) + 1 } : x)))
+                } else if (drill?.kind === 'servidora') {
+                  setIncidents((prev) => prev.map((x) => (x.id === drill.id ? { ...x, short_description: t || x.short_description, category: b || x.category } : x)))
+                } else if (drill?.kind === 'serenehr') {
+                  setEmployees((prev) => prev.map((x) => (x.id === drill.id ? { ...x, name: t || x.name, role: b || x.role } : x)))
+                } else if (drill?.kind === 'whisperwell') {
+                  setWwMessages((prev) => prev.map((x) => (x.id === drill.id ? { ...x, topic: t || x.topic, content: b || x.content } : x)))
+                } else if (drill?.kind === 'greetwell') {
+                  setConversations((prev) => prev.map((x) => (x.id === drill.id ? { ...x, subject: t || x.subject, message: b || x.message } : x)))
+                } else if (drill?.kind === 'datawell_mon') {
+                  setDwMonitors((prev) => prev.map((x) => (x.id === drill.id ? { ...x, name: t || x.name, query: b || x.query } : x)))
+                }
+                setModalError(null)
+                setSmallModal(null)
+              }}
+              className="space-y-3 font-mono text-[11px]"
+            >
               <input
                 value={editTitleDraft}
-                onChange={(e) => setEditTitleDraft(e.target.value)}
+                onChange={(e) => {
+                  setEditTitleDraft(e.target.value)
+                  if (modalError) setModalError(null)
+                }}
                 placeholder="Title / Summary"
-                className="w-full rounded-lg border border-white/[0.14] bg-black/50 px-2.5 py-1.5 text-white outline-none"
+                className={`w-full rounded-lg border border-white/[0.14] bg-black/50 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING}`}
               />
               <textarea
                 rows={3}
                 value={editBodyDraft}
-                onChange={(e) => setEditBodyDraft(e.target.value)}
+                onChange={(e) => {
+                  setEditBodyDraft(e.target.value)
+                  if (modalError) setModalError(null)
+                }}
                 placeholder="Details / Metadata"
-                className="w-full rounded-lg border border-white/[0.14] bg-black/50 p-2.5 text-slate-200 outline-none"
+                className={`w-full rounded-lg border border-white/[0.14] bg-black/50 p-2.5 text-slate-200 outline-none ${FOCUS_RING}`}
               />
+              {modalError && <div className="text-[10px] text-rose-300">{modalError}</div>}
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.14] px-3 py-1.5 text-slate-300">Cancel</button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const t = editTitleDraft.trim()
-                    const b = editBodyDraft.trim()
-                    if (smallModal.kind === 'edit_record') {
-                      if (drill?.kind === 'gidora') {
-                        setIssues((prev) => prev.map((x) => (x.id === drill.id ? { ...x, title: t || x.title, description: b } : x)))
-                      } else if (drill?.kind === 'signxline') {
-                        setEnvelopes((prev) => prev.map((x) => (x.id === drill.id ? { ...x, title: t || x.title, recipient_email: b || x.recipient_email } : x)))
-                      } else if (drill?.kind === 'sophidora') {
-                        setPages((prev) => prev.map((x) => (x.id === drill.id ? { ...x, title: t || x.title, body_markdown: b || x.body_markdown, version: (x.version || 1) + 1 } : x)))
-                      } else if (drill?.kind === 'servidora') {
-                        setIncidents((prev) => prev.map((x) => (x.id === drill.id ? { ...x, short_description: t || x.short_description, category: b || x.category } : x)))
-                      } else if (drill?.kind === 'serenehr') {
-                        setEmployees((prev) => prev.map((x) => (x.id === drill.id ? { ...x, name: t || x.name, role: b || x.role } : x)))
-                      } else if (drill?.kind === 'whisperwell') {
-                        setWwMessages((prev) => prev.map((x) => (x.id === drill.id ? { ...x, topic: t || x.topic, content: b || x.content } : x)))
-                      } else if (drill?.kind === 'greetwell') {
-                        setConversations((prev) => prev.map((x) => (x.id === drill.id ? { ...x, subject: t || x.subject, message: b || x.message } : x)))
-                      } else if (drill?.kind === 'datawell_mon') {
-                        setDwMonitors((prev) => prev.map((x) => (x.id === drill.id ? { ...x, name: t || x.name, query: b || x.query } : x)))
-                      }
-                    }
-                    setSmallModal(null)
-                  }}
-                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]"
-                >
-                  Apply Changes
-                </button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.14] px-3 py-1.5 text-slate-300 hover:bg-white/[0.06] ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E] hover:opacity-90 ${FOCUS_RING}`}>Apply Changes</button>
               </div>
-            </div>
+            </form>
           )}
 
           {smallModal.kind === 'confirm_remove' && (
-            <div className="space-y-3 font-mono text-[11px]">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const { recordType: k, id: rid } = smallModal
+                if (k === 'gidora') setIssues((p) => p.filter((x) => x.id !== rid))
+                if (k === 'signxline') setEnvelopes((p) => p.filter((x) => x.id !== rid))
+                if (k === 'sophidora') setPages((p) => p.filter((x) => x.id !== rid))
+                if (k === 'servidora') setIncidents((p) => p.filter((x) => x.id !== rid))
+                if (k === 'serenehr') setEmployees((p) => p.filter((x) => x.id !== rid))
+                if (k === 'whisperwell') setWwMessages((p) => p.filter((x) => x.id !== rid))
+                if (k === 'greetwell') setConversations((p) => p.filter((x) => x.id !== rid))
+                if (k === 'datawell_mon') setDwMonitors((p) => p.filter((x) => x.id !== rid))
+                if (k === 'datawell_ev') setDwEvents((p) => p.filter((x) => x.id !== rid))
+                setModalError(null)
+                setSmallModal(null)
+                setDrill(null)
+              }}
+              className="space-y-3 font-mono text-[11px]"
+            >
               <p className="text-slate-300">Remove <strong className="text-white">{smallModal.label}</strong> from the current workspace view?</p>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.14] px-3 py-1.5 text-slate-300">Cancel</button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (smallModal.kind === 'confirm_remove') {
-                      const { recordType: k, id: rid } = smallModal
-                      if (k === 'gidora') setIssues((p) => p.filter((x) => x.id !== rid))
-                      if (k === 'signxline') setEnvelopes((p) => p.filter((x) => x.id !== rid))
-                      if (k === 'sophidora') setPages((p) => p.filter((x) => x.id !== rid))
-                      if (k === 'servidora') setIncidents((p) => p.filter((x) => x.id !== rid))
-                      if (k === 'serenehr') setEmployees((p) => p.filter((x) => x.id !== rid))
-                      if (k === 'whisperwell') setWwMessages((p) => p.filter((x) => x.id !== rid))
-                      if (k === 'greetwell') setConversations((p) => p.filter((x) => x.id !== rid))
-                      if (k === 'datawell_mon') setDwMonitors((p) => p.filter((x) => x.id !== rid))
-                      if (k === 'datawell_ev') setDwEvents((p) => p.filter((x) => x.id !== rid))
-                    }
-                    setSmallModal(null)
-                    setDrill(null)
-                  }}
-                  className="rounded-lg bg-rose-500 px-3 py-1.5 font-bold text-white"
-                >
-                  Remove
-                </button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.14] px-3 py-1.5 text-slate-300 hover:bg-white/[0.06] ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" className={`rounded-lg bg-rose-500 px-3 py-1.5 font-bold text-white hover:bg-rose-400 ${FOCUS_RING}`}>Remove</button>
               </div>
-            </div>
+            </form>
           )}
 
           {smallModal.kind === 'create_gidora' && (
-            <div className="space-y-2.5 font-mono text-[11px]">
-              <input value={newIssueProj} onChange={(e) => setNewIssueProj(e.target.value.toUpperCase())} placeholder="HYDRA" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
-              <input value={newIssueTitle} onChange={(e) => setNewIssueTitle(e.target.value)} placeholder="Issue summary…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
-              <select value={newIssuePrio} onChange={(e) => setNewIssuePrio(e.target.value as GidoraIssue['priority'])} className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!newIssueTitle.trim()) {
+                  setModalError('Enter an issue summary.')
+                  return
+                }
+                setModalError(null)
+                await handleCreateIssue()
+                setSmallModal(null)
+              }}
+              className="space-y-2.5 font-mono text-[11px]"
+            >
+              <input aria-label="Project key" value={newIssueProj} onChange={(e) => setNewIssueProj(e.target.value.toUpperCase())} placeholder="HYDRA" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING}`} />
+              <input aria-label="Issue summary" value={newIssueTitle} onChange={(e) => { setNewIssueTitle(e.target.value); if (modalError) setModalError(null) }} placeholder="Issue summary…" className={`w-full rounded-lg border bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING} ${modalError ? 'border-rose-400/55' : 'border-white/[0.12]'}`} />
+              <select aria-label="Issue priority" value={newIssuePrio} onChange={(e) => setNewIssuePrio(e.target.value as GidoraIssue['priority'])} className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 ${FOCUS_RING}`}>
                 <option value="critical">Critical</option>
                 <option value="high">High</option>
                 <option value="medium">Medium</option>
                 <option value="low">Low</option>
               </select>
+              {modalError && <div className="text-[10px] text-rose-300">{modalError}</div>}
               <div className="flex justify-end gap-2 pt-1">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
-                <button type="button" disabled={busy === 'gidora:create'} onClick={async () => { await handleCreateIssue(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Create Issue</button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300 ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" disabled={busy === 'gidora:create'} className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E] disabled:opacity-45 ${FOCUS_RING}`}>Create Issue</button>
               </div>
-            </div>
+            </form>
           )}
 
           {smallModal.kind === 'create_signxline' && (
-            <div className="space-y-2.5 font-mono text-[11px]">
-              <input value={newEnvTitle} onChange={(e) => setNewEnvTitle(e.target.value)} placeholder="Agreement title" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
-              <input value={newEnvName} onChange={(e) => setNewEnvName(e.target.value)} placeholder="Signer name" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
-              <input value={newEnvEmail} onChange={(e) => setNewEnvEmail(e.target.value)} placeholder="signer@company.com" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!newEnvTitle.trim()) {
+                  setModalError('Enter an agreement title.')
+                  return
+                }
+                if (newEnvEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEnvEmail.trim())) {
+                  setModalError('Enter a valid signer email address.')
+                  return
+                }
+                setModalError(null)
+                await handleCreateEnvelope()
+                setSmallModal(null)
+              }}
+              className="space-y-2.5 font-mono text-[11px]"
+            >
+              <input aria-label="Agreement title" value={newEnvTitle} onChange={(e) => { setNewEnvTitle(e.target.value); if (modalError) setModalError(null) }} placeholder="Agreement title" className={`w-full rounded-lg border bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING} ${modalError && !newEnvTitle.trim() ? 'border-rose-400/55' : 'border-white/[0.12]'}`} />
+              <input aria-label="Signer name" value={newEnvName} onChange={(e) => setNewEnvName(e.target.value)} placeholder="Signer name" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING}`} />
+              <input aria-label="Signer email" type="email" value={newEnvEmail} onChange={(e) => { setNewEnvEmail(e.target.value); if (modalError) setModalError(null) }} placeholder="signer@company.com" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING}`} />
+              {modalError && <div className="text-[10px] text-rose-300">{modalError}</div>}
               <div className="flex justify-end gap-2 pt-1">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
-                <button type="button" disabled={busy === 'signx:create'} onClick={async () => { await handleCreateEnvelope(); setSmallModal(null) }} className="rounded-lg bg-amber-400 px-3 py-1.5 font-bold text-black">Send Envelope</button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300 ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" disabled={busy === 'signx:create'} className={`rounded-lg bg-amber-400 px-3 py-1.5 font-bold text-black disabled:opacity-45 ${FOCUS_RING}`}>Send Envelope</button>
               </div>
-            </div>
+            </form>
           )}
 
           {smallModal.kind === 'create_sophidora' && (
-            <div className="space-y-2.5 font-mono text-[11px]">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!newPageTitle.trim()) {
+                  setModalError('Enter a wiki page title.')
+                  return
+                }
+                setModalError(null)
+                await handleSavePage()
+                setSmallModal(null)
+              }}
+              className="space-y-2.5 font-mono text-[11px]"
+            >
               <div className="flex gap-2">
-                <input value={newPageSpace} onChange={(e) => setNewPageSpace(e.target.value.toUpperCase())} placeholder="ENG" className="w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
-                <input value={newPageTitle} onChange={(e) => setNewPageTitle(e.target.value)} placeholder="Page title" className="flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+                <input aria-label="Wiki space key" value={newPageSpace} onChange={(e) => setNewPageSpace(e.target.value.toUpperCase())} placeholder="ENG" className={`w-24 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING}`} />
+                <input aria-label="Wiki page title" value={newPageTitle} onChange={(e) => { setNewPageTitle(e.target.value); if (modalError) setModalError(null) }} placeholder="Page title" className={`flex-1 rounded-lg border bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING} ${modalError ? 'border-rose-400/55' : 'border-white/[0.12]'}`} />
               </div>
-              <textarea rows={5} value={newPageBody} onChange={(e) => setNewPageBody(e.target.value)} placeholder="# Markdown content…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 p-2.5 text-slate-200 outline-none" />
+              <textarea aria-label="Wiki markdown content" rows={5} value={newPageBody} onChange={(e) => setNewPageBody(e.target.value)} placeholder="# Markdown content…" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 p-2.5 text-slate-200 outline-none ${FOCUS_RING}`} />
+              {modalError && <div className="text-[10px] text-rose-300">{modalError}</div>}
               <div className="flex justify-end gap-2 pt-1">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
-                <button type="button" disabled={busy === 'soph:save'} onClick={async () => { await handleSavePage(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Publish Page</button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300 ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" disabled={busy === 'soph:save'} className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E] disabled:opacity-45 ${FOCUS_RING}`}>Publish Page</button>
               </div>
-            </div>
+            </form>
           )}
 
           {smallModal.kind === 'create_servidora' && (
-            <div className="space-y-2.5 font-mono text-[11px]">
-              <input value={newIncDesc} onChange={(e) => setNewIncDesc(e.target.value)} placeholder="Short incident description…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!newIncDesc.trim()) {
+                  setModalError('Enter a short incident description.')
+                  return
+                }
+                setModalError(null)
+                await handleCreateIncident()
+                setSmallModal(null)
+              }}
+              className="space-y-2.5 font-mono text-[11px]"
+            >
+              <input aria-label="Incident description" value={newIncDesc} onChange={(e) => { setNewIncDesc(e.target.value); if (modalError) setModalError(null) }} placeholder="Short incident description…" className={`w-full rounded-lg border bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING} ${modalError ? 'border-rose-400/55' : 'border-white/[0.12]'}`} />
               <div className="flex gap-2">
-                <select value={newIncPrio} onChange={(e) => setNewIncPrio(e.target.value as ServidoraIncident['priority'])} className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200">
+                <select aria-label="Incident priority" value={newIncPrio} onChange={(e) => setNewIncPrio(e.target.value as ServidoraIncident['priority'])} className={`rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 ${FOCUS_RING}`}>
                   <option value="P1">P1 Critical</option>
                   <option value="P2">P2 High</option>
                   <option value="P3">P3 Medium</option>
                   <option value="P4">P4 Low</option>
                 </select>
-                <input value={newIncCat} onChange={(e) => setNewIncCat(e.target.value)} placeholder="infrastructure" className="flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+                <input aria-label="Incident category" value={newIncCat} onChange={(e) => setNewIncCat(e.target.value)} placeholder="infrastructure" className={`flex-1 rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none ${FOCUS_RING}`} />
               </div>
+              {modalError && <div className="text-[10px] text-rose-300">{modalError}</div>}
               <div className="flex justify-end gap-2 pt-1">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
-                <button type="button" disabled={busy === 'serv:create'} onClick={async () => { await handleCreateIncident(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">File Incident</button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300 ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" disabled={busy === 'serv:create'} className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E] disabled:opacity-45 ${FOCUS_RING}`}>File Incident</button>
               </div>
-            </div>
+            </form>
           )}
 
           {smallModal.kind === 'create_emp' && (
-            <div className="space-y-2 font-mono text-[11px]">
-              <input value={newEmpName} onChange={(e) => setNewEmpName(e.target.value)} placeholder="Full name…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
-              <input value={newEmpEmail} onChange={(e) => setNewEmpEmail(e.target.value)} placeholder={`email@${org}.internal`} className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
-              <input value={newEmpRole} onChange={(e) => setNewEmpRole(e.target.value)} placeholder="Role / Title" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
-              <input value={newEmpDept} onChange={(e) => setNewEmpDept(e.target.value)} placeholder="Department" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!newEmpName.trim()) {
+                  setModalError('Enter the employee full name.')
+                  return
+                }
+                setModalError(null)
+                await handleCreateEmployee()
+                setSmallModal(null)
+              }}
+              className="space-y-2 font-mono text-[11px]"
+            >
+              <input aria-label="Employee full name" value={newEmpName} onChange={(e) => { setNewEmpName(e.target.value); if (modalError) setModalError(null) }} placeholder="Full name…" className={`w-full rounded-lg border bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING} ${modalError ? 'border-rose-400/55' : 'border-white/[0.12]'}`} />
+              <input aria-label="Employee email" value={newEmpEmail} onChange={(e) => setNewEmpEmail(e.target.value)} placeholder={`email@${org}.internal`} className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING}`} />
+              <input aria-label="Employee role" value={newEmpRole} onChange={(e) => setNewEmpRole(e.target.value)} placeholder="Role / Title" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none ${FOCUS_RING}`} />
+              <input aria-label="Employee department" value={newEmpDept} onChange={(e) => setNewEmpDept(e.target.value)} placeholder="Department" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none ${FOCUS_RING}`} />
+              {modalError && <div className="text-[10px] text-rose-300">{modalError}</div>}
               <div className="flex justify-end gap-2 pt-1">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
-                <button type="button" disabled={busy === 'hr:emp'} onClick={async () => { await handleCreateEmployee(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Add Employee</button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300 ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" disabled={busy === 'hr:emp'} className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E] disabled:opacity-45 ${FOCUS_RING}`}>Add Employee</button>
               </div>
-            </div>
+            </form>
           )}
 
           {smallModal.kind === 'create_pto' && (
-            <div className="space-y-2 font-mono text-[11px]">
-              <input value={newPtoEmpId} onChange={(e) => setNewPtoEmpId(e.target.value)} placeholder="EMP-1001" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!newPtoEmpId.trim()) {
+                  setModalError('Enter an employee ID (for example, EMP-1001).')
+                  return
+                }
+                setModalError(null)
+                await handleCreatePto()
+                setSmallModal(null)
+              }}
+              className="space-y-2 font-mono text-[11px]"
+            >
+              <input aria-label="Employee ID" value={newPtoEmpId} onChange={(e) => { setNewPtoEmpId(e.target.value); if (modalError) setModalError(null) }} placeholder="EMP-1001" className={`w-full rounded-lg border bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING} ${modalError ? 'border-rose-400/55' : 'border-white/[0.12]'}`} />
               <div className="grid grid-cols-2 gap-2">
-                <input value={newPtoStart} onChange={(e) => setNewPtoStart(e.target.value)} className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200" />
-                <input value={newPtoEnd} onChange={(e) => setNewPtoEnd(e.target.value)} className="rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200" />
+                <input aria-label="PTO start date" value={newPtoStart} onChange={(e) => setNewPtoStart(e.target.value)} className={`rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 ${FOCUS_RING}`} />
+                <input aria-label="PTO end date" value={newPtoEnd} onChange={(e) => setNewPtoEnd(e.target.value)} className={`rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 ${FOCUS_RING}`} />
               </div>
-              <input value={newPtoReason} onChange={(e) => setNewPtoReason(e.target.value)} placeholder="Reason" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+              <input aria-label="PTO reason" value={newPtoReason} onChange={(e) => setNewPtoReason(e.target.value)} placeholder="Reason" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none ${FOCUS_RING}`} />
+              {modalError && <div className="text-[10px] text-rose-300">{modalError}</div>}
               <div className="flex justify-end gap-2 pt-1">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
-                <button type="button" disabled={busy === 'hr:pto'} onClick={async () => { await handleCreatePto(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Request PTO</button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300 ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" disabled={busy === 'hr:pto'} className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E] disabled:opacity-45 ${FOCUS_RING}`}>Request PTO</button>
               </div>
-            </div>
+            </form>
           )}
 
           {smallModal.kind === 'create_stream' && (
-            <div className="space-y-2.5 font-mono text-[11px]">
-              <input value={newStreamName} onChange={(e) => setNewStreamName(e.target.value)} placeholder="#new-room" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!newStreamName.trim()) {
+                  setModalError('Enter a stream name (for example, #ops-triage).')
+                  return
+                }
+                setModalError(null)
+                await handleCreateStream()
+                setSmallModal(null)
+              }}
+              className="space-y-2.5 font-mono text-[11px]"
+            >
+              <input aria-label="Stream name" value={newStreamName} onChange={(e) => { setNewStreamName(e.target.value); if (modalError) setModalError(null) }} placeholder="#new-room" className={`w-full rounded-lg border bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING} ${modalError ? 'border-rose-400/55' : 'border-white/[0.12]'}`} />
+              {modalError && <div className="text-[10px] text-rose-300">{modalError}</div>}
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
-                <button type="button" disabled={busy === 'ww:stream'} onClick={async () => { await handleCreateStream(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Create Stream</button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300 ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" disabled={busy === 'ww:stream'} className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E] disabled:opacity-45 ${FOCUS_RING}`}>Create Stream</button>
               </div>
-            </div>
+            </form>
           )}
 
           {smallModal.kind === 'create_greetwell' && (
-            <div className="space-y-2 font-mono text-[11px]">
-              <input value={gwCustomerName} onChange={(e) => setGwCustomerName(e.target.value)} placeholder="Customer name…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
-              <input value={gwCustomerEmail} onChange={(e) => setGwCustomerEmail(e.target.value)} placeholder="customer@company.com" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
-              <input value={gwSubject} onChange={(e) => setGwSubject(e.target.value)} placeholder="Subject" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
-              <textarea rows={3} value={gwMessage} onChange={(e) => setGwMessage(e.target.value)} placeholder="Customer message…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 p-2 text-slate-200 outline-none" />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!gwSubject.trim() || !gwMessage.trim()) {
+                  setModalError('Enter both a subject and customer message.')
+                  return
+                }
+                setModalError(null)
+                await handleCreateConversation()
+                setSmallModal(null)
+              }}
+              className="space-y-2 font-mono text-[11px]"
+            >
+              <input aria-label="Customer name" value={gwCustomerName} onChange={(e) => setGwCustomerName(e.target.value)} placeholder="Customer name…" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING}`} />
+              <input aria-label="Customer email" type="email" value={gwCustomerEmail} onChange={(e) => setGwCustomerEmail(e.target.value)} placeholder="customer@company.com" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING}`} />
+              <input aria-label="Thread subject" value={gwSubject} onChange={(e) => { setGwSubject(e.target.value); if (modalError) setModalError(null) }} placeholder="Subject" className={`w-full rounded-lg border bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING} ${modalError && !gwSubject.trim() ? 'border-rose-400/55' : 'border-white/[0.12]'}`} />
+              <textarea aria-label="Customer message" rows={3} value={gwMessage} onChange={(e) => { setGwMessage(e.target.value); if (modalError) setModalError(null) }} placeholder="Customer message…" className={`w-full rounded-lg border bg-black/45 p-2 text-slate-200 outline-none ${FOCUS_RING} ${modalError && !gwMessage.trim() ? 'border-rose-400/55' : 'border-white/[0.12]'}`} />
+              {modalError && <div className="text-[10px] text-rose-300">{modalError}</div>}
               <div className="flex justify-end gap-2 pt-1">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
-                <button type="button" disabled={busy === 'gw:create'} onClick={async () => { await handleCreateConversation(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Create Thread</button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300 ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" disabled={busy === 'gw:create'} className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E] disabled:opacity-45 ${FOCUS_RING}`}>Create Thread</button>
               </div>
-            </div>
+            </form>
           )}
 
           {smallModal.kind === 'create_dw_mon' && (
-            <div className="space-y-2 font-mono text-[11px]">
-              <input value={dwMonName} onChange={(e) => setDwMonName(e.target.value)} placeholder="Monitor name…" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
-              <input value={dwMonQuery} onChange={(e) => setDwMonQuery(e.target.value)} placeholder="Query" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
-              <input value={dwMonThreshold} onChange={(e) => setDwMonThreshold(e.target.value)} placeholder="Threshold" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!dwMonName.trim()) {
+                  setModalError('Enter an SLO monitor name.')
+                  return
+                }
+                setModalError(null)
+                await handleCreateMonitor()
+                setSmallModal(null)
+              }}
+              className="space-y-2 font-mono text-[11px]"
+            >
+              <input aria-label="Monitor name" value={dwMonName} onChange={(e) => { setDwMonName(e.target.value); if (modalError) setModalError(null) }} placeholder="Monitor name…" className={`w-full rounded-lg border bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING} ${modalError ? 'border-rose-400/55' : 'border-white/[0.12]'}`} />
+              <input aria-label="Monitor query" value={dwMonQuery} onChange={(e) => setDwMonQuery(e.target.value)} placeholder="Query" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none ${FOCUS_RING}`} />
+              <input aria-label="Monitor threshold" value={dwMonThreshold} onChange={(e) => setDwMonThreshold(e.target.value)} placeholder="Threshold" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none ${FOCUS_RING}`} />
+              {modalError && <div className="text-[10px] text-rose-300">{modalError}</div>}
               <div className="flex justify-end gap-2 pt-1">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
-                <button type="button" disabled={busy === 'dw:mon'} onClick={async () => { await handleCreateMonitor(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Create Monitor</button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300 ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" disabled={busy === 'dw:mon'} className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E] disabled:opacity-45 ${FOCUS_RING}`}>Create Monitor</button>
               </div>
-            </div>
+            </form>
           )}
 
           {smallModal.kind === 'create_dw_ev' && (
-            <div className="space-y-2 font-mono text-[11px]">
-              <input value={dwEvHead} onChange={(e) => setDwEvHead(e.target.value)} placeholder="head" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
-              <input value={dwEvMetric} onChange={(e) => setDwEvMetric(e.target.value)} placeholder="metric_or_event" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-white outline-none" />
-              <input value={dwEvValue} onChange={(e) => setDwEvValue(e.target.value)} placeholder="value" className="w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none" />
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!dwEvMetric.trim()) {
+                  setModalError('Enter a metric or event name.')
+                  return
+                }
+                setModalError(null)
+                await handleIngestEvent()
+                setSmallModal(null)
+              }}
+              className="space-y-2 font-mono text-[11px]"
+            >
+              <input aria-label="Source head" value={dwEvHead} onChange={(e) => setDwEvHead(e.target.value)} placeholder="head" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none ${FOCUS_RING}`} />
+              <input aria-label="Metric or event" value={dwEvMetric} onChange={(e) => { setDwEvMetric(e.target.value); if (modalError) setModalError(null) }} placeholder="metric_or_event" className={`w-full rounded-lg border bg-black/45 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING} ${modalError ? 'border-rose-400/55' : 'border-white/[0.12]'}`} />
+              <input aria-label="Event value" value={dwEvValue} onChange={(e) => setDwEvValue(e.target.value)} placeholder="value" className={`w-full rounded-lg border border-white/[0.12] bg-black/45 px-2.5 py-1.5 text-slate-200 outline-none ${FOCUS_RING}`} />
+              {modalError && <div className="text-[10px] text-rose-300">{modalError}</div>}
               <div className="flex justify-end gap-2 pt-1">
-                <button type="button" onClick={() => setSmallModal(null)} className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300">Cancel</button>
-                <button type="button" disabled={busy === 'dw:ev'} onClick={async () => { await handleIngestEvent(); setSmallModal(null) }} className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]">Ingest Event</button>
+                <button type="button" onClick={() => { setModalError(null); setSmallModal(null) }} className={`rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300 ${FOCUS_RING}`}>Cancel</button>
+                <button type="submit" disabled={busy === 'dw:ev'} className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E] disabled:opacity-45 ${FOCUS_RING}`}>Ingest Event</button>
               </div>
-            </div>
+            </form>
           )}
         </OsSmallActionModal>
       )}

@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   ExternalLink,
   FileCheck2,
@@ -46,6 +47,7 @@ import {
   Trash2,
   UserCheck,
   Users,
+  X,
   XCircle,
 } from 'lucide-react'
 import {
@@ -136,6 +138,32 @@ const PORTAL_INTENTS: ReadonlyArray<{ id: WorkOsPortalIntent; label: string; hin
 ]
 
 const SOVEREIGN_BRICKS = ['awiam', 'awbac', 'awpermit', 'awseal', 'awshare', 'awdit'] as const
+
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dg-accent,#38bdf8)]/70 focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--dg-bg-deep,#07080b)]'
+
+function isValidHttpsUrl(raw: string): boolean {
+  const s = raw.trim()
+  if (!s) return true
+  try {
+    const u = new URL(s)
+    return u.protocol === 'https:' && Boolean(u.hostname)
+  } catch {
+    return false
+  }
+}
+
+function isValidDomainName(raw: string): boolean {
+  const s = raw.trim().toLowerCase()
+  if (!s) return true
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(s)
+}
+
+function isValidEmailAddress(raw: string): boolean {
+  const s = raw.trim()
+  if (!s) return true
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)
+}
 
 export interface EnterpriseWorkOsWindowProps {
   accentHex?: string
@@ -453,6 +481,35 @@ export function EnterpriseWorkOsWindow({
   useEffect(() => {
     void refreshAll()
   }, [refreshAll])
+
+  // Escape dismisses toast banner, clears active search filters, or closes enrollment receipt
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (banner) {
+        e.stopPropagation()
+        setBanner(null)
+        return
+      }
+      if (auditQuery.trim()) {
+        e.stopPropagation()
+        setAuditQuery('')
+        return
+      }
+      if (radarEventQuery.trim()) {
+        e.stopPropagation()
+        setRadarEventQuery('')
+        return
+      }
+      if (enrollResult) {
+        e.stopPropagation()
+        setEnrollResult(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [auditQuery, banner, enrollResult, radarEventQuery])
 
   // ── Actions ──
   const handleCreateConnection = async (e: React.FormEvent) => {
@@ -920,18 +977,18 @@ export function EnterpriseWorkOsWindow({
     liveMode === 'fairies_live'
       ? {
           label: 'FAIRIES Server Live',
-          cls: 'border-sky-400/45 bg-sky-500/15 text-sky-200',
-          dot: 'bg-sky-400',
+          cls: 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200',
+          dot: 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]',
         }
       : liveMode === 'local_bricks'
         ? {
             label: 'Local Sovereign Bricks',
-            cls: 'border-sky-400/45 bg-sky-500/15 text-sky-200',
-            dot: 'bg-sky-400',
+            cls: 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200',
+            dot: 'bg-emerald-400',
           }
         : {
             label: 'Static Preview',
-            cls: 'border-amber-400/45 bg-amber-500/15 text-amber-200',
+            cls: 'border-amber-400/35 bg-amber-500/12 text-amber-200',
             dot: 'bg-amber-400',
           }
 
@@ -952,19 +1009,62 @@ export function EnterpriseWorkOsWindow({
 
   const awwallAvailable = Boolean(awwallStatus?.available ?? awwallStatus?.installed ?? awwallStatus?.active)
   const selectedBlocklistMeta = BLOCKLIST_TYPES.find((t) => t.id === newBlockType) || BLOCKLIST_TYPES[0]
+  const isBusyOrLoading = loading || busyAction !== null
+  const connIssuerInvalid = Boolean(newConnIssuer.trim()) && !isValidHttpsUrl(newConnIssuer)
+  const newDomainInvalid = Boolean(newDomain.trim()) && !isValidDomainName(newDomain)
+  const portalUrlInvalid = Boolean(portalReturnUrl.trim()) && !isValidHttpsUrl(portalReturnUrl)
+  const inviteEmailInvalid = Boolean(newInviteEmail.trim()) && !isValidEmailAddress(newInviteEmail)
 
   return (
     <div
-      className="flex h-full flex-col bg-[#050810] text-xs text-slate-100"
+      style={{
+        backgroundColor: 'var(--dg-bg-deep, #07080b)',
+        color: 'var(--dg-fg, #f1f5f9)',
+      }}
+      className="flex h-full min-h-0 flex-col text-xs"
       data-uprize-enterprise-workos="true"
       data-workos-mode={liveMode}
     >
+      <style>{`
+        @keyframes dgWorkOsProgress {
+          0% { transform: translateX(-100%); }
+          100% { transform: translateX(300%); }
+        }
+        .dg-workos-progress-bar {
+          animation: dgWorkOsProgress 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+        }
+        .dg-workos-details > summary::-webkit-details-marker { display: none; }
+        .dg-workos-details[open] .dg-workos-chevron { transform: rotate(180deg); }
+        @media (prefers-reduced-motion: reduce) {
+          .dg-workos-progress-bar { animation: none; transform: translateX(0); width: 100%; opacity: 0.45; }
+        }
+        [data-reduce-motion="true"] .dg-workos-progress-bar {
+          animation: none;
+          transform: translateX(0);
+          width: 100%;
+          opacity: 0.45;
+        }
+      `}</style>
+
+      {/* Specular top hairline */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none h-px w-full shrink-0"
+        style={{
+          background:
+            'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.14) 35%, rgba(255,255,255,0.14) 65%, transparent 100%)',
+        }}
+      />
+
       {/* ── Top Header & Live Mode Strip ── */}
-      <div className="shrink-0 border-b border-white/[0.08] bg-[#080D18] px-4 py-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+      <div
+        style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 88%, transparent)' }}
+        className="shrink-0 border-b border-white/[0.08] px-5 py-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <div
-              className="flex h-8 w-8 items-center justify-center rounded-xl border"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border"
               style={{
                 borderColor: `${accentHex}55`,
                 backgroundColor: `${accentHex}1A`,
@@ -973,9 +1073,9 @@ export function EnterpriseWorkOsWindow({
             >
               <ShieldCheck className="h-4 w-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold tracking-tight text-white">
+                <span className="truncate text-[14.5px] font-semibold tracking-tight text-white">
                   Enterprise Identity &amp; Trust
                 </span>
                 <span
@@ -986,19 +1086,20 @@ export function EnterpriseWorkOsWindow({
                   {modeBadge.label}
                 </span>
               </div>
-              <div className="font-mono text-[10px] text-slate-400">
+              <div className="text-[11px] text-[var(--dg-muted,#7b8ba1)]">
                 UprizeOS Enterprise Workstation OS ↔ FAIRIES Server OS · AitherIdentity Console
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <label className="flex items-center gap-1 rounded-lg border border-white/[0.10] bg-black/40 px-2 py-1 font-mono text-[10px] text-slate-400">
+            <label className="flex items-center gap-1 rounded-lg border border-white/[0.09] bg-black/35 px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--dg-muted,#7b8ba1)]">
               <span>tenant:</span>
               <input
+                aria-label="Enterprise tenant ID"
                 value={tenantId}
                 onChange={(e) => setTenantId(e.target.value)}
-                className="w-24 bg-transparent text-white focus:outline-none"
+                className={`w-24 rounded bg-transparent text-white outline-none ${FOCUS_RING}`}
                 placeholder="default"
               />
             </label>
@@ -1007,7 +1108,7 @@ export function EnterpriseWorkOsWindow({
               data-workos-enroll-btn="true"
               disabled={liveMode === 'static_preview' || busyAction === 'enroll_workstation'}
               onClick={() => void handleEnrollWorkstation()}
-              className="flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-45"
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-[10.5px] font-semibold text-[#07080b] transition-opacity hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
               style={{ backgroundColor: accentHex }}
               title="Bootstrap local awiam, awbac, awdit, awseal stores and FAIRIES trust in 1 click"
             >
@@ -1022,7 +1123,7 @@ export function EnterpriseWorkOsWindow({
               type="button"
               disabled={loading}
               onClick={() => void refreshAll()}
-              className="flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 font-mono text-[10px] text-slate-200 transition hover:bg-white/[0.10] disabled:opacity-50"
+              className={`flex items-center gap-1.5 rounded-lg border border-white/[0.10] bg-white/[0.04] px-2.5 py-1.5 font-mono text-[10.5px] text-slate-200 transition-colors hover:bg-white/[0.09] disabled:opacity-50 ${FOCUS_RING}`}
             >
               <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
@@ -1035,7 +1136,7 @@ export function EnterpriseWorkOsWindow({
                     `Generate an executive compliance & identity posture report for tenant ${tenantId} on UprizeOS Enterprise Workstation`,
                   )
                 }
-                className="hidden items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2 py-1 font-mono text-[10px] text-sky-200 hover:bg-sky-500/20 sm:flex"
+                className={`hidden items-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1.5 font-mono text-[10.5px] text-sky-200 transition-colors hover:bg-sky-500/20 sm:flex ${FOCUS_RING}`}
               >
                 <Sparkles className="h-3 w-3" />
                 <span>AI Brief</span>
@@ -1045,13 +1146,13 @@ export function EnterpriseWorkOsWindow({
         </div>
 
         {/* Sovereign Brick Health & Store Initialization Summary */}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
           <span
-            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 ${
               liveMode === 'static_preview'
-                ? 'border-white/[0.08] bg-white/[0.03] text-slate-500'
+                ? 'border-white/[0.09] bg-white/[0.03] text-[var(--dg-muted,#7b8ba1)]'
                 : brickStats.initialized >= brickStats.total
-                  ? 'border-sky-400/35 bg-sky-500/12 text-sky-200'
+                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
                   : 'border-amber-400/35 bg-amber-500/12 text-amber-200'
             }`}
             data-workos-stores-summary="true"
@@ -1075,32 +1176,53 @@ export function EnterpriseWorkOsWindow({
               <span
                 key={b}
                 title={tooltip}
-                className={`rounded-md border px-1.5 py-0.5 ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 ${
                   liveMode === 'static_preview'
-                    ? 'border-white/[0.08] bg-white/[0.03] text-slate-500'
+                    ? 'border-white/[0.08] bg-white/[0.03] text-[var(--dg-muted,#7b8ba1)]'
                     : ok && inited
-                      ? 'border-sky-400/35 bg-sky-500/12 text-sky-200'
+                      ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
                       : ok
-                        ? 'border-sky-400/35 bg-sky-500/10 text-sky-200'
+                        ? 'border-amber-400/30 bg-amber-500/10 text-amber-200'
                         : 'border-white/[0.09] bg-white/[0.04] text-slate-400'
                 }`}
               >
-                {liveMode === 'static_preview' ? '○' : ok && inited ? '●' : ok ? '◐' : '○'} {b}
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    liveMode === 'static_preview'
+                      ? 'bg-slate-500'
+                      : ok && inited
+                        ? 'bg-emerald-400'
+                        : ok
+                          ? 'bg-amber-400'
+                          : 'bg-slate-500'
+                  }`}
+                />
+                <span>{b}</span>
               </span>
             )
           })}
           {fairiesServerUrl && (
-            <span className="ml-auto hidden items-center gap-1 text-[10px] text-slate-400 md:inline-flex">
-              <Server className="h-3 w-3 text-sky-400" />
+            <span className="ml-auto hidden items-center gap-1 text-[10px] text-[var(--dg-muted,#7b8ba1)] md:inline-flex">
+              <Server className="h-3 w-3 text-emerald-400" />
               <span>FAIRIES: {fairiesServerUrl}</span>
             </span>
           )}
         </div>
       </div>
 
+      {/* Non-jumping 2px loading hairline */}
+      <div className="relative h-[2px] w-full shrink-0 overflow-hidden bg-transparent" aria-hidden="true">
+        {isBusyOrLoading && (
+          <div
+            className="dg-workos-progress-bar h-full w-1/3 rounded-full"
+            style={{ backgroundColor: accentHex }}
+          />
+        )}
+      </div>
+
       {/* ── Static Preview Notice (Honest, Zero Fabricated Telemetry) ── */}
       {liveMode === 'static_preview' && (
-        <div className="shrink-0 border-b border-amber-400/25 bg-amber-500/10 px-4 py-2 font-mono text-[10.5px] text-amber-100">
+        <div className="shrink-0 border-b border-amber-400/20 bg-amber-500/10 px-5 py-2 text-[11px] text-amber-100">
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
             <div>
@@ -1114,9 +1236,9 @@ export function EnterpriseWorkOsWindow({
       {/* ── Workstation Enrollment Banner (P0-3) ── */}
       {liveMode !== 'static_preview' && (brickStats.initialized < brickStats.total || Boolean(enrollResult)) && (
         <div
-          className={`shrink-0 border-b px-4 py-2 font-mono text-[10.5px] ${
+          className={`shrink-0 border-b px-5 py-2 text-[11px] ${
             enrollResult?.enrolled && brickStats.initialized >= brickStats.total
-              ? 'border-sky-400/25 bg-sky-500/10 text-sky-100'
+              ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-100'
               : 'border-sky-400/25 bg-sky-500/10 text-sky-100'
           }`}
           data-workos-enroll-banner="true"
@@ -1124,21 +1246,23 @@ export function EnterpriseWorkOsWindow({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {enrollResult?.enrolled && brickStats.initialized >= brickStats.total ? (
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
               ) : (
                 <Rocket className="h-3.5 w-3.5 shrink-0 text-sky-300" />
               )}
               <div>
                 {enrollResult?.enrolled ? (
                   <span>
-                    <span className="font-semibold text-sky-200">Workstation Enrolled</span> ({enrollResult.mode || liveMode}) ·{' '}
+                    <span className="font-semibold text-emerald-200">Workstation Enrolled</span> ({enrollResult.mode || liveMode}) ·{' '}
                     {brickStats.initialized}/{brickStats.total} local stores initialized
                     {enrollResult.org_pubkey ? ` · org pubkey ${String(enrollResult.org_pubkey).slice(0, 28)}…` : ''}
                   </span>
                 ) : (
                   <span>
                     <span className="font-semibold text-sky-200">Workstation Bootstrap Recommended:</span>{' '}
-                    {brickStats.initialized}/{brickStats.total} local `aw*` brick stores initialized ({brickStats.ready}/{brickStats.total} binaries ready). Enroll in 1 click to bootstrap `awiam`, `awbac`, `awdit`, `awseal`, and FAIRIES trust.
+                    {brickStats.initialized}/{brickStats.total} local <code className="font-mono text-[10px]">aw*</code> brick stores initialized ({brickStats.ready}/{brickStats.total} binaries ready). Enroll in 1 click to bootstrap{' '}
+                    <code className="font-mono text-[10px]">awiam</code>, <code className="font-mono text-[10px]">awbac</code>,{' '}
+                    <code className="font-mono text-[10px]">awdit</code>, <code className="font-mono text-[10px]">awseal</code>, and FAIRIES trust.
                   </span>
                 )}
               </div>
@@ -1150,13 +1274,13 @@ export function EnterpriseWorkOsWindow({
                     value={enrollOrgName}
                     onChange={(e) => setEnrollOrgName(e.target.value)}
                     placeholder="Org name (optional)"
-                    className="w-36 rounded-md border border-white/[0.12] bg-black/45 px-2 py-0.5 text-[10px] text-white placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
+                    className={`w-36 rounded-md border border-white/[0.12] bg-black/45 px-2 py-0.5 text-[10.5px] text-white placeholder:text-slate-400 focus:border-sky-400/50 focus:outline-none ${FOCUS_RING}`}
                   />
                   <button
                     type="button"
                     disabled={busyAction === 'enroll_workstation'}
                     onClick={() => void handleEnrollWorkstation()}
-                    className="flex items-center gap-1 rounded-md border border-sky-400/45 bg-sky-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
+                    className={`flex items-center gap-1 rounded-md border border-sky-400/45 bg-sky-500/20 px-2.5 py-0.5 text-[10.5px] font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45 ${FOCUS_RING}`}
                   >
                     {busyAction === 'enroll_workstation' ? (
                       <Loader2 className="h-3 w-3 animate-spin" />
@@ -1171,10 +1295,10 @@ export function EnterpriseWorkOsWindow({
                 <button
                   type="button"
                   onClick={() => setEnrollResult(null)}
-                  className="text-slate-400 hover:text-white"
+                  className={`rounded-md p-1 text-slate-300 hover:text-white ${FOCUS_RING}`}
                   aria-label="Dismiss enrollment receipt"
                 >
-                  ✕
+                  <X className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
@@ -1185,28 +1309,35 @@ export function EnterpriseWorkOsWindow({
       {/* ── Feedback Banner ── */}
       {banner && (
         <div
-          className={`flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 font-mono text-[10.5px] ${
+          role="status"
+          aria-live="polite"
+          className={`flex shrink-0 items-center justify-between gap-2 border-b px-5 py-2 text-[11.5px] ${
             banner.kind === 'ok'
-              ? 'border-sky-400/25 bg-sky-500/10 text-sky-200'
+              ? 'border-emerald-400/20 bg-emerald-500/10 text-emerald-200'
               : banner.kind === 'err'
-                ? 'border-rose-400/25 bg-rose-500/10 text-rose-200'
-                : 'border-sky-400/25 bg-sky-500/10 text-sky-200'
+                ? 'border-rose-400/20 bg-rose-500/10 text-rose-200'
+                : 'border-white/[0.08] bg-white/[0.03] text-slate-200'
           }`}
         >
           <span className="truncate">{banner.text}</span>
           <button
             type="button"
             onClick={() => setBanner(null)}
-            className="shrink-0 text-slate-400 hover:text-white"
+            className={`shrink-0 rounded-md p-1 text-current opacity-75 hover:opacity-100 ${FOCUS_RING}`}
             aria-label="Dismiss message"
           >
-            ✕
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* ── 7-Tab Bar ── */}
-      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-white/[0.08] bg-[#070B14] px-3 py-1.5 font-mono text-[11px]">
+      {/* ── Underline Segmented Tab Bar ── */}
+      <div
+        role="tablist"
+        aria-label="Enterprise Identity & Trust sections"
+        style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-base, #090b10) 92%, transparent)' }}
+        className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-white/[0.08] px-4 pt-1 font-mono text-[11px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
         {(
           [
             { id: 'sso' as WorkOsTab, label: 'SSO & Portal', icon: Globe },
@@ -1226,11 +1357,13 @@ export function EnterpriseWorkOsWindow({
             <button
               key={t.id}
               type="button"
+              role="tab"
+              aria-selected={active}
               onClick={() => setTab(t.id)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 transition ${
+              className={`-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 transition-colors duration-150 ${FOCUS_RING} ${
                 active
-                  ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-white'
-                  : 'border-transparent text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
+                  ? 'border-[var(--dg-accent,#38bdf8)] font-semibold text-white'
+                  : 'border-transparent text-[var(--dg-muted,#7b8ba1)] hover:text-slate-200'
               }`}
             >
               <Icon className="h-3.5 w-3.5" style={{ color: active ? accentHex : undefined }} />
@@ -1241,46 +1374,64 @@ export function EnterpriseWorkOsWindow({
       </div>
 
       {/* ── Tab Content ── */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 pb-14">
         {/* TAB 1: SSO & PORTAL */}
         {tab === 'sso' && (
           <div className="space-y-4">
             {/* Self-Serve IT Admin Portal Link Generator */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                     <Link2 className="h-3.5 w-3.5 text-sky-400" />
                     <span>Self-Serve IT Admin Portal</span>
                   </h3>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                     Issue a short-lived signed portal URL for enterprise IT admins (SAML/OIDC, SCIM, Domains, SIEM).
                   </p>
                 </div>
               </div>
-              <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (portalUrlInvalid) return
+                  void handleGeneratePortalLink()
+                }}
+                className="mt-3 grid gap-2 sm:grid-cols-3"
+              >
                 <select
+                  aria-label="Admin portal intent"
                   value={portalIntent}
                   onChange={(e) => setPortalIntent(e.target.value as WorkOsPortalIntent)}
-                  className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-sky-400/50 focus:outline-none"
+                  className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white focus:border-sky-400/50 focus:outline-none ${FOCUS_RING}`}
                 >
                   {PORTAL_INTENTS.map((it) => (
-                    <option key={it.id} value={it.id} className="bg-[#090F1B]">
+                    <option key={it.id} value={it.id} className="bg-[#0c0e13]">
                       {it.label} ({it.id})
                     </option>
                   ))}
                 </select>
-                <input
-                  value={portalReturnUrl}
-                  onChange={(e) => setPortalReturnUrl(e.target.value)}
-                  placeholder="Optional return URL (https://...)"
-                  className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
-                />
+                <div>
+                  <input
+                    aria-label="Optional portal return URL"
+                    value={portalReturnUrl}
+                    onChange={(e) => setPortalReturnUrl(e.target.value)}
+                    placeholder="Optional return URL (https://...)"
+                    aria-invalid={portalUrlInvalid}
+                    className={`w-full rounded-lg border bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:outline-none ${FOCUS_RING} ${
+                      portalUrlInvalid ? 'border-rose-400/55' : 'border-white/[0.10] focus:border-sky-400/50'
+                    }`}
+                  />
+                  {portalUrlInvalid && (
+                    <span className="mt-1 block font-mono text-[9.5px] text-rose-300">
+                      Return URL must start with https://
+                    </span>
+                  )}
+                </div>
                 <button
-                  type="button"
-                  disabled={liveMode === 'static_preview' || busyAction === 'portal_link'}
-                  onClick={() => void handleGeneratePortalLink()}
-                  className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-45"
+                  type="submit"
+                  disabled={liveMode === 'static_preview' || busyAction === 'portal_link' || portalUrlInvalid}
+                  className={`flex items-center justify-center gap-1.5 self-start rounded-lg px-3 py-1.5 font-semibold text-[#07080b] transition-opacity hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
                   style={{ backgroundColor: accentHex }}
                 >
                   {busyAction === 'portal_link' ? (
@@ -1290,27 +1441,27 @@ export function EnterpriseWorkOsWindow({
                   )}
                   <span>Generate Admin Portal Link</span>
                 </button>
-              </div>
+              </form>
               {portalResult && (portalResult.link || portalResult.url) && (
-                <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 font-mono text-[10.5px]">
-                  <span className="truncate text-sky-100">{portalResult.link || portalResult.url}</span>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 font-mono text-[10.5px]">
+                  <span className="truncate text-emerald-100">{portalResult.link || portalResult.url}</span>
                   <div className="ml-auto flex items-center gap-1.5">
                     {portalResult.expires_at && (
-                      <span className="text-[9.5px] text-slate-400">exp: {String(portalResult.expires_at)}</span>
+                      <span className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">exp: {String(portalResult.expires_at)}</span>
                     )}
                     <button
                       type="button"
                       onClick={() => void copyText('portal_url', String(portalResult.link || portalResult.url))}
-                      className="flex items-center gap-1 rounded-md border border-white/15 bg-black/40 px-2 py-0.5 text-slate-200 hover:text-white"
+                      className={`flex items-center gap-1 rounded-md border border-white/15 bg-black/40 px-2 py-0.5 text-slate-200 hover:text-white ${FOCUS_RING}`}
                     >
-                      {copiedId === 'portal_url' ? <Check className="h-3 w-3 text-sky-400" /> : <Copy className="h-3 w-3" />}
+                      {copiedId === 'portal_url' ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
                       <span>{copiedId === 'portal_url' ? 'Copied' : 'Copy'}</span>
                     </button>
                     <a
                       href={String(portalResult.link || portalResult.url)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center gap-1 rounded-md bg-sky-400/20 px-2 py-0.5 text-sky-200 hover:bg-sky-400/30"
+                      className={`flex items-center gap-1 rounded-md bg-emerald-400/20 px-2 py-0.5 text-emerald-200 hover:bg-emerald-400/30 ${FOCUS_RING}`}
                     >
                       <span>Open</span>
                       <ExternalLink className="h-3 w-3" />
@@ -1323,50 +1474,71 @@ export function EnterpriseWorkOsWindow({
             {/* Two-column: SSO Connections + Domain Verification */}
             <div className="grid gap-4 lg:grid-cols-2">
               {/* SAML 2.0 / OIDC Connections */}
-              <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
                 <div className="mb-2.5 flex items-center justify-between">
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                     <KeyRound className="h-3.5 w-3.5 text-sky-400" />
                     <span>SSO Connections (SAML 2.0 / OIDC)</span>
                   </h3>
-                  <span className="font-mono text-[10px] text-slate-400">{connections.length} configured</span>
+                  <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">{connections.length} configured</span>
                 </div>
 
-                <form onSubmit={(e) => void handleCreateConnection(e)} className="mb-3 space-y-2 rounded-xl border border-white/[0.07] bg-black/35 p-2.5">
+                <form
+                  onSubmit={(e) => {
+                    if (connIssuerInvalid) {
+                      e.preventDefault()
+                      return
+                    }
+                    void handleCreateConnection(e)
+                  }}
+                  className="mb-3 space-y-2 rounded-xl border border-white/[0.07] bg-black/35 p-3"
+                >
                   <div className="grid grid-cols-3 gap-1.5">
                     <input
+                      aria-label="SSO connection name"
                       value={newConnName}
                       onChange={(e) => setNewConnName(e.target.value)}
                       placeholder="Connection name (e.g. Okta Prod)"
-                      className="col-span-2 rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1 text-[11px] text-white placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
+                      className={`col-span-2 rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 text-[11px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:border-sky-400/50 focus:outline-none ${FOCUS_RING}`}
                     />
                     <select
+                      aria-label="SSO protocol"
                       value={newConnProto}
                       onChange={(e) => setNewConnProto(e.target.value as 'saml' | 'oidc')}
-                      className="rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1 font-mono text-[11px] text-white focus:outline-none"
+                      className={`rounded-lg border border-white/[0.10] bg-black/45 px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none ${FOCUS_RING}`}
                     >
-                      <option value="saml" className="bg-[#090F1B]">SAML 2.0</option>
-                      <option value="oidc" className="bg-[#090F1B]">OIDC</option>
+                      <option value="saml" className="bg-[#0c0e13]">SAML 2.0</option>
+                      <option value="oidc" className="bg-[#0c0e13]">OIDC</option>
                     </select>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
+                      aria-label="IdP issuer or metadata URL"
                       value={newConnIssuer}
                       onChange={(e) => setNewConnIssuer(e.target.value)}
-                      placeholder={newConnProto === 'saml' ? 'IdP Metadata URL' : 'OIDC Issuer URL'}
-                      className="rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1 font-mono text-[10.5px] text-white placeholder:text-slate-500 focus:outline-none"
+                      placeholder={newConnProto === 'saml' ? 'IdP Metadata URL (https://...)' : 'OIDC Issuer URL (https://...)'}
+                      aria-invalid={connIssuerInvalid}
+                      className={`rounded-lg border bg-black/45 px-2.5 py-1.5 font-mono text-[10.5px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:outline-none ${FOCUS_RING} ${
+                        connIssuerInvalid ? 'border-rose-400/55' : 'border-white/[0.10] focus:border-sky-400/50'
+                      }`}
                     />
                     <input
+                      aria-label="SSO domains"
                       value={newConnDomains}
                       onChange={(e) => setNewConnDomains(e.target.value)}
                       placeholder="Domains (acme.com, corp.io)"
-                      className="rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1 font-mono text-[10.5px] text-white placeholder:text-slate-500 focus:outline-none"
+                      className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[10.5px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:outline-none ${FOCUS_RING}`}
                     />
                   </div>
+                  {connIssuerInvalid && (
+                    <div className="font-mono text-[9.5px] text-rose-300">
+                      Enter a valid HTTPS URL (for example, https://idp.acme.com/metadata).
+                    </div>
+                  )}
                   <button
                     type="submit"
-                    disabled={liveMode === 'static_preview' || busyAction === 'create_conn' || !newConnName.trim()}
-                    className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                    disabled={liveMode === 'static_preview' || busyAction === 'create_conn' || !newConnName.trim() || connIssuerInvalid}
+                    className={`flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40 ${FOCUS_RING}`}
                   >
                     <Plus className="h-3 w-3" />
                     <span>Add SSO Connection</span>
@@ -1374,17 +1546,31 @@ export function EnterpriseWorkOsWindow({
                 </form>
 
                 {connections.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-white/[0.09] px-3 py-5 text-center font-mono text-[10.5px] text-slate-500">
-                    {liveMode === 'static_preview'
-                      ? 'Connect to FAIRIES Server OS or local loopback bridge to manage SAML/OIDC connections.'
-                      : 'No SSO connections registered for this tenant yet.'}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-white/[0.10] px-3.5 py-4 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                    <span>
+                      {liveMode === 'static_preview'
+                        ? 'Connect to FAIRIES Server OS or local bridge to persist SAML/OIDC connections.'
+                        : 'No SSO connections registered for this tenant yet.'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewConnName('Okta Production')
+                        setNewConnProto('saml')
+                        setNewConnIssuer('https://acme.okta.com/app/aitherium/sso/saml/metadata')
+                        setNewConnDomains('acme.com')
+                      }}
+                      className={`shrink-0 rounded-md border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-sky-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
+                    >
+                      Prefill Okta Example
+                    </button>
                   </div>
                 ) : (
                   <div className="space-y-1.5">
                     {connections.map((c, idx) => (
                       <div
                         key={c.id || c.connection_id || `${c.name}-${idx}`}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-black/40 px-3 py-2"
+                        className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-black/35 px-3 py-2"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
@@ -1393,12 +1579,12 @@ export function EnterpriseWorkOsWindow({
                               {c.protocol || c.connection_type || 'sso'}
                             </span>
                           </div>
-                          <div className="truncate font-mono text-[10px] text-slate-400">
+                          <div className="truncate font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                             {c.issuer || c.metadata_url || c.sso_url || 'Configured via Admin Portal'}
                             {c.domains && c.domains.length > 0 ? ` · ${c.domains.join(', ')}` : ''}
                           </div>
                         </div>
-                        <span className="shrink-0 rounded-full border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 font-mono text-[9.5px] text-sky-300">
+                        <span className="shrink-0 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9.5px] text-emerald-200">
                           {c.state || 'active'}
                         </span>
                       </div>
@@ -1408,37 +1594,68 @@ export function EnterpriseWorkOsWindow({
               </section>
 
               {/* Organization Domain Verification */}
-              <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
                 <div className="mb-2.5 flex items-center justify-between">
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                     <Globe className="h-3.5 w-3.5 text-sky-400" />
                     <span>Organization Domain Verification</span>
                   </h3>
-                  <span className="font-mono text-[10px] text-slate-400">DNS TXT `_aither-verify`</span>
+                  <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
+                    DNS TXT <code className="rounded bg-white/[0.05] px-1 py-0.5 text-sky-200">_aither-verify</code>
+                  </span>
                 </div>
 
-                <form onSubmit={(e) => void handleCreateDomain(e)} className="mb-3 flex items-center gap-1.5">
-                  <input
-                    value={newDomain}
-                    onChange={(e) => setNewDomain(e.target.value)}
-                    placeholder="Add corporate domain (e.g. acme.com)"
-                    className="flex-1 rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={liveMode === 'static_preview' || busyAction === 'create_domain' || !newDomain.trim()}
-                    className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
-                  >
-                    <Plus className="h-3 w-3" />
-                    <span>Add</span>
-                  </button>
+                <form
+                  onSubmit={(e) => {
+                    if (newDomainInvalid) {
+                      e.preventDefault()
+                      return
+                    }
+                    void handleCreateDomain(e)
+                  }}
+                  className="mb-3 space-y-1.5"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      aria-label="Corporate domain name"
+                      value={newDomain}
+                      onChange={(e) => setNewDomain(e.target.value)}
+                      placeholder="Add corporate domain (e.g. acme.com)"
+                      aria-invalid={newDomainInvalid}
+                      className={`flex-1 rounded-lg border bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:outline-none ${FOCUS_RING} ${
+                        newDomainInvalid ? 'border-rose-400/55' : 'border-white/[0.10] focus:border-sky-400/50'
+                      }`}
+                    />
+                    <button
+                      type="submit"
+                      disabled={liveMode === 'static_preview' || busyAction === 'create_domain' || !newDomain.trim() || newDomainInvalid}
+                      className={`flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40 ${FOCUS_RING}`}
+                    >
+                      <Plus className="h-3 w-3" />
+                      <span>Add</span>
+                    </button>
+                  </div>
+                  {newDomainInvalid && (
+                    <div className="font-mono text-[9.5px] text-rose-300">
+                      Enter a valid domain without protocol (for example, acme.com).
+                    </div>
+                  )}
                 </form>
 
                 {domains.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-white/[0.09] px-3 py-5 text-center font-mono text-[10.5px] text-slate-500">
-                    {liveMode === 'static_preview'
-                      ? 'Domain verification requires a live FAIRIES Server OS or local bridge session.'
-                      : 'No organization domains registered yet.'}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-white/[0.10] px-3.5 py-4 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                    <span>
+                      {liveMode === 'static_preview'
+                        ? 'Domain verification requires a live FAIRIES Server OS or local bridge session.'
+                        : 'No organization domains registered yet.'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setNewDomain('acme.com')}
+                      className={`shrink-0 rounded-md border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-sky-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
+                    >
+                      Use acme.com
+                    </button>
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -1448,14 +1665,14 @@ export function EnterpriseWorkOsWindow({
                       const txtVal = d.txt_value || d.txt_record || d.verification_token || d.token || ''
                       const domKey = d.id || d.domain_id || `${d.domain}-${idx}`
                       return (
-                        <div key={domKey} className="rounded-xl border border-white/[0.08] bg-black/40 p-2.5">
+                        <div key={domKey} className="rounded-xl border border-white/[0.08] bg-black/35 p-2.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono text-xs font-semibold text-white">{d.domain}</span>
                             <div className="flex items-center gap-1.5">
                               <span
                                 className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
                                   isVerified
-                                    ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
+                                    ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
                                     : 'border-amber-400/35 bg-amber-500/12 text-amber-200'
                                 }`}
                               >
@@ -1466,7 +1683,7 @@ export function EnterpriseWorkOsWindow({
                                   type="button"
                                   disabled={busyAction === `verify_domain:${d.id || d.domain_id || d.domain}`}
                                   onClick={() => void handleVerifyDomain(d)}
-                                  className="rounded-md border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 font-mono text-[9.5px] text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                                  className={`rounded-md border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 font-mono text-[9.5px] text-sky-200 hover:bg-sky-500/25 disabled:opacity-45 ${FOCUS_RING}`}
                                 >
                                   Verify DNS
                                 </button>
@@ -1481,11 +1698,11 @@ export function EnterpriseWorkOsWindow({
                               <button
                                 type="button"
                                 onClick={() => void copyText(`txt:${domKey}`, `${txtHost} TXT "${txtVal}"`)}
-                                className="shrink-0 text-slate-400 hover:text-white"
+                                className={`shrink-0 text-slate-400 hover:text-white ${FOCUS_RING} rounded`}
                                 title="Copy DNS TXT record"
                               >
                                 {copiedId === `txt:${domKey}` ? (
-                                  <Check className="h-3 w-3 text-sky-400" />
+                                  <Check className="h-3 w-3 text-emerald-300" />
                                 ) : (
                                   <Copy className="h-3 w-3" />
                                 )}
@@ -1505,13 +1722,15 @@ export function EnterpriseWorkOsWindow({
         {/* TAB 2: DIRECTORY & IAM (SCIM + awiam) */}
         {tab === 'iam' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div>
-                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                   <Users className="h-3.5 w-3.5 text-sky-400" />
-                  <span>Directory Sync (SCIM 2.0) &amp; Local `awiam` Principal Store</span>
+                  <span>
+                    Directory Sync (SCIM 2.0) &amp; Local <code className="font-mono text-[12px] text-sky-200">awiam</code> Principal Store
+                  </span>
                 </h3>
-                <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                   {syncedUsersCount !== null || syncedGroupsCount !== null
                     ? `FAIRIES Directory Snapshot: ${syncedUsersCount ?? 0} users · ${syncedGroupsCount ?? 0} groups · Local awiam principals: ${principals.length}`
                     : `Local offline-capable awiam principals: ${principals.length}`}
@@ -1521,7 +1740,7 @@ export function EnterpriseWorkOsWindow({
                 type="button"
                 disabled={liveMode === 'static_preview' || busyAction === 'iam_sync'}
                 onClick={() => void handleIamSync()}
-                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-45"
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-[#07080b] transition-opacity hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
                 style={{ backgroundColor: accentHex }}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${busyAction === 'iam_sync' ? 'animate-spin' : ''}`} />
@@ -1531,95 +1750,100 @@ export function EnterpriseWorkOsWindow({
 
             <form
               onSubmit={(e) => void handleAddPrincipal(e)}
-              className="grid gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 sm:grid-cols-4"
+              className="grid gap-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4 sm:grid-cols-4"
             >
               <input
+                aria-label="Principal display name"
                 value={newPrincipalName}
                 onChange={(e) => setNewPrincipalName(e.target.value)}
                 placeholder="Principal / Display Name"
-                className="rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 text-[11px] text-white placeholder:text-slate-500 focus:outline-none"
+                className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 text-[11px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:outline-none ${FOCUS_RING}`}
               />
               <input
+                aria-label="Principal email"
                 value={newPrincipalEmail}
                 onChange={(e) => setNewPrincipalEmail(e.target.value)}
                 placeholder="user@acme.com"
-                className="rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:outline-none"
+                className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:outline-none ${FOCUS_RING}`}
               />
               <input
+                aria-label="Principal role"
                 value={newPrincipalRole}
                 onChange={(e) => setNewPrincipalRole(e.target.value)}
                 placeholder="Role (admin / member / agent)"
-                className="rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:outline-none"
+                className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:outline-none ${FOCUS_RING}`}
               />
               <button
                 type="submit"
                 disabled={liveMode === 'static_preview' || busyAction === 'iam_add'}
-                className="flex items-center justify-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-mono text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                className={`flex items-center justify-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-mono text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40 ${FOCUS_RING}`}
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Add Principal</span>
               </button>
             </form>
 
-            <div className="overflow-hidden rounded-2xl border border-white/[0.09] bg-[#090F1B]">
+            <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)]">
               {principals.length === 0 ? (
-                <div className="p-6 text-center font-mono text-[10.5px] text-slate-500">
+                <div className="p-6 text-center text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
                   {liveMode === 'static_preview'
                     ? 'No live awiam store connected in Static Preview.'
                     : 'No local awiam principals found. Click Sync Now or Add Principal above.'}
                 </div>
               ) : (
-                <table className="w-full text-left font-mono text-[10.5px]">
-                  <thead className="border-b border-white/[0.07] bg-black/40 text-[9.5px] uppercase text-slate-400">
-                    <tr>
-                      <th className="px-3 py-2">Principal</th>
-                      <th className="px-3 py-2">Role / Groups</th>
-                      <th className="px-3 py-2">Status</th>
-                      <th className="px-3 py-2 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.05]">
-                    {principals.map((p, idx) => {
-                      const pid = p.id || p.principal_id || p.email || p.name || `p-${idx}`
-                      const revoked = p.status === 'revoked' || p.status === 'inactive' || p.active === false
-                      return (
-                        <tr key={pid} className="hover:bg-white/[0.02]">
-                          <td className="px-3 py-2">
-                            <div className="font-semibold text-white">{p.display_name || p.name || pid}</div>
-                            <div className="text-[9.5px] text-slate-400">{p.email || pid}</div>
-                          </td>
-                          <td className="px-3 py-2 text-slate-300">
-                            {p.role || (p.roles && p.roles.join(', ')) || 'member'}
-                            {p.groups && p.groups.length > 0 ? ` · ${p.groups.join(', ')}` : ''}
-                          </td>
-                          <td className="px-3 py-2">
-                            <span
-                              className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
-                                revoked
-                                  ? 'border-rose-400/35 bg-rose-500/12 text-rose-200'
-                                  : 'border-sky-400/35 bg-sky-500/12 text-sky-200'
-                              }`}
-                            >
-                              {revoked ? 'revoked' : p.status || 'active'}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-right">
-                            {!revoked && (
-                              <button
-                                type="button"
-                                disabled={busyAction === `iam_revoke:${pid}`}
-                                onClick={() => void handleRevokePrincipal(p)}
-                                className="rounded-md border border-rose-400/35 bg-rose-500/10 px-2 py-0.5 text-[9.5px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left font-mono text-[10.5px]">
+                    <thead className="border-b border-white/[0.07] bg-black/40 text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">
+                      <tr>
+                        <th className="px-3.5 py-2">Principal</th>
+                        <th className="px-3.5 py-2">Role / Groups</th>
+                        <th className="px-3.5 py-2">Status</th>
+                        <th className="px-3.5 py-2 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.05]">
+                      {principals.map((p, idx) => {
+                        const pid = p.id || p.principal_id || p.email || p.name || `p-${idx}`
+                        const revoked = p.status === 'revoked' || p.status === 'inactive' || p.active === false
+                        return (
+                          <tr key={pid} className="hover:bg-white/[0.02]">
+                            <td className="px-3.5 py-2.5">
+                              <div className="font-semibold text-white">{p.display_name || p.name || pid}</div>
+                              <div className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">{p.email || pid}</div>
+                            </td>
+                            <td className="px-3.5 py-2.5 text-slate-300">
+                              {p.role || (p.roles && p.roles.join(', ')) || 'member'}
+                              {p.groups && p.groups.length > 0 ? ` · ${p.groups.join(', ')}` : ''}
+                            </td>
+                            <td className="px-3.5 py-2.5">
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
+                                  revoked
+                                    ? 'border-rose-400/35 bg-rose-500/12 text-rose-200'
+                                    : 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                                }`}
                               >
-                                Revoke
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
+                                {revoked ? 'revoked' : p.status || 'active'}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right">
+                              {!revoked && (
+                                <button
+                                  type="button"
+                                  disabled={busyAction === `iam_revoke:${pid}`}
+                                  onClick={() => void handleRevokePrincipal(p)}
+                                  className={`rounded-md border border-rose-400/35 bg-rose-500/10 px-2 py-0.5 text-[9.5px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-40 ${FOCUS_RING}`}
+                                >
+                                  Revoke
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>
@@ -1629,33 +1853,38 @@ export function EnterpriseWorkOsWindow({
         {tab === 'rbac' && (
           <div className="space-y-4">
             {/* Interactive awbac explain tester */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
-              <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
+              <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                 <Scale className="h-3.5 w-3.5 text-sky-400" />
-                <span>Interactive `awbac explain` Policy Evaluator</span>
+                <span>
+                  Interactive <code className="font-mono text-[12px] text-sky-200">awbac explain</code> Policy Evaluator
+                </span>
               </h3>
-              <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+              <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                 Evaluate fail-closed RBAC / FGA decisions locally or against FAIRIES Server OS.
               </p>
 
               <form onSubmit={(e) => void handleExplainRbac(e)} className="mt-3 grid gap-2 sm:grid-cols-4">
                 <input
+                  aria-label="RBAC subject"
                   value={rbacSubject}
                   onChange={(e) => setRbacSubject(e.target.value)}
                   placeholder="Subject (user:alice)"
-                  className="rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white focus:outline-none"
+                  className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white focus:outline-none ${FOCUS_RING}`}
                 />
                 <input
+                  aria-label="RBAC action"
                   value={rbacAction}
                   onChange={(e) => setRbacAction(e.target.value)}
                   placeholder="Action (read / write / deploy)"
-                  className="rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white focus:outline-none"
+                  className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white focus:outline-none ${FOCUS_RING}`}
                 />
                 <input
+                  aria-label="RBAC resource"
                   value={rbacResource}
                   onChange={(e) => setRbacResource(e.target.value)}
                   placeholder="Resource (secret:prod/key)"
-                  className="rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white focus:outline-none"
+                  className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white focus:outline-none ${FOCUS_RING}`}
                 />
                 <button
                   type="submit"
@@ -1666,7 +1895,7 @@ export function EnterpriseWorkOsWindow({
                     !rbacAction.trim() ||
                     !rbacResource.trim()
                   }
-                  className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-45"
+                  className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-[#07080b] transition-opacity hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
                   style={{ backgroundColor: accentHex }}
                 >
                   {busyAction === 'rbac_explain' ? (
@@ -1682,13 +1911,13 @@ export function EnterpriseWorkOsWindow({
                 <div
                   className={`mt-3 rounded-xl border p-3 font-mono text-[11px] ${
                     rbacResult.allowed || String(rbacResult.decision).toLowerCase() === 'allow'
-                      ? 'border-sky-400/35 bg-sky-500/10 text-sky-100'
+                      ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
                       : 'border-rose-400/35 bg-rose-500/10 text-rose-100'
                   }`}
                 >
                   <div className="flex items-center gap-2 font-semibold">
                     {rbacResult.allowed || String(rbacResult.decision).toLowerCase() === 'allow' ? (
-                      <CheckCircle2 className="h-4 w-4 text-sky-400" />
+                      <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                     ) : (
                       <XCircle className="h-4 w-4 text-rose-400" />
                     )}
@@ -1709,46 +1938,59 @@ export function EnterpriseWorkOsWindow({
                   <div className="mt-1 text-[10.5px] opacity-90">
                     {rbacResult.reason || rbacResult.detail || 'Evaluated fail-closed policy chain.'}
                   </div>
+                  <details className="dg-workos-details mt-2 rounded-lg border border-white/[0.08] bg-black/35">
+                    <summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-1 text-[9.5px] text-slate-300">
+                      <span>Details · Raw policy evaluation JSON</span>
+                      <ChevronDown className="dg-workos-chevron h-3 w-3 transition-transform duration-150" />
+                    </summary>
+                    <pre className="max-h-40 overflow-auto border-t border-white/[0.06] p-2 text-[9.5px] text-slate-300">
+                      {JSON.stringify(rbacResult, null, 2)}
+                    </pre>
+                  </details>
                 </div>
               )}
             </section>
 
             {/* FGA Warrants + Active awpermit Grants */}
             <div className="grid gap-4 lg:grid-cols-2">
-              <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
                 <div className="mb-2.5 flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-white">FGA Relationship Warrants (ReBAC)</h3>
-                  <span className="font-mono text-[10px] text-slate-400">{warrants.length} warrants</span>
+                  <h3 className="text-[13px] font-semibold text-white">FGA Relationship Warrants (ReBAC)</h3>
+                  <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">{warrants.length} warrants</span>
                 </div>
                 <form onSubmit={(e) => void handleAddWarrant(e)} className="mb-3 grid grid-cols-2 gap-1.5">
                   <input
+                    aria-label="Warrant resource type"
                     value={wResourceType}
                     onChange={(e) => setWResourceType(e.target.value)}
                     placeholder="resource_type (document)"
-                    className="rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1 font-mono text-[10.5px] text-white focus:outline-none"
+                    className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[10.5px] text-white focus:outline-none ${FOCUS_RING}`}
                   />
                   <input
+                    aria-label="Warrant resource ID"
                     value={wResourceId}
                     onChange={(e) => setWResourceId(e.target.value)}
                     placeholder="resource_id (doc_123)"
-                    className="rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1 font-mono text-[10.5px] text-white focus:outline-none"
+                    className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[10.5px] text-white focus:outline-none ${FOCUS_RING}`}
                   />
                   <input
+                    aria-label="Warrant relation"
                     value={wRelation}
                     onChange={(e) => setWRelation(e.target.value)}
                     placeholder="relation (owner / viewer)"
-                    className="rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1 font-mono text-[10.5px] text-white focus:outline-none"
+                    className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[10.5px] text-white focus:outline-none ${FOCUS_RING}`}
                   />
                   <input
+                    aria-label="Warrant subject ID"
                     value={wSubjectId}
                     onChange={(e) => setWSubjectId(e.target.value)}
                     placeholder="subject_id (alice)"
-                    className="rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1 font-mono text-[10.5px] text-white focus:outline-none"
+                    className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[10.5px] text-white focus:outline-none ${FOCUS_RING}`}
                   />
                   <button
                     type="submit"
                     disabled={liveMode === 'static_preview' || busyAction === 'fga_add' || !wResourceId.trim() || !wSubjectId.trim()}
-                    className="col-span-2 flex items-center justify-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 py-1 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                    className={`col-span-2 flex items-center justify-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40 ${FOCUS_RING}`}
                   >
                     <Plus className="h-3 w-3" />
                     <span>Add FGA Warrant</span>
@@ -1756,20 +1998,32 @@ export function EnterpriseWorkOsWindow({
                 </form>
 
                 {warrants.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-white/[0.09] p-4 text-center font-mono text-[10.5px] text-slate-500">
-                    No FGA relationship warrants loaded.
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-white/[0.10] p-4 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                    <span>No FGA relationship warrants loaded.</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWResourceType('document')
+                        setWResourceId('doc_q4_plan')
+                        setWRelation('editor')
+                        setWSubjectId('alice')
+                      }}
+                      className={`rounded-md border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-sky-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
+                    >
+                      Prefill Example
+                    </button>
                   </div>
                 ) : (
                   <div className="space-y-1.5 font-mono text-[10.5px]">
                     {warrants.map((w, idx) => (
                       <div
                         key={w.id || w.warrant_id || idx}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/40 px-2.5 py-1.5"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/35 px-2.5 py-1.5"
                       >
                         <span className="truncate text-slate-200">
                           <span className="text-sky-300">{w.subject_id || w.subject}</span>
                           <span className="text-slate-500"> —[</span>
-                          <span className="text-sky-300">{w.relation}</span>
+                          <span className="text-emerald-300">{w.relation}</span>
                           <span className="text-slate-500">]→ </span>
                           <span className="text-white">
                             {w.object || `${w.resource_type || w.object_type || 'resource'}:${w.resource_id || w.object_id || ''}`}
@@ -1781,27 +2035,31 @@ export function EnterpriseWorkOsWindow({
                 )}
               </section>
 
-              <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
                 <div className="mb-2.5 flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-white">Active `awpermit` Capability Grants</h3>
-                  <span className="font-mono text-[10px] text-slate-400">{permits.length} active</span>
+                  <h3 className="text-[13px] font-semibold text-white">
+                    Active <code className="font-mono text-[12px] text-sky-200">awpermit</code> Capability Grants
+                  </h3>
+                  <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">{permits.length} active</span>
                 </div>
                 {permits.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-white/[0.09] p-5 text-center font-mono text-[10.5px] text-slate-500">
-                    No active time-bound `awpermit` grants reported on this workstation.
+                  <div className="rounded-xl border border-dashed border-white/[0.10] p-5 text-center text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                    No active time-bound <code className="font-mono text-[10.5px] text-slate-300">awpermit</code> grants reported on this workstation.
                   </div>
                 ) : (
                   <div className="space-y-1.5 font-mono text-[10.5px]">
                     {permits.map((g, idx) => (
                       <div
                         key={g.id || g.permit_id || idx}
-                        className="rounded-lg border border-white/[0.07] bg-black/40 px-2.5 py-2"
+                        className="rounded-lg border border-white/[0.07] bg-black/35 px-2.5 py-2"
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-semibold text-white">{g.subject || 'workstation'}</span>
-                          <span className="text-[9.5px] text-sky-300">{g.status || 'active'}</span>
+                          <span className="rounded-full border border-emerald-400/35 bg-emerald-500/10 px-2 py-0.5 text-[9.5px] text-emerald-200">
+                            {g.status || 'active'}
+                          </span>
                         </div>
-                        <div className="text-[10px] text-slate-400">
+                        <div className="text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                           {g.action || g.scope} → {g.resource || '*'}
                           {g.expires_at ? ` · exp ${g.expires_at}` : ''}
                         </div>
@@ -1818,74 +2076,77 @@ export function EnterpriseWorkOsWindow({
         {tab === 'vault' && (
           <div className="space-y-4">
             {/* Scoped Secret Metadata (NEVER raw values) */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                     <Lock className="h-3.5 w-3.5 text-violet-400" />
                     <span>AitherSecrets Scoped Vault Metadata</span>
                   </h3>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                     Values are strictly redacted by policy — rotation &amp; scope metadata only.
                   </p>
                 </div>
-                <span className="rounded-full border border-violet-400/35 bg-violet-500/12 px-2 py-0.5 font-mono text-[9.5px] text-violet-200">
+                <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[9.5px] text-emerald-200">
                   Zero-Secret-Leak UI
                 </span>
               </div>
 
               {secrets.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/[0.09] p-5 text-center font-mono text-[10.5px] text-slate-500">
+                <div className="rounded-xl border border-dashed border-white/[0.10] p-5 text-center text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                   {liveMode === 'static_preview'
                     ? 'Vault metadata is unavailable in Static Preview.'
                     : 'No scoped secret metadata returned from AitherSecrets / local vault.'}
                 </div>
               ) : (
-                <table className="w-full text-left font-mono text-[10.5px]">
-                  <thead className="border-b border-white/[0.07] text-[9.5px] uppercase text-slate-400">
-                    <tr>
-                      <th className="py-1.5 pr-3">Secret Key</th>
-                      <th className="py-1.5 pr-3">Scope</th>
-                      <th className="py-1.5 pr-3">Version</th>
-                      <th className="py-1.5 pr-3">Rotated</th>
-                      <th className="py-1.5 text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.05]">
-                    {secrets.map((s, idx) => (
-                      <tr key={s.id || s.name || s.key || idx}>
-                        <td className="py-2 pr-3 font-semibold text-white">{s.name || s.key || s.id}</td>
-                        <td className="py-2 pr-3 text-slate-300">{s.scope || s.namespace || 'default'}</td>
-                        <td className="py-2 pr-3 text-slate-400">{s.version ?? '—'}</td>
-                        <td className="py-2 pr-3 text-slate-400">{s.rotated_at || s.updated_at || '—'}</td>
-                        <td className="py-2 text-right">
-                          <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-[9.5px] text-sky-200">
-                            {s.rotation_status || s.status || 'metadata-only'}
-                          </span>
-                        </td>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left font-mono text-[10.5px]">
+                    <thead className="border-b border-white/[0.07] text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">
+                      <tr>
+                        <th className="py-1.5 pr-3">Secret Key</th>
+                        <th className="py-1.5 pr-3">Scope</th>
+                        <th className="py-1.5 pr-3">Version</th>
+                        <th className="py-1.5 pr-3">Rotated</th>
+                        <th className="py-1.5 text-right">Status</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.05]">
+                      {secrets.map((s, idx) => (
+                        <tr key={s.id || s.name || s.key || idx}>
+                          <td className="py-2 pr-3 font-semibold text-white">{s.name || s.key || s.id}</td>
+                          <td className="py-2 pr-3 text-slate-300">{s.scope || s.namespace || 'default'}</td>
+                          <td className="py-2 pr-3 text-slate-400">{s.version ?? '—'}</td>
+                          <td className="py-2 pr-3 text-slate-400">{s.rotated_at || s.updated_at || '—'}</td>
+                          <td className="py-2 text-right">
+                            <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-[9.5px] text-emerald-200">
+                              {s.rotation_status || s.status || 'metadata-only'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </section>
 
             {/* awseal Ed25519 Verifier + awshare Sealed Bundles */}
             <div className="grid gap-4 lg:grid-cols-2">
-              <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
                 <div className="mb-2 flex items-center justify-between">
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                     <FileCheck2 className="h-3.5 w-3.5 text-sky-400" />
-                    <span>`awseal` Ed25519 Verification</span>
+                    <span>
+                      <code className="font-mono text-[12px] text-sky-200">awseal</code> Ed25519 Verification
+                    </span>
                   </h3>
                   <span
                     className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
-                      trustStatus?.awseal?.verified ||
-                      trustStatus?.policy_seal?.verified ||
-                      trustStatus?.awseal?.available ||
-                      trustStatus?.awseal_available
-                        ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
-                        : 'border-white/10 bg-white/5 text-slate-400'
+                      trustStatus?.awseal?.verified || trustStatus?.policy_seal?.verified
+                        ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                        : trustStatus?.awseal?.available || trustStatus?.awseal_available
+                          ? 'border-sky-400/35 bg-sky-500/12 text-sky-200'
+                          : 'border-white/10 bg-white/5 text-[var(--dg-muted,#7b8ba1)]'
                     }`}
                   >
                     {trustStatus?.awseal?.verified || trustStatus?.policy_seal?.verified
@@ -1896,21 +2157,22 @@ export function EnterpriseWorkOsWindow({
                   </span>
                 </div>
                 {(trustStatus?.awseal?.key_id || trustStatus?.org_pubkey) && (
-                  <div className="mb-2 truncate font-mono text-[10px] text-slate-400">
+                  <div className="mb-2 truncate font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                     Org Key: <span className="text-slate-200">{trustStatus?.awseal?.key_id || trustStatus?.org_pubkey}</span>
                   </div>
                 )}
                 <form onSubmit={(e) => void handleVerifySeal(e)} className="flex items-center gap-1.5">
                   <input
+                    aria-label="Artifact path for awseal verification"
                     value={sealPath}
                     onChange={(e) => setSealPath(e.target.value)}
                     placeholder="Directory or artifact path to verify..."
-                    className="flex-1 rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:outline-none"
+                    className={`flex-1 rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:outline-none ${FOCUS_RING}`}
                   />
                   <button
                     type="submit"
                     disabled={liveMode === 'static_preview' || busyAction === 'verify_seal' || !sealPath.trim()}
-                    className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                    className={`rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40 ${FOCUS_RING}`}
                   >
                     Verify Seal
                   </button>
@@ -1919,12 +2181,19 @@ export function EnterpriseWorkOsWindow({
                   <div
                     className={`mt-2.5 rounded-xl border p-2.5 font-mono text-[10.5px] ${
                       sealVerifyResult.verified || sealVerifyResult.valid
-                        ? 'border-sky-400/35 bg-sky-500/10 text-sky-200'
+                        ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
                         : 'border-rose-400/35 bg-rose-500/10 text-rose-200'
                     }`}
                   >
-                    <div className="font-semibold">
-                      {sealVerifyResult.verified || sealVerifyResult.valid ? '✓ SIGNATURE VALID' : '✕ VERIFICATION FAILED'}
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      {sealVerifyResult.verified || sealVerifyResult.valid ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
+                      ) : (
+                        <XCircle className="h-3.5 w-3.5 text-rose-300" />
+                      )}
+                      <span>
+                        {sealVerifyResult.verified || sealVerifyResult.valid ? 'SIGNATURE VALID' : 'VERIFICATION FAILED'}
+                      </span>
                     </div>
                     <div className="mt-0.5 text-[10px] opacity-90">
                       {sealVerifyResult.detail || sealVerifyResult.output || sealVerifyResult.error}
@@ -1933,33 +2202,41 @@ export function EnterpriseWorkOsWindow({
                 )}
               </section>
 
-              <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+              <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
                 <div className="mb-2 flex items-center justify-between">
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                     <Shield className="h-3.5 w-3.5 text-sky-400" />
-                    <span>`awshare` Sealed Bundle Snapshots</span>
+                    <span>
+                      <code className="font-mono text-[12px] text-sky-200">awshare</code> Sealed Bundle Snapshots
+                    </span>
                   </h3>
-                  <span className="font-mono text-[10px] text-slate-400">{bundles.length} snapshots</span>
+                  <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">{bundles.length} snapshots</span>
                 </div>
                 {bundles.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-white/[0.09] p-5 text-center font-mono text-[10.5px] text-slate-500">
-                    No `awshare` sealed bundles indexed on this workstation.
+                  <div className="rounded-xl border border-dashed border-white/[0.10] p-5 text-center text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                    No <code className="font-mono text-[10.5px] text-slate-300">awshare</code> sealed bundles indexed on this workstation.
                   </div>
                 ) : (
                   <div className="space-y-1.5 font-mono text-[10.5px]">
                     {bundles.map((b, idx) => (
                       <div
                         key={b.id || b.name || idx}
-                        className="rounded-lg border border-white/[0.07] bg-black/40 px-2.5 py-2"
+                        className="rounded-lg border border-white/[0.07] bg-black/35 px-2.5 py-2"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate font-semibold text-white">{b.name || b.path || b.id}</span>
-                          <span className="shrink-0 text-[9.5px] text-sky-300">
+                          <span
+                            className={`shrink-0 rounded-full border px-2 py-0.5 text-[9.5px] ${
+                              b.signed === false
+                                ? 'border-amber-400/35 bg-amber-500/10 text-amber-200'
+                                : 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+                            }`}
+                          >
                             {b.signed === false ? 'unsigned' : 'sealed'}
                           </span>
                         </div>
                         {(b.digest || b.sha256) && (
-                          <div className="truncate text-[9.5px] text-slate-400">
+                          <div className="truncate text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">
                             sha256: {b.digest || b.sha256}
                           </div>
                         )}
@@ -1976,10 +2253,10 @@ export function EnterpriseWorkOsWindow({
         {tab === 'audit' && (
           <div className="space-y-4">
             {/* awdit Chain Integrity Banner */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="flex items-center gap-2.5">
                 {auditChainState === 'verified' ? (
-                  <ShieldCheck className="h-5 w-5 text-sky-400" />
+                  <ShieldCheck className="h-5 w-5 text-emerald-400" />
                 ) : auditChainState === 'tampered' ? (
                   <ShieldAlert className="h-5 w-5 text-rose-400" />
                 ) : (
@@ -1987,11 +2264,13 @@ export function EnterpriseWorkOsWindow({
                 )}
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-white">`awdit` Hash-Chain Integrity</span>
+                    <span className="text-[13px] font-semibold text-white">
+                      <code className="font-mono text-[12px] text-sky-200">awdit</code> Hash-Chain Integrity
+                    </span>
                     <span
                       className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
                         auditChainState === 'verified'
-                          ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
+                          ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200'
                           : auditChainState === 'tampered'
                             ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
                             : 'border-amber-400/40 bg-amber-500/12 text-amber-200'
@@ -2004,7 +2283,7 @@ export function EnterpriseWorkOsWindow({
                           : 'Missing'}
                     </span>
                   </div>
-                  <div className="font-mono text-[10px] text-slate-400">
+                  <div className="text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                     {auditVerify?.detail ||
                       (auditChainState === 'verified'
                         ? `Verified ${auditVerify?.entries ?? auditVerify?.count ?? auditEntries.length} chained OCSF/CEF audit records`
@@ -2017,7 +2296,7 @@ export function EnterpriseWorkOsWindow({
                   type="button"
                   disabled={liveMode === 'static_preview' || busyAction === 'audit_verify'}
                   onClick={() => void handleVerifyAudit()}
-                  className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                  className={`rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40 ${FOCUS_RING}`}
                 >
                   Verify Chain
                 </button>
@@ -2025,7 +2304,7 @@ export function EnterpriseWorkOsWindow({
                   type="button"
                   disabled={liveMode === 'static_preview' || busyAction === 'audit_append'}
                   onClick={() => void handleAppendAudit()}
-                  className="rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1.5 font-mono text-[10.5px] text-slate-200 hover:bg-white/[0.10] disabled:opacity-40"
+                  className={`rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1.5 font-mono text-[10.5px] text-slate-200 hover:bg-white/[0.10] disabled:opacity-40 ${FOCUS_RING}`}
                 >
                   Append Check Event
                 </button>
@@ -2033,9 +2312,9 @@ export function EnterpriseWorkOsWindow({
             </div>
 
             {/* SIEM Log Streams Status */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-white">SIEM Log Streams (OCSF / CEF)</h3>
+                <h3 className="text-[13px] font-semibold text-white">SIEM Log Streams (OCSF / CEF)</h3>
                 <button
                   type="button"
                   disabled={liveMode === 'static_preview'}
@@ -2044,13 +2323,13 @@ export function EnterpriseWorkOsWindow({
                     setTab('sso')
                     void handleGeneratePortalLink('log_streams')
                   }}
-                  className="font-mono text-[10px] text-sky-300 hover:text-sky-200 disabled:opacity-40"
+                  className={`font-mono text-[10.5px] text-sky-300 hover:text-sky-200 disabled:opacity-40 ${FOCUS_RING} rounded`}
                 >
                   Configure via Admin Portal →
                 </button>
               </div>
               {logStreams.length === 0 ? (
-                <div className="font-mono text-[10.5px] text-slate-500">
+                <div className="text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                   No active SIEM log streams configured (supports webhook, S3, Datadog, Splunk in OCSF/CEF).
                 </div>
               ) : (
@@ -2058,15 +2337,21 @@ export function EnterpriseWorkOsWindow({
                   {logStreams.map((ls, idx) => (
                     <div
                       key={ls.id || ls.name || idx}
-                      className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-black/40 px-3 py-2 font-mono text-[10.5px]"
+                      className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-black/35 px-3 py-2 font-mono text-[10.5px]"
                     >
                       <div className="min-w-0">
                         <div className="truncate font-semibold text-white">{ls.name || ls.destination || ls.type}</div>
-                        <div className="truncate text-[9.5px] text-slate-400">
+                        <div className="truncate text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">
                           {(ls.format || 'ocsf').toUpperCase()} · {ls.endpoint || ls.destination || 'configured'}
                         </div>
                       </div>
-                      <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-[9.5px] text-sky-200">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
+                          ls.enabled === false
+                            ? 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+                            : 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                        }`}
+                      >
                         {ls.status || (ls.enabled === false ? 'paused' : 'active')}
                       </span>
                     </div>
@@ -2076,39 +2361,63 @@ export function EnterpriseWorkOsWindow({
             </section>
 
             {/* Searchable Audit Log Tail */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-semibold text-white">Audit Log Tail ({filteredAudit.length})</h3>
-                <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1">
-                  <Search className="h-3 w-3 text-slate-400" />
+                <h3 className="text-[13px] font-semibold text-white">Audit Log Tail ({filteredAudit.length})</h3>
+                <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1">
+                  <Search className="h-3.5 w-3.5 text-[var(--dg-muted,#7b8ba1)]" />
                   <input
+                    aria-label="Filter audit events"
                     value={auditQuery}
                     onChange={(e) => setAuditQuery(e.target.value)}
                     placeholder="Filter actor, action, target..."
-                    className="w-48 bg-transparent font-mono text-[10.5px] text-white placeholder:text-slate-500 focus:outline-none"
+                    className={`w-48 bg-transparent font-mono text-[10.5px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:outline-none ${FOCUS_RING} rounded`}
                   />
+                  {auditQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setAuditQuery('')}
+                      aria-label="Clear audit search"
+                      className="text-[var(--dg-muted,#7b8ba1)] hover:text-white"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
               </div>
               {filteredAudit.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/[0.09] p-5 text-center font-mono text-[10.5px] text-slate-500">
-                  {liveMode === 'static_preview'
-                    ? 'Audit log tail is empty in Static Preview.'
-                    : 'No matching awdit events found.'}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-white/[0.10] p-5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                  <span>
+                    {liveMode === 'static_preview'
+                      ? 'Audit log tail is empty in Static Preview.'
+                      : auditQuery.trim()
+                        ? `No awdit events matched "${auditQuery.trim()}".`
+                        : 'No matching awdit events found.'}
+                  </span>
+                  {auditQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setAuditQuery('')}
+                      className={`rounded-md border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-white hover:bg-white/[0.09] ${FOCUS_RING}`}
+                    >
+                      Clear search
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="max-h-72 space-y-1 overflow-y-auto font-mono text-[10.5px]">
                   {filteredAudit.map((ev, idx) => (
                     <div
                       key={ev.id || ev.seq || idx}
-                      className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.06] bg-black/45 px-2.5 py-1.5"
+                      className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.06] bg-black/40 px-2.5 py-1.5"
                     >
-                      <span className="text-[9.5px] text-slate-500">{ev.timestamp || ev.ts || `#${ev.seq ?? idx + 1}`}</span>
+                      <span className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">{ev.timestamp || ev.ts || `#${ev.seq ?? idx + 1}`}</span>
                       <span className="font-semibold text-sky-300">{ev.actor || ev.subject || 'system'}</span>
-                      <span className="text-sky-300">{ev.action || ev.event || 'event'}</span>
+                      <span className="text-slate-200">{ev.action || ev.event || 'event'}</span>
                       {(ev.target || ev.resource) && (
-                        <span className="text-slate-300">→ {ev.target || ev.resource}</span>
+                        <span className="text-[var(--dg-fg-dim,#94a3b8)]">→ {ev.target || ev.resource}</span>
                       )}
-                      <span className="ml-auto rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] text-slate-300">
+                      <span className="ml-auto rounded-full bg-emerald-500/12 px-2 py-0.5 text-[9.5px] text-emerald-200">
                         {ev.outcome || ev.status || 'ok'}
                       </span>
                     </div>
@@ -2123,14 +2432,14 @@ export function EnterpriseWorkOsWindow({
         {tab === 'authkit' && (
           <div className="space-y-4" data-workos-tab-panel="authkit">
             {/* WebAuthn / Passkey Status Card */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                     <Fingerprint className="h-3.5 w-3.5 text-sky-400" />
                     <span>AuthKit · WebAuthn / Passkeys &amp; Identity Posture</span>
                   </h3>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                     {liveMode === 'static_preview'
                       ? staticPreview.authKitNote
                       : authKitStatus?.webauthn?.detail ||
@@ -2144,8 +2453,8 @@ export function EnterpriseWorkOsWindow({
                       : authKitStatus?.webauthn?.available ||
                           authKitStatus?.webauthn?.enabled ||
                           authKitStatus?.passkeys_enabled
-                        ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
-                        : 'border-white/10 bg-white/5 text-slate-400'
+                        ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                        : 'border-white/10 bg-white/5 text-[var(--dg-muted,#7b8ba1)]'
                   }`}
                 >
                   {liveMode === 'static_preview'
@@ -2161,8 +2470,8 @@ export function EnterpriseWorkOsWindow({
               </div>
 
               <div className="mt-3 grid gap-2 sm:grid-cols-4 font-mono">
-                <div className="rounded-xl border border-white/[0.07] bg-black/40 p-2.5">
-                  <div className="text-[9.5px] uppercase text-slate-400">Passkeys</div>
+                <div className="rounded-lg border border-white/[0.07] bg-black/35 p-2.5">
+                  <div className="text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">Passkeys</div>
                   <div className="mt-1 text-sm font-semibold text-white">
                     {liveMode === 'static_preview'
                       ? '—'
@@ -2172,50 +2481,50 @@ export function EnterpriseWorkOsWindow({
                         authKitStatus?.passkeys_count ??
                         0}
                   </div>
-                  <div className="text-[9.5px] text-slate-500">
+                  <div className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">
                     {authKitStatus?.webauthn?.rp_id || (liveMode === 'static_preview' ? 'not probed' : 'FIDO2 / WebAuthn')}
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/[0.07] bg-black/40 p-2.5">
-                  <div className="text-[9.5px] uppercase text-slate-400">MFA Enforced Roles</div>
-                  <div className="mt-1 text-sm font-semibold text-sky-300">
+                <div className="rounded-lg border border-white/[0.07] bg-black/35 p-2.5">
+                  <div className="text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">MFA Enforced Roles</div>
+                  <div className="mt-1 text-sm font-semibold text-emerald-300">
                     {liveMode === 'static_preview'
                       ? '—'
                       : `${mfaPolicies.filter((p) => p.required).length}/${mfaPolicies.length}`}
                   </div>
-                  <div className="text-[9.5px] text-slate-500">admin / operator / member</div>
+                  <div className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">admin / operator / member</div>
                 </div>
-                <div className="rounded-xl border border-white/[0.07] bg-black/40 p-2.5">
-                  <div className="text-[9.5px] uppercase text-slate-400">Active Sessions</div>
+                <div className="rounded-lg border border-white/[0.07] bg-black/35 p-2.5">
+                  <div className="text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">Active Sessions</div>
                   <div className="mt-1 text-sm font-semibold text-sky-300">
                     {liveMode === 'static_preview'
                       ? '—'
                       : authKitStatus?.sessions_count ?? authKitStatus?.active_sessions ?? activeSessionsCount}
                   </div>
-                  <div className="text-[9.5px] text-slate-500">live revocation enabled</div>
+                  <div className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">live revocation enabled</div>
                 </div>
-                <div className="rounded-xl border border-white/[0.07] bg-black/40 p-2.5">
-                  <div className="text-[9.5px] uppercase text-slate-400">Org Invites</div>
+                <div className="rounded-lg border border-white/[0.07] bg-black/35 p-2.5">
+                  <div className="text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">Org Invites</div>
                   <div className="mt-1 text-sm font-semibold text-violet-300">
                     {liveMode === 'static_preview'
                       ? '—'
                       : authKitStatus?.invites_count ?? authKitStatus?.pending_invites ?? pendingInvitesCount}
                   </div>
-                  <div className="text-[9.5px] text-slate-500">tenant: {tenantId || 'default'}</div>
+                  <div className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">tenant: {tenantId || 'default'}</div>
                 </div>
               </div>
             </section>
 
             {/* Role 2FA / MFA Policy Toggles (admin, operator, member) */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                     <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
                     <span>Role 2FA / MFA Enforcement Policies</span>
                   </h3>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
-                    Toggle mandatory multi-factor authentication per organization role (`admin`, `operator`, `member`).
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                    Toggle mandatory multi-factor authentication per organization role (admin, operator, member).
                   </p>
                 </div>
                 {liveMode === 'static_preview' && (
@@ -2230,7 +2539,7 @@ export function EnterpriseWorkOsWindow({
                   return (
                     <div
                       key={pol.role}
-                      className="flex flex-col justify-between gap-2.5 rounded-xl border border-white/[0.08] bg-black/40 p-3 font-mono"
+                      className="flex flex-col justify-between gap-2.5 rounded-xl border border-white/[0.08] bg-black/35 p-3 font-mono"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold uppercase tracking-wide text-white">
@@ -2239,10 +2548,10 @@ export function EnterpriseWorkOsWindow({
                         <span
                           className={`rounded-full border px-2 py-0.5 text-[9.5px] font-semibold ${
                             liveMode === 'static_preview' || !mfaPoliciesLoaded
-                              ? 'border-white/10 bg-white/5 text-slate-400'
+                              ? 'border-white/10 bg-white/5 text-[var(--dg-muted,#7b8ba1)]'
                               : pol.required
-                                ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
-                                : 'border-slate-500/35 bg-slate-500/10 text-slate-300'
+                                ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                                : 'border-amber-400/35 bg-amber-500/10 text-amber-200'
                           }`}
                         >
                           {liveMode === 'static_preview'
@@ -2263,7 +2572,7 @@ export function EnterpriseWorkOsWindow({
                           </span>
                         ))}
                         {typeof pol.grace_period_days === 'number' && pol.grace_period_days > 0 && (
-                          <span className="ml-auto text-slate-500">{pol.grace_period_days}d grace</span>
+                          <span className="ml-auto text-[var(--dg-muted,#7b8ba1)]">{pol.grace_period_days}d grace</span>
                         )}
                       </div>
 
@@ -2271,7 +2580,7 @@ export function EnterpriseWorkOsWindow({
                         type="button"
                         disabled={liveMode === 'static_preview' || busy}
                         onClick={() => void handleToggleMfaPolicy(pol)}
-                        className={`flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10.5px] font-semibold transition disabled:opacity-40 ${
+                        className={`flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10.5px] font-semibold transition-colors disabled:opacity-40 ${FOCUS_RING} ${
                           pol.required
                             ? 'border-amber-400/35 bg-amber-500/12 text-amber-200 hover:bg-amber-500/20'
                             : 'border-sky-400/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
@@ -2287,52 +2596,70 @@ export function EnterpriseWorkOsWindow({
             </section>
 
             {/* Organization Invites + Inline Send Invite Form */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                   <MailPlus className="h-3.5 w-3.5 text-violet-400" />
                   <span>Organization Invites</span>
                 </h3>
-                <span className="font-mono text-[10px] text-slate-400">{authKitInvites.length} total</span>
+                <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">{authKitInvites.length} total</span>
               </div>
 
               <form
-                onSubmit={(e) => void handleSendInvite(e)}
-                className="mb-3 grid gap-2 rounded-xl border border-white/[0.07] bg-black/35 p-2.5 sm:grid-cols-4"
+                onSubmit={(e) => {
+                  if (inviteEmailInvalid) {
+                    e.preventDefault()
+                    return
+                  }
+                  void handleSendInvite(e)
+                }}
+                className="mb-3 space-y-1.5 rounded-xl border border-white/[0.07] bg-black/35 p-3"
               >
-                <input
-                  type="email"
-                  value={newInviteEmail}
-                  onChange={(e) => setNewInviteEmail(e.target.value)}
-                  placeholder="member@acme.com"
-                  className="sm:col-span-2 rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-violet-400/50 focus:outline-none"
-                />
-                <select
-                  value={newInviteRole}
-                  onChange={(e) => setNewInviteRole(e.target.value)}
-                  className="rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white focus:outline-none"
-                >
-                  <option value="member" className="bg-[#090F1B]">member</option>
-                  <option value="operator" className="bg-[#090F1B]">operator</option>
-                  <option value="admin" className="bg-[#090F1B]">admin</option>
-                </select>
-                <button
-                  type="submit"
-                  disabled={liveMode === 'static_preview' || busyAction === 'authkit_invite' || !newInviteEmail.trim()}
-                  className="flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-45"
-                  style={{ backgroundColor: accentHex }}
-                >
-                  {busyAction === 'authkit_invite' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <MailPlus className="h-3.5 w-3.5" />
-                  )}
-                  <span>Send Invite</span>
-                </button>
+                <div className="grid gap-2 sm:grid-cols-4">
+                  <input
+                    aria-label="Invite email address"
+                    type="email"
+                    value={newInviteEmail}
+                    onChange={(e) => setNewInviteEmail(e.target.value)}
+                    placeholder="member@acme.com"
+                    aria-invalid={inviteEmailInvalid}
+                    className={`rounded-lg border bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:outline-none sm:col-span-2 ${FOCUS_RING} ${
+                      inviteEmailInvalid ? 'border-rose-400/55' : 'border-white/[0.10] focus:border-violet-400/50'
+                    }`}
+                  />
+                  <select
+                    aria-label="Invite role"
+                    value={newInviteRole}
+                    onChange={(e) => setNewInviteRole(e.target.value)}
+                    className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white focus:outline-none ${FOCUS_RING}`}
+                  >
+                    <option value="member" className="bg-[#0c0e13]">member</option>
+                    <option value="operator" className="bg-[#0c0e13]">operator</option>
+                    <option value="admin" className="bg-[#0c0e13]">admin</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={liveMode === 'static_preview' || busyAction === 'authkit_invite' || !newInviteEmail.trim() || inviteEmailInvalid}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold text-[#07080b] transition-opacity hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
+                    style={{ backgroundColor: accentHex }}
+                  >
+                    {busyAction === 'authkit_invite' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <MailPlus className="h-3.5 w-3.5" />
+                    )}
+                    <span>Send Invite</span>
+                  </button>
+                </div>
+                {inviteEmailInvalid && (
+                  <div className="font-mono text-[9.5px] text-rose-300">
+                    Enter a valid email address (for example, member@acme.com).
+                  </div>
+                )}
               </form>
 
               {authKitInvites.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/[0.09] p-5 text-center font-mono text-[10.5px] text-slate-500">
+                <div className="rounded-xl border border-dashed border-white/[0.10] p-5 text-center text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                   {liveMode === 'static_preview'
                     ? 'Organization invites are unavailable in Static Preview.'
                     : 'No organization invites issued for this tenant yet.'}
@@ -2340,7 +2667,7 @@ export function EnterpriseWorkOsWindow({
               ) : (
                 <div className="overflow-x-auto rounded-xl border border-white/[0.07]">
                   <table className="w-full text-left font-mono text-[10.5px]">
-                    <thead className="border-b border-white/[0.07] bg-black/40 text-[9.5px] uppercase text-slate-400">
+                    <thead className="border-b border-white/[0.07] bg-black/40 text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">
                       <tr>
                         <th className="px-3 py-2">Email</th>
                         <th className="px-3 py-2">Role</th>
@@ -2358,7 +2685,7 @@ export function EnterpriseWorkOsWindow({
                           <tr key={iid} className="hover:bg-white/[0.02]">
                             <td className="px-3 py-2">
                               <div className="font-semibold text-white">{inv.email}</div>
-                              {inv.note && <div className="text-[9.5px] text-slate-500">{inv.note}</div>}
+                              {inv.note && <div className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">{inv.note}</div>}
                             </td>
                             <td className="px-3 py-2 text-slate-300">
                               {inv.role || (inv.roles && inv.roles.join(', ')) || 'member'}
@@ -2367,7 +2694,7 @@ export function EnterpriseWorkOsWindow({
                               <span
                                 className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
                                   st === 'accepted'
-                                    ? 'border-sky-400/35 bg-sky-500/12 text-sky-200'
+                                    ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
                                     : st === 'revoked' || st === 'expired'
                                       ? 'border-rose-400/35 bg-rose-500/12 text-rose-200'
                                       : 'border-amber-400/35 bg-amber-500/12 text-amber-200'
@@ -2383,7 +2710,7 @@ export function EnterpriseWorkOsWindow({
                                   type="button"
                                   disabled={busyAction === `revoke_invite:${inv.id || inv.invite_id}`}
                                   onClick={() => void handleRevokeInvite(inv)}
-                                  className="rounded-md border border-rose-400/35 bg-rose-500/10 px-2 py-0.5 text-[9.5px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+                                  className={`rounded-md border border-rose-400/35 bg-rose-500/10 px-2 py-0.5 text-[9.5px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-40 ${FOCUS_RING}`}
                                 >
                                   Revoke
                                 </button>
@@ -2399,19 +2726,19 @@ export function EnterpriseWorkOsWindow({
             </section>
 
             {/* Active Sessions Table + Per-Session Revoke Button */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                   <LogOut className="h-3.5 w-3.5 text-sky-400" />
                   <span>Active Sessions</span>
                 </h3>
-                <span className="font-mono text-[10px] text-slate-400">
+                <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                   {activeSessionsCount} active · {authKitSessions.length} listed
                 </span>
               </div>
 
               {authKitSessions.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/[0.09] p-5 text-center font-mono text-[10.5px] text-slate-500">
+                <div className="rounded-xl border border-dashed border-white/[0.10] p-5 text-center text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                   {liveMode === 'static_preview'
                     ? 'Active sessions are unavailable in Static Preview.'
                     : 'No active AuthKit sessions reported for this tenant.'}
@@ -2419,7 +2746,7 @@ export function EnterpriseWorkOsWindow({
               ) : (
                 <div className="overflow-x-auto rounded-xl border border-white/[0.07]">
                   <table className="w-full text-left font-mono text-[10.5px]">
-                    <thead className="border-b border-white/[0.07] bg-black/40 text-[9.5px] uppercase text-slate-400">
+                    <thead className="border-b border-white/[0.07] bg-black/40 text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">
                       <tr>
                         <th className="px-3 py-2">Subject / Session</th>
                         <th className="px-3 py-2">Source / Context</th>
@@ -2441,29 +2768,29 @@ export function EnterpriseWorkOsWindow({
                               <div className="flex items-center gap-1.5 font-semibold text-white">
                                 <span>{s.subject || s.email || s.actor || s.user_id || sid}</span>
                                 {s.is_current && (
-                                  <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] text-sky-300">
+                                  <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] text-emerald-200">
                                     current
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[9.5px] text-slate-500">{sid}</div>
+                              <div className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">{sid}</div>
                             </td>
                             <td className="px-3 py-2 text-slate-300">
                               <div>{s.device || s.source || s.auth_method || 'workstation'}</div>
                               {(s.ip_address || s.ip) && (
-                                <div className="text-[9.5px] text-slate-500">{s.ip_address || s.ip}</div>
+                                <div className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">{s.ip_address || s.ip}</div>
                               )}
                             </td>
                             <td className="px-3 py-2 text-slate-400">
                               <div>{s.last_active || s.last_seen_at || s.created_at || '—'}</div>
-                              {s.expires_at && <div className="text-[9.5px] text-slate-500">exp {s.expires_at}</div>}
+                              {s.expires_at && <div className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">exp {s.expires_at}</div>}
                             </td>
                             <td className="px-3 py-2">
                               <span
                                 className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
                                   isRevoked
                                     ? 'border-rose-400/35 bg-rose-500/12 text-rose-200'
-                                    : 'border-sky-400/35 bg-sky-500/12 text-sky-200'
+                                    : 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
                                 }`}
                               >
                                 {isRevoked ? 'revoked' : s.status || 'active'}
@@ -2475,7 +2802,7 @@ export function EnterpriseWorkOsWindow({
                                   type="button"
                                   disabled={liveMode === 'static_preview' || busyAction === `revoke_session:${sid}`}
                                   onClick={() => void handleRevokeSession(s)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-500/10 px-2 py-0.5 text-[9.5px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+                                  className={`inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-500/10 px-2 py-0.5 text-[9.5px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-40 ${FOCUS_RING}`}
                                 >
                                   {busyAction === `revoke_session:${sid}` ? (
                                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -2501,14 +2828,14 @@ export function EnterpriseWorkOsWindow({
         {tab === 'radar' && (
           <div className="space-y-4" data-workos-tab-panel="radar">
             {/* Radar Policy Controls + Local awwall Egress Status Pill */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                  <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                     <Radar className="h-3.5 w-3.5 text-sky-400" />
                     <span>Radar Bot, Brute-Force &amp; Egress Defense Policy</span>
                   </h3>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                     {liveMode === 'static_preview'
                       ? staticPreview.radarNote
                       : `Active policy for tenant "${tenantId || 'default'}"${radarSource ? ` · via ${radarSource}` : ''}.`}
@@ -2527,10 +2854,10 @@ export function EnterpriseWorkOsWindow({
                     liveMode === 'static_preview'
                       ? 'border-amber-400/35 bg-amber-500/12 text-amber-200'
                       : awwallStatus?.active || awwallStatus?.systemd_active || awwallStatus?.hosts_sinkhole_active
-                        ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
+                        ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
                         : awwallAvailable
-                          ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
-                          : 'border-white/10 bg-white/5 text-slate-400'
+                          ? 'border-sky-400/35 bg-sky-500/12 text-sky-200'
+                          : 'border-white/10 bg-white/5 text-[var(--dg-muted,#7b8ba1)]'
                   }`}
                 >
                   <Shield className="h-3 w-3" />
@@ -2547,8 +2874,8 @@ export function EnterpriseWorkOsWindow({
               </div>
 
               {liveMode !== 'static_preview' && awwallStatus && (awwallStatus.allow_rules !== undefined || awwallStatus.deny_rules !== undefined) && (
-                <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
-                  <span>allow rules: <strong className="text-sky-300">{awwallStatus.allow_rules ?? 0}</strong></span>
+                <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
+                  <span>allow rules: <strong className="text-emerald-300">{awwallStatus.allow_rules ?? 0}</strong></span>
                   <span>·</span>
                   <span>deny rules: <strong className="text-rose-300">{awwallStatus.deny_rules ?? 0}</strong></span>
                   {awwallStatus.hosts_sinkhole_active !== undefined && (
@@ -2568,8 +2895,8 @@ export function EnterpriseWorkOsWindow({
 
               <form onSubmit={(e) => void handleSaveRadarPolicy(e)} className="mt-3 space-y-3">
                 <div className="grid gap-2.5 sm:grid-cols-2">
-                  <label className="rounded-xl border border-white/[0.08] bg-black/40 p-2.5 font-mono">
-                    <div className="text-[10px] uppercase text-slate-400">Brute-Force Max Attempts</div>
+                  <label className="rounded-xl border border-white/[0.08] bg-black/35 p-3 font-mono">
+                    <div className="text-[10px] uppercase text-[var(--dg-muted,#7b8ba1)]">Brute-Force Max Attempts</div>
                     <div className="mt-1.5 flex items-center gap-2">
                       <input
                         type="number"
@@ -2578,14 +2905,14 @@ export function EnterpriseWorkOsWindow({
                         disabled={liveMode === 'static_preview'}
                         value={radarMaxAttempts}
                         onChange={(e) => setRadarMaxAttempts(Number(e.target.value))}
-                        className="w-24 rounded-lg border border-white/[0.12] bg-black/60 px-2.5 py-1 text-xs font-semibold text-white focus:border-sky-400/50 focus:outline-none disabled:opacity-50"
+                        className={`w-24 rounded-lg border border-white/[0.12] bg-black/55 px-2.5 py-1 text-xs font-semibold text-white focus:border-sky-400/50 focus:outline-none disabled:opacity-50 ${FOCUS_RING}`}
                       />
-                      <span className="text-[10px] text-slate-500">failed auth attempts before lockout</span>
+                      <span className="text-[10px] text-[var(--dg-muted,#7b8ba1)]">failed auth attempts before lockout</span>
                     </div>
                   </label>
 
-                  <label className="rounded-xl border border-white/[0.08] bg-black/40 p-2.5 font-mono">
-                    <div className="text-[10px] uppercase text-slate-400">Brute-Force Window (seconds)</div>
+                  <label className="rounded-xl border border-white/[0.08] bg-black/35 p-3 font-mono">
+                    <div className="text-[10px] uppercase text-[var(--dg-muted,#7b8ba1)]">Brute-Force Window (seconds)</div>
                     <div className="mt-1.5 flex items-center gap-2">
                       <input
                         type="number"
@@ -2594,9 +2921,9 @@ export function EnterpriseWorkOsWindow({
                         disabled={liveMode === 'static_preview'}
                         value={radarWindowS}
                         onChange={(e) => setRadarWindowS(Number(e.target.value))}
-                        className="w-28 rounded-lg border border-white/[0.12] bg-black/60 px-2.5 py-1 text-xs font-semibold text-white focus:border-sky-400/50 focus:outline-none disabled:opacity-50"
+                        className={`w-28 rounded-lg border border-white/[0.12] bg-black/55 px-2.5 py-1 text-xs font-semibold text-white focus:border-sky-400/50 focus:outline-none disabled:opacity-50 ${FOCUS_RING}`}
                       />
-                      <span className="text-[10px] text-slate-500">sliding rate-limit window</span>
+                      <span className="text-[10px] text-[var(--dg-muted,#7b8ba1)]">sliding rate-limit window</span>
                     </div>
                   </label>
                 </div>
@@ -2633,10 +2960,10 @@ export function EnterpriseWorkOsWindow({
                       disabled={liveMode === 'static_preview'}
                       onClick={ctrl.toggle}
                       aria-pressed={ctrl.checked}
-                      className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition disabled:opacity-45 ${
+                      className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors disabled:opacity-45 ${FOCUS_RING} ${
                         ctrl.checked
-                          ? 'border-sky-400/40 bg-sky-500/12 text-sky-100'
-                          : 'border-white/[0.08] bg-black/40 text-slate-300 hover:bg-white/[0.04]'
+                          ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
+                          : 'border-white/[0.08] bg-black/35 text-slate-300 hover:bg-white/[0.04]'
                       }`}
                     >
                       <div className="flex w-full items-center justify-between gap-2">
@@ -2644,20 +2971,20 @@ export function EnterpriseWorkOsWindow({
                         <span
                           className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
                             ctrl.checked
-                              ? 'bg-sky-400/20 text-sky-200'
-                              : 'bg-white/[0.07] text-slate-400'
+                              ? 'bg-emerald-400/20 text-emerald-200'
+                              : 'bg-white/[0.07] text-[var(--dg-muted,#7b8ba1)]'
                           }`}
                         >
                           {ctrl.checked ? 'ON' : 'OFF'}
                         </span>
                       </div>
-                      <span className="text-[9.5px] text-slate-400">{ctrl.hint}</span>
+                      <span className="text-[9.5px] text-[var(--dg-fg-dim,#94a3b8)]">{ctrl.hint}</span>
                     </button>
                   ))}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] text-slate-500">
+                  <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                     {liveMode === 'static_preview'
                       ? 'Policy editing requires a live local bridge or FAIRIES Server OS connection.'
                       : radarPolicyLoaded
@@ -2667,7 +2994,7 @@ export function EnterpriseWorkOsWindow({
                   <button
                     type="submit"
                     disabled={liveMode === 'static_preview' || busyAction === 'radar_policy'}
-                    className="flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-45"
+                    className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold text-[#07080b] transition-opacity hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
                     style={{ backgroundColor: accentHex }}
                   >
                     {busyAction === 'radar_policy' ? (
@@ -2682,46 +3009,49 @@ export function EnterpriseWorkOsWindow({
             </section>
 
             {/* Blocklist Manager (ip, domain, email, user_agent) */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                   <ShieldBan className="h-3.5 w-3.5 text-rose-400" />
                   <span>Radar Blocklist Manager</span>
                 </h3>
-                <span className="font-mono text-[10px] text-slate-400">{radarBlocklist.length} active rules</span>
+                <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">{radarBlocklist.length} active rules</span>
               </div>
 
               <form
                 onSubmit={(e) => void handleAddBlocklist(e)}
-                className="mb-3 grid gap-2 rounded-xl border border-white/[0.07] bg-black/35 p-2.5 sm:grid-cols-12"
+                className="mb-3 grid gap-2 rounded-xl border border-white/[0.07] bg-black/35 p-3 sm:grid-cols-12"
               >
                 <select
+                  aria-label="Blocklist entry type"
                   value={newBlockType}
                   onChange={(e) => setNewBlockType(e.target.value as WorkOsRadarBlocklistType)}
-                  className="sm:col-span-2 rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none"
+                  className={`rounded-lg border border-white/[0.10] bg-black/45 px-2 py-1.5 font-mono text-[11px] text-white focus:outline-none sm:col-span-2 ${FOCUS_RING}`}
                 >
                   {BLOCKLIST_TYPES.map((bt) => (
-                    <option key={bt.id} value={bt.id} className="bg-[#090F1B]">
+                    <option key={bt.id} value={bt.id} className="bg-[#0c0e13]">
                       {bt.label}
                     </option>
                   ))}
                 </select>
                 <input
+                  aria-label="Blocklist value"
                   value={newBlockValue}
                   onChange={(e) => setNewBlockValue(e.target.value)}
                   placeholder={selectedBlocklistMeta.placeholder}
-                  className="sm:col-span-4 rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-rose-400/50 focus:outline-none"
+                  className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:border-rose-400/50 focus:outline-none sm:col-span-4 ${FOCUS_RING}`}
                 />
                 <input
+                  aria-label="Blocklist reason"
                   value={newBlockReason}
                   onChange={(e) => setNewBlockReason(e.target.value)}
                   placeholder="Reason (optional)"
-                  className="sm:col-span-4 rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-slate-500 focus:outline-none"
+                  className={`rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1.5 font-mono text-[11px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:outline-none sm:col-span-4 ${FOCUS_RING}`}
                 />
                 <button
                   type="submit"
                   disabled={liveMode === 'static_preview' || busyAction === 'radar_block_add' || !newBlockValue.trim()}
-                  className="sm:col-span-2 flex items-center justify-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-40"
+                  className={`flex items-center justify-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-40 sm:col-span-2 ${FOCUS_RING}`}
                 >
                   {busyAction === 'radar_block_add' ? (
                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -2733,7 +3063,7 @@ export function EnterpriseWorkOsWindow({
               </form>
 
               {radarBlocklist.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/[0.09] p-5 text-center font-mono text-[10.5px] text-slate-500">
+                <div className="rounded-xl border border-dashed border-white/[0.10] p-5 text-center text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                   {liveMode === 'static_preview'
                     ? 'Radar blocklist is unavailable in Static Preview.'
                     : 'No blocked IPs, domains, emails, or user agents configured yet.'}
@@ -2741,7 +3071,7 @@ export function EnterpriseWorkOsWindow({
               ) : (
                 <div className="overflow-x-auto rounded-xl border border-white/[0.07]">
                   <table className="w-full text-left font-mono text-[10.5px]">
-                    <thead className="border-b border-white/[0.07] bg-black/40 text-[9.5px] uppercase text-slate-400">
+                    <thead className="border-b border-white/[0.07] bg-black/40 text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">
                       <tr>
                         <th className="px-3 py-2">Type</th>
                         <th className="px-3 py-2">Value</th>
@@ -2763,7 +3093,7 @@ export function EnterpriseWorkOsWindow({
                             </td>
                             <td className="px-3 py-2 font-semibold text-white">{entry.value}</td>
                             <td className="px-3 py-2 text-slate-400">{entry.reason || '—'}</td>
-                            <td className="px-3 py-2 text-slate-500">{entry.created_at || '—'}</td>
+                            <td className="px-3 py-2 text-[var(--dg-muted,#7b8ba1)]">{entry.created_at || '—'}</td>
                             <td className="px-3 py-2 text-right">
                               <button
                                 type="button"
@@ -2772,7 +3102,7 @@ export function EnterpriseWorkOsWindow({
                                   busyAction === `radar_block_rm:${entry.id || entry.entry_id || `${etype}:${entry.value}`}`
                                 }
                                 onClick={() => void handleRemoveBlocklist(entry)}
-                                className="inline-flex items-center gap-1 rounded-md border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 text-[9.5px] text-slate-200 hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200 disabled:opacity-40"
+                                className={`inline-flex items-center gap-1 rounded-md border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 text-[9.5px] text-slate-200 hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200 disabled:opacity-40 ${FOCUS_RING}`}
                               >
                                 <Trash2 className="h-3 w-3" />
                                 <span>Remove</span>
@@ -2788,28 +3118,52 @@ export function EnterpriseWorkOsWindow({
             </section>
 
             {/* Recent Radar Security Events Feed */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5">
+            <section className="rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                   <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
                   <span>Recent Radar Security Events ({filteredRadarEvents.length})</span>
                 </h3>
-                <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1">
-                  <Search className="h-3 w-3 text-slate-400" />
+                <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.10] bg-black/45 px-2.5 py-1">
+                  <Search className="h-3.5 w-3.5 text-[var(--dg-muted,#7b8ba1)]" />
                   <input
+                    aria-label="Filter Radar security events"
                     value={radarEventQuery}
                     onChange={(e) => setRadarEventQuery(e.target.value)}
                     placeholder="Filter IP, event, verdict..."
-                    className="w-48 bg-transparent font-mono text-[10.5px] text-white placeholder:text-slate-500 focus:outline-none"
+                    className={`w-48 bg-transparent font-mono text-[10.5px] text-white placeholder:text-[var(--dg-muted,#7b8ba1)] focus:outline-none ${FOCUS_RING} rounded`}
                   />
+                  {radarEventQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setRadarEventQuery('')}
+                      aria-label="Clear Radar event search"
+                      className="text-[var(--dg-muted,#7b8ba1)] hover:text-white"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
               </div>
 
               {filteredRadarEvents.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/[0.09] p-5 text-center font-mono text-[10.5px] text-slate-500">
-                  {liveMode === 'static_preview'
-                    ? 'Radar security events feed is empty in Static Preview.'
-                    : 'No Radar security events recorded for this tenant.'}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-white/[0.10] p-5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                  <span>
+                    {liveMode === 'static_preview'
+                      ? 'Radar security events feed is empty in Static Preview.'
+                      : radarEventQuery.trim()
+                        ? `No Radar events matched "${radarEventQuery.trim()}".`
+                        : 'No Radar security events recorded for this tenant.'}
+                  </span>
+                  {radarEventQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setRadarEventQuery('')}
+                      className={`rounded-md border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-white hover:bg-white/[0.09] ${FOCUS_RING}`}
+                    >
+                      Clear search
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="max-h-72 space-y-1.5 overflow-y-auto font-mono text-[10.5px]">
@@ -2820,18 +3174,18 @@ export function EnterpriseWorkOsWindow({
                     return (
                       <div
                         key={ev.id || ev.event_id || idx}
-                        className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.06] bg-black/45 px-2.5 py-2"
+                        className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.06] bg-black/40 px-2.5 py-2"
                       >
-                        <span className="text-[9.5px] text-slate-500">
+                        <span className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">
                           {ev.created_at || ev.timestamp || ev.ts || `#${idx + 1}`}
                         </span>
                         <span
-                          className={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-semibold uppercase ${
+                          className={`rounded-full border px-2 py-0.5 text-[9.5px] font-semibold uppercase ${
                             isBlock
                               ? 'border-rose-400/40 bg-rose-500/15 text-rose-200'
                               : isWarn
                                 ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
-                                : 'border-sky-400/35 bg-sky-500/12 text-sky-200'
+                                : 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
                           }`}
                         >
                           {verdict}
@@ -2843,7 +3197,7 @@ export function EnterpriseWorkOsWindow({
                           <span className="text-slate-300">{ev.ip_address || ev.ip}</span>
                         )}
                         {(ev.email || ev.actor || ev.domain) && (
-                          <span className="text-slate-400">· {ev.email || ev.actor || ev.domain}</span>
+                          <span className="text-[var(--dg-muted,#7b8ba1)]">· {ev.email || ev.actor || ev.domain}</span>
                         )}
                         {typeof ev.risk_score === 'number' && (
                           <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] text-amber-200">
@@ -2851,7 +3205,7 @@ export function EnterpriseWorkOsWindow({
                           </span>
                         )}
                         {(ev.reason || ev.detail) && (
-                          <span className="ml-auto truncate text-[10px] text-slate-400">
+                          <span className="ml-auto truncate text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                             {ev.reason || ev.detail}
                           </span>
                         )}
@@ -2865,7 +3219,7 @@ export function EnterpriseWorkOsWindow({
         )}
 
         {tab === 'suite' && (
-          <div className="-m-4 h-[calc(100%+2rem)]">
+          <div className="-mx-5 -my-5 h-[calc(100%+2.5rem)]">
             <OccupySaasSuiteWindow
               embedded
               initialTab="suite"
@@ -2877,7 +3231,7 @@ export function EnterpriseWorkOsWindow({
         )}
 
         {tab === 'deploy' && (
-          <div className="-m-4 h-[calc(100%+2rem)]">
+          <div className="-mx-5 -my-5 h-[calc(100%+2.5rem)]">
             <OccupySaasSuiteWindow
               embedded
               initialTab="deploy"

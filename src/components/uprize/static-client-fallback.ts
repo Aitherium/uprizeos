@@ -244,50 +244,94 @@ export function buildClientFallbackHtml(
 <title>${safeTitle}</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#07080B;color:#EEF4F8;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
-body{padding:16px;display:flex;flex-direction:column;gap:12px}
-.hdr{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid rgba(201,214,226,.12);padding-bottom:10px}
-.badge{font:600 10px/1 monospace;letter-spacing:.1em;text-transform:uppercase;color:${accent};background:${accent}18;border:1px solid ${accent}44;padding:4px 8px;border-radius:999px}
-h1{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em}
-.sub{font:11.5px/1.4 monospace;color:#93A4B5;margin-top:3px}
-.notice{background:#0C0E13;border:1px solid rgba(201,214,226,.12);border-radius:10px;padding:10px 12px;font-size:12px;color:#B4C2CF;line-height:1.45}
+html,body{margin:0;padding:0;background:#07080b;color:#f1f5f9;font-family:"Inter",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;-webkit-font-smoothing:antialiased}
+body{padding:18px;display:flex;flex-direction:column;gap:12px;background-image:radial-gradient(640px 220px at 50% -40px,${accent}14,transparent 72%)}
+.hdr{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border-bottom:1px solid rgba(255,255,255,.08);padding-bottom:12px}
+.badge{flex-shrink:0;font:600 10px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:${accent};background:${accent}18;border:1px solid ${accent}44;padding:5px 9px;border-radius:999px}
+h1{margin:0;font-size:15px;font-weight:600;letter-spacing:-.02em;color:#f1f5f9}
+.sub{font:11.5px/1.45 "Inter",system-ui,sans-serif;color:#94a3b8;margin-top:3px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#0c0e13;border:1px solid rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.07);border-radius:12px;padding:10px 12px}
+.stats{font:500 11px/1 "JetBrains Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;color:#94a3b8;display:flex;align-items:center;gap:10px}
+.saved{color:#34d399;opacity:0;transition:opacity 180ms cubic-bezier(.22,1,.36,1)}
+.saved.on{opacity:1}
 .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-input{background:#0C0E13;border:1px solid rgba(201,214,226,.14);color:#EEF4F8;border-radius:8px;padding:7px 10px;font-size:12.5px;outline:none}
-input:focus{border-color:${accent}}
-button{background:#0C0E13;border:1px solid rgba(201,214,226,.14);color:#EEF4F8;border-radius:8px;padding:7px 11px;font:600 11.5px/1 system-ui,sans-serif;cursor:pointer;transition:.15s}
-button:hover{background:#12161E;border-color:${accent}66}
-button.pri{background:${accent};border-color:${accent};color:#05090D}
+input[type="text"],input:not([type]){background:#0c0e13;border:1px solid rgba(255,255,255,.10);color:#f1f5f9;border-radius:8px;padding:8px 11px;font-size:12.5px;outline:none;transition:border-color 140ms cubic-bezier(.22,1,.36,1),box-shadow 140ms cubic-bezier(.22,1,.36,1)}
+input::placeholder{color:#7b8ba1}
+input:focus-visible{border-color:${accent};box-shadow:0 0 0 2px ${accent}44}
+button{background:#0c0e13;border:1px solid rgba(255,255,255,.10);color:#f1f5f9;border-radius:8px;padding:7px 11px;font:600 11.5px/1 "Inter",system-ui,sans-serif;cursor:pointer;transition:background-color 140ms cubic-bezier(.22,1,.36,1),border-color 140ms cubic-bezier(.22,1,.36,1),transform 140ms cubic-bezier(.22,1,.36,1)}
+button:hover{background:#141824;border-color:rgba(255,255,255,.18)}
+button:active{transform:scale(.98)}
+button:focus-visible{outline:2px solid ${accent};outline-offset:2px}
+button.pri{background:${accent};border-color:${accent};color:#07080b}
+button.pri:hover{filter:brightness(1.06)}
+button.ghost{background:transparent;border-color:transparent;color:#94a3b8;padding:4px 7px;font-size:11px}
+button.ghost:hover{background:rgba(255,255,255,.06);color:#f87171}
 .list{display:flex;flex-direction:column;gap:6px}
-.empty{padding:16px 12px;text-align:center;font:12px/1.4 monospace;color:#758697;border:1px dashed rgba(201,214,226,.14);border-radius:10px}
-.row{display:flex;align-items:center;gap:8px;background:#0C0E13;border:1px solid rgba(201,214,226,.11);border-radius:10px;padding:9px 11px;font-size:12.5px}
-.row.done{opacity:.55;text-decoration:line-through}
-.meta{font:11px/1 monospace;color:#758697;margin-left:auto}
+.empty{padding:24px 16px;text-align:center;font:12px/1.5 "Inter",system-ui,sans-serif;color:#94a3b8;background:#0c0e13;border:1px dashed rgba(255,255,255,.12);border-radius:12px}
+.empty strong{display:block;color:#f1f5f9;font-size:12.5px;margin-bottom:4px}
+.row{display:flex;align-items:center;gap:10px;background:#0c0e13;border:1px solid rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.05);border-radius:10px;padding:9px 12px;font-size:12.5px;transition:border-color 140ms cubic-bezier(.22,1,.36,1),background-color 140ms cubic-bezier(.22,1,.36,1)}
+.row:hover{border-color:rgba(255,255,255,.16);background:#0f121a}
+.row.done{opacity:.62}
+.row.done .txt{text-decoration:line-through;color:#94a3b8}
+.txt{flex:1;line-height:1.45;word-break:break-word}
+.meta{font:600 10px/1 "JetBrains Mono",ui-monospace,monospace;color:#7b8ba1;letter-spacing:.04em}
+input[type="checkbox"]{accent-color:${accent};width:15px;height:15px;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
 </style>
 </head>
 <body>
 <div class="hdr">
   <div><h1>${safeTitle}</h1><div class="sub">${safePrompt}</div></div>
-  <span class="badge">${safeCtx} · LIVE WORKSPACE</span>
+  <span class="badge">${safeCtx}</span>
 </div>
-<div class="notice">Interactive OS Workspace — add items, filter, or use <b>Evolve ↵</b> below to synthesize and refine with live web AI.</div>
+<div class="toolbar">
+  <div class="stats"><span id="counts">0 open · 0 done</span><span class="saved" id="saved">Saved</span></div>
+  <input id="search" type="text" style="width:180px;padding:5px 9px;font-size:11.5px" placeholder="Filter items…" aria-label="Filter items" />
+</div>
 <div class="bar">
-  <input id="inp" style="flex:1;min-width:160px" placeholder="Add a real note or task item..." />
+  <input id="inp" type="text" style="flex:1;min-width:160px" placeholder="Capture a note, idea, or task — press Enter to save…" aria-label="New note or task item" />
   <button class="pri" data-uprize-action="add_item" id="btn_add">+ Add</button>
   <button data-uprize-action="filter_open" id="btn_open">Open Only</button>
+  <button data-uprize-action="clear_done" id="btn_clear" style="display:none">Clear Done</button>
   <button data-uprize-action="export_json" id="btn_exp">Copy JSON</button>
 </div>
 <div class="list" id="list"></div>
 <script>
+var storeKey = 'uprizeos:scratch:' + ${JSON.stringify(title)}.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 48);
 var items = [];
+try { var raw = localStorage.getItem(storeKey); if (raw) { var parsed = JSON.parse(raw); if (Array.isArray(parsed)) items = parsed; } } catch(e){}
 var onlyOpen = false;
+var query = '';
+var saveTimer = null;
+function flashSaved(){
+  try { localStorage.setItem(storeKey, JSON.stringify(items)); } catch(e){}
+  var s = document.getElementById('saved');
+  if(!s) return;
+  s.classList.add('on');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(function(){ s.classList.remove('on'); }, 1500);
+}
 function render(){
   var el = document.getElementById('list');
+  var openN = items.filter(function(x){return !x.done}).length;
+  var doneN = items.length - openN;
+  document.getElementById('counts').textContent = openN + ' open · ' + doneN + ' done';
+  document.getElementById('btn_clear').style.display = doneN > 0 ? 'inline-flex' : 'none';
   el.innerHTML = '';
-  var vis = items.filter(function(x){return !onlyOpen || !x.done});
+  var q = query.trim().toLowerCase();
+  var vis = items.filter(function(x){
+    if(onlyOpen && x.done) return false;
+    if(q && String(x.text || '').toLowerCase().indexOf(q) === -1) return false;
+    return true;
+  });
   if(!vis.length){
     var emp = document.createElement('div');
     emp.className = 'empty';
-    emp.textContent = items.length ? 'All items completed.' : 'No items yet — add one above.';
+    var st = document.createElement('strong');
+    st.textContent = q ? 'No matching items' : items.length ? 'Everything is checked off' : 'Ready for your first note';
+    var sub = document.createElement('div');
+    sub.textContent = q ? 'Try clearing your filter above.' : items.length ? 'Switch to Show All to review completed items.' : 'Type above and press Enter — items save automatically.';
+    emp.appendChild(st); emp.appendChild(sub);
     el.appendChild(emp);
     return;
   }
@@ -295,11 +339,13 @@ function render(){
     var r = document.createElement('div');
     r.className = 'row' + (it.done ? ' done' : '');
     var cb = document.createElement('input');
-    cb.type = 'checkbox'; cb.checked = it.done;
-    cb.onchange = function(){ it.done = cb.checked; render(); };
-    var sp = document.createElement('span'); sp.textContent = it.text;
+    cb.type = 'checkbox'; cb.checked = !!it.done; cb.setAttribute('aria-label', 'Mark complete');
+    cb.onchange = function(){ it.done = cb.checked; flashSaved(); render(); };
+    var sp = document.createElement('span'); sp.className = 'txt'; sp.textContent = it.text;
     var mt = document.createElement('span'); mt.className = 'meta'; mt.textContent = it.done ? 'DONE' : 'OPEN';
-    r.appendChild(cb); r.appendChild(sp); r.appendChild(mt);
+    var rm = document.createElement('button'); rm.type = 'button'; rm.className = 'ghost'; rm.textContent = '×'; rm.setAttribute('aria-label', 'Remove item');
+    rm.onclick = function(){ items = items.filter(function(x){ return x.id !== it.id; }); flashSaved(); render(); };
+    r.appendChild(cb); r.appendChild(sp); r.appendChild(mt); r.appendChild(rm);
     el.appendChild(r);
   });
 }
@@ -307,18 +353,23 @@ document.getElementById('btn_add').onclick = function(){
   var inp = document.getElementById('inp');
   var t = (inp.value || '').trim();
   if(!t) return;
-  items.unshift({ id: Date.now(), text: t, done: false });
-  inp.value = ''; render();
+  items.unshift({ id: Date.now() + Math.random(), text: t, done: false });
+  inp.value = ''; flashSaved(); render();
 };
 document.getElementById('inp').onkeydown = function(e){ if(e.key==='Enter') document.getElementById('btn_add').click(); };
+document.getElementById('search').oninput = function(e){ query = e.target.value || ''; render(); };
 document.getElementById('btn_open').onclick = function(){
   onlyOpen = !onlyOpen;
   document.getElementById('btn_open').textContent = onlyOpen ? 'Show All' : 'Open Only';
   render();
 };
+document.getElementById('btn_clear').onclick = function(){
+  items = items.filter(function(x){ return !x.done; });
+  flashSaved(); render();
+};
 document.getElementById('btn_exp').onclick = function(){
   try { navigator.clipboard.writeText(JSON.stringify({ title: ${JSON.stringify(title)}, items: items }, null, 2)); } catch(e){}
-  document.getElementById('btn_exp').textContent = 'Copied!';
+  document.getElementById('btn_exp').textContent = 'Copied';
   setTimeout(function(){ document.getElementById('btn_exp').textContent = 'Copy JSON'; }, 1200);
 };
 render();
@@ -388,30 +439,35 @@ function buildLiveSynthesizedHtml(opts: {
 <title>${safeTitle}</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#07080B;color:#EEF4F8;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
-body{padding:16px;display:flex;flex-direction:column;gap:12px}
-.hdr{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;border-bottom:1px solid rgba(201,214,226,.12);padding-bottom:10px}
-.badge{flex-shrink:0;font:600 10px/1 monospace;letter-spacing:.08em;text-transform:uppercase;color:${opts.accent};background:${opts.accent}18;border:1px solid ${opts.accent}44;padding:4px 8px;border-radius:999px}
-h1{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em}
-.sub{font:11px/1.4 monospace;color:#93A4B5;margin-top:3px}
-.summary{background:#0C0E14;border:1px solid ${opts.accent}38;border-radius:12px;padding:12px 14px;font-size:12.5px;color:#E4E8F0;line-height:1.55;white-space:pre-wrap}
-.sec-h{font:700 10px/1 monospace;letter-spacing:.12em;text-transform:uppercase;color:#93A4B5;margin-top:4px}
+html,body{margin:0;padding:0;background:#07080b;color:#f1f5f9;font-family:"Inter",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;-webkit-font-smoothing:antialiased}
+body{padding:18px;display:flex;flex-direction:column;gap:12px;background-image:radial-gradient(640px 220px at 50% -40px,${opts.accent}14,transparent 72%)}
+.hdr{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border-bottom:1px solid rgba(255,255,255,.08);padding-bottom:12px}
+.badge{flex-shrink:0;font:600 10px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:${opts.accent};background:${opts.accent}18;border:1px solid ${opts.accent}44;padding:5px 9px;border-radius:999px}
+h1{margin:0;font-size:15px;font-weight:600;letter-spacing:-.02em;color:#f1f5f9}
+.sub{font:11.5px/1.45 "Inter",system-ui,sans-serif;color:#94a3b8;margin-top:3px}
+.summary{background:#0c0e13;border:1px solid rgba(255,255,255,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.07);border-radius:12px;padding:13px 15px;font-size:12.5px;color:#f1f5f9;line-height:1.6;white-space:pre-wrap}
+.sec-h{font:600 10px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:#94a3b8;margin-top:4px}
 .srcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
-.src{background:#0C0E14;border:1px solid rgba(201,214,226,.12);border-radius:10px;padding:9px 11px}
-.src-t{font-size:12px;font-weight:600;color:#EEF4F8}
-.src-u{font:10px/1.3 monospace;color:${opts.accent};margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.src-s{font-size:11.5px;color:#B4C2CF;margin-top:4px;line-height:1.4}
+.src{background:#0c0e13;border:1px solid rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.05);border-radius:12px;padding:10px 12px;transition:border-color 140ms cubic-bezier(.22,1,.36,1)}
+.src:hover{border-color:rgba(255,255,255,.18)}
+.src-t{font-size:12px;font-weight:600;color:#f1f5f9}
+.src-u{font:10.5px/1.35 "JetBrains Mono",ui-monospace,monospace;color:${opts.accent};margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src-s{font-size:11.5px;color:#94a3b8;margin-top:4px;line-height:1.45}
 .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-input{background:#0C0E14;border:1px solid rgba(201,214,226,.14);color:#EEF4F8;border-radius:8px;padding:7px 10px;font-size:12px;outline:none}
-input:focus{border-color:${opts.accent}}
-button{background:#0C0E14;border:1px solid rgba(201,214,226,.14);color:#EEF4F8;border-radius:8px;padding:7px 11px;font:600 11px/1 system-ui,sans-serif;cursor:pointer}
-button:hover{background:#11141B;border-color:${opts.accent}66}
-button.pri{background:${opts.accent};border-color:${opts.accent};color:#03101E}
+input[type="text"],input:not([type]){background:#0c0e13;border:1px solid rgba(255,255,255,.10);color:#f1f5f9;border-radius:8px;padding:8px 11px;font-size:12px;outline:none;transition:border-color 140ms cubic-bezier(.22,1,.36,1),box-shadow 140ms cubic-bezier(.22,1,.36,1)}
+input::placeholder{color:#7b8ba1}
+input:focus-visible{border-color:${opts.accent};box-shadow:0 0 0 2px ${opts.accent}44}
+button{background:#0c0e13;border:1px solid rgba(255,255,255,.10);color:#f1f5f9;border-radius:8px;padding:7px 11px;font:600 11px/1 "Inter",system-ui,sans-serif;cursor:pointer;transition:background-color 140ms cubic-bezier(.22,1,.36,1),border-color 140ms cubic-bezier(.22,1,.36,1)}
+button:hover{background:#141824;border-color:rgba(255,255,255,.18)}
+button:focus-visible{outline:2px solid ${opts.accent};outline-offset:2px}
+button.pri{background:${opts.accent};border-color:${opts.accent};color:#07080b}
 .list{display:flex;flex-direction:column;gap:6px}
-.row{display:flex;align-items:flex-start;gap:8px;background:#0C0E14;border:1px solid rgba(201,214,226,.11);border-radius:10px;padding:9px 11px;font-size:12.5px}
-.row.done{opacity:.55;text-decoration:line-through}
-.row-d{font-size:11.5px;color:#93A4B5;margin-top:2px}
-.meta{font:10px/1 monospace;color:${opts.accent};margin-left:auto;flex-shrink:0}
+.row{display:flex;align-items:flex-start;gap:10px;background:#0c0e13;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:9px 12px;font-size:12.5px}
+.row.done{opacity:.6;text-decoration:line-through}
+.row-d{font-size:11.5px;color:#94a3b8;margin-top:2px}
+.meta{font:600 10px/1 "JetBrains Mono",ui-monospace,monospace;color:${opts.accent};margin-left:auto;flex-shrink:0}
+input[type="checkbox"]{accent-color:${opts.accent};width:15px;height:15px;cursor:pointer;margin-top:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
 </style>
 </head>
 <body>

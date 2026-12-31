@@ -1,15 +1,15 @@
 'use client'
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   WAYBAR TOP BAR — Aitherium Engineering Dark Glass Top Bar
+   WAYBAR TOP BAR — Aitherium Obsidian DarkGlass Top Bar
 
    Mirrors the native Hyprland Waybar geometry, hairline glass capsules, and controls:
-     LEFT:   [▲ uprizeos]  Files / Terminal / Browser  [1][2][3][4] +  [Workspace]
+     LEFT:   [✿ ◈ ▲ UprizeOS ▾ ✦]  [A2A] [Hydra Desk]  Files / Terminal / Browser  [1][2][3][4] +  [Workspace]
      CENTER: Sat 12 Dec  23:22
-     RIGHT:  [Dive] [Voice/Audio] [Agents · Compute] [Rolodex/Copilot/Radial] [Setup] [UP]
+     RIGHT:  [Dive] [Voice/Audio] [Agents · Compute] [Quota] [Rolodex/Copilot/Radial] [+ Connect] [Setup] [Bell] [UP]
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import {
   Activity,
   Bell,
@@ -48,6 +48,65 @@ import {
 
 export type UprizeWorkspaceId = 1 | 2 | 3 | 4
 export type UprizeShellMode = 'hydra' | 'zen' | 'workspace' | 'power'
+export type UprizeOsTier = 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
+
+export interface WaybarOsTierSpec {
+  id: UprizeOsTier
+  label: string
+  shortLabel: string
+  glyph: string
+  badge: string
+  accent: string
+  heading: string
+  summary: string
+}
+
+export const WAYBAR_OS_TIERS: readonly WaybarOsTierSpec[] = [
+  {
+    id: 'hearth',
+    label: 'HomeOS',
+    shortLabel: 'Home',
+    glyph: '✿',
+    badge: 'Hearth',
+    accent: '#f5a642',
+    heading: 'HomeOS · OpenAW Personal',
+    summary: 'Ask · Search · Feed · Spaces · Notes',
+  },
+  {
+    id: 'aitheros',
+    label: 'AitherOS',
+    shortLabel: 'Aither',
+    glyph: '◈',
+    badge: 'Dev',
+    accent: '#38bdf8',
+    heading: 'AitherOS · Dev & Platform OS',
+    summary: 'OpenAW + Aitherium · Shell · MCP · Repos',
+  },
+  {
+    id: 'uprizeos',
+    label: 'UprizeOS',
+    shortLabel: 'Uprize',
+    glyph: '▲',
+    badge: 'Hydra',
+    accent: '#34d399',
+    heading: 'UprizeOS · Business & Enterprise OS',
+    summary: '10-Headed Hydra · Morning Brief · Sovereign Roles',
+  },
+  {
+    id: 'fairies',
+    label: 'FAIRIES',
+    shortLabel: 'Fairies',
+    glyph: '✦',
+    badge: 'Spatial',
+    accent: '#e8b04a',
+    heading: 'FAIRIES · Spatial Cluster OS',
+    summary: 'Living Swarm · Planet Earth · GPU Fabric',
+  },
+]
+
+export function getWaybarOsTierSpec(tier: UprizeOsTier): WaybarOsTierSpec {
+  return WAYBAR_OS_TIERS.find((t) => t.id === tier) ?? WAYBAR_OS_TIERS[2]
+}
 
 export interface WaybarWindowTab {
   id: string
@@ -120,7 +179,8 @@ export interface WaybarTopBarProps {
   onOpenServerOobe?: () => void
   onOpenA2aStudio?: () => void
   onOpenConnectWorkspace?: () => void
-  activeOsTier?: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
+  activeOsTier?: UprizeOsTier
+  onSelectOsTier?: (tier: UprizeOsTier) => void
   pulseStatus?: WaybarPulseStatus
 }
 
@@ -131,7 +191,34 @@ const WORKSPACES: readonly { id: UprizeWorkspaceId; title: string }[] = [
   { id: 4, title: 'Workspace 4 — Dynamic AI Apps (A2UI / MCP-to-UI)' },
 ]
 
-export function WaybarTopBar({
+const NATIVE_SUITE_ITEMS = [
+  { id: 'aitherone', label: 'AitherOne Suite', tag: 'Office' },
+  { id: 'awdesk', label: 'Aither Desk', tag: 'Companion' },
+  { id: 'decisions', label: 'Decision Cards', tag: 'Inbox' },
+  { id: 'aithermail', label: 'AitherMail', tag: 'Mail' },
+  { id: 'aitherbrowser', label: 'AitherBrowser', tag: 'Browser' },
+  { id: 'nexus', label: 'Aither Nexus', tag: 'Docs' },
+  { id: 'awsh', label: 'AitherShell', tag: 'Shell' },
+  { id: 'awnode', label: 'Aither Node Stack', tag: 'Mesh' },
+  { id: 'strata', label: 'AitherStrata Files', tag: 'Files' },
+  { id: 'care', label: 'System Care & Calm', tag: 'Care' },
+  { id: 'swarm', label: 'Swarm Board', tag: 'Swarm' },
+] as const
+
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dg-accent,#38bdf8)]/75'
+
+const BAR_TRANSITION =
+  'transition-[color,background-color,border-color,box-shadow,transform] duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:transform-none'
+
+const POPOVER_SURFACE_STYLE = {
+  background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 96%, transparent)',
+  borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.09))',
+  boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 64px rgba(0, 0, 0, 0.80)',
+  contain: 'layout paint',
+} as const
+
+function WaybarTopBarImpl({
   accentHex,
   workspace,
   shellMode,
@@ -186,6 +273,7 @@ export function WaybarTopBar({
   onOpenA2aStudio,
   onOpenConnectWorkspace,
   activeOsTier = 'uprizeos',
+  onSelectOsTier,
   pulseStatus,
 }: WaybarTopBarProps) {
   const [sysOpen, setSysOpen] = useState(false)
@@ -226,6 +314,22 @@ export function WaybarTopBar({
     setDiveOpen(false)
   }
 
+  const handleSelectTier = (tier: UprizeOsTier) => {
+    closeAllMenus()
+    if (onSelectOsTier) {
+      onSelectOsTier(tier)
+      return
+    }
+    // Seamless fallback when hosted inside UprizeOsApp without explicit callback
+    if (typeof document !== 'undefined') {
+      const stageBtn = document.querySelector<HTMLButtonElement>(
+        `[data-uprize-stage-btn="${tier}"]`,
+      )
+      stageBtn?.click()
+    }
+  }
+
+  const activeTierSpec = getWaybarOsTierSpec(activeOsTier)
   const modeLabel =
     shellMode === 'hydra'
       ? 'Hydra Desk'
@@ -239,269 +343,335 @@ export function WaybarTopBar({
     <header
       ref={headerRef}
       data-os-hit=""
+      data-waybar-tier={activeOsTier}
       style={{
-        background: 'color-mix(in srgb, var(--dg-bg-deep, #07080b) 90%, transparent)',
-        borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+        background: 'color-mix(in srgb, var(--dg-bg-deep, #07080b) 92%, transparent)',
+        borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.06))',
         color: 'var(--dg-fg, #f1f5f9)',
+        boxShadow: 'inset 0 -1px 0 rgba(255, 255, 255, 0.03), 0 4px 20px rgba(0, 0, 0, 0.30)',
+        contain: 'layout style',
       }}
-      className="fixed inset-x-0 top-0 z-[50] flex h-[34px] items-center justify-between gap-2 border-b px-2.5 font-sans text-[11px] backdrop-blur-2xl lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
+      className="fixed inset-x-0 top-0 z-[50] flex h-[34px] items-center justify-between gap-2 border-b px-2.5 font-sans text-[11px] backdrop-blur-md lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
     >
       {/* ── LEFT WAYBAR CLUSTER ── */}
-      <div className="flex min-w-0 items-center gap-1.5">
-        {/* Brand Trigger */}
+      <div className="flex min-w-0 items-center gap-1 2xl:gap-1.5">
+        {/* 4-Tier OS Switcher Pill + System Menu Trigger */}
         <div className="relative shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setModeOpen(false)
-              setDiveOpen(false)
-              setSysOpen((v) => !v)
-            }}
-            className="flex h-[24px] items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 text-[11px] font-medium tracking-[-0.015em] transition hover:border-white/[0.16] hover:bg-white/[0.06]"
-            style={{
-              color: 'var(--dg-fg, #f1f5f9)',
-            }}
-            title={
-              activeOsTier === 'hearth'
-                ? 'HomeOS · Personal & Family Seed (Hearth Theme)'
-                : activeOsTier === 'aitheros'
-                  ? 'AitherOS · OpenAW + Aitherium Developer & Platform OS'
-                  : activeOsTier === 'fairies'
-                    ? 'FAIRIES · THE Spatial OS · 1M Particles · Planet Earth · GPU Cluster'
-                    : 'UprizeOS · Pure Business 10-Headed Hydra + Aitherium'
-            }
+          <div
+            data-waybar-os-tier-switcher="true"
+            role="group"
+            aria-label="OS Tier Switcher"
+            className="flex h-[24px] shrink-0 items-center gap-0.5 rounded-[8px] border border-white/[0.09] bg-white/[0.025] p-[2px] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
           >
-            <span style={{ color: 'var(--dg-accent, ' + accentHex + ')' }}>
-              {activeOsTier === 'hearth' ? '✿' : activeOsTier === 'aitheros' ? '◈' : activeOsTier === 'fairies' ? '✦' : '▲'}
-            </span>
-            <span className="font-semibold">{activeOsTier === 'hearth' ? 'homeos' : activeOsTier === 'aitheros' ? 'aitheros' : activeOsTier === 'fairies' ? 'fairies' : 'uprizeos'}</span>
-            <span className={`hidden font-mono text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)] ${activeOsTier === 'fairies' ? 'xl:inline' : 'lg:inline'}`}>
-              {activeOsTier === 'hearth' ? 'Hearth' : activeOsTier === 'aitheros' ? 'Dev' : activeOsTier === 'fairies' ? 'Spatial' : 'Hydra'}
-            </span>
-          </button>
+            {WAYBAR_OS_TIERS.map((tier) => {
+              const isActive = tier.id === activeOsTier
+              return (
+                <button
+                  key={tier.id}
+                  type="button"
+                  data-waybar-tier-btn={tier.id}
+                  aria-current={isActive ? 'true' : undefined}
+                  aria-expanded={isActive ? sysOpen : undefined}
+                  aria-haspopup={isActive ? 'menu' : undefined}
+                  onClick={() => {
+                    if (isActive) {
+                      setModeOpen(false)
+                      setDiveOpen(false)
+                      setSysOpen((v) => !v)
+                    } else {
+                      handleSelectTier(tier.id)
+                    }
+                  }}
+                  title={
+                    isActive
+                      ? `${tier.heading} — Click for System Menu`
+                      : `Switch to ${tier.label} — ${tier.summary}`
+                  }
+                  className={`relative flex h-[20px] shrink-0 items-center justify-center whitespace-nowrap rounded-[6px] ${BAR_TRANSITION} active:scale-[0.97] ${FOCUS_RING} ${
+                    isActive
+                      ? 'gap-1 border border-white/[0.14] bg-white/[0.09] px-2 text-[11px] font-semibold tracking-[-0.015em] text-[#f1f5f9] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                      : 'w-[22px] border border-transparent text-[#94a3b8] hover:border-white/[0.08] hover:bg-white/[0.06] hover:text-[#f1f5f9]'
+                  }`}
+                >
+                  <span style={{ color: isActive ? tier.accent : undefined }}>{tier.glyph}</span>
+                  {isActive && (
+                    <>
+                      <span>{tier.label}</span>
+                      <ChevronDown
+                        className={`h-2.5 w-2.5 text-[#94a3b8] transition-transform duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                          sysOpen ? 'rotate-180 text-[#f1f5f9]' : ''
+                        }`}
+                        strokeWidth={1.8}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-2 -bottom-px h-[1.5px] rounded-full"
+                        style={{ backgroundColor: tier.accent }}
+                      />
+                    </>
+                  )}
+                </button>
+              )
+            })}
+          </div>
 
           {sysOpen && (
             <div
-              style={{
-                background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 94%, transparent)',
-                borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.08))',
-              }}
-              className="absolute left-0 top-[30px] z-[65] w-60 rounded-xl border p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_64px_rgba(0,0,0,0.78)] backdrop-blur-2xl"
+              role="menu"
+              aria-label="System Menu"
+              style={POPOVER_SURFACE_STYLE}
+              className="absolute left-0 top-[30px] z-[65] w-64 rounded-[12px] border p-1.5 backdrop-blur-md"
             >
-              <div className="px-2 py-1 text-[9px] uppercase tracking-wider text-slate-500">
-                {activeOsTier === 'hearth'
-                  ? 'HomeOS · OpenAW Personal'
-                  : activeOsTier === 'aitheros'
-                    ? 'AitherOS · Dev & Platform OS'
-                    : activeOsTier === 'fairies'
-                      ? 'FAIRIES · GPU Cluster OS'
-                      : 'UprizeOS · Business & Enterprise OS'}
-                <div className="text-[8.5px] normal-case text-sky-400/80">
-                  {activeOsTier === 'hearth'
-                    ? 'Ask · Search · Feed · Spaces · Notes'
-                    : activeOsTier === 'aitheros'
-                      ? 'OpenAW + Aitherium · awsh · MCP · Repos'
-                      : activeOsTier === 'fairies'
-                        ? '1M Particles · Planet Earth · a30.sh'
-                        : '10-Headed Hydra · Morning Brief · Roles'}
+              {/* Active OS Tier Header & Quick 4-Tier Switcher */}
+              <div className="px-2 py-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.10em] text-[#94a3b8]">
+                    {activeTierSpec.heading}
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[10px] text-[#7b8ba1]">
+                  {activeTierSpec.summary}
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-1">
+                  {WAYBAR_OS_TIERS.map((tier) => {
+                    const selected = tier.id === activeOsTier
+                    return (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        onClick={() => handleSelectTier(tier.id)}
+                        className={`flex items-center gap-1.5 rounded-[8px] border px-2 py-1 text-left text-[10.5px] font-medium ${BAR_TRANSITION} ${FOCUS_RING} ${
+                          selected
+                            ? 'border-white/[0.16] bg-white/[0.09] text-[#f1f5f9]'
+                            : 'border-white/[0.06] bg-white/[0.02] text-[#94a3b8] hover:border-white/[0.14] hover:bg-white/[0.05] hover:text-[#f1f5f9]'
+                        }`}
+                      >
+                        <span style={{ color: tier.accent }}>{tier.glyph}</span>
+                        <span className="truncate">{tier.label}</span>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
-              {onOpenServerManager && (
+
+              <div className="my-1 h-px bg-white/[0.07]" />
+
+              {/* Workspace & AI Actions */}
+              <div className="space-y-0.5">
+                {onOpenServerManager && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSysOpen(false)
+                      onOpenServerManager()
+                    }}
+                    className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[11px] font-medium text-[#f1f5f9] ${BAR_TRANSITION} hover:bg-white/[0.07] ${FOCUS_RING}`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Server className="h-3.5 w-3.5 text-[#38bdf8]" strokeWidth={1.6} />
+                      <span>Server Manager</span>
+                    </span>
+                    <span className="font-mono text-[9px] text-[#7b8ba1]">Roles</span>
+                  </button>
+                )}
+                {onOpenA2aStudio && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSysOpen(false)
+                      onOpenA2aStudio()
+                    }}
+                    className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[11px] font-medium text-[#f1f5f9] ${BAR_TRANSITION} hover:bg-white/[0.07] ${FOCUS_RING}`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Bot className="h-3.5 w-3.5 text-[#38bdf8]" strokeWidth={1.6} />
+                      <span>A2A · MCP Studio</span>
+                    </span>
+                    <span className="font-mono text-[9px] text-[#7b8ba1]">Hydra</span>
+                  </button>
+                )}
+                {onOpenConnectWorkspace && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSysOpen(false)
+                      onOpenConnectWorkspace()
+                    }}
+                    className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[11px] font-medium text-[#f1f5f9] ${BAR_TRANSITION} hover:bg-white/[0.07] ${FOCUS_RING}`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Plug className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+                      <span>Connect · Agents &amp; MCP</span>
+                    </span>
+                    <span className="font-mono text-[9px] text-[#38bdf8]">+ Connect</span>
+                  </button>
+                )}
+                {onOpenServerOobe && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSysOpen(false)
+                      onOpenServerOobe()
+                    }}
+                    className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[11px] text-slate-200 ${BAR_TRANSITION} hover:bg-white/[0.07] ${FOCUS_RING}`}
+                  >
+                    <span>Server Setup Wizard</span>
+                    <span className="font-mono text-[9px] text-[#7b8ba1]">4-Step</span>
+                  </button>
+                )}
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setSysOpen(false)
-                    onOpenServerManager()
+                    onSpawnDynamicApp()
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-sky-200 hover:bg-sky-500/15"
+                  className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[11px] text-sky-200 ${BAR_TRANSITION} hover:bg-[#38bdf8]/12 ${FOCUS_RING}`}
                 >
-                  <span className="flex items-center gap-1.5">
-                    <Server className="h-3 w-3 text-sky-400" />
-                    <span>Server Manager</span>
+                  <span className="flex items-center gap-2">
+                    <Sparkles className="h-3.5 w-3.5 text-[#38bdf8]" strokeWidth={1.6} />
+                    <span>Generate AI App</span>
                   </span>
-                  <span className="text-[9px] text-sky-300/80">Roles</span>
+                  <kbd className="rounded-[6px] border border-white/[0.08] bg-white/[0.04] px-1.5 py-px font-mono text-[9px] text-[#94a3b8]">
+                    /
+                  </kbd>
                 </button>
-              )}
-              {onOpenA2aStudio && (
+              </div>
+
+              <div className="my-1 h-px bg-white/[0.07]" />
+
+              {/* Canvas & View Controls */}
+              <div className="space-y-0.5">
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setSysOpen(false)
-                    onOpenA2aStudio()
+                    onCycleDensity()
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-sky-200 hover:bg-sky-500/15"
+                  className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[11px] text-slate-200 ${BAR_TRANSITION} hover:bg-white/[0.06] ${FOCUS_RING}`}
                 >
-                  <span className="flex items-center gap-1.5">
-                    <Bot className="h-3 w-3 text-sky-300" />
-                    <span>A2A · MCP Studio</span>
+                  <span>Swarm Particles</span>
+                  <span className="font-mono text-[10px] tabular-nums" style={{ color: accentHex }}>
+                    {densityLabel}
+                    {fps > 0 ? ` · ${fps}fps` : ''}
                   </span>
-                  <span className="text-[9px] text-sky-300/80">Hydra</span>
                 </button>
-              )}
-              {onOpenConnectWorkspace && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setSysOpen(false)
-                    onOpenConnectWorkspace()
+                    onCycleScene()
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] font-semibold text-sky-200 hover:bg-sky-500/15"
+                  className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[11px] text-slate-200 ${BAR_TRANSITION} hover:bg-white/[0.06] ${FOCUS_RING}`}
                 >
-                  <span className="flex items-center gap-1.5">
-                    <Plug className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
-                    <span>Connect · Agents &amp; MCP</span>
-                  </span>
-                  <span className="font-mono text-[9px] text-sky-300/80">+ Connect</span>
+                  <span>Swarm Geometry</span>
+                  <span className="font-mono text-[10px] text-[#94a3b8]">{sceneName}</span>
                 </button>
-              )}
-              {onOpenServerOobe && (
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={() => {
                     setSysOpen(false)
-                    onOpenServerOobe()
+                    onShowDesktop()
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-sky-200 hover:bg-sky-500/15"
+                  className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[11px] text-slate-200 ${BAR_TRANSITION} hover:bg-white/[0.06] ${FOCUS_RING}`}
                 >
-                  <span>Server Setup OOBE (4-Step)</span>
-                  <span className="text-[9px] text-sky-300/80">Setup</span>
+                  <span>Show Desktop</span>
+                  <kbd className="rounded-[6px] border border-white/[0.08] bg-white/[0.04] px-1.5 py-px font-mono text-[9px] text-[#94a3b8]">
+                    Alt+D
+                  </kbd>
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setSysOpen(false)
-                  onSpawnDynamicApp()
-                }}
-                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-sky-300 hover:bg-sky-500/12"
-              >
-                <span className="flex items-center gap-1.5">
-                  <Sparkles className="h-3 w-3" />
-                  <span>Generate AI App</span>
-                </span>
-                <span className="text-[9px] text-slate-400">/</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSysOpen(false)
-                  onCycleDensity()
-                }}
-                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-white/[0.06]"
-              >
-                <span>Swarm Particles</span>
-                <span style={{ color: accentHex }}>
-                  {densityLabel}
-                  {fps > 0 ? ` · ${fps}fps` : ''}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSysOpen(false)
-                  onCycleScene()
-                }}
-                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-white/[0.06]"
-              >
-                <span>Swarm Geometry</span>
-                <span className="text-slate-400">{sceneName}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSysOpen(false)
-                  onShowDesktop()
-                }}
-                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-white/[0.06]"
-              >
-                <span>Show Desktop</span>
-                <span className="text-slate-500">Alt+D</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSysOpen(false)
-                  onOpenOnboarding('tour')
-                }}
-                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-sky-300 hover:bg-sky-500/12"
-              >
-                <span>Orientation & Download</span>
-                <span className="text-[9px] text-slate-400">Alt+O</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSysOpen(false)
-                  onOpenOnboarding('occupysaas')
-                }}
-                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-amber-300 hover:bg-amber-500/12"
-              >
-                <span>Connect OccupySaaS</span>
-                <span className="text-[9px] text-slate-400">Devs</span>
-              </button>
-              <div className="my-1 h-px bg-white/[0.08]" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setSysOpen(false)
+                    onOpenOnboarding('tour')
+                  }}
+                  className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[11px] text-sky-200 ${BAR_TRANSITION} hover:bg-[#38bdf8]/12 ${FOCUS_RING}`}
+                >
+                  <span>Orientation &amp; Download</span>
+                  <kbd className="rounded-[6px] border border-white/[0.08] bg-white/[0.04] px-1.5 py-px font-mono text-[9px] text-[#94a3b8]">
+                    Alt+O
+                  </kbd>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setSysOpen(false)
+                    onOpenOnboarding('occupysaas')
+                  }}
+                  className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[11px] text-amber-200 ${BAR_TRANSITION} hover:bg-[#f5a642]/12 ${FOCUS_RING}`}
+                >
+                  <span>Connect OccupySaaS</span>
+                  <span className="font-mono text-[9px] text-[#94a3b8]">Suite</span>
+                </button>
+              </div>
+
+              <div className="my-1 h-px bg-white/[0.07]" />
+
               {isNativeSpatialDesktop() && (
                 <>
-                  <div className="px-2 py-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">
+                  <div className="px-2 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#7b8ba1]">
                     Native Host Suite
                   </div>
-                  {(
-                    [
-                      { id: 'aitherone', label: 'AitherOne Suite', tag: ':8224' },
-                      { id: 'awdesk', label: 'Aither Desk (awdesk)', tag: ':47931' },
-                      { id: 'decisions', label: 'Decision Cards', tag: 'Inbox' },
-                      { id: 'aithermail', label: 'AitherMail', tag: ':8205' },
-                      { id: 'aitherbrowser', label: 'AitherBrowser', tag: ':8132' },
-                      { id: 'nexus', label: 'Aither Nexus', tag: 'Docs' },
-                      { id: 'awsh', label: 'AitherShell (awsh)', tag: 'Shell' },
-                      { id: 'awnode', label: 'awdk / awnode Stack', tag: 'aw*' },
-                      { id: 'strata', label: 'AitherStrata Files', tag: ':9445' },
-                      { id: 'care', label: 'System Care & Calm', tag: ':9443' },
-                      { id: 'swarm', label: 'Swarm Board', tag: ':9446' },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setSysOpen(false)
-                        invokeNativeSpatial('app.open', { app: item.id })
-                      }}
-                      className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-sky-200 hover:bg-sky-500/12"
-                    >
-                      <span>{item.label}</span>
-                      <span className="font-mono text-[9px] text-slate-400">{item.tag}</span>
-                    </button>
-                  ))}
-                  <div className="my-1 h-px bg-white/[0.08]" />
+                  <div className="max-h-44 space-y-0.5 overflow-y-auto">
+                    {NATIVE_SUITE_ITEMS.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setSysOpen(false)
+                          invokeNativeSpatial('app.open', { app: item.id })
+                        }}
+                        className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[11px] text-slate-200 ${BAR_TRANSITION} hover:bg-white/[0.06] hover:text-[#f1f5f9] ${FOCUS_RING}`}
+                      >
+                        <span>{item.label}</span>
+                        <span className="font-mono text-[9px] text-[#7b8ba1]">{item.tag}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="my-1 h-px bg-white/[0.07]" />
                 </>
               )}
+
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setSysOpen(false)
                   onOpenSettings()
                 }}
-                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-white/[0.06]"
+                className={`flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[11px] text-slate-200 ${BAR_TRANSITION} hover:bg-white/[0.06] hover:text-[#f1f5f9] ${FOCUS_RING}`}
               >
                 <span>System Settings</span>
-                <span className="text-slate-500">Window</span>
+                <span className="font-mono text-[9px] text-[#7b8ba1]">Window</span>
               </button>
             </div>
           )}
         </div>
 
-        {/* Waybar Quick OS Basic Launchers: Server Manager · A2A · Hydra Desk (lg+) + Files · Terminal · Browser (sm+) */}
-        <div className="hidden items-center gap-0.5 sm:flex">
+        {/* Waybar Quick OS Launchers (calibrated so 1280px stays serene & zero-wrap) */}
+        <div className="hidden shrink-0 items-center gap-0.5 sm:flex">
           {onOpenServerManager && (
             <button
               type="button"
               data-waybar-server-manager="true"
               onClick={onOpenServerManager}
-              title="UprizeOS Server Manager — Roles, Business Solutions, Blueprints, Domain Join & Caddy Ingress"
-              className="mr-0.5 hidden h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 text-[10.5px] font-medium text-slate-200 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white xl:flex"
+              title="UprizeOS Server Manager — Roles, Business Solutions, Blueprints & Ingress"
+              className={`mr-0.5 hidden h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] border border-white/[0.08] bg-white/[0.025] px-2 text-[10.5px] font-medium text-slate-200 ${BAR_TRANSITION} hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-[#f1f5f9] active:scale-[0.97] ${FOCUS_RING} 2xl:flex`}
             >
-              <Server className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+              <Server className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
               <span>Server</span>
             </button>
           )}
@@ -510,11 +680,12 @@ export function WaybarTopBar({
               type="button"
               data-waybar-a2a-studio="true"
               onClick={onOpenA2aStudio}
-              title="A2A/1.0 · MCP-to-UI Studio · 10-Headed Occupy Hydra & 60s Morning Brief"
-              className="mr-0.5 hidden h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 text-[10.5px] font-medium text-slate-200 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white lg:flex"
+              aria-label="A2A · MCP Studio"
+              title="A2A · MCP-to-UI Studio · 10-Headed Occupy Hydra & Morning Brief"
+              className={`mr-0.5 hidden h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] border border-white/[0.08] bg-white/[0.025] px-1.5 text-[10.5px] font-medium text-slate-200 ${BAR_TRANSITION} hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-[#f1f5f9] active:scale-[0.97] ${FOCUS_RING} lg:flex 2xl:px-2`}
             >
-              <Bot className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
-              <span className="hidden xl:inline">A2A · MCP</span>
+              <Bot className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+              <span className="hidden 2xl:inline">A2A · MCP</span>
             </button>
           )}
           <button
@@ -524,48 +695,70 @@ export function WaybarTopBar({
             onClick={() => onSelectShellMode(shellMode === 'hydra' ? 'workspace' : 'hydra')}
             title={
               shellMode === 'hydra'
-                ? 'Active: Hydra Desk — Pure Business 10-Headed Hydra Mode (Click to switch to Spatial Workspace)'
-                : 'Switch to Hydra Desk — Calm Matte Obsidian 10-Headed Business Mode (zero spatial clutter)'
+                ? 'Active: Hydra Desk — Business 10-Headed Mode (Click to switch to Spatial Workspace)'
+                : 'Switch to Hydra Desk — Calm Obsidian 10-Headed Business Mode'
             }
-            className={`mr-0.5 hidden h-[24px] items-center gap-1 rounded-md border px-2 text-[10.5px] font-medium transition ${activeOsTier === 'fairies' ? '2xl:flex' : 'lg:flex'} ${
+            className={`mr-0.5 hidden h-[24px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border px-2 text-[10.5px] font-medium ${BAR_TRANSITION} active:scale-[0.97] ${FOCUS_RING} ${
+              activeOsTier === 'fairies' ? '2xl:flex' : 'lg:flex'
+            } ${
               shellMode === 'hydra'
-                ? 'border-white/[0.16] bg-white/[0.08] text-white'
-                : 'border-white/[0.08] bg-white/[0.02] text-slate-300 hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white'
+                ? 'border-white/[0.16] bg-white/[0.09] text-[#f1f5f9] shadow-[inset_0_1px_0_rgba(255,255,255,0.10)]'
+                : 'border-white/[0.08] bg-white/[0.02] text-[#94a3b8] hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-[#f1f5f9]'
             }`}
           >
+            {shellMode === 'hydra' && (
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#34d399]"
+              />
+            )}
             <span>Hydra Desk</span>
             {shellMode === 'hydra' && (
-              <span className="hidden font-mono text-[9.5px] text-[var(--dg-muted,#64748b)] 2xl:inline">↔ Spatial</span>
+              <span className="hidden font-mono text-[9.5px] text-[#7b8ba1] 2xl:inline">↔ Spatial</span>
             )}
           </button>
-          <button
-            type="button"
-            onClick={onOpenFiles}
-            title="Files (Alt+E)"
-            className="flex h-[24px] w-[24px] items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
+
+          <div
+            className={`shrink-0 items-center gap-0.5 ${
+              activeOsTier === 'fairies' ? 'hidden 2xl:flex' : 'hidden xl:flex'
+            }`}
           >
-            <Folder className="h-3.5 w-3.5" strokeWidth={1.6} />
-          </button>
-          <button
-            type="button"
-            onClick={onOpenTerminal}
-            title="Terminal"
-            className="flex h-[24px] w-[24px] items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
-          >
-            <Terminal className="h-3.5 w-3.5" strokeWidth={1.6} />
-          </button>
-          <button
-            type="button"
-            onClick={onOpenBrowser}
-            title="Browser"
-            className="flex h-[24px] w-[24px] items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
-          >
-            <Globe className="h-3.5 w-3.5" strokeWidth={1.6} />
-          </button>
+            <button
+              type="button"
+              onClick={onOpenFiles}
+              aria-label="Open Files (Alt+E)"
+              title="Files (Alt+E)"
+              className={`flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[6px] text-[#94a3b8] ${BAR_TRANSITION} hover:bg-white/[0.07] hover:text-[#f1f5f9] active:scale-[0.95] ${FOCUS_RING}`}
+            >
+              <Folder className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenTerminal}
+              aria-label="Open Terminal"
+              title="Terminal"
+              className={`flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[6px] text-[#94a3b8] ${BAR_TRANSITION} hover:bg-white/[0.07] hover:text-[#f1f5f9] active:scale-[0.95] ${FOCUS_RING}`}
+            >
+              <Terminal className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenBrowser}
+              aria-label="Open Browser"
+              title="Browser"
+              className={`flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[6px] text-[#94a3b8] ${BAR_TRANSITION} hover:bg-white/[0.07] hover:text-[#f1f5f9] active:scale-[0.95] ${FOCUS_RING}`}
+            >
+              <Globe className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </button>
+          </div>
         </div>
 
-        {/* Waybar Numbered Workspaces: 1 [2] 3 4 + (hidden below lg so 720px never overlaps) */}
-        <div className="hidden items-center gap-0.5 pl-0.5 lg:flex">
+        {/* Waybar Numbered Workspaces: 1 [2] 3 4 + */}
+        <div
+          role="group"
+          aria-label="Workspaces"
+          className="hidden shrink-0 items-center gap-0.5 pl-0.5 lg:flex"
+        >
           {WORKSPACES.map((ws) => {
             const active = ws.id === workspace
             const wsTitle =
@@ -576,17 +769,19 @@ export function WaybarTopBar({
               <button
                 key={ws.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => onSelectWorkspace(ws.id)}
                 title={wsTitle}
-                className={`relative flex h-[24px] w-[24px] items-center justify-center rounded-md text-[11px] font-semibold transition ${
+                className={`relative flex h-[24px] w-[22px] shrink-0 items-center justify-center rounded-[6px] font-mono text-[11px] font-semibold tabular-nums ${BAR_TRANSITION} active:scale-[0.95] ${FOCUS_RING} ${
                   active
-                    ? 'bg-[#171D2B] text-white'
-                    : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-200'
+                    ? 'bg-white/[0.10] text-[#f1f5f9] shadow-[inset_0_1px_0_rgba(255,255,255,0.10)]'
+                    : 'text-[#94a3b8] hover:bg-white/[0.06] hover:text-[#f1f5f9]'
                 }`}
               >
                 <span>{ws.id}</span>
                 {active && (
                   <span
+                    aria-hidden="true"
                     className="absolute inset-x-1 bottom-0 h-[2px] rounded-full"
                     style={{ backgroundColor: accentHex }}
                   />
@@ -597,8 +792,9 @@ export function WaybarTopBar({
           <button
             type="button"
             onClick={onSpawnDynamicApp}
+            aria-label="Generate new Dynamic AI App"
             title="Generate new Dynamic AI App (+)"
-            className="flex h-[24px] w-[22px] items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.08] hover:text-sky-300"
+            className={`flex h-[24px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-[#94a3b8] ${BAR_TRANSITION} hover:bg-white/[0.07] hover:text-[#38bdf8] active:scale-[0.95] ${FOCUS_RING}`}
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
@@ -609,22 +805,28 @@ export function WaybarTopBar({
           const activePain = pulseStatus?.activePain ?? 0
           const painLevel = (pulseStatus?.painLevel || 'none').toLowerCase()
           const isCritical = painLevel === 'high' || painLevel === 'critical'
-          const isWarn = !isCritical && (activePain > 0 || painLevel === 'elevated' || painLevel === 'moderate' || painLevel === 'low')
+          const isWarn =
+            !isCritical &&
+            (activePain > 0 ||
+              painLevel === 'elevated' ||
+              painLevel === 'moderate' ||
+              painLevel === 'low')
           const dotClass = isCritical
-            ? 'bg-red-400 shadow-[0_0_6px_rgba(248,113,113,0.85)]'
+            ? 'bg-[#f87171] shadow-[0_0_6px_rgba(248,113,113,0.85)]'
             : isWarn
-              ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]'
-              : 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]'
+              ? 'bg-[#f5a642] shadow-[0_0_6px_rgba(245,166,66,0.80)]'
+              : 'bg-[#34d399] shadow-[0_0_6px_rgba(52,211,153,0.75)]'
           const pillTone = isCritical
-            ? 'border-red-400/45 bg-red-500/15 text-red-200 hover:border-red-300/65'
+            ? 'border-[#f87171]/45 bg-[#f87171]/15 text-red-200 hover:border-[#f87171]/65'
             : isWarn
-              ? 'border-amber-400/45 bg-amber-500/15 text-amber-200 hover:border-amber-300/65'
+              ? 'border-[#f5a642]/45 bg-[#f5a642]/15 text-amber-200 hover:border-[#f5a642]/65'
               : workspace === 4
-                ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
-                : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-sky-400/35 hover:text-sky-200'
-          const pulseSummary = activePain > 0
-            ? `Pulse ${activePain} ${activePain === 1 ? 'alert' : 'alerts'}`
-            : 'Pulse calm'
+                ? 'border-[#38bdf8]/45 bg-[#38bdf8]/16 text-sky-200'
+                : 'border-white/[0.08] bg-white/[0.025] text-slate-200 hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-[#f1f5f9]'
+          const pulseSummary =
+            activePain > 0
+              ? `Pulse ${activePain} ${activePain === 1 ? 'alert' : 'alerts'}`
+              : 'Pulse calm'
           const pulseMetric =
             typeof pulseStatus?.servicesOnline === 'number' &&
             typeof pulseStatus?.servicesTotal === 'number' &&
@@ -634,22 +836,22 @@ export function WaybarTopBar({
                 ? ` · ${pulseStatus.cpuPercent}%`
                 : ''
           const pulseTitle = `AitherPulse: ${
-            activePain > 0 ? `${activePain} active pain (${painLevel})` : 'healthy / calm'
-          }${pulseMetric} — click to open FAIRIES WS4 NeuralNet`
+            activePain > 0 ? `${activePain} active alert (${painLevel})` : 'healthy / calm'
+          }${pulseMetric} — click to open FAIRIES NeuralNet`
           return (
             <div className="hidden shrink-0 items-center gap-1 md:inline-flex">
               <button
                 type="button"
                 data-waybar-neuralnet="true"
                 onClick={() => onSelectWorkspace(4)}
-                title="Open Full-Platform AitherNet Universe, L0-L12 NeuralNet & AitherPulse (WS4)"
-                className={`hidden h-[24px] items-center gap-1 rounded-md border px-2 font-mono text-[10.5px] font-medium transition md:inline-flex ${
+                title="Open Full-Platform AitherNet Universe, L0–L12 NeuralNet & AitherPulse"
+                className={`hidden h-[24px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border px-2 font-mono text-[10px] font-medium ${BAR_TRANSITION} active:scale-[0.97] ${FOCUS_RING} md:inline-flex ${
                   workspace === 4
-                    ? 'border-sky-400/45 bg-sky-500/20 text-sky-200'
-                    : 'border-white/[0.08] bg-white/[0.03] text-slate-300 hover:border-sky-400/35 hover:text-sky-200'
+                    ? 'border-[#38bdf8]/45 bg-[#38bdf8]/18 text-sky-200'
+                    : 'border-white/[0.08] bg-white/[0.025] text-slate-200 hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-[#f1f5f9]'
                 }`}
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#38bdf8]" />
                 <span>NeuralNet</span>
               </button>
               <button
@@ -659,12 +861,14 @@ export function WaybarTopBar({
                 onClick={() => onSelectWorkspace(4)}
                 title={pulseTitle}
                 aria-label={pulseTitle}
-                className={`hidden h-[24px] items-center gap-1 rounded-md border px-2 font-mono text-[10.5px] tabular-nums font-medium transition md:inline-flex ${pillTone}`}
+                className={`hidden h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] border px-2 font-mono text-[10px] font-medium tabular-nums ${BAR_TRANSITION} active:scale-[0.97] ${FOCUS_RING} md:inline-flex ${pillTone}`}
               >
                 <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
-                <Activity className="h-3 w-3 shrink-0 text-sky-400" strokeWidth={1.7} />
+                <Activity className="h-3 w-3 shrink-0 text-[#38bdf8]" strokeWidth={1.7} />
                 <span>{pulseSummary}</span>
-                {pulseMetric && <span className="hidden text-slate-400 2xl:inline">{pulseMetric}</span>}
+                {pulseMetric && (
+                  <span className="hidden text-[#94a3b8] 2xl:inline">{pulseMetric}</span>
+                )}
               </button>
             </div>
           )
@@ -674,42 +878,55 @@ export function WaybarTopBar({
         <div className="relative hidden shrink-0 2xl:block">
           <button
             type="button"
+            aria-expanded={modeOpen}
+            aria-haspopup="menu"
             onClick={() => {
               setSysOpen(false)
               setDiveOpen(false)
               setModeOpen((v) => !v)
             }}
-            className="flex h-[24px] items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#111622] px-2 text-[11px] text-slate-200 transition hover:border-white/20 hover:text-white"
+            className={`flex h-[24px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] border border-white/[0.09] bg-white/[0.025] px-2 text-[11px] text-slate-200 ${BAR_TRANSITION} hover:border-white/[0.18] hover:bg-white/[0.06] hover:text-[#f1f5f9] ${FOCUS_RING}`}
             title="Switch Hydra Desk / Workspace / Zen / Power Mode"
           >
-            <LayoutGrid className="h-3 w-3 text-slate-400" />
+            <LayoutGrid className="h-3 w-3 text-[#94a3b8]" />
             <span>{modeLabel}</span>
-            <ChevronDown className="h-2.5 w-2.5 text-slate-500" />
+            <ChevronDown
+              className={`h-2.5 w-2.5 text-[#7b8ba1] transition-transform duration-[180ms] motion-reduce:transition-none ${
+                modeOpen ? 'rotate-180' : ''
+              }`}
+            />
           </button>
           {modeOpen && (
-            <div className="absolute left-0 top-[30px] z-[65] w-52 rounded-xl border border-white/[0.12] bg-[#070B12]/96 p-1 shadow-2xl backdrop-blur-2xl">
+            <div
+              role="menu"
+              aria-label="Shell mode"
+              style={POPOVER_SURFACE_STYLE}
+              className="absolute left-0 top-[30px] z-[65] w-52 rounded-[12px] border p-1 backdrop-blur-md"
+            >
               {(['hydra', 'workspace', 'zen', 'power'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
+                  role="menuitemradio"
+                  aria-checked={m === shellMode}
                   onClick={() => {
                     onSelectShellMode(m)
                     setModeOpen(false)
                   }}
-                  className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11px] ${
+                  className={`flex w-full items-center justify-between rounded-[8px] px-2.5 py-1.5 text-left text-[11px] ${BAR_TRANSITION} ${FOCUS_RING} ${
                     m === shellMode
-                      ? 'bg-white/[0.10] font-semibold text-white'
-                      : 'text-slate-300 hover:bg-white/[0.06]'
+                      ? 'bg-white/[0.10] font-semibold text-[#f1f5f9]'
+                      : 'text-slate-300 hover:bg-white/[0.06] hover:text-[#f1f5f9]'
                   }`}
                 >
-                  <span className={m === 'hydra' ? 'font-semibold text-sky-300' : 'capitalize'}>
+                  <span className={m === 'hydra' ? 'font-semibold text-[#34d399]' : 'capitalize'}>
                     {m === 'hydra' ? 'Hydra Desk' : m}
                   </span>
-                  <span className="text-[9px] text-slate-500">
+                  <span className="font-mono text-[9.5px] text-[#7b8ba1]">
                     {m === 'hydra'
-                      ? 'Pure Business'
+                      ? 'Business'
                       : m === 'zen'
-                        ? 'Clean'
+                        ? 'Calm'
                         : m === 'power'
                           ? 'Dense'
                           : 'Spatial'}
@@ -720,7 +937,7 @@ export function WaybarTopBar({
           )}
         </div>
 
-        {/* Waybar Open Window Tabs Strip (`• Browser  ✦ Budget Studio  +2`) — constrained inside left grid track so clock never collides */}
+        {/* Waybar Open Window Tabs Strip — constrained inside left grid track so clock never collides */}
         {openWindows.length > 0 && shellMode !== 'hydra' && (
           <div className="hidden min-w-0 flex-1 items-center gap-1 overflow-hidden pl-1 2xl:flex">
             {openWindows.slice(0, 3).map((w) => (
@@ -729,12 +946,12 @@ export function WaybarTopBar({
                 type="button"
                 onClick={() => onFocusWindow(w.id, w.kind)}
                 title={w.title}
-                className={`flex h-[22px] max-w-[118px] items-center gap-1 rounded-md px-1.5 text-[10px] transition ${
+                className={`flex h-[22px] max-w-[118px] items-center gap-1 rounded-[6px] px-1.5 text-[10px] ${BAR_TRANSITION} ${FOCUS_RING} ${
                   w.focused && !w.minimized
-                    ? 'bg-white/[0.10] text-white'
+                    ? 'bg-white/[0.10] text-[#f1f5f9]'
                     : w.minimized
-                      ? 'text-slate-500 hover:text-slate-300'
-                      : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
+                      ? 'text-[#7b8ba1] hover:bg-white/[0.04] hover:text-slate-200'
+                      : 'text-slate-300 hover:bg-white/[0.06] hover:text-[#f1f5f9]'
                 }`}
               >
                 <span
@@ -747,35 +964,39 @@ export function WaybarTopBar({
               </button>
             ))}
             {openWindows.length > 3 && (
-              <span className="text-[10px] text-slate-500">+{openWindows.length - 3}</span>
+              <span className="font-mono text-[10px] tabular-nums text-[#7b8ba1]">
+                +{openWindows.length - 3}
+              </span>
             )}
           </div>
         )}
       </div>
 
-      {/* ── CENTER WAYBAR CLOCK (exact `Sat 12 Dec  23:22` format + live Voice preview) ── */}
+      {/* ── CENTER WAYBAR CLOCK (tabular-nums + live Voice preview) ── */}
       <div className="pointer-events-none hidden shrink-0 items-center justify-self-center gap-2 whitespace-nowrap px-1 lg:flex">
         {voiceListening ? (
-          <span className="flex items-center gap-1.5 rounded-full border border-sky-400/45 bg-sky-500/15 px-3 py-0.5 text-[10px] font-semibold text-sky-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-sky-400 animate-ping" />
+          <span className="flex items-center gap-1.5 rounded-full border border-[#38bdf8]/45 bg-[#38bdf8]/15 px-3 py-0.5 text-[10px] font-semibold text-sky-200">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#38bdf8] animate-ping motion-reduce:animate-none" />
             <span className="max-w-[260px] truncate">
               {voiceTranscript || 'Listening — speak any command or app to generate...'}
             </span>
           </span>
         ) : (
-          <span className="text-[11px] font-medium tracking-wide text-slate-200">
-            {dateTimeText || 'UprizeOS'}
+          <span className="font-mono text-[11px] font-medium tracking-[0.02em] tabular-nums text-[#e2e8f0]">
+            {dateTimeText || activeTierSpec.label}
           </span>
         )}
       </div>
 
       {/* ── RIGHT WAYBAR GROUPED STATUS CAPSULES ── */}
-      <div className="flex shrink-0 items-center justify-self-end gap-1.5">
-        {/* Capsule 0: Shared awdive Real-Time Screen Agent (:9452 — hidden below lg so 720px never overlaps) */}
+      <div className="flex shrink-0 items-center justify-self-end gap-1 2xl:gap-1.5">
+        {/* Capsule 0: Shared Aither Screen Agent (Dive) */}
         <div className="relative hidden shrink-0 lg:block">
           <button
             type="button"
             data-awdive-pill=""
+            aria-expanded={diveOpen}
+            aria-haspopup="dialog"
             onClick={() => {
               setSysOpen(false)
               setModeOpen(false)
@@ -785,25 +1006,28 @@ export function WaybarTopBar({
             }}
             title={
               awdiveStatus.online
-                ? `awdive · ${awdiveStatus.osBrand} (${awdiveStatus.active ? (awdiveStatus.mode === 'guide' ? 'Guiding' : 'Driving') : 'Ready'}) · Ctrl+Space`
-                : 'awdive Real-Time Screen Agent (Ctrl+Space) — Click to drive, guide, or connect local daemon (:9452)'
+                ? `Aither Screen Agent · ${awdiveStatus.osBrand} (${awdiveStatus.active ? (awdiveStatus.mode === 'guide' ? 'Guiding' : 'Driving') : 'Ready'}) · Ctrl+Space`
+                : 'Aither Screen Agent (Ctrl+Space) — Drive, guide, or connect local assistant'
             }
-            className={`flex h-[24px] items-center gap-1 rounded-full border px-2 text-[10px] font-semibold transition ${
+            className={`flex h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] border px-2 text-[10px] font-semibold tabular-nums ${BAR_TRANSITION} active:scale-[0.97] ${FOCUS_RING} ${
               awdiveStatus.pausedTakeover
-                ? 'border-amber-400/55 bg-amber-500/18 text-amber-200'
-                : awdiveStatus.active && awdiveStatus.mode === 'guide'
-                  ? 'border-sky-400/55 bg-sky-500/18 text-sky-200'
-                  : awdiveStatus.active
-                    ? 'border-sky-400/65 bg-sky-500/20 text-sky-200'
-                    : awdiveStatus.online
-                      ? 'border-sky-400/35 bg-[#0E1520] text-slate-100 hover:border-sky-400/60'
-                      : 'border-white/[0.11] bg-[#0C1018] text-slate-300 hover:border-white/25 hover:text-white'
+                ? 'border-[#f5a642]/55 bg-[#f5a642]/18 text-amber-200'
+                : awdiveStatus.active
+                  ? 'border-[#38bdf8]/60 bg-[#38bdf8]/18 text-sky-200'
+                  : awdiveStatus.online
+                    ? 'border-[#38bdf8]/35 bg-[#38bdf8]/10 text-[#f1f5f9] hover:border-[#38bdf8]/55'
+                    : 'border-white/[0.08] bg-white/[0.025] text-[#94a3b8] hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-[#f1f5f9]'
             }`}
           >
             <Crosshair
-              className={`h-3 w-3 ${
-                awdiveStatus.active ? 'animate-pulse text-sky-300' : awdiveStatus.online ? 'text-sky-400' : 'text-slate-400'
+              className={`h-3 w-3 shrink-0 ${
+                awdiveStatus.active
+                  ? 'animate-pulse text-[#38bdf8] motion-reduce:animate-none'
+                  : awdiveStatus.online
+                    ? 'text-[#38bdf8]'
+                    : 'text-[#94a3b8]'
               }`}
+              strokeWidth={1.7}
             />
             <span>
               {awdiveStatus.pausedTakeover
@@ -819,7 +1043,10 @@ export function WaybarTopBar({
           {diveOpen && (
             <div
               data-os-hit=""
-              className="absolute right-0 top-[30px] z-[75] w-72 rounded-xl border border-white/[0.12] bg-[#070B12]/97 p-2.5 shadow-2xl backdrop-blur-2xl"
+              role="dialog"
+              aria-label="Aither Screen Agent"
+              style={POPOVER_SURFACE_STYLE}
+              className="absolute right-0 top-[30px] z-[75] w-72 rounded-[12px] border p-2.5 backdrop-blur-md"
             >
               <div className="mb-2 flex items-center justify-between border-b border-white/[0.08] pb-2">
                 <div className="flex items-center gap-1.5">
@@ -827,17 +1054,17 @@ export function WaybarTopBar({
                     className={`h-2 w-2 rounded-full ${
                       awdiveStatus.online
                         ? awdiveStatus.active
-                          ? 'animate-ping bg-sky-400'
-                          : 'bg-sky-400'
-                        : 'bg-slate-500'
+                          ? 'animate-ping bg-[#38bdf8] motion-reduce:animate-none'
+                          : 'bg-[#34d399]'
+                        : 'bg-[#7b8ba1]'
                     }`}
                   />
-                  <span className="text-[11px] font-bold tracking-wide text-white">
-                    AWDIVE · SCREEN AGENT
+                  <span className="text-[11px] font-semibold tracking-wide text-[#f1f5f9]">
+                    Aither Screen Agent
                   </span>
                 </div>
-                <span className="rounded border border-white/[0.10] bg-white/[0.04] px-1.5 py-0.5 text-[9px] text-slate-300">
-                  {awdiveStatus.online ? `:9452 · ${awdiveStatus.osBrand}` : 'OFFLINE'}
+                <span className="rounded-[6px] border border-white/[0.09] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] text-[#94a3b8]">
+                  {awdiveStatus.online ? `Ready · ${awdiveStatus.osBrand}` : 'Offline'}
                 </span>
               </div>
 
@@ -851,7 +1078,7 @@ export function WaybarTopBar({
                           onAwdiveStop?.()
                           setDiveOpen(false)
                         }}
-                        className="col-span-3 flex items-center justify-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-500/20 px-2 py-1.5 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/30"
+                        className={`col-span-3 flex items-center justify-center gap-1.5 rounded-[8px] border border-[#f87171]/50 bg-[#f87171]/18 px-2 py-1.5 text-[11px] font-semibold text-red-100 ${BAR_TRANSITION} hover:bg-[#f87171]/28 ${FOCUS_RING}`}
                       >
                         <Square className="h-3 w-3" />
                         <span>Stop Now (Esc×2)</span>
@@ -864,7 +1091,7 @@ export function WaybarTopBar({
                             onAwdiveToggle?.()
                             setDiveOpen(false)
                           }}
-                          className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1.5 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                          className={`rounded-[8px] border border-[#38bdf8]/35 bg-[#38bdf8]/14 px-2 py-1.5 text-[10px] font-semibold text-sky-200 ${BAR_TRANSITION} hover:bg-[#38bdf8]/24 ${FOCUS_RING}`}
                         >
                           ◎ HUD
                         </button>
@@ -874,7 +1101,7 @@ export function WaybarTopBar({
                             onAwdiveGuide?.()
                             setDiveOpen(false)
                           }}
-                          className="rounded-lg border border-white/[0.10] bg-white/[0.05] px-2 py-1.5 text-[10px] font-semibold text-slate-200 hover:bg-white/[0.10]"
+                          className={`rounded-[8px] border border-white/[0.10] bg-white/[0.05] px-2 py-1.5 text-[10px] font-semibold text-slate-200 ${BAR_TRANSITION} hover:bg-white/[0.10] ${FOCUS_RING}`}
                         >
                           ◎ Guide
                         </button>
@@ -884,7 +1111,7 @@ export function WaybarTopBar({
                             onAwdiveVoice?.()
                             setDiveOpen(false)
                           }}
-                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.05] px-2 py-1.5 text-[10px] font-semibold text-slate-200 hover:bg-white/[0.10]"
+                          className={`inline-flex items-center justify-center gap-1 rounded-[8px] border border-white/[0.10] bg-white/[0.05] px-2 py-1.5 text-[10px] font-semibold text-slate-200 ${BAR_TRANSITION} hover:bg-white/[0.10] ${FOCUS_RING}`}
                         >
                           <Mic className="h-3 w-3" strokeWidth={1.6} />
                           <span>Voice</span>
@@ -908,45 +1135,41 @@ export function WaybarTopBar({
                       value={diveGoal}
                       onChange={(e) => setDiveGoal(e.target.value)}
                       placeholder="Drive or guide desktop..."
-                      className="flex-1 rounded-lg border border-white/[0.10] bg-black/55 px-2 py-1 text-[11px] text-white placeholder:text-slate-500 focus:border-sky-400/45 focus:outline-none"
+                      className={`flex-1 rounded-[8px] border border-white/[0.10] bg-black/45 px-2.5 py-1 text-[11px] text-[#f1f5f9] placeholder:text-[#7b8ba1] focus:border-[#38bdf8]/50 ${FOCUS_RING}`}
                     />
                     <button
                       type="submit"
-                      className="rounded-lg bg-sky-400 px-2 py-1 text-[10px] font-bold text-slate-950 hover:brightness-110"
+                      className={`rounded-[8px] bg-[#38bdf8] px-2.5 py-1 text-[10px] font-bold text-[#03101e] ${BAR_TRANSITION} hover:bg-sky-300 ${FOCUS_RING}`}
                     >
                       Go
                     </button>
                   </form>
 
-                  <div className="flex items-center justify-between text-[10px] text-slate-400">
+                  <div className="flex items-center justify-between text-[10px] text-[#94a3b8]">
                     <button
                       type="button"
                       onClick={() => onAwdiveTogglePrivacy?.()}
-                      className="rounded border border-white/[0.09] bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-200 hover:border-sky-400/40"
+                      className={`rounded-[6px] border border-white/[0.09] bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-200 ${BAR_TRANSITION} hover:border-[#38bdf8]/45 ${FOCUS_RING}`}
                     >
                       Shield: {awdiveStatus.privacyMask ? 'ON' : 'OFF'}
                     </button>
-                    <span className="truncate pl-2 text-[9.5px] text-slate-500">
+                    <span className="truncate pl-2 font-mono text-[9.5px] text-[#7b8ba1]">
                       Ctrl+Space · Esc×2 abort
                     </span>
                   </div>
                 </>
               ) : (
                 <div className="space-y-2 text-[10.5px] text-slate-300">
-                  <p className="leading-relaxed text-slate-400">
-                    Connects directly to the shared <span className="text-sky-300">awdive</span> real-time voice &amp; vision engine (<span className="text-slate-200">:9452</span>) running under AitherOS, Zen Mode, and UprizeOS.
+                  <p className="leading-relaxed text-[#94a3b8]">
+                    Real-time voice &amp; vision assistant for hands-free desktop guidance across HomeOS, AitherOS, UprizeOS, and FAIRIES.
                   </p>
                   {!localProbingEnabled && (
-                    <p className="rounded-lg border border-amber-400/25 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-200">
-                      Local loopback probing is off by default on public web hosts. Click below to probe <span className="font-mono">127.0.0.1:9452</span>.
+                    <p className="rounded-[8px] border border-[#f5a642]/30 bg-[#f5a642]/10 px-2.5 py-1.5 text-[10px] text-amber-200">
+                      Local desktop bridge stays quiet on public web hosts until you choose to connect.
                     </p>
                   )}
-                  <div className="rounded-lg border border-white/[0.08] bg-black/55 px-2 py-1.5 font-mono text-[9.5px] text-sky-300">
-                    Linux: <span className="text-white">systemctl --user start awdive.service</span>
-                    <div className="mt-0.5 text-slate-400">macOS / Win / Web: run <span className="text-white">awdive serve</span> (:9452) or use Copilot</div>
-                  </div>
                   {diveHintMsg && (
-                    <div className="rounded-lg border border-sky-400/25 bg-sky-500/10 px-2 py-1 text-[9.5px] text-sky-200">
+                    <div className="rounded-[8px] border border-[#38bdf8]/30 bg-[#38bdf8]/10 px-2.5 py-1.5 text-[9.5px] text-sky-200">
                       {diveHintMsg}
                     </div>
                   )}
@@ -955,12 +1178,12 @@ export function WaybarTopBar({
                       type="button"
                       onClick={() => {
                         enableLocalNodeProbing()
-                        setDiveHintMsg('Probing 127.0.0.1:9452… (remains Offline if awdive daemon is not running)')
+                        setDiveHintMsg('Checking for local desktop agent…')
                         onAwdiveRefresh?.()
                       }}
-                      className="flex-1 rounded-lg border border-white/[0.12] bg-white/[0.06] px-2 py-1 text-[10px] font-semibold text-white hover:bg-white/[0.12]"
+                      className={`flex-1 rounded-[8px] border border-white/[0.12] bg-white/[0.06] px-2 py-1.5 text-[10px] font-semibold text-[#f1f5f9] ${BAR_TRANSITION} hover:bg-white/[0.12] ${FOCUS_RING}`}
                     >
-                      {localProbingEnabled ? 'Retry :9452' : 'Connect :9452'}
+                      {localProbingEnabled ? 'Retry Local' : 'Connect Local'}
                     </button>
                     <button
                       type="button"
@@ -968,21 +1191,34 @@ export function WaybarTopBar({
                         closeAllMenus()
                         onToggleCopilot()
                       }}
-                      className="flex-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                      className={`flex-1 rounded-[8px] border border-[#38bdf8]/40 bg-[#38bdf8]/16 px-2 py-1.5 text-[10px] font-semibold text-sky-200 ${BAR_TRANSITION} hover:bg-[#38bdf8]/24 ${FOCUS_RING}`}
                     >
                       Use Copilot
                     </button>
                   </div>
+                  <details className="rounded-[8px] border border-white/[0.07] bg-white/[0.02] px-2.5 py-1.5 text-[9.5px] text-[#94a3b8]">
+                    <summary className="cursor-pointer select-none font-medium text-slate-300 hover:text-[#f1f5f9]">
+                      Local daemon setup details
+                    </summary>
+                    <div className="mt-1.5 space-y-1 font-mono text-[9px] text-[#94a3b8]">
+                      <div>
+                        Linux: <span className="text-[#f1f5f9]">systemctl --user start awdive.service</span>
+                      </div>
+                      <div>
+                        Desktop CLI: <span className="text-[#f1f5f9]">awdive serve</span>
+                      </div>
+                    </div>
+                  </details>
                   {localProbingEnabled && !isLoopbackHostname() && (
                     <button
                       type="button"
                       onClick={() => {
                         disableLocalNodeProbing()
-                        setDiveHintMsg('Local :9452 probing paused.')
+                        setDiveHintMsg('Local bridge polling paused.')
                       }}
-                      className="w-full rounded-lg border border-white/[0.08] bg-transparent px-2 py-1 text-[9.5px] text-slate-400 hover:bg-white/[0.05] hover:text-slate-200"
+                      className={`w-full rounded-[8px] border border-white/[0.08] bg-transparent px-2 py-1 text-[9.5px] text-[#94a3b8] ${BAR_TRANSITION} hover:bg-white/[0.05] hover:text-[#f1f5f9] ${FOCUS_RING}`}
                     >
-                      Pause local :9452 probing
+                      Pause local bridge checks
                     </button>
                   )}
                 </div>
@@ -993,28 +1229,39 @@ export function WaybarTopBar({
 
         {/* Capsule 1: Privacy / Voice Mic / Audio TTS */}
         <div
-          className={`flex h-[24px] items-center gap-1.5 rounded-md border px-2 font-mono text-[10px] transition ${
+          className={`flex h-[24px] shrink-0 items-center gap-1 rounded-[6px] border px-1.5 font-mono text-[10px] ${BAR_TRANSITION} ${
             voiceListening
-              ? 'border-[var(--dg-accent,#38bdf8)]/50 bg-[var(--dg-accent,#38bdf8)]/12 text-sky-200'
-              : 'border-white/[0.08] bg-white/[0.025] text-slate-300'
+              ? 'border-[#38bdf8]/55 bg-[#38bdf8]/14 text-sky-200'
+              : 'border-white/[0.08] bg-white/[0.025] text-[#94a3b8]'
           }`}
         >
           <button
             type="button"
             onClick={onToggleFieldOnly}
+            aria-label="Toggle Particle Sculpt View (Alt+S)"
+            aria-pressed={fieldOnly}
             title="Toggle Particle Sculpt View (Alt+S)"
-            className="hidden opacity-80 transition hover:text-white hover:opacity-100 lg:inline-flex"
+            className={`hidden rounded-[6px] p-0.5 opacity-85 ${BAR_TRANSITION} hover:text-[#f1f5f9] hover:opacity-100 ${FOCUS_RING} 2xl:inline-flex`}
           >
-            {fieldOnly ? <Eye className="h-3.5 w-3.5" strokeWidth={1.6} /> : <EyeOff className="h-3.5 w-3.5" strokeWidth={1.6} />}
+            {fieldOnly ? (
+              <Eye className="h-3.5 w-3.5 text-[#38bdf8]" strokeWidth={1.6} />
+            ) : (
+              <EyeOff className="h-3.5 w-3.5" strokeWidth={1.6} />
+            )}
           </button>
           <button
             type="button"
             onClick={onToggleVoice}
+            aria-label={voiceListening ? 'Stop Voice Listening (Alt+V)' : 'Start Voice Control (Alt+V)'}
+            aria-pressed={voiceListening}
             title={voiceListening ? 'Stop Voice Listening (Alt+V)' : 'Start Voice Control (Alt+V)'}
-            className="flex items-center gap-1 font-medium transition hover:text-white"
+            className={`flex items-center gap-1 rounded-[6px] p-0.5 font-medium ${BAR_TRANSITION} hover:text-[#f1f5f9] ${FOCUS_RING}`}
           >
             {voiceListening ? (
-              <Mic className="h-3.5 w-3.5 animate-pulse text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+              <Mic
+                className="h-3.5 w-3.5 animate-pulse text-[#38bdf8] motion-reduce:animate-none"
+                strokeWidth={1.6}
+              />
             ) : (
               <MicOff className="h-3.5 w-3.5" strokeWidth={1.6} />
             )}
@@ -1022,11 +1269,19 @@ export function WaybarTopBar({
           <button
             type="button"
             onClick={onToggleTts}
+            aria-label={ttsEnabled ? 'Mute spoken replies' : 'Enable spoken replies'}
+            aria-pressed={ttsEnabled}
             title={ttsEnabled ? 'Mute spoken replies' : 'Enable spoken replies'}
-            className="hidden items-center gap-1 opacity-85 transition hover:text-white hover:opacity-100 lg:flex"
+            className={`hidden items-center gap-1 rounded-[6px] p-0.5 opacity-85 ${BAR_TRANSITION} hover:text-[#f1f5f9] hover:opacity-100 ${FOCUS_RING} lg:flex`}
           >
-            {ttsEnabled ? <Volume2 className="h-3.5 w-3.5" strokeWidth={1.6} /> : <VolumeX className="h-3.5 w-3.5 opacity-60" strokeWidth={1.6} />}
-            <span className="hidden text-[9.5px] tracking-[0.06em] xl:inline">{voiceListening ? 'ON' : ttsEnabled ? 'TTS' : 'MUTE'}</span>
+            {ttsEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5 opacity-65" strokeWidth={1.6} />
+            )}
+            <span className="hidden text-[9.5px] tracking-[0.06em] 2xl:inline">
+              {voiceListening ? 'ON' : ttsEnabled ? 'TTS' : 'MUTE'}
+            </span>
           </button>
         </div>
 
@@ -1034,8 +1289,8 @@ export function WaybarTopBar({
         <button
           type="button"
           onClick={onOpenSettings}
-          title="System Care, Calm Mode &amp; Reduce Motion"
-          className="hidden h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 text-[10.5px] font-medium text-slate-300 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white 2xl:flex"
+          title="System Care, Calm Mode & Reduce Motion"
+          className={`hidden h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] border border-white/[0.08] bg-white/[0.025] px-2 text-[10.5px] font-medium text-[#94a3b8] ${BAR_TRANSITION} hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-[#f1f5f9] active:scale-[0.97] ${FOCUS_RING} 2xl:flex`}
         >
           <ShieldCheck className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
           <span>Calm</span>
@@ -1045,14 +1300,14 @@ export function WaybarTopBar({
         <button
           type="button"
           onClick={() => onSelectWorkspace(2)}
-          title="Live BeadSpace — Agents Working (Workspace 2)"
-          className="hidden h-[24px] items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 font-mono text-[10px] text-slate-300 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white xl:flex"
+          title={`Live BeadSpace — ${activeAgentsCount}/${totalBeadsCount} Agents Working · ${computePct}% Compute (Workspace 2)`}
+          className={`hidden h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] border border-white/[0.08] bg-white/[0.025] px-2 font-mono text-[10px] tabular-nums text-slate-200 ${BAR_TRANSITION} hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-[#f1f5f9] active:scale-[0.97] ${FOCUS_RING} xl:flex`}
         >
-          <Activity className="h-3.5 w-3.5 text-amber-400" strokeWidth={1.6} />
+          <Activity className="h-3.5 w-3.5 shrink-0 text-[#f5a642]" strokeWidth={1.6} />
           <span>
             {activeAgentsCount}/{totalBeadsCount}
           </span>
-          <span className="text-slate-500">{computePct}%</span>
+          <span className="hidden text-[#7b8ba1] 2xl:inline">{computePct}%</span>
         </button>
 
         {/* Capsule 2c: Sovereign Usage & Quota Headroom */}
@@ -1062,21 +1317,26 @@ export function WaybarTopBar({
             data-uprize-waybar-quota="true"
             onClick={onOpenBackends}
             title={quotaTitle || 'AI Usage & Quota Headroom'}
-            className="hidden h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-white/[0.08] bg-white/[0.025] px-2 font-mono text-[10px] text-slate-200 transition hover:border-white/[0.16] hover:bg-white/[0.06] xl:flex"
+            className={`hidden h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] border border-white/[0.08] bg-white/[0.025] px-2 font-mono text-[10px] tabular-nums text-slate-200 ${BAR_TRANSITION} hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-[#f1f5f9] active:scale-[0.97] ${FOCUS_RING} xl:flex`}
           >
             <span>{quotaLabel}</span>
           </button>
         )}
 
         {/* Capsule 3: Network + Rolodex + Copilot + Radial */}
-        <div className="hidden h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 text-slate-400 lg:flex">
-          <Wifi className="hidden h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)] md:block" strokeWidth={1.6} />
+        <div className="hidden h-[24px] shrink-0 items-center gap-1 rounded-[6px] border border-white/[0.08] bg-white/[0.025] px-1.5 text-[#94a3b8] lg:flex">
+          <Wifi
+            className="hidden h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)] 2xl:block"
+            strokeWidth={1.6}
+          />
           <button
             type="button"
             onClick={onToggleRolodex}
+            aria-label="Toggle 3D Rolodex (Alt+R)"
+            aria-pressed={rolodexOpen}
             title="3D Rolodex (Alt+R)"
-            className={`rounded p-0.5 transition ${
-              rolodexOpen ? 'text-amber-300' : 'hover:text-white'
+            className={`rounded-[6px] p-0.5 ${BAR_TRANSITION} ${FOCUS_RING} ${
+              rolodexOpen ? 'bg-[#f5a642]/16 text-[#f5a642]' : 'hover:bg-white/[0.07] hover:text-[#f1f5f9]'
             }`}
           >
             <Layers className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -1084,9 +1344,13 @@ export function WaybarTopBar({
           <button
             type="button"
             onClick={onToggleCopilot}
+            aria-label="Toggle Copilot Drawer (Alt+C)"
+            aria-pressed={copilotOpen}
             title="Copilot Drawer (Alt+C)"
-            className={`rounded p-0.5 transition ${
-              copilotOpen ? 'text-[var(--dg-accent,#38bdf8)]' : 'hover:text-white'
+            className={`rounded-[6px] p-0.5 ${BAR_TRANSITION} ${FOCUS_RING} ${
+              copilotOpen
+                ? 'bg-[#38bdf8]/16 text-[var(--dg-accent,#38bdf8)]'
+                : 'hover:bg-white/[0.07] hover:text-[#f1f5f9]'
             }`}
           >
             <Bot className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -1094,25 +1358,32 @@ export function WaybarTopBar({
           <button
             type="button"
             onClick={onToggleRadial}
+            aria-label="Toggle Radial Quick Menu (Alt+Space)"
+            aria-pressed={radialOpen}
             title="Radial Quick Menu (Alt+Space)"
-            className={`rounded p-0.5 transition ${
-              radialOpen ? 'text-[var(--dg-accent,#38bdf8)]' : 'hover:text-white'
+            className={`rounded-[6px] p-0.5 ${BAR_TRANSITION} ${FOCUS_RING} ${
+              radialOpen
+                ? 'bg-[#38bdf8]/16 text-[var(--dg-accent,#38bdf8)]'
+                : 'hover:bg-white/[0.07] hover:text-[#f1f5f9]'
             }`}
           >
             <Compass className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
         </div>
 
-        {/* Universal + Connect Workspace Button (hides cleanly below md/768px so zero 720px collision) */}
+        {/* Universal + Connect Workspace Button */}
         {onOpenConnectWorkspace && (
           <button
             type="button"
             data-waybar-connect-workspace="true"
             onClick={onOpenConnectWorkspace}
-            title="Connect Coding Agents (Antigravity, Claude Code, Codex, Cursor, Windsurf, Hermes), Remote MCPs, Local mcp.json &amp; External A2A/ACP"
-            className="hidden h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-white/[0.12] bg-white/[0.04] px-2 text-[10.5px] font-medium text-slate-100 transition hover:border-[var(--dg-accent,#38bdf8)]/50 hover:bg-[var(--dg-accent,#38bdf8)]/12 hover:text-white md:flex"
+            title="Connect Coding Agents, Remote MCPs, Local mcp.json & External A2A/ACP"
+            className={`hidden h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] border border-white/[0.11] bg-white/[0.035] px-2 text-[10.5px] font-medium text-[#f1f5f9] ${BAR_TRANSITION} hover:border-[#38bdf8]/50 hover:bg-[#38bdf8]/12 active:scale-[0.97] ${FOCUS_RING} md:flex`}
           >
-            <Plug className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+            <Plug
+              className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]"
+              strokeWidth={1.6}
+            />
             <span>+ Connect</span>
           </button>
         )}
@@ -1121,23 +1392,28 @@ export function WaybarTopBar({
         <button
           type="button"
           onClick={() => onOpenOnboarding('download')}
-          title="Orientation, Self-Service Download & OccupySaaS Dev Connect (Alt+O)"
-          className="flex h-[24px] items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.025] px-2 text-[10.5px] font-medium text-slate-300 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white"
+          aria-label="Orientation and Download Setup (Alt+O)"
+          title="Orientation, Self-Service Download & OccupySaaS Connect (Alt+O)"
+          className={`flex h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] border border-white/[0.08] bg-white/[0.025] px-1.5 text-[10.5px] font-medium text-slate-200 ${BAR_TRANSITION} hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-[#f1f5f9] active:scale-[0.97] ${FOCUS_RING} 2xl:px-2`}
         >
-          <Download className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
-          <span className="hidden sm:inline">Setup</span>
+          <Download
+            className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]"
+            strokeWidth={1.6}
+          />
+          <span className="hidden 2xl:inline">Setup</span>
         </button>
 
         {/* Notification / Quick Task Bell */}
         <button
           type="button"
           onClick={onOpenTaskDrawer}
+          aria-label={taskCount > 0 ? `Quick Tasks & Alerts (${taskCount})` : 'Quick Tasks & Alerts (Alt+T)'}
           title="Quick Tasks & Alerts (Alt+T)"
-          className="relative flex h-[24px] w-[24px] items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
+          className={`relative flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-[6px] text-[#94a3b8] ${BAR_TRANSITION} hover:bg-white/[0.07] hover:text-[#f1f5f9] active:scale-[0.95] ${FOCUS_RING}`}
         >
           <Bell className="h-3.5 w-3.5" strokeWidth={1.6} />
           {taskCount > 0 && (
-            <span className="absolute right-0.5 top-0.5 flex h-3 min-w-[12px] items-center justify-center rounded-full bg-[var(--dg-accent,#38bdf8)] px-0.5 font-mono text-[8px] font-bold text-slate-950">
+            <span className="absolute right-0.5 top-0.5 flex h-3 min-w-[12px] items-center justify-center rounded-full bg-[var(--dg-accent,#38bdf8)] px-0.5 font-mono text-[8px] font-bold tabular-nums text-[#03101e]">
               {taskCount}
             </span>
           )}
@@ -1147,8 +1423,14 @@ export function WaybarTopBar({
         <button
           type="button"
           onClick={onToggleRadial}
-          title="UprizeOS Quick Menu (Alt+Space)"
-          className="flex h-[24px] items-center justify-center rounded-md border border-white/[0.12] bg-white/[0.06] px-1.5 font-mono text-[10px] font-semibold tracking-wider text-slate-100 transition hover:border-white/[0.22] hover:bg-white/[0.10]"
+          aria-label="Open Aither Quick Menu (Alt+Space)"
+          aria-pressed={radialOpen}
+          title={`${activeTierSpec.label} Quick Menu (Alt+Space)`}
+          className={`flex h-[24px] shrink-0 items-center justify-center whitespace-nowrap rounded-[6px] border px-1.5 font-mono text-[10px] font-semibold tracking-wider ${BAR_TRANSITION} active:scale-[0.96] ${FOCUS_RING} ${
+            radialOpen
+              ? 'border-[#38bdf8]/55 bg-[#38bdf8]/18 text-[#f1f5f9]'
+              : 'border-white/[0.11] bg-white/[0.05] text-[#f1f5f9] hover:border-white/[0.20] hover:bg-white/[0.10]'
+          }`}
         >
           UP
         </button>
@@ -1156,5 +1438,8 @@ export function WaybarTopBar({
     </header>
   )
 }
+
+export const WaybarTopBar = memo(WaybarTopBarImpl)
+WaybarTopBar.displayName = 'WaybarTopBar'
 
 export default WaybarTopBar

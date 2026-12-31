@@ -8,6 +8,15 @@ const basePath = rawBasePath && rawBasePath !== '/' ? (rawBasePath.startsWith('/
 const nextConfig: NextConfig = {
   output: isStaticExport ? 'export' : 'standalone',
   reactStrictMode: true,
+  poweredByHeader: false,
+  compress: true,
+  productionBrowserSourceMaps: false,
+  experimental: {
+    optimizePackageImports: ['lucide-react'],
+  },
+  compiler: {
+    removeConsole: process.env.NODE_ENV === 'production' ? { exclude: ['error', 'warn'] } : false,
+  },
   ...(isStaticExport
     ? {
         basePath,

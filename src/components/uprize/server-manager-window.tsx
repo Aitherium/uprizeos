@@ -26,6 +26,7 @@ import {
   Boxes,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Cpu,
   FileCheck2,
@@ -46,6 +47,7 @@ import {
   RefreshCw,
   Rocket,
   RotateCcw,
+  Search,
   Server,
   Settings2,
   Shield,
@@ -214,6 +216,14 @@ type DryRunDrawerState =
   | PendingPatchExportDrawer
   | null
 
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dg-accent,#38bdf8)]/70 focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--dg-bg-deep,#07080b)]'
+
+function isValidEd25519Hex(val: string): boolean {
+  const s = val.trim()
+  return /^[0-9a-fA-F]{64}$/.test(s)
+}
+
 const EXPOSURE_META: Record<
   ServerExposureMode,
   { label: string; shortLabel: string; badgeClass: string; tlsNote: string }
@@ -221,19 +231,19 @@ const EXPOSURE_META: Record<
   private: {
     label: 'Private LAN/Mesh',
     shortLabel: 'Private',
-    badgeClass: 'border-sky-400/40 bg-sky-500/15 text-sky-200',
+    badgeClass: 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200',
     tlsNote: 'Org Internal CA (tls internal) — LAN & AitherMesh Tailnet only',
   },
   'public-acme': {
     label: 'Public ACME',
     shortLabel: 'Public ACME',
-    badgeClass: 'border-amber-400/45 bg-amber-500/15 text-amber-200',
+    badgeClass: 'border-amber-400/40 bg-amber-500/12 text-amber-200',
     tlsNote: "Direct Caddy ACME Let's Encrypt HTTPS on org public domain",
   },
   'public-tunnel': {
     label: 'Public Tunnel',
     shortLabel: 'Public Tunnel',
-    badgeClass: 'border-sky-400/45 bg-sky-500/15 text-sky-200',
+    badgeClass: 'border-sky-400/40 bg-sky-500/12 text-sky-200',
     tlsNote: 'Zero-port-forward AitherTunnel / Cloudflare Tunnel edge HTTPS',
   },
 }
@@ -366,6 +376,7 @@ export function ServerManagerWindow({
   // Live aw* Brick Stack health & filter state
   const [liveBricks, setLiveBricks] = useState<ServerBricksResponse | null>(null)
   const [selectedBrick, setSelectedBrick] = useState<string | null>(null)
+  const [catalogSearch, setCatalogSearch] = useState('')
   const [platformUnits, setPlatformUnits] = useState<OccupySaasUnitStatus[]>(
     () => getStaticPlatformSummary().occupysaas_units || [],
   )
@@ -379,6 +390,7 @@ export function ServerManagerWindow({
   const [roleSmallModal, setRoleSmallModal] = useState<'add_note' | 'edit_domain' | null>(null)
   const [roleNoteDraft, setRoleNoteDraft] = useState('')
   const [roleDomainDraft, setRoleDomainDraft] = useState('')
+  const [roleModalError, setRoleModalError] = useState<string | null>(null)
   const [roleNotes, setRoleNotes] = useState<Record<string, Array<{ id: string; text: string }>>>({})
 
   // Patches (awpatch / WSUS) state
@@ -459,20 +471,32 @@ export function ServerManagerWindow({
           ),
     [brickEntries, selectedBrick, showAllBricks],
   )
-  const filteredCoreRoles = useMemo(
-    () =>
-      selectedBrick
-        ? catalog.core_roles.filter((r) => (r.aw_bricks || []).includes(selectedBrick))
-        : catalog.core_roles,
-    [catalog.core_roles, selectedBrick],
-  )
-  const filteredSolutions = useMemo(
-    () =>
-      selectedBrick
-        ? catalog.solutions.filter((s) => (s.aw_bricks || []).includes(selectedBrick))
-        : catalog.solutions,
-    [catalog.solutions, selectedBrick],
-  )
+  const filteredCoreRoles = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase()
+    return catalog.core_roles.filter((r) => {
+      if (selectedBrick && !(r.aw_bricks || []).includes(selectedBrick)) return false
+      if (!q) return true
+      return (
+        r.name.toLowerCase().includes(q) ||
+        r.id.toLowerCase().includes(q) ||
+        r.summary.toLowerCase().includes(q) ||
+        (r.aw_bricks || []).some((b) => b.toLowerCase().includes(q))
+      )
+    })
+  }, [catalog.core_roles, catalogSearch, selectedBrick])
+  const filteredSolutions = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase()
+    return catalog.solutions.filter((s) => {
+      if (selectedBrick && !(s.aw_bricks || []).includes(selectedBrick)) return false
+      if (!q) return true
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.id.toLowerCase().includes(q) ||
+        s.replaces.toLowerCase().includes(q) ||
+        s.summary.toLowerCase().includes(q)
+      )
+    })
+  }, [catalog.solutions, catalogSearch, selectedBrick])
   const coreFreeCount = useMemo(
     () => catalog.core_roles.filter((r) => r.license === 'core').length,
     [catalog.core_roles],
@@ -767,6 +791,26 @@ export function ServerManagerWindow({
   useEffect(() => {
     void refreshAll()
   }, [refreshAll])
+
+  // Escape closes Dry-Run Drawer (when no nested Level-2/3 modal is active) or dismisses toast banner
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (roleSmallModal || roleDrill) return
+      if (drawer) {
+        e.stopPropagation()
+        setDrawer(null)
+        return
+      }
+      if (banner) {
+        e.stopPropagation()
+        setBanner(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [banner, drawer, roleDrill, roleSmallModal])
 
   const openDryRunPlan = useCallback(
     async (opts: {
@@ -1295,7 +1339,7 @@ export function ServerManagerWindow({
     } else {
       setBanner({
         kind: 'err',
-        text: res.error || res.data?.detail || 'Server deployment failed — check bridge (:47940).',
+        text: res.error || res.data?.detail || 'Server deployment failed — check local Aither bridge.',
       })
     }
   }
@@ -1423,7 +1467,7 @@ export function ServerManagerWindow({
       if (bridgeAvailable && !bridgeOffline) {
         const res = await runPacksSkillsAction('packs', packId, 'enable')
         if (res.ok) {
-          setBanner({ kind: 'ok', text: res.data?.detail || `Enabled ${label} (${packId}) on awnix0 ✓` })
+          setBanner({ kind: 'ok', text: res.data?.detail || `Enabled ${label} (${packId}) via local Aither bridge.` })
           return
         }
       }
@@ -1432,7 +1476,7 @@ export function ServerManagerWindow({
       }
       setBanner({
         kind: 'info',
-        text: `Opened ${label} (${packId}) preview — connect awnix0 (:47940) to activate live awpack.`,
+        text: `Opened ${label} (${packId}) preview — connect local Aither bridge to activate live awpack.`,
       })
     } finally {
       setBusy(null)
@@ -1448,7 +1492,7 @@ export function ServerManagerWindow({
         if (res.ok && (res.data?.launched || res.data?.focused)) {
           setBanner({
             kind: 'ok',
-            text: `Launched ${suite === 'aitherone' ? 'AitherOne Office Suite' : 'Proton Suite'} (${res.data.method || 'native'}) ✓`,
+            text: `Launched ${suite === 'aitherone' ? 'AitherOne Office Suite' : 'Proton Suite'} (${res.data.method || 'native'}).`,
           })
           return
         }
@@ -1520,21 +1564,25 @@ export function ServerManagerWindow({
       <section
         data-server-brick-strip="true"
         data-server-brick-context={context}
-        className="rounded-2xl border border-white/[0.08] bg-[#080E1A] px-3.5 py-2.5 font-mono"
+        style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+        className="rounded-xl border border-white/[0.08] px-3.5 py-2.5 font-mono"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-sky-300">
+            <span className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-sky-300">
               <Filter className="h-3 w-3" />
               <span>aw* Brick Stack</span>
             </span>
             <span
-              className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold ${
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[9.5px] font-medium ${
                 bricksLive
-                  ? 'border-sky-400/35 bg-sky-500/12 text-sky-200'
-                  : 'border-slate-500/35 bg-white/[0.04] text-slate-300'
+                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                  : 'border-white/[0.10] bg-white/[0.04] text-[var(--dg-fg-dim,#94a3b8)]'
               }`}
             >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${bricksLive ? 'bg-emerald-400' : 'bg-[var(--dg-muted,#7b8ba1)]'}`}
+              />
               {bricksLive
                 ? `${installedCount}/${brickEntries.length} installed live`
                 : `${brickEntries.length} bricks wired (static preview)`}
@@ -1546,15 +1594,16 @@ export function ServerManagerWindow({
                 type="button"
                 data-server-brick-clear="true"
                 onClick={() => setSelectedBrick(null)}
-                className="rounded-md border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-semibold text-sky-200 hover:bg-sky-500/25"
+                className={`inline-flex items-center gap-1 rounded-md border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-semibold text-sky-200 transition-colors hover:bg-sky-500/25 ${FOCUS_RING}`}
               >
-                Clear filter: {selectedBrick} ✕
+                <span>Clear filter: {selectedBrick}</span>
+                <X className="h-3 w-3" strokeWidth={1.7} />
               </button>
             )}
             <button
               type="button"
               onClick={() => setShowAllBricks((v) => !v)}
-              className="rounded-md border border-white/[0.10] bg-white/[0.04] px-2 py-0.5 text-slate-300 hover:bg-white/[0.09]"
+              className={`rounded-md border border-white/[0.10] bg-white/[0.04] px-2 py-0.5 text-slate-300 transition-colors hover:bg-white/[0.09] ${FOCUS_RING}`}
             >
               {showAllBricks ? 'Show Core 17' : `+${hiddenCount} more bricks`}
             </button>
@@ -1566,8 +1615,8 @@ export function ServerManagerWindow({
             const active = selectedBrick === brick.name
             const dotClass = bricksLive
               ? brick.installed
-                ? 'bg-sky-400'
-                : 'bg-amber-400/80'
+                ? 'bg-emerald-400'
+                : 'bg-amber-400/85'
               : 'bg-slate-500'
             const titleParts = [
               `${brick.name}: ${brick.description || 'Portable aw* brick'}`,
@@ -1575,7 +1624,7 @@ export function ServerManagerWindow({
                 ? brick.installed
                   ? `Installed (${brick.binary_path || brick.path || 'PATH'})`
                   : 'Not found in PATH on this host'
-                : 'Static preview — connect :47940 for live binary probe',
+                : 'Static preview — connect local server bridge for live binary probe',
               brick.roles && brick.roles.length > 0 ? `Roles: ${brick.roles.join(', ')}` : '',
               brick.solutions && brick.solutions.length > 0
                 ? `Solutions: ${brick.solutions.join(', ')}`
@@ -1589,12 +1638,12 @@ export function ServerManagerWindow({
                 data-server-brick-installed={brick.installed ? 'true' : 'false'}
                 title={titleParts.join(' · ')}
                 onClick={() => setSelectedBrick((cur) => (cur === brick.name ? null : brick.name))}
-                className={`flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[9.5px] transition ${
+                className={`flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[9.5px] transition-colors duration-150 ${FOCUS_RING} ${
                   active
                     ? 'border-sky-400/60 bg-sky-500/20 font-bold text-white'
                     : bricksLive && brick.installed
-                      ? 'border-sky-400/25 bg-sky-500/[0.08] text-sky-200 hover:border-sky-400/45'
-                      : 'border-white/[0.09] bg-black/40 text-slate-300 hover:border-white/25 hover:text-white'
+                      ? 'border-emerald-400/25 bg-emerald-500/[0.08] text-emerald-200 hover:border-emerald-400/45'
+                      : 'border-white/[0.09] bg-black/35 text-slate-300 hover:border-white/25 hover:text-white'
                 }`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
@@ -1605,7 +1654,7 @@ export function ServerManagerWindow({
         </div>
 
         {activeBrickEntry && (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/25 bg-black/45 px-2.5 py-1.5 text-[9.5px] text-slate-200">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-400/25 bg-black/40 px-3 py-1.5 text-[10px] text-slate-200">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-bold text-sky-300">{activeBrickEntry.name}</span>
               <span className="text-slate-400">— {activeBrickEntry.description}</span>
@@ -1619,7 +1668,7 @@ export function ServerManagerWindow({
                 <button
                   type="button"
                   onClick={() => setTab('roles')}
-                  className="rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200 hover:bg-sky-500/22"
+                  className={`rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200 hover:bg-sky-500/22 ${FOCUS_RING}`}
                 >
                   View Roles →
                 </button>
@@ -1628,7 +1677,7 @@ export function ServerManagerWindow({
                 <button
                   type="button"
                   onClick={() => setTab('patches')}
-                  className="rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200 hover:bg-sky-500/22"
+                  className={`rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200 hover:bg-sky-500/22 ${FOCUS_RING}`}
                 >
                   Open Patches (awpatch) →
                 </button>
@@ -1637,7 +1686,7 @@ export function ServerManagerWindow({
                 <button
                   type="button"
                   onClick={() => setTab('solutions')}
-                  className="rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200 hover:bg-sky-500/22"
+                  className={`rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200 hover:bg-sky-500/22 ${FOCUS_RING}`}
                 >
                   View {activeBrickEntry.solutions?.length} Solution(s) →
                 </button>
@@ -1658,6 +1707,8 @@ export function ServerManagerWindow({
     latestJoinCode?.qr_payload ||
     `uprize://join?org=${org}&code=${activeCodeDisplay}&domain=${internalDomain}`
 
+  const isBusyOrLoading = loading || busy !== null
+
   return (
     <div
       data-server-manager="true"
@@ -1667,29 +1718,77 @@ export function ServerManagerWindow({
       }}
       className="relative flex h-full min-h-0 flex-col font-sans"
     >
+      <style>{`
+        @keyframes dgServerDrawerIn {
+          from { opacity: 0; transform: translateX(18px); }
+          to { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes dgServerProgress {
+          0% { transform: translateX(-100%); }
+          100% { transform: translateX(300%); }
+        }
+        .dg-server-drawer-panel {
+          animation: dgServerDrawerIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .dg-server-progress-bar {
+          animation: dgServerProgress 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+        }
+        .dg-server-details > summary::-webkit-details-marker { display: none; }
+        .dg-server-details[open] .dg-server-chevron { transform: rotate(180deg); }
+        @media (prefers-reduced-motion: reduce) {
+          .dg-server-drawer-panel { animation: none; }
+          .dg-server-progress-bar { animation: none; transform: translateX(0); width: 100%; opacity: 0.45; }
+        }
+        [data-reduce-motion="true"] .dg-server-drawer-panel { animation: none; }
+        [data-reduce-motion="true"] .dg-server-progress-bar {
+          animation: none;
+          transform: translateX(0);
+          width: 100%;
+          opacity: 0.45;
+        }
+      `}</style>
+
+      {/* Specular top hairline */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none h-px w-full shrink-0"
+        style={{
+          background:
+            'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.14) 35%, rgba(255,255,255,0.14) 65%, transparent 100%)',
+        }}
+      />
+
       {/* ── Flagship Server Manager Header ── */}
       <div
         style={{
-          background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 82%, transparent)',
-          borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+          background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 86%, transparent)',
+          borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.08))',
         }}
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b px-4 py-2.5"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b px-5 py-3"
       >
-        <div className="flex items-center gap-2.5">
-          <Server className="h-4 w-4 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
-          <div>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.09]"
+            style={{ backgroundColor: 'var(--dg-bg-elevated, #141824)' }}
+          >
+            <Server className="h-3.5 w-3.5 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+          </span>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[14px] font-medium tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
+              <h2 className="truncate text-[14.5px] font-semibold tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
                 {catalog.edition || 'UprizeOS Business Server OS'} · {catalog.form_factor || 'Desktop Experience / Server Core'}
               </h2>
-              <span className="font-mono text-[10px] text-[var(--dg-accent,#38bdf8)]">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.10] bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] text-[var(--dg-accent,#38bdf8)]">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${bridgeOffline ? 'bg-amber-400' : 'bg-emerald-400'}`}
+                />
                 {internalDomain}
               </span>
-              <span className="font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
+              <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                 · ZeroAuthy DC · Apache-2.0 · {catalog.license?.tier || 'Free Core · Unlimited Seats'}
               </span>
             </div>
-            <p className="mt-0.5 font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
+            <p className="mt-0.5 text-[11px] text-[var(--dg-muted,#7b8ba1)]">
               Tier 3 Sovereign Server OS · Dry-run by default · $0/seat Core + flat per-server packs · Zero AitherIdentity monolith
             </p>
           </div>
@@ -1704,7 +1803,7 @@ export function ServerManagerWindow({
               setOrg(nextOrg)
               setInternalDomain(`${nextOrg}.internal`)
             }}
-            className="w-24 rounded-md border border-white/[0.08] bg-white/[0.02] px-2 py-1 text-[11px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-[var(--dg-accent,#38bdf8)]"
+            className={`w-24 rounded-lg border border-white/[0.09] bg-black/35 px-2.5 py-1.5 text-[11px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-[var(--dg-accent,#38bdf8)] ${FOCUS_RING}`}
             placeholder="acme"
           />
           {onOpenServerOobe && (
@@ -1712,7 +1811,7 @@ export function ServerManagerWindow({
               type="button"
               data-server-open-oobe="true"
               onClick={onOpenServerOobe}
-              className="flex items-center gap-1 rounded-md border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 font-medium text-slate-200 transition hover:border-white/[0.18] hover:bg-white/[0.08]"
+              className={`flex items-center gap-1.5 rounded-lg border border-white/[0.10] bg-white/[0.04] px-2.5 py-1.5 font-medium text-slate-200 transition-colors hover:border-white/[0.18] hover:bg-white/[0.08] ${FOCUS_RING}`}
             >
               <Wand2 className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
               <span>Server Setup OOBE</span>
@@ -1721,7 +1820,8 @@ export function ServerManagerWindow({
           <button
             type="button"
             onClick={() => void refreshAll()}
-            className="flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-slate-300 transition hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white"
+            disabled={loading}
+            className={`flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-slate-300 transition-colors hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-white disabled:opacity-45 ${FOCUS_RING}`}
           >
             {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.6} /> : <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} />}
             <span>Refresh</span>
@@ -1729,18 +1829,28 @@ export function ServerManagerWindow({
         </div>
       </div>
 
-      {/* ── Honest Static Preview Banner (when :47940 loopback bridge is offline) ── */}
+      {/* Non-jumping 2px loading hairline */}
+      <div className="relative h-[2px] w-full shrink-0 overflow-hidden bg-transparent" aria-hidden="true">
+        {isBusyOrLoading && (
+          <div
+            className="dg-server-progress-bar h-full w-1/3 rounded-full"
+            style={{ backgroundColor: accentHex }}
+          />
+        )}
+      </div>
+
+      {/* ── Honest Static Preview Banner (when local server bridge is offline) ── */}
       {bridgeOffline && (
         <div
           data-server-static-banner="true"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-400/25 bg-amber-500/10 px-4 py-1.5 font-mono text-[10.5px] text-amber-200"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-400/20 bg-amber-500/10 px-5 py-2 text-[11px] text-amber-200"
         >
-          <span className="flex items-center gap-1.5">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" strokeWidth={1.7} />
             <span>{SERVER_STATIC_PREVIEW_BANNER}</span>
           </span>
-          <span className="text-[9.5px] text-amber-300/80">
-            Dry-run planner &amp; Caddyfile previews are live; live mutations require local :47940 bridge.
+          <span className="text-[10.5px] text-amber-200/80">
+            Dry-run planner &amp; ingress diffs are interactive; applying live changes requires a connected local host bridge.
           </span>
         </div>
       )}
@@ -1748,28 +1858,37 @@ export function ServerManagerWindow({
       {/* ── Feedback Banner ── */}
       {banner && (
         <div
-          className={`flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 font-mono text-[10.5px] ${
+          role="status"
+          aria-live="polite"
+          className={`flex shrink-0 items-center justify-between gap-3 border-b px-5 py-2 text-[11.5px] ${
             banner.kind === 'ok'
-              ? 'border-sky-400/25 bg-sky-500/10 text-sky-200'
+              ? 'border-emerald-400/20 bg-emerald-500/10 text-emerald-200'
               : banner.kind === 'err'
-                ? 'border-rose-400/25 bg-rose-500/10 text-rose-200'
-                : 'border-sky-400/25 bg-sky-500/10 text-sky-200'
+                ? 'border-rose-400/20 bg-rose-500/10 text-rose-200'
+                : 'border-white/[0.08] bg-white/[0.03] text-slate-200'
           }`}
         >
           <span className="truncate">{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)} className="text-slate-400 hover:text-white">
-            ✕
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            aria-label="Dismiss notification"
+            className={`shrink-0 rounded-md p-1 text-current opacity-75 transition-opacity hover:opacity-100 ${FOCUS_RING}`}
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
         </div>
       )}
 
       {/* ── Clean Underline Navigation Tabs ── */}
       <div
+        role="tablist"
+        aria-label="Server Manager sections"
         style={{
-          background: 'color-mix(in srgb, var(--dg-bg-base, #090b10) 90%, transparent)',
-          borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.07))',
+          background: 'color-mix(in srgb, var(--dg-bg-base, #090b10) 92%, transparent)',
+          borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.08))',
         }}
-        className="flex shrink-0 flex-wrap items-center gap-1 border-b px-3 pt-1 font-mono text-[11px]"
+        className="flex shrink-0 items-center gap-1 overflow-x-auto border-b px-4 pt-1 font-mono text-[11px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((t) => {
           const Icon = t.icon
@@ -1778,18 +1897,20 @@ export function ServerManagerWindow({
             <button
               key={t.id}
               type="button"
+              role="tab"
+              aria-selected={active}
               data-server-tab={t.id}
               onClick={() => setTab(t.id)}
-              className={`flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2 transition ${
+              className={`-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 transition-colors duration-150 ${FOCUS_RING} ${
                 active
-                  ? 'border-[var(--dg-accent,#38bdf8)] font-medium text-[var(--dg-fg,#f1f5f9)]'
-                  : 'border-transparent text-[var(--dg-muted,#64748b)] hover:text-slate-200'
+                  ? 'border-[var(--dg-accent,#38bdf8)] font-semibold text-[var(--dg-fg,#f1f5f9)]'
+                  : 'border-transparent text-[var(--dg-muted,#7b8ba1)] hover:text-slate-200'
               }`}
             >
               <Icon className="h-3.5 w-3.5" strokeWidth={1.6} style={{ color: active ? 'var(--dg-accent, ' + accentHex + ')' : undefined }} />
               <span>{t.label}</span>
               {typeof t.count === 'number' && (
-                <span className="text-[9.5px] opacity-65">
+                <span className="rounded-full bg-white/[0.04] px-1.5 py-0.5 text-[9.5px] tabular-nums opacity-75">
                   {t.count}
                 </span>
               )}
@@ -1801,7 +1922,7 @@ export function ServerManagerWindow({
             type="button"
             data-server-jump-occupysaas="true"
             onClick={() => onOpenWindow('occupysaas')}
-            className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1.5 text-[10.5px] font-semibold text-sky-200 transition hover:bg-sky-500/22"
+            className={`ml-auto my-1 flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1.5 text-[10.5px] font-semibold text-sky-200 transition-colors hover:bg-sky-500/22 ${FOCUS_RING}`}
           >
             <Layers className="h-3.5 w-3.5" />
             <span>Suite Apps →</span>
@@ -1810,19 +1931,32 @@ export function ServerManagerWindow({
       </div>
 
       {/* ── Main Content Area ── */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 pb-14">
         {/* TAB 1: CORE SERVER ROLES (9 Roles) */}
         {tab === 'roles' && (
           <div className="space-y-4" data-server-panel="roles">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-[#090F1B] px-4 py-3">
+            <div
+              style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] px-4 py-3"
+            >
               <div>
-                <h3 className="text-xs font-bold text-white">Add Roles &amp; Core Infrastructure</h3>
-                <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                <h3 className="text-[13px] font-semibold text-white">Add Roles &amp; Core Infrastructure</h3>
+                <p className="mt-0.5 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
                   Pure Apache-2.0 ZeroAuthy Domain Controller + built-in Caddy split-horizon TLS + awpatch cryptographic WSUS + portable aw* bricks. Core roles are Free Forever ($0/seat).
                 </p>
               </div>
-              <div className="flex items-center gap-2 font-mono text-[10px]">
-                <span className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-sky-200">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                <label className="relative flex items-center">
+                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--dg-muted,#7b8ba1)]" />
+                  <input
+                    aria-label="Filter core roles"
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder="Filter roles or bricks..."
+                    className={`w-44 rounded-lg border border-white/[0.09] bg-black/35 py-1.5 pl-8 pr-2.5 text-[11px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] ${FOCUS_RING}`}
+                  />
+                </label>
+                <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-200">
                   {coreFreeCount} FREE CORE · {coreAddonCount} COMMERCIAL ADD-ON
                 </span>
               </div>
@@ -1834,18 +1968,19 @@ export function ServerManagerWindow({
             {Array.isArray(catalog.sovereign_foundation_roles) && catalog.sovereign_foundation_roles.length > 0 && (
               <section
                 data-server-sovereign-foundation="true"
-                className="rounded-2xl border border-sky-400/25 bg-[#080F1B] p-3.5"
+                style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                className="rounded-xl border border-white/[0.09] p-4"
               >
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-sky-200">
+                    <h4 className="text-[11.5px] font-semibold uppercase tracking-wider text-sky-200">
                       4 UprizeOS Sovereign Foundation Roles
                     </h4>
-                    <p className="font-mono text-[9.5px] text-slate-400">
+                    <p className="text-[11px] text-[var(--dg-muted,#7b8ba1)]">
                       AI Governance · Secure Networking · Secure Storage · Secure Secrets (Plane-2 Isolated)
                     </p>
                   </div>
-                  <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9px] text-sky-200">
+                  <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[9.5px] text-emerald-200">
                     Sovereign Baseline
                   </span>
                 </div>
@@ -1864,20 +1999,20 @@ export function ServerManagerWindow({
                           plane2: Boolean(pillar.plane2_isolated),
                         })
                       }
-                      className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/45 p-2.5 transition hover:border-sky-400/45"
+                      className="cursor-pointer rounded-xl border border-white/[0.08] bg-black/35 p-3 transition-colors duration-150 hover:border-sky-400/40 hover:bg-white/[0.03]"
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-[11px] font-bold text-white">{pillar.name}</span>
+                        <span className="text-[11.5px] font-semibold text-white">{pillar.name}</span>
                         {pillar.plane2_isolated && (
-                          <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[8.5px] font-bold text-rose-200">
+                          <span className="rounded-full border border-rose-400/30 bg-rose-500/15 px-2 py-0.5 font-mono text-[8.5px] font-semibold text-rose-200">
                             PLANE-2
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-[10px] leading-relaxed text-slate-400">{pillar.summary}</p>
-                      <div className="mt-1.5 flex flex-wrap gap-1 font-mono text-[8.5px] text-sky-300">
+                      <p className="mt-1 text-[11px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">{pillar.summary}</p>
+                      <div className="mt-2 flex flex-wrap gap-1 font-mono text-[9px] text-sky-300">
                         {pillar.aw_bricks.map((b) => (
-                          <span key={b} className="rounded bg-sky-500/12 px-1.5 py-0.5">
+                          <span key={b} className="rounded-md bg-white/[0.05] px-1.5 py-0.5">
                             {b}
                           </span>
                         ))}
@@ -1889,70 +2024,85 @@ export function ServerManagerWindow({
             )}
 
             {filteredCoreRoles.length === 0 ? (
-              <div className="rounded-2xl border border-white/[0.08] bg-[#090F1B] p-4 font-mono text-xs text-slate-400">
-                No Core Server Roles match brick <span className="text-sky-300">{selectedBrick}</span>.{' '}
+              <div
+                style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] p-5 text-[12px] text-[var(--dg-fg-dim,#94a3b8)]"
+              >
+                <div>
+                  No Core Server Roles match the active filter
+                  {selectedBrick ? ` (brick: ${selectedBrick})` : ''}
+                  {catalogSearch.trim() ? ` (query: "${catalogSearch.trim()}")` : ''}.
+                </div>
                 <button
                   type="button"
-                  onClick={() => setSelectedBrick(null)}
-                  className="text-sky-300 underline hover:text-sky-200"
+                  onClick={() => {
+                    setSelectedBrick(null)
+                    setCatalogSearch('')
+                  }}
+                  className={`rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 font-mono text-[11px] text-white hover:bg-white/[0.09] ${FOCUS_RING}`}
                 >
-                  Clear brick filter
+                  Reset filters
                 </button>
               </div>
             ) : (
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
               {filteredCoreRoles.map((role: ServerCoreRole) => {
                 const isCore = role.license === 'core'
+                const isLive = role.healthy || role.status === 'running'
+                const isInstalled = role.deployed || role.installed || role.status === 'installed'
                 return (
                   <div
                     key={role.id}
                     data-server-role-card={role.id}
                     onClick={() => setRoleDrill({ kind: 'core', role })}
-                    className="flex cursor-pointer flex-col justify-between rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 transition hover:border-sky-400/45"
+                    style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                    className="flex cursor-pointer flex-col justify-between rounded-xl border border-white/[0.08] p-4 transition-colors duration-150 hover:border-sky-400/40"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-2">
                             <span
                               className={`h-2 w-2 shrink-0 rounded-full ${
-                                role.healthy
-                                  ? 'bg-sky-400'
-                                  : role.deployed
+                                isLive
+                                  ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]'
+                                  : isInstalled
                                     ? 'bg-amber-400'
                                     : 'bg-slate-500'
                               }`}
                             />
-                            <h4 className="truncate text-xs font-bold text-white">{role.name}</h4>
+                            <h4 className="truncate text-[13px] font-semibold text-white">{role.name}</h4>
                           </div>
-                          <div className="mt-0.5 font-mono text-[9.5px] text-slate-400">
+                          <div className="mt-0.5 font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                             {role.id}
-                            {role.port ? ` · :${role.port}` : ''}
                           </div>
                         </div>
                         <span
                           className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[8.5px] font-semibold uppercase ${
                             isCore
-                              ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
-                              : 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                              ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
+                              : 'border-amber-400/40 bg-amber-500/12 text-amber-200'
                           }`}
                         >
-                          {isCore ? 'FREE CORE' : `ADD-ON`}
+                          {isCore ? 'FREE CORE' : 'ADD-ON'}
                         </span>
                       </div>
 
-                      <p className="mt-2 text-[11px] leading-relaxed text-slate-300">{role.summary}</p>
+                      <p className="mt-2 text-[11.5px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">{role.summary}</p>
 
-                      <div className="mt-2.5 flex flex-wrap gap-1 font-mono text-[9px]">
+                      <div className="mt-2.5 flex flex-wrap gap-1 font-mono text-[9.5px]">
                         {role.aw_bricks.map((brick) => (
                           <button
                             key={brick}
                             type="button"
-                            onClick={() => setSelectedBrick((cur) => (cur === brick ? null : brick))}
-                            className={`rounded border px-1.5 py-0.5 transition ${
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setSelectedBrick((cur) => (cur === brick ? null : brick))
+                            }}
+                            className={`rounded-md border px-1.5 py-0.5 transition-colors ${FOCUS_RING} ${
                               selectedBrick === brick
                                 ? 'border-sky-400/60 bg-sky-500/25 font-bold text-white'
-                                : 'border-sky-400/20 bg-sky-500/10 text-sky-200 hover:border-sky-400/45'
+                                : 'border-white/[0.08] bg-white/[0.03] text-sky-200 hover:border-sky-400/40'
                             }`}
                           >
                             {brick}
@@ -1961,16 +2111,24 @@ export function ServerManagerWindow({
                       </div>
                     </div>
 
-                    <div className="mt-3 space-y-2 border-t border-white/[0.07] pt-2.5 font-mono text-[9.5px]">
-                      <div className="flex items-center justify-between text-slate-400">
-                        <span className="flex items-center gap-1">
+                    <div className="mt-3 space-y-2 border-t border-white/[0.07] pt-2.5 font-mono text-[10px]">
+                      <div className="flex items-center justify-between text-[var(--dg-muted,#7b8ba1)]">
+                        <span className="flex items-center gap-1.5">
                           <Cpu className="h-3 w-3 text-sky-400" />
                           {role.ram_mb} MiB · {role.disk_gb} GiB
                         </span>
-                        <span className="uppercase text-slate-300">
-                          {role.healthy || role.status === 'running'
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[9px] uppercase ${
+                            isLive
+                              ? 'bg-emerald-500/12 text-emerald-300'
+                              : isInstalled
+                                ? 'bg-amber-500/12 text-amber-300'
+                                : 'bg-white/[0.04] text-[var(--dg-fg-dim,#94a3b8)]'
+                          }`}
+                        >
+                          {isLive
                             ? 'Live'
-                            : role.deployed || role.installed || role.status === 'installed'
+                            : isInstalled
                               ? 'Installed'
                               : bridgeOffline
                                 ? 'Preview'
@@ -1989,7 +2147,7 @@ export function ServerManagerWindow({
                             items: [role.id],
                           })
                         }}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-45"
+                        className={`flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1.5 text-[10.5px] font-semibold text-sky-200 transition-colors hover:bg-sky-500/22 disabled:opacity-45 ${FOCUS_RING}`}
                       >
                         <Plus className="h-3 w-3" />
                         <span>Plan / Add Role</span>
@@ -2006,39 +2164,55 @@ export function ServerManagerWindow({
         {/* TAB 2: BUSINESS SOLUTIONS (11 Solutions) */}
         {tab === 'solutions' && (
           <div className="space-y-4" data-server-panel="solutions">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-[#090F1B] px-4 py-3">
+            <div
+              style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] px-4 py-3"
+            >
               <div>
-                <h3 className="text-xs font-bold text-white">Business Solutions (&ldquo;The Suite&rdquo;)</h3>
-                <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                <h3 className="text-[13px] font-semibold text-white">Business Solutions (&ldquo;The Suite&rdquo;)</h3>
+                <p className="mt-0.5 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
                   All 6 Apache-2.0 OccupySaaS apps + Discourse Free Forever, plus optional flat per-server add-ons. Every route defaults to Private LAN/Mesh TLS.
                 </p>
               </div>
-              {onOpenWindow && (
-                <button
-                  type="button"
-                  onClick={() => onOpenWindow('occupysaas')}
-                  className="flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 hover:bg-sky-500/25"
-                >
-                  <Layers className="h-3.5 w-3.5" />
-                  <span>Interactive OccupySaaS CRUD Workspace →</span>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="relative flex items-center">
+                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--dg-muted,#7b8ba1)]" />
+                  <input
+                    aria-label="Filter business solutions"
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder="Search solutions..."
+                    className={`w-44 rounded-lg border border-white/[0.09] bg-black/35 py-1.5 pl-8 pr-2.5 font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] ${FOCUS_RING}`}
+                  />
+                </label>
+                {onOpenWindow && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenWindow('occupysaas')}
+                    className={`flex items-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/12 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-sky-200 transition-colors hover:bg-sky-500/22 ${FOCUS_RING}`}
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                    <span>Interactive OccupySaaS CRUD Workspace →</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Live OccupySaaS Systemd Units + SMB Field Kit + AitherOne Office & Proton Launchers */}
             <section
               data-server-native-suites="true"
-              className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 space-y-3"
+              style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+              className="space-y-3 rounded-xl border border-white/[0.08] p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-sky-200">
+                  <h4 className="text-[11.5px] font-semibold uppercase tracking-wider text-sky-200">
                     Live OccupySaaS Systemd Units · SMB Field Kit · Office &amp; Proton
                   </h4>
-                  <p className="font-mono text-[9.5px] text-slate-400">
+                  <p className="text-[11px] text-[var(--dg-muted,#7b8ba1)]">
                     {platformUnitsLive
                       ? `Live host telemetry (${platformUnits.filter((u) => u.active || u.port_open).length}/${platformUnits.length} active)`
-                      : 'Static Preview · Connect awnix0 (:47940) for live host systemd status'}
+                      : 'Static Preview · Connect local server bridge for live host systemd status'}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
@@ -2047,7 +2221,7 @@ export function ServerManagerWindow({
                     data-server-launch-aitherone="true"
                     disabled={busy === 'suite:aitherone'}
                     onClick={() => void handleLaunchSuiteApp('aitherone')}
-                    className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                    className={`rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1.5 font-semibold text-sky-200 transition-colors hover:bg-sky-500/22 disabled:opacity-45 ${FOCUS_RING}`}
                   >
                     AitherOne Office Suite
                   </button>
@@ -2056,7 +2230,7 @@ export function ServerManagerWindow({
                     data-server-launch-proton="true"
                     disabled={busy === 'suite:proton'}
                     onClick={() => void handleLaunchSuiteApp('proton')}
-                    className="rounded-lg border border-violet-400/40 bg-violet-500/15 px-2.5 py-1 font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-45"
+                    className={`rounded-lg border border-violet-400/35 bg-violet-500/12 px-2.5 py-1.5 font-semibold text-violet-200 transition-colors hover:bg-violet-500/22 disabled:opacity-45 ${FOCUS_RING}`}
                   >
                     Proton Suite
                   </button>
@@ -2069,26 +2243,25 @@ export function ServerManagerWindow({
                     <span
                       key={u.unit}
                       data-server-unit-pill={u.unit}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 ${
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 ${
                         u.active || u.port_open
-                          ? 'border-sky-400/40 bg-sky-500/12 text-sky-200'
-                          : 'border-white/[0.08] bg-black/40 text-slate-400'
+                          ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+                          : 'border-white/[0.08] bg-black/35 text-[var(--dg-muted,#7b8ba1)]'
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
-                          u.active || u.port_open ? 'bg-sky-400 shadow-[0_0_6px_#38BDF8]' : 'bg-slate-600'
+                          u.active || u.port_open ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]' : 'bg-slate-600'
                         }`}
                       />
                       <span>{u.unit}</span>
-                      {u.port ? <span className="text-slate-500">:{u.port}</span> : null}
                     </span>
                   ))}
                 </div>
               )}
 
               <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
-                <span className="text-[9px] font-semibold uppercase tracking-wider text-amber-300">SMB Field Kit:</span>
+                <span className="text-[9.5px] font-semibold uppercase tracking-wider text-amber-300">SMB Field Kit:</span>
                 {SERVER_SMB_FIELD_KITS.map((kit) => (
                   <button
                     key={kit.id}
@@ -2097,7 +2270,7 @@ export function ServerManagerWindow({
                     disabled={busy === `kit:${kit.id}`}
                     onClick={() => void handleLaunchSmbKit(kit.id, kit.label)}
                     title={kit.hint}
-                    className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2 py-1 text-amber-100 transition hover:border-amber-400/60 hover:bg-amber-500/20 disabled:opacity-45"
+                    className={`rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-amber-100 transition-colors hover:border-amber-400/55 hover:bg-amber-500/20 disabled:opacity-45 ${FOCUS_RING}`}
                   >
                     {busy === `kit:${kit.id}` ? '…' : kit.label}
                   </button>
@@ -2105,22 +2278,45 @@ export function ServerManagerWindow({
               </div>
             </section>
 
-            {selectedBrick && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-sky-400/35 bg-sky-500/10 px-3 py-1.5 font-mono text-[10px] text-sky-200">
+            {(selectedBrick || catalogSearch.trim()) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3.5 py-2 font-mono text-[10.5px] text-sky-200">
                 <span>
-                  Filtered by aw* brick: <strong className="text-white">{selectedBrick}</strong> ({filteredSolutions.length} of{' '}
-                  {catalog.solutions.length} solutions)
+                  Showing {filteredSolutions.length} of {catalog.solutions.length} solutions
+                  {selectedBrick ? ` · brick: ${selectedBrick}` : ''}
+                  {catalogSearch.trim() ? ` · query: "${catalogSearch.trim()}"` : ''}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setSelectedBrick(null)}
-                  className="rounded border border-sky-400/40 px-2 py-0.5 text-[9.5px] hover:bg-sky-500/20"
+                  onClick={() => {
+                    setSelectedBrick(null)
+                    setCatalogSearch('')
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-md border border-sky-400/40 px-2 py-0.5 text-[10px] hover:bg-sky-500/20 ${FOCUS_RING}`}
                 >
-                  Clear filter ✕
+                  <span>Clear filters</span>
+                  <X className="h-3 w-3" />
                 </button>
               </div>
             )}
 
+            {filteredSolutions.length === 0 ? (
+              <div
+                style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] p-5 text-[12px] text-[var(--dg-fg-dim,#94a3b8)]"
+              >
+                <span>No Business Solutions match your current filter.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedBrick(null)
+                    setCatalogSearch('')
+                  }}
+                  className={`rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 font-mono text-[11px] text-white hover:bg-white/[0.09] ${FOCUS_RING}`}
+                >
+                  Show all solutions
+                </button>
+              </div>
+            ) : (
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
               {filteredSolutions.map((sol: ServerBusinessSolution) => {
                 const isCore = sol.license === 'core'
@@ -2134,21 +2330,23 @@ export function ServerManagerWindow({
                   <div
                     key={sol.id}
                     data-server-solution-card={sol.id}
-                    className="flex flex-col justify-between rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 transition hover:border-white/[0.18]"
+                    style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                    className="flex flex-col justify-between rounded-xl border border-white/[0.08] p-4 transition-colors duration-150 hover:border-white/[0.16]"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-2">
                             <span
                               className={`h-2 w-2 rounded-full ${
-                                sol.healthy ? 'bg-sky-400' : sol.deployed ? 'bg-amber-400' : 'bg-slate-500'
+                                sol.healthy
+                                  ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]'
+                                  : sol.deployed
+                                    ? 'bg-amber-400'
+                                    : 'bg-slate-500'
                               }`}
                             />
-                            <h4 className="text-xs font-bold text-white">{sol.name}</h4>
-                            <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[9px] text-slate-300">
-                              :{sol.port}
-                            </span>
+                            <h4 className="text-[13px] font-semibold text-white">{sol.name}</h4>
                           </div>
                           <p className="mt-0.5 font-mono text-[10px] text-sky-300/90">
                             Replaces {sol.replaces}
@@ -2157,37 +2355,43 @@ export function ServerManagerWindow({
                         <span
                           className={`rounded-full border px-2 py-0.5 font-mono text-[8.5px] font-semibold uppercase ${
                             isCore
-                              ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
-                              : 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                              ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
+                              : 'border-amber-400/40 bg-amber-500/12 text-amber-200'
                           }`}
                         >
                           {isCore ? 'FREE CORE' : sol.license}
                         </span>
                       </div>
 
-                      <p className="mt-2 text-[11px] leading-relaxed text-slate-300">{sol.summary}</p>
+                      <p className="mt-2 text-[11.5px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">{sol.summary}</p>
 
                       {(() => {
                         const unit = findUnitForSolution(sol)
                         if (!unit) return null
                         return (
-                          <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[9px]">
+                          <div className="mt-2 flex items-center gap-1.5 font-mono text-[9.5px]">
                             <span
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
+                              className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 ${
                                 unit.active || unit.port_open
-                                  ? 'bg-sky-500/15 text-sky-200'
-                                  : 'bg-white/[0.05] text-slate-400'
+                                  ? 'bg-emerald-500/12 text-emerald-200'
+                                  : 'bg-white/[0.05] text-[var(--dg-muted,#7b8ba1)]'
                               }`}
                             >
-                              <span>{unit.active ? '●' : '○'}</span>
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  unit.active || unit.port_open ? 'bg-emerald-400' : 'bg-slate-500'
+                                }`}
+                              />
                               <span>{unit.unit}</span>
                             </span>
-                            <span className="text-slate-500 uppercase">{unit.state || (unit.active ? 'active' : 'preview')}</span>
+                            <span className="uppercase text-[var(--dg-muted,#7b8ba1)]">
+                              {unit.state || (unit.active ? 'active' : 'preview')}
+                            </span>
                           </div>
                         )
                       })()}
 
-                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-white/[0.07] bg-black/40 px-2.5 py-1.5 font-mono text-[9.5px]">
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-white/[0.07] bg-black/35 px-2.5 py-1.5 font-mono text-[9.5px]">
                         <span className="truncate text-sky-300">
                           {sol.subdomain}.{internalDomain}
                         </span>
@@ -2197,15 +2401,15 @@ export function ServerManagerWindow({
                       </div>
 
                       {/* Inline Exposure Switcher — always triggers Dry-Run Diff before applying */}
-                      <div className="mt-2 flex items-center gap-1 font-mono text-[9px]">
-                        <span className="text-slate-500">Exposure:</span>
+                      <div className="mt-2 flex items-center gap-1 font-mono text-[9.5px]">
+                        <span className="text-[var(--dg-muted,#7b8ba1)]">Exposure:</span>
                         {(['private', 'public-acme', 'public-tunnel'] as const).map((m) => (
                           <button
                             key={m}
                             type="button"
                             data-server-solution-exposure={`${sol.id}:${m}`}
                             onClick={() => void openDryRunExposure(sol.id, m)}
-                            className={`rounded-md border px-1.5 py-0.5 transition ${
+                            className={`rounded-md border px-1.5 py-0.5 transition-colors ${FOCUS_RING} ${
                               currentExposure === m
                                 ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-white'
                                 : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:border-white/20 hover:text-slate-200'
@@ -2228,7 +2432,7 @@ export function ServerManagerWindow({
                             items: [sol.id],
                           })
                         }
-                        className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25"
+                        className={`flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 font-semibold text-sky-200 transition-colors hover:bg-sky-500/22 ${FOCUS_RING}`}
                       >
                         <Plus className="h-3 w-3" />
                         <span>Plan &amp; Add</span>
@@ -2237,13 +2441,13 @@ export function ServerManagerWindow({
                         <button
                           type="button"
                           onClick={() => handleOpenSolution(sol)}
-                          className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 text-sky-200 hover:bg-sky-500/22"
+                          className={`flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 text-slate-200 transition-colors hover:bg-white/[0.09] ${FOCUS_RING}`}
                         >
                           <Play className="h-2.5 w-2.5" />
                           <span>Open App</span>
                         </button>
                       )}
-                      <span className="ml-auto text-[9px] text-slate-500">
+                      <span className="ml-auto text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">
                         {sol.ram_mb}M · {sol.disk_gb}G
                       </span>
                     </div>
@@ -2251,21 +2455,25 @@ export function ServerManagerWindow({
                 )
               })}
             </div>
+            )}
           </div>
         )}
 
         {/* TAB 3: 1-CLICK COMPANY BLUEPRINTS (4 Blueprints) */}
         {tab === 'blueprints' && (
           <div className="space-y-4" data-server-panel="blueprints">
-            <div className="rounded-2xl border border-sky-400/25 bg-sky-500/[0.07] px-4 py-3">
+            <div
+              style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+              className="rounded-xl border border-sky-400/25 px-4 py-3"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-xs font-bold text-white">1-Click Sovereign Company Blueprints</h3>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-300">
-                    Deploy an entire business infrastructure in one audited plan — ZeroAuthy DC, Caddy *.{internalDomain} TLS, Backups &amp; Solutions. Always previews Dry-Run first!
+                  <h3 className="text-[13px] font-semibold text-white">1-Click Sovereign Company Blueprints</h3>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                    Deploy an entire business infrastructure in one audited plan — ZeroAuthy DC, Caddy *.{internalDomain} TLS, Backups &amp; Solutions. Always previews Dry-Run first.
                   </p>
                 </div>
-                <span className="rounded-full border border-sky-400/35 bg-black/40 px-2.5 py-1 font-mono text-[9.5px] text-sky-200">
+                <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[9.5px] text-emerald-200">
                   Dry-Run Mandatory Before Apply
                 </span>
               </div>
@@ -2276,12 +2484,13 @@ export function ServerManagerWindow({
                 <div
                   key={bp.id}
                   data-server-blueprint-card={bp.id}
-                  className="flex flex-col justify-between rounded-2xl border border-white/[0.10] bg-[#090F1B] p-4 transition hover:border-sky-400/45"
+                  style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                  className="flex flex-col justify-between rounded-xl border border-white/[0.09] p-4 transition-colors duration-150 hover:border-sky-400/40"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <h4 className="text-sm font-bold text-white">{bp.label}</h4>
+                        <h4 className="text-[14px] font-semibold text-white">{bp.label}</h4>
                         {bp.audience && (
                           <div className="mt-0.5 font-mono text-[10px] text-sky-300">{bp.audience}</div>
                         )}
@@ -2289,17 +2498,17 @@ export function ServerManagerWindow({
                       <span
                         className={`rounded-full border px-2.5 py-0.5 font-mono text-[9px] font-semibold ${
                           bp.free_core_only
-                            ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
-                            : 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                            ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                            : 'border-amber-400/40 bg-amber-500/12 text-amber-200'
                         }`}
                       >
                         {bp.free_core_only ? '100% FREE CORE' : `CORE + ${(bp.required_addons || []).join(', ')}`}
                       </span>
                     </div>
 
-                    <p className="mt-2 text-xs leading-relaxed text-slate-300">{bp.description}</p>
+                    <p className="mt-2 text-[12px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">{bp.description}</p>
 
-                    <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-black/40 px-2.5 py-1 font-mono text-[10px] text-slate-200">
+                    <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-black/35 px-2.5 py-1 font-mono text-[10px] text-slate-200">
                       <HardDrive className="h-3 w-3 text-sky-400" />
                       <span>
                         {bp.footprint ||
@@ -2311,14 +2520,14 @@ export function ServerManagerWindow({
 
                     <div className="mt-3 space-y-2 font-mono text-[9.5px]">
                       <div>
-                        <div className="mb-1 text-[9px] uppercase tracking-wider text-slate-500">
+                        <div className="mb-1 text-[9px] uppercase tracking-wider text-[var(--dg-muted,#7b8ba1)]">
                           Core Roles ({bp.roles.length})
                         </div>
                         <div className="flex flex-wrap gap-1">
                           {bp.roles.map((r) => (
                             <span
                               key={r}
-                              className="rounded-md border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5 text-sky-200"
+                              className="rounded-md border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 text-sky-200"
                             >
                               {r}
                             </span>
@@ -2326,14 +2535,14 @@ export function ServerManagerWindow({
                         </div>
                       </div>
                       <div>
-                        <div className="mb-1 text-[9px] uppercase tracking-wider text-slate-500">
+                        <div className="mb-1 text-[9px] uppercase tracking-wider text-[var(--dg-muted,#7b8ba1)]">
                           Business Solutions ({bp.solutions.length})
                         </div>
                         <div className="flex flex-wrap gap-1">
                           {bp.solutions.map((s) => (
                             <span
                               key={s}
-                              className="rounded-md border border-sky-400/25 bg-sky-500/10 px-1.5 py-0.5 text-sky-200"
+                              className="rounded-md border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 text-sky-200"
                             >
                               {s}
                             </span>
@@ -2357,7 +2566,7 @@ export function ServerManagerWindow({
                           items: [...bp.roles, ...bp.solutions],
                         })
                       }
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-400/50 bg-sky-500/18 px-3 py-2 font-semibold text-sky-100 transition hover:bg-sky-500/28"
+                      className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-400/45 bg-sky-500/15 px-3 py-2 font-semibold text-sky-100 transition-colors hover:bg-sky-500/25 ${FOCUS_RING}`}
                     >
                       <Rocket className="h-3.5 w-3.5" />
                       <span>Preview Plan (Dry-Run) → Deploy Blueprint</span>
@@ -2376,15 +2585,16 @@ export function ServerManagerWindow({
               {/* Generate Join Code Form */}
               <form
                 onSubmit={handleMintJoinCode}
-                className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+                style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                className="space-y-3 rounded-xl border border-white/[0.08] p-4"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                    <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                       <KeyRound className="h-3.5 w-3.5 text-sky-400" />
                       <span>1-Code Workstation Domain Join</span>
                     </h3>
-                    <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                    <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                       Mint an awseal-signed Join Code for Linux awnix-oobe &amp; Electron Desk (auto-installs Org Internal CA + ZeroAuthy SSO + awsettings GPO).
                     </p>
                   </div>
@@ -2392,42 +2602,42 @@ export function ServerManagerWindow({
 
                 <div className="grid gap-2.5 sm:grid-cols-2 font-mono text-[10.5px]">
                   <label className="space-y-1 sm:col-span-2">
-                    <span className="text-[9.5px] uppercase text-slate-400">Label / Cohort</span>
+                    <span className="text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">Label / Cohort</span>
                     <input
                       value={joinLabel}
                       onChange={(e) => setJoinLabel(e.target.value)}
                       placeholder="New Hires Q1"
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/50"
+                      className={`w-full rounded-lg border border-white/[0.10] bg-black/40 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[9.5px] uppercase text-slate-400">TTL (minutes)</span>
+                    <span className="text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">TTL (minutes)</span>
                     <input
                       type="number"
                       min={5}
                       max={10080}
                       value={joinTtl}
                       onChange={(e) => setJoinTtl(Number(e.target.value))}
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/50"
+                      className={`w-full rounded-lg border border-white/[0.10] bg-black/40 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[9.5px] uppercase text-slate-400">Max Uses</span>
+                    <span className="text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">Max Uses</span>
                     <input
                       type="number"
                       min={1}
                       max={100}
                       value={joinMaxUses}
                       onChange={(e) => setJoinMaxUses(Number(e.target.value))}
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/50"
+                      className={`w-full rounded-lg border border-white/[0.10] bg-black/40 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[9.5px] uppercase text-slate-400">GPO Profile</span>
+                    <span className="text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">GPO Profile</span>
                     <select
                       value={joinProfile}
                       onChange={(e) => setJoinProfile(e.target.value)}
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/70 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/50"
+                      className={`w-full rounded-lg border border-white/[0.10] bg-black/50 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                     >
                       <option value="default-workstation">default-workstation</option>
                       <option value="engineering-sovereign">engineering-sovereign</option>
@@ -2435,7 +2645,7 @@ export function ServerManagerWindow({
                       <option value="kiosk-field">kiosk-field</option>
                     </select>
                   </label>
-                  <label className="flex items-center gap-2 self-end rounded-lg border border-white/[0.08] bg-black/40 px-2.5 py-1.5 text-slate-200">
+                  <label className="flex items-center gap-2 self-end rounded-lg border border-white/[0.08] bg-black/35 px-2.5 py-1.5 text-slate-200">
                     <input
                       type="checkbox"
                       checked={joinIncludeMesh}
@@ -2450,7 +2660,7 @@ export function ServerManagerWindow({
                   type="submit"
                   data-server-mint-join-code="true"
                   disabled={busy === 'mint_code'}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 font-mono text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+                  className={`flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 font-mono text-xs font-bold text-[#07080b] transition-opacity hover:opacity-90 disabled:opacity-50 ${FOCUS_RING}`}
                   style={{ backgroundColor: accentHex }}
                 >
                   {busy === 'mint_code' ? (
@@ -2463,7 +2673,10 @@ export function ServerManagerWindow({
               </form>
 
               {/* Issued Join Code Display + QR + Copy Code + Copy CLI */}
-              <div className="flex flex-col justify-between rounded-2xl border border-sky-400/25 bg-[#090F1B] p-4">
+              <div
+                style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                className="flex flex-col justify-between rounded-xl border border-sky-400/25 p-4"
+              >
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-300">
@@ -2480,7 +2693,7 @@ export function ServerManagerWindow({
                     <div className="min-w-0 flex-1 space-y-2">
                       <div
                         data-server-join-code-value="true"
-                        className="rounded-xl border border-sky-400/35 bg-black/60 px-3 py-2 text-center font-mono text-sm font-bold tracking-widest text-sky-200"
+                        className="rounded-lg border border-sky-400/35 bg-black/50 px-3 py-2 text-center font-mono text-sm font-bold tracking-widest text-sky-200"
                       >
                         {activeCodeDisplay}
                       </div>
@@ -2488,17 +2701,17 @@ export function ServerManagerWindow({
                         <button
                           type="button"
                           onClick={() => copyText('join_code', activeCodeDisplay)}
-                          className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 text-sky-200 hover:bg-sky-500/25"
+                          className={`flex flex-1 items-center justify-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1.5 text-sky-200 hover:bg-sky-500/22 ${FOCUS_RING}`}
                         >
-                          {copiedKey === 'join_code' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          {copiedKey === 'join_code' ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
                           <span>{copiedKey === 'join_code' ? 'Copied Code' : 'Copy Code'}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => copyText('join_cli', activeCliCommand)}
-                          className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1.5 text-sky-200 hover:bg-sky-500/22"
+                          className={`flex flex-1 items-center justify-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.04] px-2.5 py-1.5 text-slate-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
                         >
-                          {copiedKey === 'join_cli' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          {copiedKey === 'join_cli' ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
                           <span>{copiedKey === 'join_cli' ? 'Copied CLI' : 'Copy 1-Line CLI'}</span>
                         </button>
                       </div>
@@ -2506,30 +2719,48 @@ export function ServerManagerWindow({
                   </div>
                 </div>
 
-                <pre className="mt-3 overflow-x-auto rounded-xl border border-white/[0.07] bg-black/55 px-3 py-2 font-mono text-[10px] text-slate-300">
-                  {activeCliCommand}
-                </pre>
+                <details className="dg-server-details mt-3 rounded-lg border border-white/[0.07] bg-black/35">
+                  <summary className={`flex cursor-pointer list-none items-center justify-between px-3 py-1.5 text-[10.5px] text-[var(--dg-muted,#7b8ba1)] hover:text-slate-200 ${FOCUS_RING} rounded-lg`}>
+                    <span>Details · Enrollment CLI command</span>
+                    <ChevronDown className="dg-server-chevron h-3.5 w-3.5 transition-transform duration-150" />
+                  </summary>
+                  <pre className="overflow-x-auto border-t border-white/[0.06] px-3 py-2 font-mono text-[10px] text-slate-300">
+                    {activeCliCommand}
+                  </pre>
+                </details>
               </div>
             </div>
 
             {/* Active Join Codes + Enrolled Workstations */}
             <div className="grid gap-4 lg:grid-cols-2">
-              <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
+              <section
+                style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                className="rounded-xl border border-white/[0.08] p-4"
+              >
                 <h4 className="mb-2.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-slate-300">
                   Active Join Codes ({joinCodes.length})
                 </h4>
                 {joinCodes.length === 0 ? (
-                  <div className="rounded-xl border border-white/[0.06] bg-black/35 p-3 font-mono text-[10.5px] text-slate-400">
-                    {bridgeOffline
-                      ? 'No live join codes in static preview. Connect UprizeOS Server Bridge (:47940) to issue & revoke signed codes.'
-                      : 'No active join codes yet. Generate one above to onboard workstations.'}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-black/30 p-3.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                    <span>
+                      {bridgeOffline
+                        ? 'Connect your local server bridge to issue and revoke signed join codes.'
+                        : 'No active join codes yet. Mint one above to enroll workstations.'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyText('join_cli', activeCliCommand)}
+                      className={`shrink-0 rounded-md border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-sky-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
+                    >
+                      Copy Preview CLI
+                    </button>
                   </div>
                 ) : (
                   <div className="space-y-2">
                     {joinCodes.map((jc) => (
                       <div
                         key={jc.id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/40 px-3 py-2 font-mono text-[10.5px]"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-black/35 px-3 py-2 font-mono text-[10.5px]"
                       >
                         <div className="min-w-0">
                           <div className="font-bold text-sky-200">{jc.code}</div>
@@ -2541,7 +2772,7 @@ export function ServerManagerWindow({
                           type="button"
                           disabled={jc.status === 'revoked' || busy === `revoke:${jc.id}`}
                           onClick={() => void handleRevokeJoinCode(jc.id)}
-                          className="flex shrink-0 items-center gap-1 rounded-lg border border-rose-400/35 bg-rose-500/12 px-2 py-1 text-[10px] text-rose-200 hover:bg-rose-500/22 disabled:opacity-40"
+                          className={`flex shrink-0 items-center gap-1 rounded-lg border border-rose-400/35 bg-rose-500/12 px-2 py-1 text-[10px] text-rose-200 hover:bg-rose-500/22 disabled:opacity-40 ${FOCUS_RING}`}
                         >
                           <Trash2 className="h-3 w-3" />
                           <span>Revoke</span>
@@ -2552,13 +2783,25 @@ export function ServerManagerWindow({
                 )}
               </section>
 
-              <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
+              <section
+                style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                className="rounded-xl border border-white/[0.08] p-4"
+              >
                 <h4 className="mb-2.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-slate-300">
                   Enrolled Workstations ({workstations.length})
                 </h4>
                 {workstations.length === 0 ? (
-                  <div className="rounded-xl border border-white/[0.06] bg-black/35 p-3 font-mono text-[10.5px] text-slate-400">
-                    No domain-joined workstations recorded yet. Enter a Join Code inside awnix-oobe or Electron Desk to enroll a PC.
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-black/30 p-3.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                    <span>
+                      No domain-joined workstations recorded yet. Paste a Join Code in awnix-oobe or Electron Desk to enroll a PC.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyText('join_code', activeCodeDisplay)}
+                      className={`shrink-0 rounded-md border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-sky-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
+                    >
+                      Copy Code Format
+                    </button>
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -2579,9 +2822,11 @@ export function ServerManagerWindow({
                               {ws.user} · {ws.os_name}
                             </td>
                             <td className="py-1.5 pr-2 text-sky-300">{ws.gpo_profile}</td>
-                            <td className="py-1.5 text-sky-300">
-                              {ws.ca_trusted ? 'CA ✓' : 'Pending'}
-                              {ws.mesh_enrolled ? ' · Mesh ✓' : ''}
+                            <td className="py-1.5">
+                              <span className={ws.ca_trusted ? 'text-emerald-300' : 'text-amber-300'}>
+                                {ws.ca_trusted ? 'CA Trusted' : 'Pending'}
+                                {ws.mesh_enrolled ? ' · Mesh' : ''}
+                              </span>
                             </td>
                           </tr>
                         ))}
@@ -2595,24 +2840,29 @@ export function ServerManagerWindow({
             {/* Interactive awsettings Group Policy (GPO) Toggles */}
             <section
               data-server-gpo-panel="true"
-              className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+              style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+              className="rounded-xl border border-white/[0.08] p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <h4 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                     <Sliders className="h-3.5 w-3.5 text-sky-400" />
                     <span>awsettings Group Policy (GPO) Baseline</span>
                   </h4>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                     Synced automatically to every domain-joined workstation on enrollment and check-in.
                   </p>
                 </div>
                 <button
                   type="button"
                   data-server-save-gpo="true"
-                  disabled={busy === 'save_gpo'}
+                  disabled={
+                    busy === 'save_gpo' ||
+                    (Boolean((gpo.awpatch_signer_pubkey || '').trim()) &&
+                      !isValidEd25519Hex(gpo.awpatch_signer_pubkey || ''))
+                  }
                   onClick={() => void handleSaveGpo()}
-                  className="flex items-center gap-1.5 rounded-lg border border-sky-400/45 bg-sky-500/18 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-sky-100 hover:bg-sky-500/28 disabled:opacity-45"
+                  className={`flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-sky-100 hover:bg-sky-500/25 disabled:opacity-45 ${FOCUS_RING}`}
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
                   <span>{busy === 'save_gpo' ? 'Saving…' : 'Save GPO'}</span>
@@ -2620,7 +2870,7 @@ export function ServerManagerWindow({
               </div>
 
               <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 font-mono text-[10.5px]">
-                <label className="flex items-start gap-2 rounded-xl border border-white/[0.08] bg-black/40 p-2.5">
+                <label className="flex items-start gap-2 rounded-lg border border-white/[0.08] bg-black/35 p-2.5">
                   <input
                     type="checkbox"
                     checked={gpo.trust_org_ca}
@@ -2633,7 +2883,7 @@ export function ServerManagerWindow({
                   </div>
                 </label>
 
-                <label className="flex items-start gap-2 rounded-xl border border-white/[0.08] bg-black/40 p-2.5">
+                <label className="flex items-start gap-2 rounded-lg border border-white/[0.08] bg-black/35 p-2.5">
                   <input
                     type="checkbox"
                     checked={gpo.require_awdit}
@@ -2646,7 +2896,7 @@ export function ServerManagerWindow({
                   </div>
                 </label>
 
-                <label className="flex items-start gap-2 rounded-xl border border-white/[0.08] bg-black/40 p-2.5">
+                <label className="flex items-start gap-2 rounded-lg border border-white/[0.08] bg-black/35 p-2.5">
                   <input
                     type="checkbox"
                     checked={gpo.allow_cloud_byok}
@@ -2659,7 +2909,7 @@ export function ServerManagerWindow({
                   </div>
                 </label>
 
-                <label className="space-y-1 rounded-xl border border-white/[0.08] bg-black/40 p-2.5">
+                <label className="space-y-1 rounded-lg border border-white/[0.08] bg-black/35 p-2.5">
                   <span className="block font-semibold text-white">ai_routing_mode</span>
                   <select
                     aria-label="GPO AI routing mode"
@@ -2667,7 +2917,7 @@ export function ServerManagerWindow({
                     onChange={(e) =>
                       setGpo((p) => ({ ...p, ai_routing_mode: e.target.value as RoutingMode }))
                     }
-                    className="w-full rounded-md border border-white/[0.12] bg-black/70 px-2 py-1 text-[10.5px] text-sky-200 outline-none"
+                    className={`w-full rounded-md border border-white/[0.12] bg-black/60 px-2 py-1 text-[10.5px] text-sky-200 outline-none ${FOCUS_RING}`}
                   >
                     <option value="local_only">local_only ($0 strict)</option>
                     <option value="local_first">local_first (recommended)</option>
@@ -2679,7 +2929,7 @@ export function ServerManagerWindow({
               {/* awpatch Signer Pin & Enforcement Mode GPO */}
               <div
                 data-server-gpo-awpatch="true"
-                className="mt-3 grid gap-2.5 rounded-xl border border-sky-400/25 bg-black/40 p-3 font-mono text-[10.5px] sm:grid-cols-3"
+                className="mt-3 grid gap-2.5 rounded-xl border border-sky-400/25 bg-black/35 p-3 font-mono text-[10.5px] sm:grid-cols-3"
               >
                 <label className="space-y-1">
                   <span className="block font-semibold text-sky-200">awpatch_mode</span>
@@ -2692,7 +2942,7 @@ export function ServerManagerWindow({
                     onChange={(e) =>
                       setGpo((p) => ({ ...p, awpatch_mode: e.target.value as ServerPatchMode }))
                     }
-                    className="w-full rounded-md border border-white/[0.12] bg-black/70 px-2 py-1 text-[10.5px] text-sky-200 outline-none focus:border-sky-400/50"
+                    className={`w-full rounded-md border border-white/[0.12] bg-black/60 px-2 py-1 text-[10.5px] text-sky-200 outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                   >
                     <option value="enforce">enforce (fail-closed)</option>
                     <option value="audit">audit (log-only)</option>
@@ -2708,7 +2958,7 @@ export function ServerManagerWindow({
                         onClick={() =>
                           setGpo((p) => ({ ...p, awpatch_signer_pubkey: activeSignerKey }))
                         }
-                        className="rounded border border-sky-400/35 bg-sky-500/12 px-1.5 py-0.5 text-[9px] text-sky-200 hover:bg-sky-500/22"
+                        className={`rounded border border-sky-400/35 bg-sky-500/12 px-1.5 py-0.5 text-[9px] text-sky-200 hover:bg-sky-500/22 ${FOCUS_RING}`}
                       >
                         Pin Active Signer
                       </button>
@@ -2724,8 +2974,30 @@ export function ServerManagerWindow({
                       setGpo((p) => ({ ...p, awpatch_signer_pubkey: e.target.value.trim() }))
                     }
                     placeholder="64-hex Ed25519 public key (auto-populated from live awpatch status)"
-                    className="w-full rounded-md border border-white/[0.12] bg-black/70 px-2.5 py-1 text-[10.5px] text-sky-200 outline-none focus:border-sky-400/50"
+                    aria-invalid={
+                      Boolean((gpo.awpatch_signer_pubkey || '').trim()) &&
+                      !isValidEd25519Hex(gpo.awpatch_signer_pubkey || '')
+                    }
+                    className={`w-full rounded-md border bg-black/60 px-2.5 py-1 text-[10.5px] text-sky-200 outline-none ${FOCUS_RING} ${
+                      Boolean((gpo.awpatch_signer_pubkey || '').trim()) &&
+                      !isValidEd25519Hex(gpo.awpatch_signer_pubkey || '')
+                        ? 'border-rose-400/55'
+                        : 'border-white/[0.12] focus:border-sky-400/50'
+                    }`}
                   />
+                  {Boolean((gpo.awpatch_signer_pubkey || '').trim()) && (
+                    <span
+                      className={`block text-[9.5px] ${
+                        isValidEd25519Hex(gpo.awpatch_signer_pubkey || '')
+                          ? 'text-emerald-300'
+                          : 'text-rose-300'
+                      }`}
+                    >
+                      {isValidEd25519Hex(gpo.awpatch_signer_pubkey || '')
+                        ? 'Valid 64-hex Ed25519 public key'
+                        : 'Expected exactly 64 hexadecimal characters (0-9, a-f).'}
+                    </span>
+                  )}
                 </label>
               </div>
 
@@ -2741,14 +3013,14 @@ export function ServerManagerWindow({
                         key={app.id}
                         type="button"
                         onClick={() => togglePinnedApp(app.id)}
-                        className={`rounded-lg border px-2.5 py-1 transition ${
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 transition-colors ${FOCUS_RING} ${
                           active
-                            ? 'border-sky-400/50 bg-sky-500/15 font-semibold text-sky-100'
-                            : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-slate-200'
+                            ? 'border-emerald-400/45 bg-emerald-500/12 font-semibold text-emerald-100'
+                            : 'border-white/[0.08] bg-black/35 text-slate-400 hover:text-slate-200'
                         }`}
                       >
-                        {active ? '✓ ' : '+ '}
-                        {app.label}
+                        {active ? <Check className="h-3 w-3 text-emerald-300" /> : <Plus className="h-3 w-3" />}
+                        <span>{app.label}</span>
                       </button>
                     )
                   })}
@@ -2758,51 +3030,56 @@ export function ServerManagerWindow({
           </div>
         )}
 
-        {/* TAB 5: INGRESS & CADDY (Split-Horizon Subdomains + Exposure + Live Caddyfile) */}
+        {/* TAB 5: INGRESS & CADDY (Split-Horizon Subdomains + Exposure + Collapsible Caddyfile) */}
         {tab === 'ingress' && (
           <div className="space-y-4" data-server-panel="ingress">
             {/* Domain Controls */}
-            <div className="grid gap-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4 sm:grid-cols-2 font-mono text-[11px]">
+            <div
+              style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+              className="grid gap-3 rounded-xl border border-white/[0.08] p-4 sm:grid-cols-2 font-mono text-[11px]"
+            >
               <label className="space-y-1">
-                <span className="text-[9.5px] uppercase text-slate-400">Internal Split-Horizon Domain (Org CA)</span>
+                <span className="text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">Internal Split-Horizon Domain (Org CA)</span>
                 <input
                   aria-label="Internal domain"
                   value={internalDomain}
                   onChange={(e) => setInternalDomain(e.target.value.trim().toLowerCase())}
                   placeholder="acme.internal"
-                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-3 py-1.5 text-xs text-sky-200 outline-none focus:border-sky-400/50"
+                  className={`w-full rounded-lg border border-white/[0.10] bg-black/40 px-3 py-1.5 text-xs text-sky-200 outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[9.5px] uppercase text-slate-400">Optional Public Domain (ACME / Tunnel)</span>
+                <span className="text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">Optional Public Domain (ACME / Tunnel)</span>
                 <input
                   aria-label="Public domain"
                   value={publicDomain}
                   onChange={(e) => setPublicDomain(e.target.value.trim().toLowerCase())}
                   placeholder="acme.com (optional — apps stay private by default)"
-                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-3 py-1.5 text-xs text-sky-200 outline-none focus:border-sky-400/50"
+                  className={`w-full rounded-lg border border-white/[0.10] bg-black/40 px-3 py-1.5 text-xs text-sky-200 outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                 />
               </label>
             </div>
 
             {/* Split-Horizon Subdomain Table */}
-            <section className="overflow-hidden rounded-2xl border border-white/[0.09] bg-[#090F1B]">
+            <section
+              style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+              className="overflow-hidden rounded-xl border border-white/[0.08]"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <div className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                   <Network className="h-3.5 w-3.5 text-sky-400" />
                   <span>Split-Horizon Subdomain Routing</span>
                 </div>
-                <span className="font-mono text-[10px] text-slate-400">
+                <span className="text-[11px] text-[var(--dg-muted,#7b8ba1)]">
                   Switching exposure opens Dry-Run Caddyfile Diff + awdit confirmation
                 </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left font-mono text-[10.5px]">
                   <thead>
-                    <tr className="border-b border-white/[0.07] bg-black/30 text-[9.5px] uppercase text-slate-400">
+                    <tr className="border-b border-white/[0.07] bg-black/30 text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">
                       <th className="px-4 py-2">Service</th>
                       <th className="px-3 py-2">Internal FQDN</th>
-                      <th className="px-3 py-2">Port</th>
                       <th className="px-3 py-2">TLS Mode</th>
                       <th className="px-4 py-2">Exposure</th>
                     </tr>
@@ -2814,13 +3091,12 @@ export function ServerManagerWindow({
                         data-server-ingress-row={entry.item_id}
                         className="border-b border-white/[0.05] hover:bg-white/[0.02]"
                       >
-                        <td className="px-4 py-2 font-semibold text-white">{entry.name}</td>
-                        <td className="px-3 py-2 text-sky-300">
+                        <td className="px-4 py-2.5 font-semibold text-white">{entry.name}</td>
+                        <td className="px-3 py-2.5 text-sky-300">
                           {entry.subdomain}.{internalDomain}
                         </td>
-                        <td className="px-3 py-2 text-slate-400">:{entry.port}</td>
-                        <td className="px-3 py-2 text-[10px] text-slate-300">{entry.tls_label}</td>
-                        <td className="px-4 py-2">
+                        <td className="px-3 py-2.5 text-[10px] text-slate-300">{entry.tls_label}</td>
+                        <td className="px-4 py-2.5">
                           <div className="flex items-center gap-1">
                             {(['private', 'public-acme', 'public-tunnel'] as const).map((m) => (
                               <button
@@ -2828,10 +3104,10 @@ export function ServerManagerWindow({
                                 type="button"
                                 data-server-exposure-btn={`${entry.item_id}:${m}`}
                                 onClick={() => void openDryRunExposure(entry.item_id, m)}
-                                className={`rounded-md border px-2 py-0.5 text-[9.5px] transition ${
+                                className={`rounded-md border px-2 py-0.5 text-[9.5px] transition-colors ${FOCUS_RING} ${
                                   entry.mode === m
                                     ? EXPOSURE_META[m].badgeClass + ' font-semibold'
-                                    : 'border-white/[0.08] bg-black/40 text-slate-400 hover:border-white/20 hover:text-slate-200'
+                                    : 'border-white/[0.08] bg-black/35 text-slate-400 hover:border-white/20 hover:text-slate-200'
                                 }`}
                               >
                                 {EXPOSURE_META[m].shortLabel}
@@ -2846,28 +3122,45 @@ export function ServerManagerWindow({
               </div>
             </section>
 
-            {/* Live Rendered Caddyfile Preview */}
-            <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-sky-300">
-                  Caddyfile Preview (Split-Horizon TLS)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => copyText('caddyfile', renderedCaddyfile)}
-                  className="flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/[0.10]"
-                >
-                  {copiedKey === 'caddyfile' ? <Check className="h-3 w-3 text-sky-400" /> : <Copy className="h-3 w-3" />}
-                  <span>{copiedKey === 'caddyfile' ? 'Copied' : 'Copy Caddyfile'}</span>
-                </button>
-              </div>
-              <pre
-                data-server-caddyfile-preview="true"
-                className="max-h-72 overflow-auto rounded-xl border border-white/[0.07] bg-[#04070D] p-3 font-mono text-[10.5px] leading-relaxed text-sky-200"
+            {/* Collapsible Rendered Caddyfile Preview (raw config tucked behind Details) */}
+            <details
+              data-server-caddyfile-details="true"
+              style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+              className="dg-server-details overflow-hidden rounded-xl border border-white/[0.08]"
+            >
+              <summary
+                className={`flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-[12px] font-medium text-sky-200 transition-colors hover:bg-white/[0.02] ${FOCUS_RING}`}
               >
-                {renderedCaddyfile}
-              </pre>
-            </section>
+                <span className="flex items-center gap-2">
+                  <span>Details · Caddyfile Preview (Split-Horizon TLS)</span>
+                  <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 font-mono text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">
+                    {exposureEntries.length} route blocks
+                  </span>
+                </span>
+                <ChevronDown className="dg-server-chevron h-4 w-4 text-[var(--dg-muted,#7b8ba1)] transition-transform duration-150" />
+              </summary>
+              <div className="border-t border-white/[0.07] p-4">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
+                    Auto-generated split-horizon Caddy config for *.{internalDomain}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyText('caddyfile', renderedCaddyfile)}
+                    className={`flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/[0.09] ${FOCUS_RING}`}
+                  >
+                    {copiedKey === 'caddyfile' ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+                    <span>{copiedKey === 'caddyfile' ? 'Copied' : 'Copy Caddyfile'}</span>
+                  </button>
+                </div>
+                <pre
+                  data-server-caddyfile-preview="true"
+                  className="max-h-72 overflow-auto rounded-lg border border-white/[0.07] bg-[#06080d] p-3 font-mono text-[10.5px] leading-relaxed text-sky-200"
+                >
+                  {renderedCaddyfile}
+                </pre>
+              </div>
+            </details>
           </div>
         )}
 
@@ -2877,12 +3170,13 @@ export function ServerManagerWindow({
             {/* Cryptographic Status Header */}
             <section
               data-server-patches-header="true"
-              className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+              style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+              className="rounded-xl border border-white/[0.08] p-4"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                    <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                       <ShieldCheck className="h-4 w-4 text-sky-400" />
                       <span>Patches (awpatch) · Cryptographic WSUS Control Plane</span>
                     </h3>
@@ -2890,8 +3184,8 @@ export function ServerManagerWindow({
                       data-server-awseal-badge={localPolicy?.awseal_verified ? 'verified' : 'unverified'}
                       className={`rounded-full border px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase ${
                         localPolicy?.awseal_verified
-                          ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
-                          : 'border-rose-400/45 bg-rose-500/15 text-rose-200'
+                          ? 'border-emerald-400/45 bg-emerald-500/12 text-emerald-200'
+                          : 'border-rose-400/45 bg-rose-500/12 text-rose-200'
                       }`}
                     >
                       {localPolicy?.awseal_verified ? 'awseal Ed25519 · VERIFIED' : 'awseal Ed25519 · UNVERIFIED'}
@@ -2900,14 +3194,14 @@ export function ServerManagerWindow({
                       data-server-patch-mode={patchStatus.mode || localPolicy?.mode || 'audit'}
                       className={`rounded-full border px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${
                         (patchStatus.mode || localPolicy?.mode) === 'enforce'
-                          ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
-                          : 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                          ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200'
+                          : 'border-amber-400/45 bg-amber-500/12 text-amber-200'
                       }`}
                     >
                       mode: {patchStatus.mode || localPolicy?.mode || 'audit'}
                     </span>
                   </div>
-                  <p className="mt-1 font-mono text-[10px] text-slate-400">
+                  <p className="mt-1 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
                     Fail-closed Ed25519 awseal signatures + RED→PATCH→GREEN proof receipts, approval-gated prod rollouts (awdecide), 1-click atomic rollback snapshots, and signed .awpack workstation feeds.
                   </p>
                 </div>
@@ -2918,7 +3212,7 @@ export function ServerManagerWindow({
                     data-server-patch-verify-quick="true"
                     disabled={busy === 'patch_verify'}
                     onClick={() => void handleVerifyPatch()}
-                    className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                    className={`flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/12 px-2.5 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/22 disabled:opacity-45 ${FOCUS_RING}`}
                   >
                     {busy === 'patch_verify' ? (
                       <Loader2 className="h-3 w-3 animate-spin" />
@@ -2931,7 +3225,7 @@ export function ServerManagerWindow({
                     type="button"
                     data-server-patch-rollback-latest="true"
                     onClick={() => void openDryRunPatchRollback()}
-                    className="flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/12 px-2.5 py-1.5 font-semibold text-amber-200 hover:bg-amber-500/22"
+                    className={`flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/12 px-2.5 py-1.5 font-semibold text-amber-200 hover:bg-amber-500/22 ${FOCUS_RING}`}
                   >
                     <RotateCcw className="h-3 w-3" />
                     <span>Dry-Run Rollback Latest</span>
@@ -2940,7 +3234,7 @@ export function ServerManagerWindow({
               </div>
 
               {!bridgeOffline && patchStatus.available === false && (
-                <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-2 font-mono text-[10px] text-amber-200">
+                <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-400/35 bg-amber-500/12 px-3 py-2 font-mono text-[10px] text-amber-200">
                   <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
                   <span>
                     awpatch CLI binary was not detected on this host ({patchStatus.detail || 'available: false'}). Install awpatch or enable the patch-awpatch Core Role to activate live verification &amp; rollouts.
@@ -2950,35 +3244,35 @@ export function ServerManagerWindow({
 
               {/* Telemetry Grid */}
               <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 font-mono text-[10px]">
-                <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
-                  <div className="text-[9px] uppercase text-slate-400">Active Bundle ID</div>
+                <div className="rounded-lg border border-white/[0.08] bg-black/35 p-2.5">
+                  <div className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Active Bundle ID</div>
                   <div className="mt-0.5 truncate font-bold text-white" title={localPolicy?.bundle_id || ''}>
                     {localPolicy?.bundle_id || 'none'}
                   </div>
-                  <div className="mt-0.5 text-[9px] text-slate-500">
+                  <div className="mt-0.5 text-[9px] text-[var(--dg-muted,#7b8ba1)]">
                     {localPolicy?.updated_utc || 'No live bundle timestamp'}
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
-                  <div className="text-[9px] uppercase text-slate-400">Active Rules &amp; Policy Dir</div>
+                <div className="rounded-lg border border-white/[0.08] bg-black/35 p-2.5">
+                  <div className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Active Rules &amp; Policy Dir</div>
                   <div className="mt-0.5 flex items-baseline gap-2">
                     <span className="text-sm font-bold text-sky-300">{localPolicy?.rules_count ?? 0}</span>
                     <span className="text-[9.5px] text-slate-300">verified rules</span>
                   </div>
-                  <div className="truncate text-[9px] text-slate-500">
+                  <div className="truncate text-[9px] text-[var(--dg-muted,#7b8ba1)]">
                     {localPolicy?.policy_dir || '/etc/aither/microsec-rules'}
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
-                  <div className="flex items-center justify-between text-[9px] uppercase text-slate-400">
+                <div className="rounded-lg border border-white/[0.08] bg-black/35 p-2.5">
+                  <div className="flex items-center justify-between text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">
                     <span>Signer Pubkey (Ed25519)</span>
                     {activeSignerKey && (
                       <button
                         type="button"
                         onClick={() => copyText('patch_signer', activeSignerKey)}
-                        className="text-sky-300 hover:text-sky-200"
+                        className={`text-sky-300 hover:text-sky-200 ${FOCUS_RING} rounded`}
                       >
                         {copiedKey === 'patch_signer' ? 'Copied' : 'Copy'}
                       </button>
@@ -2990,38 +3284,37 @@ export function ServerManagerWindow({
                   >
                     {truncateHex(activeSignerKey, 14, 8)}
                   </div>
-                  <div className="mt-0.5 truncate text-[9px] text-slate-500" title={localPolicy?.tree_digest || ''}>
+                  <div className="mt-0.5 truncate text-[9px] text-[var(--dg-muted,#7b8ba1)]" title={localPolicy?.tree_digest || ''}>
                     tree: {truncateHex(localPolicy?.tree_digest, 12, 8)}
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
-                  <div className="text-[9px] uppercase text-slate-400">AitherThreatFeed (:8240)</div>
+                <div className="rounded-lg border border-white/[0.08] bg-black/35 p-2.5">
+                  <div className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">AitherThreatFeed</div>
                   <div className="mt-0.5 flex items-center gap-1.5 font-bold">
                     <span
                       className={`h-2 w-2 rounded-full ${
                         patchStatus.signed_patches_endpoint?.available
-                          ? 'bg-sky-400'
+                          ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.55)]'
                           : 'bg-amber-400'
                       }`}
                     />
                     <span
                       className={
                         patchStatus.signed_patches_endpoint?.available
-                          ? 'text-sky-200'
+                          ? 'text-emerald-200'
                           : 'text-amber-200'
                       }
                     >
                       {patchStatus.signed_patches_endpoint?.available
-                        ? 'Feed Online (:8240)'
+                        ? 'Feed Online'
                         : bridgeOffline
-                          ? 'Static Preview (:8240)'
-                          : 'Local Policy Only (:8240 offline)'}
+                          ? 'Static Preview'
+                          : 'Local Policy Only'}
                     </span>
                   </div>
-                  <div className="mt-0.5 truncate text-[9px] text-slate-500">
-                    {patchStatus.threat_feed_url || 'http://127.0.0.1:8240'} · {(patchStatus.hosts || []).length} host(s) ·{' '}
-                    {(patchStatus.deployments || []).length} deploy(s)
+                  <div className="mt-0.5 truncate text-[9px] text-[var(--dg-muted,#7b8ba1)]">
+                    {(patchStatus.hosts || []).length} host(s) · {(patchStatus.deployments || []).length} deploy(s)
                   </div>
                 </div>
               </div>
@@ -3032,43 +3325,49 @@ export function ServerManagerWindow({
 
             {/* 3 Core Patch Operations: Verify, Approval-Gated Rollout, Export .awpack */}
             <div className="grid gap-4 lg:grid-cols-3">
-              {/* 1. Cryptographic Bundle Verification (Read-only) */}
-              <section
+              {/* 1. Cryptographic Bundle Verification (Read-only Form) */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (patchVerifyExpectKey.trim() && !isValidEd25519Hex(patchVerifyExpectKey)) return
+                  void handleVerifyPatch()
+                }}
                 data-server-patch-verify-card="true"
-                className="flex flex-col justify-between space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4 font-mono text-[10.5px]"
+                style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                className="flex flex-col justify-between space-y-3 rounded-xl border border-white/[0.08] p-4 font-mono text-[10.5px]"
               >
                 <div className="space-y-2.5">
                   <div>
-                    <h4 className="flex items-center gap-1.5 font-sans text-xs font-bold text-white">
+                    <h4 className="flex items-center gap-1.5 font-sans text-[13px] font-semibold text-white">
                       <FileCheck2 className="h-3.5 w-3.5 text-sky-400" />
                       <span>Verify Bundle (awseal + RED→PATCH→GREEN)</span>
                     </h4>
-                    <p className="mt-0.5 text-[9.5px] text-slate-400">
+                    <p className="mt-0.5 font-sans text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                       Read-only fail-closed check of Ed25519 signature, file tree digest &amp; exploit-to-fix proof receipts.
                     </p>
                   </div>
 
                   <label className="block space-y-1">
-                    <span className="text-[9px] uppercase text-slate-400">Source (optional URL / dir / .awpack)</span>
+                    <span className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Source (optional URL / dir / .awpack)</span>
                     <input
                       aria-label="Patch verify source"
                       value={patchVerifySource}
                       onChange={(e) => setPatchVerifySource(e.target.value)}
-                      placeholder="/etc/aither/microsec-rules (blank = live :8240)"
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50"
+                      placeholder="/etc/aither/microsec-rules (blank = live feed)"
+                      className={`w-full rounded-lg border border-white/[0.10] bg-black/40 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                     />
                   </label>
 
                   <label className="block space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="text-[9px] uppercase text-slate-400">Expect Signer Key (optional 64-hex)</span>
+                      <span className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Expect Signer Key (optional 64-hex)</span>
                       {(gpo.awpatch_signer_pubkey || activeSignerKey) && (
                         <button
                           type="button"
                           onClick={() =>
                             setPatchVerifyExpectKey(gpo.awpatch_signer_pubkey || activeSignerKey)
                           }
-                          className="text-[9px] text-sky-300 hover:text-sky-200"
+                          className={`text-[9px] text-sky-300 hover:text-sky-200 ${FOCUS_RING} rounded`}
                         >
                           Use pinned
                         </button>
@@ -3079,11 +3378,21 @@ export function ServerManagerWindow({
                       value={patchVerifyExpectKey}
                       onChange={(e) => setPatchVerifyExpectKey(e.target.value.trim())}
                       placeholder="64-hex Ed25519 public key"
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-sky-200 outline-none focus:border-sky-400/50"
+                      aria-invalid={Boolean(patchVerifyExpectKey.trim()) && !isValidEd25519Hex(patchVerifyExpectKey)}
+                      className={`w-full rounded-lg border bg-black/40 px-2.5 py-1.5 text-[10.5px] text-sky-200 outline-none ${FOCUS_RING} ${
+                        Boolean(patchVerifyExpectKey.trim()) && !isValidEd25519Hex(patchVerifyExpectKey)
+                          ? 'border-rose-400/55'
+                          : 'border-white/[0.10] focus:border-sky-400/50'
+                      }`}
                     />
+                    {Boolean(patchVerifyExpectKey.trim()) && !isValidEd25519Hex(patchVerifyExpectKey) && (
+                      <span className="block text-[9.5px] text-rose-300">
+                        Enter a 64-character hexadecimal Ed25519 public key.
+                      </span>
+                    )}
                   </label>
 
-                  <label className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-black/40 px-2.5 py-1.5 text-slate-200">
+                  <label className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-black/35 px-2.5 py-1.5 text-slate-200">
                     <input
                       type="checkbox"
                       checked={patchRequireRpg}
@@ -3103,16 +3412,16 @@ export function ServerManagerWindow({
                     return (
                       <div
                         data-server-patch-verify-result="true"
-                        className={`rounded-xl border p-2.5 text-[9.5px] ${
+                        className={`rounded-lg border p-2.5 text-[9.5px] ${
                           patchVerifyResult.ok
-                            ? 'border-sky-400/35 bg-sky-500/10 text-sky-100'
+                            ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
                             : 'border-rose-400/40 bg-rose-500/12 text-rose-100'
                         }`}
                       >
                         <div className="flex items-center justify-between font-bold">
                           <span>{patchVerifyResult.ok ? 'VERIFIED PASS' : 'VERIFICATION FAILED CLOSED'}</span>
                           <span>
-                            sig:{sigOk ? '✓' : '✕'} · rpg:{rpgOk ? '✓' : '✕'}
+                            sig:{sigOk ? 'ok' : 'fail'} · rpg:{rpgOk ? 'ok' : 'fail'}
                           </span>
                         </div>
                         {rpg && (
@@ -3134,11 +3443,13 @@ export function ServerManagerWindow({
                 </div>
 
                 <button
-                  type="button"
+                  type="submit"
                   data-server-patch-verify-btn="true"
-                  disabled={busy === 'patch_verify'}
-                  onClick={() => void handleVerifyPatch()}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-400/45 bg-sky-500/18 px-3 py-2 text-[11px] font-bold text-sky-100 transition hover:bg-sky-500/28 disabled:opacity-45"
+                  disabled={
+                    busy === 'patch_verify' ||
+                    (Boolean(patchVerifyExpectKey.trim()) && !isValidEd25519Hex(patchVerifyExpectKey))
+                  }
+                  className={`flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-[11px] font-bold text-sky-100 transition-colors hover:bg-sky-500/25 disabled:opacity-45 ${FOCUS_RING}`}
                 >
                   {busy === 'patch_verify' ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -3147,61 +3458,67 @@ export function ServerManagerWindow({
                   )}
                   <span>Run Cryptographic Verify</span>
                 </button>
-              </section>
+              </form>
 
-              {/* 2. Approval-Gated Rollout (Apply Patch) */}
-              <section
+              {/* 2. Approval-Gated Rollout (Apply Patch Form) */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (prodGateBlocked) return
+                  void openDryRunPatchApply()
+                }}
                 data-server-patch-apply-card="true"
-                className="flex flex-col justify-between space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4 font-mono text-[10.5px]"
+                style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                className="flex flex-col justify-between space-y-3 rounded-xl border border-white/[0.08] p-4 font-mono text-[10.5px]"
               >
                 <div className="space-y-2.5">
                   <div>
-                    <h4 className="flex items-center gap-1.5 font-sans text-xs font-bold text-white">
+                    <h4 className="flex items-center gap-1.5 font-sans text-[13px] font-semibold text-white">
                       <Rocket className="h-3.5 w-3.5 text-sky-400" />
                       <span>Approval-Gated Rollout (Apply Patch)</span>
                     </h4>
-                    <p className="mt-0.5 text-[9.5px] text-slate-400">
+                    <p className="mt-0.5 font-sans text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                       Always previews Dry-Run first. Prod ring enforces fail-closed human sign-off + Decision Card ID.
                     </p>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1">
-                      <span className="text-[9px] uppercase text-slate-400">Mode</span>
+                      <span className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Mode</span>
                       <select
                         aria-label="Patch rollout mode"
                         value={patchApplyMode}
                         onChange={(e) => setPatchApplyMode(e.target.value as ServerPatchMode)}
-                        className="w-full rounded-lg border border-white/[0.12] bg-black/70 px-2 py-1.5 text-[10.5px] text-sky-200 outline-none focus:border-sky-400/50"
+                        className={`w-full rounded-lg border border-white/[0.10] bg-black/50 px-2 py-1.5 text-[10.5px] text-sky-200 outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                       >
                         <option value="audit">audit (safe observe)</option>
                         <option value="enforce">enforce (active block)</option>
                       </select>
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[9px] uppercase text-slate-400">Targets</span>
+                      <span className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Targets</span>
                       <input
                         aria-label="Patch rollout targets"
                         value={patchApplyTargets}
                         onChange={(e) => setPatchApplyTargets(e.target.value)}
-                        placeholder="local,dgx-spark"
-                        className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50"
+                        placeholder="local,staging-node"
+                        className={`w-full rounded-lg border border-white/[0.10] bg-black/40 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                       />
                     </label>
                   </div>
 
                   <label className="block space-y-1">
-                    <span className="text-[9px] uppercase text-slate-400">Bundle Override (optional)</span>
+                    <span className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Bundle Override (optional)</span>
                     <input
                       aria-label="Patch rollout bundle"
                       value={patchApplyBundle}
                       onChange={(e) => setPatchApplyBundle(e.target.value)}
-                      placeholder="Blank = active verified :8240 bundle"
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50"
+                      placeholder="Blank = active verified feed bundle"
+                      className={`w-full rounded-lg border border-white/[0.10] bg-black/40 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                     />
                   </label>
 
-                  <label className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-black/40 px-2.5 py-1.5 text-slate-200">
+                  <label className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-black/35 px-2.5 py-1.5 text-slate-200">
                     <input
                       type="checkbox"
                       data-server-patch-include-prod="true"
@@ -3215,7 +3532,7 @@ export function ServerManagerWindow({
                   {patchIncludeProd && (
                     <div
                       data-server-prod-approval-guard="true"
-                      className="space-y-2 rounded-xl border border-amber-400/45 bg-amber-500/12 p-2.5 text-[9.5px] text-amber-100"
+                      className="space-y-2 rounded-lg border border-amber-400/40 bg-amber-500/12 p-2.5 text-[9.5px] text-amber-100"
                     >
                       <div className="flex items-center gap-1.5 font-bold text-amber-200">
                         <Lock className="h-3 w-3" />
@@ -3241,7 +3558,7 @@ export function ServerManagerWindow({
                           value={patchApprovalCardId}
                           onChange={(e) => setPatchApprovalCardId(e.target.value)}
                           placeholder="dec-2026-prod-patch-001"
-                          className="w-full rounded-lg border border-amber-400/40 bg-black/60 px-2.5 py-1 text-[10.5px] text-white outline-none focus:border-amber-300"
+                          className={`w-full rounded-lg border border-amber-400/40 bg-black/55 px-2.5 py-1 text-[10.5px] text-white outline-none focus:border-amber-300 ${FOCUS_RING}`}
                         />
                       </label>
                       {prodGateBlocked && (
@@ -3254,11 +3571,10 @@ export function ServerManagerWindow({
                 </div>
 
                 <button
-                  type="button"
+                  type="submit"
                   data-server-patch-apply-preview="true"
                   disabled={prodGateBlocked || busy === 'patch_apply_plan'}
-                  onClick={() => void openDryRunPatchApply()}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold text-slate-950 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                  className={`flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[11px] font-bold text-[#07080b] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS_RING}`}
                   style={{ backgroundColor: accentHex }}
                 >
                   {busy === 'patch_apply_plan' ? (
@@ -3268,64 +3584,68 @@ export function ServerManagerWindow({
                   )}
                   <span>Preview Dry-Run Rollout → Apply</span>
                 </button>
-              </section>
+              </form>
 
-              {/* 3. Export .awpack Supply-Chain Feed */}
-              <section
+              {/* 3. Export .awpack Supply-Chain Feed Form */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void openDryRunPatchExport()
+                }}
                 data-server-patch-export-card="true"
-                className="flex flex-col justify-between space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4 font-mono text-[10.5px]"
+                style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                className="flex flex-col justify-between space-y-3 rounded-xl border border-white/[0.08] p-4 font-mono text-[10.5px]"
               >
                 <div className="space-y-2.5">
                   <div>
-                    <h4 className="flex items-center gap-1.5 font-sans text-xs font-bold text-white">
+                    <h4 className="flex items-center gap-1.5 font-sans text-[13px] font-semibold text-white">
                       <Package className="h-3.5 w-3.5 text-sky-400" />
                       <span>Export .awpack Workstation Feed</span>
                     </h4>
-                    <p className="mt-0.5 text-[9.5px] text-slate-400">
+                    <p className="mt-0.5 font-sans text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                       Package verified security rules as a signed .awpack supply-chain bundle for air-gapped &amp; joined workstations.
                     </p>
                   </div>
 
                   <label className="block space-y-1">
-                    <span className="text-[9px] uppercase text-slate-400">Pack ID</span>
+                    <span className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Pack ID</span>
                     <input
                       aria-label="awpack Pack ID"
                       value={patchExportPackId}
                       onChange={(e) => setPatchExportPackId(e.target.value)}
                       placeholder="awpatch.rules"
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50"
+                      className={`w-full rounded-lg border border-white/[0.10] bg-black/40 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                     />
                   </label>
 
                   <label className="block space-y-1">
-                    <span className="text-[9px] uppercase text-slate-400">Semver Version</span>
+                    <span className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Semver Version</span>
                     <input
                       aria-label="awpack Version"
                       value={patchExportVersion}
                       onChange={(e) => setPatchExportVersion(e.target.value)}
                       placeholder="0.1.0"
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50"
+                      className={`w-full rounded-lg border border-white/[0.10] bg-black/40 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                     />
                   </label>
 
                   <label className="block space-y-1">
-                    <span className="text-[9px] uppercase text-slate-400">Source (optional)</span>
+                    <span className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Source (optional)</span>
                     <input
                       aria-label="awpack Export Source"
                       value={patchExportSource}
                       onChange={(e) => setPatchExportSource(e.target.value)}
-                      placeholder="Blank = active verified policy / :8240"
-                      className="w-full rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50"
+                      placeholder="Blank = active verified policy"
+                      className={`w-full rounded-lg border border-white/[0.10] bg-black/40 px-2.5 py-1.5 text-[10.5px] text-white outline-none focus:border-sky-400/50 ${FOCUS_RING}`}
                     />
                   </label>
                 </div>
 
                 <button
-                  type="button"
+                  type="submit"
                   data-server-patch-export-preview="true"
                   disabled={busy === 'patch_export_plan'}
-                  onClick={() => void openDryRunPatchExport()}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-400/45 bg-sky-500/15 px-3 py-2 text-[11px] font-bold text-sky-100 transition hover:bg-sky-500/25 disabled:opacity-45"
+                  className={`flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-[11px] font-bold text-sky-100 transition-colors hover:bg-sky-500/25 disabled:opacity-45 ${FOCUS_RING}`}
                 >
                   {busy === 'patch_export_plan' ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -3334,35 +3654,45 @@ export function ServerManagerWindow({
                   )}
                   <span>Preview Dry-Run Export → .awpack</span>
                 </button>
-              </section>
+              </form>
             </div>
 
             {/* Verified Rollback Snapshots Table */}
             <section
               data-server-patch-snapshots="true"
-              className="overflow-hidden rounded-2xl border border-white/[0.09] bg-[#090F1B]"
+              style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+              className="overflow-hidden rounded-xl border border-white/[0.08]"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <div className="flex items-center gap-1.5 text-[13px] font-semibold text-white">
                   <History className="h-3.5 w-3.5 text-sky-400" />
                   <span>Verified Rollback Snapshots ({patchSnapshots.length})</span>
                 </div>
-                <span className="font-mono text-[10px] text-slate-400">
+                <span className="text-[11px] text-[var(--dg-muted,#7b8ba1)]">
                   Every rollback re-verifies Ed25519 awseal before atomic restore · Dry-Run preview mandatory
                 </span>
               </div>
 
               {patchSnapshots.length === 0 ? (
-                <div className="p-4 font-mono text-[10.5px] text-slate-400">
-                  {bridgeOffline
-                    ? 'No live rollback snapshots in static preview. Connect UprizeOS Server Bridge (:47940) to inspect local awpatch snapshots and execute verified atomic rollbacks.'
-                    : 'No pre-apply snapshots recorded yet. Snapshots are captured automatically before every awpatch apply.'}
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                  <span>
+                    {bridgeOffline
+                      ? 'Connect your local server bridge to inspect live pre-apply rollback snapshots.'
+                      : 'No pre-apply snapshots recorded yet. Snapshots are captured automatically before every awpatch rollout.'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void openDryRunPatchRollback()}
+                    className={`shrink-0 rounded-lg border border-amber-400/35 bg-amber-500/12 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-amber-200 hover:bg-amber-500/22 ${FOCUS_RING}`}
+                  >
+                    Preview Rollback Flow
+                  </button>
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left font-mono text-[10px]">
                     <thead>
-                      <tr className="border-b border-white/[0.07] bg-black/30 text-[9px] uppercase text-slate-400">
+                      <tr className="border-b border-white/[0.07] bg-black/30 text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">
                         <th className="px-4 py-2">Snapshot ID</th>
                         <th className="px-3 py-2">Bundle ID</th>
                         <th className="px-3 py-2">Mode</th>
@@ -3382,7 +3712,13 @@ export function ServerManagerWindow({
                           <td className="px-4 py-2 font-semibold text-white">{snap.snapshot_id}</td>
                           <td className="px-3 py-2 text-sky-300">{snap.bundle_id || 'initial'}</td>
                           <td className="px-3 py-2">
-                            <span className="rounded border border-white/[0.12] bg-black/40 px-1.5 py-0.5 text-[9px] uppercase text-sky-200">
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[9px] uppercase ${
+                                snap.mode === 'enforce'
+                                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                                  : 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+                              }`}
+                            >
                               {snap.mode}
                             </span>
                           </td>
@@ -3399,7 +3735,7 @@ export function ServerManagerWindow({
                               data-server-patch-rollback-btn={snap.snapshot_id}
                               disabled={busy === `patch_rb_plan:${snap.snapshot_id}`}
                               onClick={() => void openDryRunPatchRollback(snap.snapshot_id)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/12 px-2.5 py-1 text-[9.5px] font-semibold text-amber-200 hover:bg-amber-500/22 disabled:opacity-45"
+                              className={`inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/12 px-2.5 py-1 text-[9.5px] font-semibold text-amber-200 hover:bg-amber-500/22 disabled:opacity-45 ${FOCUS_RING}`}
                             >
                               <RotateCcw className="h-3 w-3" />
                               <span>Dry-Run Rollback</span>
@@ -3415,7 +3751,7 @@ export function ServerManagerWindow({
 
             {/* Recent Patch Operation Receipt */}
             {lastPatchReceipt && (
-              <div className="rounded-2xl border border-sky-400/30 bg-sky-500/[0.08] p-3 font-mono text-[10.5px] text-sky-200">
+              <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/[0.08] p-3 font-mono text-[10.5px] text-emerald-200">
                 <div className="flex items-center gap-1.5 font-bold">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span>Last Applied awpatch Action ({lastPatchReceipt.kind})</span>
@@ -3431,7 +3767,7 @@ export function ServerManagerWindow({
 
         {/* Recent Deploy Receipt */}
         {lastDeployReceipt && (
-          <div className="mt-4 rounded-2xl border border-sky-400/30 bg-sky-500/[0.08] p-3 font-mono text-[10.5px] text-sky-200">
+          <div className="mt-4 rounded-xl border border-emerald-400/30 bg-emerald-500/[0.08] p-3 font-mono text-[10.5px] text-emerald-200">
             <div className="flex items-center gap-1.5 font-bold">
               <CheckCircle2 className="h-3.5 w-3.5" />
               <span>Last Applied Server Deployment</span>
@@ -3448,21 +3784,30 @@ export function ServerManagerWindow({
       {/* ── MANDATORY LIVE DRY-RUN PLAN / EXPOSURE / AWPATCH DIFF DRAWER ── */}
       {drawer && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Server dry-run preview drawer"
           data-server-dry-run-drawer="true"
           data-server-dry-run-kind={drawer.kind}
-          className="absolute inset-0 z-30 flex justify-end bg-[#020409]/70 backdrop-blur-sm"
+          className="absolute inset-0 z-30 flex justify-end bg-[#04060a]/72 backdrop-blur-sm"
           onClick={(e) => {
             if (e.target === e.currentTarget) setDrawer(null)
           }}
         >
-          <div className="flex h-full w-full max-w-[540px] flex-col border-l border-sky-400/35 bg-[#070B13] shadow-2xl">
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0A101D] px-4 py-3">
+          <div
+            style={{ backgroundColor: 'var(--dg-bg-deep, #07080b)' }}
+            className="dg-server-drawer-panel flex h-full w-full max-w-[540px] flex-col border-l border-white/[0.12] shadow-2xl"
+          >
+            <div
+              style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+              className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] px-5 py-3.5"
+            >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full border border-sky-400/45 bg-sky-500/15 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-sky-200">
+                  <span className="rounded-full border border-sky-400/40 bg-sky-500/12 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-sky-200">
                     DRY-RUN PREVIEW
                   </span>
-                  <h3 className="truncate text-xs font-bold text-white">
+                  <h3 className="truncate text-[13px] font-semibold text-white">
                     {drawer.kind === 'deploy'
                       ? drawer.title
                       : drawer.kind === 'exposure'
@@ -3474,7 +3819,7 @@ export function ServerManagerWindow({
                             : `Export .awpack · ${drawer.packId}@${drawer.version}`}
                   </h3>
                 </div>
-                <p className="mt-0.5 truncate font-mono text-[10px] text-slate-400">
+                <p className="mt-0.5 truncate font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                   {drawer.kind === 'deploy'
                     ? drawer.subtitle
                     : drawer.kind === 'exposure'
@@ -3490,7 +3835,7 @@ export function ServerManagerWindow({
                 type="button"
                 aria-label="Close dry-run drawer"
                 onClick={() => setDrawer(null)}
-                className="rounded-lg border border-white/[0.10] p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+                className={`rounded-lg border border-white/[0.10] p-1.5 text-slate-400 transition-colors hover:bg-white/[0.08] hover:text-white ${FOCUS_RING}`}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -3507,29 +3852,32 @@ export function ServerManagerWindow({
                 <>
                   {/* Footprint Summary */}
                   <div className="grid grid-cols-3 gap-2">
-                    <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
-                      <div className="text-[9px] uppercase text-slate-400">Total RAM</div>
+                    <div className="rounded-xl border border-white/[0.08] bg-black/40 p-2.5">
+                      <div className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Total RAM</div>
                       <div className="mt-0.5 text-sm font-bold text-white">
                         {(drawer.plan.total_ram_mb / 1024).toFixed(1)} GiB
                       </div>
-                      <div className="text-[9px] text-slate-500">{drawer.plan.total_ram_mb} MiB</div>
+                      <div className="text-[9px] text-[var(--dg-muted,#7b8ba1)]">{drawer.plan.total_ram_mb} MiB</div>
                     </div>
-                    <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
-                      <div className="text-[9px] uppercase text-slate-400">Total Disk</div>
+                    <div className="rounded-xl border border-white/[0.08] bg-black/40 p-2.5">
+                      <div className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Total Disk</div>
                       <div className="mt-0.5 text-sm font-bold text-white">{drawer.plan.total_disk_gb} GiB</div>
-                      <div className="text-[9px] text-slate-500">Local volumes</div>
+                      <div className="text-[9px] text-[var(--dg-muted,#7b8ba1)]">Local volumes</div>
                     </div>
-                    <div className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
-                      <div className="text-[9px] uppercase text-slate-400">Host Ports</div>
+                    <div className="rounded-xl border border-white/[0.08] bg-black/40 p-2.5">
+                      <div className="text-[9px] uppercase text-[var(--dg-muted,#7b8ba1)]">Services</div>
                       <div className="mt-0.5 text-sm font-bold text-sky-300">{drawer.plan.ports.length}</div>
-                      <div className="truncate text-[9px] text-slate-500">
-                        {drawer.plan.ports.map((p) => `:${p}`).join(' ')}
+                      <div className="truncate text-[9px] text-[var(--dg-muted,#7b8ba1)]">
+                        {drawer.plan.subdomains.length} routes
                       </div>
                     </div>
                   </div>
 
                   {/* Resolved requires_roles Closure */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0A101D] p-3">
+                  <div
+                    style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                    className="rounded-xl border border-white/[0.08] p-3"
+                  >
                     <div className="mb-1.5 text-[9.5px] font-bold uppercase text-sky-300">
                       Resolved requires_roles Closure ({drawer.plan.resolved_roles.length})
                     </div>
@@ -3562,7 +3910,7 @@ export function ServerManagerWindow({
                     )}
                   </div>
 
-                  {/* Blocked Commercial Add-ons (Fail-closed addon vs fail-open free core) */}
+                  {/* Blocked Commercial Add-ons */}
                   {drawer.plan.blocked_addons.length > 0 && (
                     <div
                       data-server-blocked-addons="true"
@@ -3586,7 +3934,10 @@ export function ServerManagerWindow({
                   )}
 
                   {/* Split-Horizon URLs & aw* Bricks */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0A101D] p-3 space-y-2">
+                  <div
+                    style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                    className="space-y-2 rounded-xl border border-white/[0.08] p-3"
+                  >
                     <div className="text-[9.5px] font-bold uppercase text-slate-300">
                       Split-Horizon *.{internalDomain} URLs ({drawer.plan.subdomains.length})
                     </div>
@@ -3597,9 +3948,7 @@ export function ServerManagerWindow({
                         return (
                           <div key={sdKey} className="flex items-center justify-between text-[10px]">
                             <span className="text-sky-300">{sdUrl}</span>
-                            <span className="text-slate-400">
-                              :{sd.port} · {sd.exposure}
-                            </span>
+                            <span className="text-slate-400">{sd.exposure}</span>
                           </div>
                         )
                       })}
@@ -3622,7 +3971,10 @@ export function ServerManagerWindow({
                   </div>
 
                   {/* Would Actions & Deploy Options */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0A101D] p-3 space-y-2">
+                  <div
+                    style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                    className="space-y-2 rounded-xl border border-white/[0.08] p-3"
+                  >
                     <div className="text-[9.5px] font-bold uppercase text-slate-300">Exact Actions on Apply</div>
                     <ul className="space-y-1 text-[10px] text-slate-300">
                       {drawer.plan.would_actions.map((act, i) => (
@@ -3633,12 +3985,12 @@ export function ServerManagerWindow({
                       ))}
                     </ul>
                     <div className="grid grid-cols-2 gap-2 border-t border-white/[0.07] pt-2 text-[10px]">
-                      <label className="space-y-1 col-span-2">
+                      <label className="col-span-2 space-y-1">
                         <span className="text-slate-400">Execution Engine</span>
                         <select
                           value={deployEngine}
                           onChange={(e) => setDeployEngine(e.target.value as ServerDeployEngine)}
-                          className="w-full rounded-lg border border-white/[0.12] bg-black/60 px-2 py-1 text-white"
+                          className={`w-full rounded-lg border border-white/[0.12] bg-black/55 px-2 py-1 text-white ${FOCUS_RING}`}
                         >
                           <option value="auto">auto (Quadlet / awrun)</option>
                           <option value="quadlet">Podman Quadlet</option>
@@ -3665,7 +4017,7 @@ export function ServerManagerWindow({
                         />
                         <span>Wire ZeroAuthy OIDC</span>
                       </label>
-                      <label className="flex items-center gap-1.5 text-slate-200 col-span-2">
+                      <label className="col-span-2 flex items-center gap-1.5 text-slate-200">
                         <input
                           type="checkbox"
                           checked={enableIngress}
@@ -3677,15 +4029,23 @@ export function ServerManagerWindow({
                     </div>
                   </div>
 
-                  {/* Caddyfile Preview */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#04070D] p-3">
-                    <div className="mb-1.5 text-[9.5px] font-bold uppercase text-sky-300">
-                      Caddyfile Diff / Preview
+                  {/* Collapsible Caddyfile Preview */}
+                  <details className="dg-server-details rounded-xl border border-white/[0.08] bg-[#06080d]">
+                    <summary className={`flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[10px] font-semibold text-sky-300 hover:bg-white/[0.02] ${FOCUS_RING} rounded-xl`}>
+                      <span>Details · Caddyfile Diff / Preview &amp; Host Ports</span>
+                      <ChevronDown className="dg-server-chevron h-3.5 w-3.5 transition-transform duration-150" />
+                    </summary>
+                    <div className="space-y-2 border-t border-white/[0.06] p-3">
+                      {drawer.plan.ports.length > 0 && (
+                        <div className="text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">
+                          Ports: {drawer.plan.ports.map((p) => `:${p}`).join(' ')}
+                        </div>
+                      )}
+                      <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-[10px] leading-relaxed text-sky-200">
+                        {drawer.plan.caddyfile_preview}
+                      </pre>
                     </div>
-                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-[10px] leading-relaxed text-sky-200">
-                      {drawer.plan.caddyfile_preview}
-                    </pre>
-                  </div>
+                  </details>
                 </>
               ) : drawer.kind === 'exposure' ? (
                 <>
@@ -3693,7 +4053,7 @@ export function ServerManagerWindow({
                   <div
                     className={`rounded-xl border p-3 ${
                       drawer.nextMode === 'private'
-                        ? 'border-sky-400/35 bg-sky-500/10 text-sky-100'
+                        ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
                         : 'border-amber-400/45 bg-amber-500/12 text-amber-100'
                     }`}
                   >
@@ -3710,20 +4070,26 @@ export function ServerManagerWindow({
                     </p>
                   </div>
 
-                  <div className="space-y-2">
-                    <div className="rounded-xl border border-white/[0.08] bg-[#04070D] p-3">
-                      <div className="mb-1 text-[9.5px] uppercase text-slate-400">Before (Current Caddyfile Block)</div>
-                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-[10px] text-slate-400">
-                        {drawer.caddyfileBefore}
-                      </pre>
+                  <details className="dg-server-details rounded-xl border border-white/[0.08] bg-[#06080d]" open>
+                    <summary className={`flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[10px] font-semibold text-sky-300 hover:bg-white/[0.02] ${FOCUS_RING} rounded-xl`}>
+                      <span>Details · Before &amp; After Caddyfile Diff</span>
+                      <ChevronDown className="dg-server-chevron h-3.5 w-3.5 transition-transform duration-150" />
+                    </summary>
+                    <div className="space-y-2 border-t border-white/[0.06] p-3">
+                      <div>
+                        <div className="mb-1 text-[9.5px] uppercase text-slate-400">Before (Current Block)</div>
+                        <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded-lg bg-black/40 p-2 text-[10px] text-slate-400">
+                          {drawer.caddyfileBefore}
+                        </pre>
+                      </div>
+                      <div>
+                        <div className="mb-1 text-[9.5px] uppercase text-sky-300">After (Proposed Block)</div>
+                        <pre className="max-h-44 overflow-auto whitespace-pre-wrap rounded-lg border border-sky-400/20 bg-black/40 p-2 text-[10px] text-sky-200">
+                          {drawer.caddyfileAfter}
+                        </pre>
+                      </div>
                     </div>
-                    <div className="rounded-xl border border-sky-400/30 bg-[#04070D] p-3">
-                      <div className="mb-1 text-[9.5px] uppercase text-sky-300">After (Proposed Caddyfile Block)</div>
-                      <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-[10px] text-sky-200">
-                        {drawer.caddyfileAfter}
-                      </pre>
-                    </div>
-                  </div>
+                  </details>
                 </>
               ) : drawer.kind === 'patch_apply' ? (
                 <>
@@ -3747,7 +4113,10 @@ export function ServerManagerWindow({
                     </p>
                   </div>
 
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0A101D] p-3 space-y-2">
+                  <div
+                    style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                    className="space-y-2 rounded-xl border border-white/[0.08] p-3"
+                  >
                     <div className="text-[9.5px] font-bold uppercase text-slate-300">
                       Exact Actions on Confirm (dry_run=false)
                     </div>
@@ -3764,9 +4133,15 @@ export function ServerManagerWindow({
                       ))}
                     </ul>
                     {Array.isArray(drawer.preview.command) && drawer.preview.command.length > 0 && (
-                      <pre className="mt-2 overflow-x-auto rounded-lg border border-white/[0.07] bg-black/55 p-2 text-[9.5px] text-sky-200">
-                        {drawer.preview.command.join(' ')}
-                      </pre>
+                      <details className="dg-server-details mt-2 rounded-lg border border-white/[0.07] bg-black/45">
+                        <summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-1.5 text-[9.5px] text-slate-400">
+                          <span>Details · Underlying CLI command</span>
+                          <ChevronDown className="dg-server-chevron h-3 w-3 transition-transform duration-150" />
+                        </summary>
+                        <pre className="overflow-x-auto border-t border-white/[0.06] p-2 text-[9.5px] text-sky-200">
+                          {drawer.preview.command.join(' ')}
+                        </pre>
+                      </details>
                     )}
                   </div>
                 </>
@@ -3783,7 +4158,7 @@ export function ServerManagerWindow({
                   </div>
 
                   {drawer.snapshot && (
-                    <div className="rounded-xl border border-white/[0.08] bg-black/45 p-3 space-y-1 text-[10px]">
+                    <div className="space-y-1 rounded-xl border border-white/[0.08] bg-black/40 p-3 text-[10px]">
                       <div className="flex justify-between">
                         <span className="text-slate-400">Snapshot ID</span>
                         <span className="font-bold text-white">{drawer.snapshot.snapshot_id}</span>
@@ -3809,7 +4184,10 @@ export function ServerManagerWindow({
                     </div>
                   )}
 
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0A101D] p-3 space-y-2">
+                  <div
+                    style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                    className="space-y-2 rounded-xl border border-white/[0.08] p-3"
+                  >
                     <div className="text-[9.5px] font-bold uppercase text-slate-300">
                       Exact Actions on Confirm Atomic Rollback
                     </div>
@@ -3825,9 +4203,15 @@ export function ServerManagerWindow({
                       ))}
                     </ul>
                     {Array.isArray(drawer.preview.command) && drawer.preview.command.length > 0 && (
-                      <pre className="mt-2 overflow-x-auto rounded-lg border border-white/[0.07] bg-black/55 p-2 text-[9.5px] text-sky-200">
-                        {drawer.preview.command.join(' ')}
-                      </pre>
+                      <details className="dg-server-details mt-2 rounded-lg border border-white/[0.07] bg-black/45">
+                        <summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-1.5 text-[9.5px] text-slate-400">
+                          <span>Details · Underlying CLI command</span>
+                          <ChevronDown className="dg-server-chevron h-3 w-3 transition-transform duration-150" />
+                        </summary>
+                        <pre className="overflow-x-auto border-t border-white/[0.06] p-2 text-[9.5px] text-sky-200">
+                          {drawer.preview.command.join(' ')}
+                        </pre>
+                      </details>
                     )}
                   </div>
                 </>
@@ -3845,7 +4229,10 @@ export function ServerManagerWindow({
                     </p>
                   </div>
 
-                  <div className="rounded-xl border border-white/[0.08] bg-[#0A101D] p-3 space-y-2">
+                  <div
+                    style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+                    className="space-y-2 rounded-xl border border-white/[0.08] p-3"
+                  >
                     <div className="text-[9.5px] font-bold uppercase text-slate-300">
                       Exact Actions on Confirm Export
                     </div>
@@ -3862,9 +4249,15 @@ export function ServerManagerWindow({
                       ))}
                     </ul>
                     {Array.isArray(drawer.preview.command) && drawer.preview.command.length > 0 && (
-                      <pre className="mt-2 overflow-x-auto rounded-lg border border-white/[0.07] bg-black/55 p-2 text-[9.5px] text-sky-200">
-                        {drawer.preview.command.join(' ')}
-                      </pre>
+                      <details className="dg-server-details mt-2 rounded-lg border border-white/[0.07] bg-black/45">
+                        <summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-1.5 text-[9.5px] text-slate-400">
+                          <span>Details · Underlying CLI command</span>
+                          <ChevronDown className="dg-server-chevron h-3 w-3 transition-transform duration-150" />
+                        </summary>
+                        <pre className="overflow-x-auto border-t border-white/[0.06] p-2 text-[9.5px] text-sky-200">
+                          {drawer.preview.command.join(' ')}
+                        </pre>
+                      </details>
                     )}
                   </div>
                 </>
@@ -3872,11 +4265,14 @@ export function ServerManagerWindow({
             </div>
 
             {/* Explicit Confirm & Apply Footer */}
-            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/[0.08] bg-[#0A101D] px-4 py-3 font-mono text-[11px]">
+            <div
+              style={{ backgroundColor: 'var(--dg-bg-surface, #0c0e13)' }}
+              className="flex shrink-0 items-center justify-between gap-2 border-t border-white/[0.08] px-5 py-3.5 font-mono text-[11px]"
+            >
               <button
                 type="button"
                 onClick={() => setDrawer(null)}
-                className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3.5 py-2 text-slate-200 hover:bg-white/[0.10]"
+                className={`rounded-lg border border-white/[0.12] bg-white/[0.05] px-3.5 py-2 text-slate-200 transition-colors hover:bg-white/[0.10] ${FOCUS_RING}`}
               >
                 Cancel
               </button>
@@ -3901,7 +4297,7 @@ export function ServerManagerWindow({
                   else if (drawer.kind === 'patch_rollback') void handleConfirmPatchRollback()
                   else void handleConfirmPatchExport()
                 }}
-                className="flex items-center gap-1.5 rounded-xl px-4 py-2 font-bold text-slate-950 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                className={`flex items-center gap-1.5 rounded-lg px-4 py-2 font-bold text-[#07080b] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS_RING}`}
                 style={{ backgroundColor: accentHex }}
               >
                 {busy === 'apply_deploy' ||
@@ -3973,11 +4369,13 @@ export function ServerManagerWindow({
           }))}
           onAddSubItem={() => {
             setRoleNoteDraft('')
+            setRoleModalError(null)
             setRoleSmallModal('add_note')
           }}
           addSubItemLabel="Add Role Note"
           onEdit={() => {
             setRoleDomainDraft(internalDomain)
+            setRoleModalError(null)
             setRoleSmallModal('edit_domain')
           }}
           childWindowActions={[
@@ -4014,56 +4412,105 @@ export function ServerManagerWindow({
           open={true}
           title={roleSmallModal === 'add_note' ? 'Add Role Operational Note' : 'Update Server Internal Domain'}
           subtitle={roleDrill.kind === 'sovereign' ? roleDrill.name : roleDrill.role.name}
-          onClose={() => setRoleSmallModal(null)}
+          onClose={() => {
+            setRoleModalError(null)
+            setRoleSmallModal(null)
+          }}
         >
           {roleSmallModal === 'add_note' ? (
-            <div className="space-y-3 font-mono text-[11px]">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const txt = roleNoteDraft.trim()
+                if (!txt) {
+                  setRoleModalError('Enter a verification step or rollout note before saving.')
+                  return
+                }
+                const key = roleDrill.kind === 'sovereign' ? roleDrill.id : roleDrill.role.id
+                setRoleNotes((prev) => ({ ...prev, [key]: [...(prev[key] || []), { id: String(Date.now()), text: txt }] }))
+                setRoleModalError(null)
+                setRoleSmallModal(null)
+              }}
+              className="space-y-3 font-mono text-[11px]"
+            >
               <textarea
                 rows={3}
                 value={roleNoteDraft}
-                onChange={(e) => setRoleNoteDraft(e.target.value)}
+                onChange={(e) => {
+                  setRoleNoteDraft(e.target.value)
+                  if (roleModalError) setRoleModalError(null)
+                }}
                 placeholder="Enter verification step or rollout note…"
-                className="w-full rounded-lg border border-white/[0.14] bg-black/50 p-2.5 text-white outline-none focus:border-sky-400"
+                className={`w-full rounded-lg border bg-black/50 p-2.5 text-white outline-none ${FOCUS_RING} ${
+                  roleModalError ? 'border-rose-400/55' : 'border-white/[0.14] focus:border-sky-400'
+                }`}
               />
+              {roleModalError && <div className="text-[10px] text-rose-300">{roleModalError}</div>}
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setRoleSmallModal(null)} className="rounded-lg border border-white/[0.14] px-3 py-1.5 text-slate-300">Cancel</button>
                 <button
                   type="button"
                   onClick={() => {
-                    const txt = roleNoteDraft.trim()
-                    if (!txt) return
-                    const key = roleDrill.kind === 'sovereign' ? roleDrill.id : roleDrill.role.id
-                    setRoleNotes((prev) => ({ ...prev, [key]: [...(prev[key] || []), { id: String(Date.now()), text: txt }] }))
+                    setRoleModalError(null)
                     setRoleSmallModal(null)
                   }}
-                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]"
+                  className={`rounded-lg border border-white/[0.14] px-3 py-1.5 text-slate-300 hover:bg-white/[0.06] ${FOCUS_RING}`}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E] hover:opacity-90 ${FOCUS_RING}`}
                 >
                   Save Note
                 </button>
               </div>
-            </div>
+            </form>
           ) : (
-            <div className="space-y-3 font-mono text-[11px]">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const dom = roleDomainDraft.trim().toLowerCase()
+                if (!dom || !dom.includes('.')) {
+                  setRoleModalError('Enter a valid internal domain (for example, acme.internal).')
+                  return
+                }
+                setInternalDomain(dom)
+                setRoleModalError(null)
+                setRoleSmallModal(null)
+              }}
+              className="space-y-3 font-mono text-[11px]"
+            >
               <input
                 value={roleDomainDraft}
-                onChange={(e) => setRoleDomainDraft(e.target.value)}
+                onChange={(e) => {
+                  setRoleDomainDraft(e.target.value)
+                  if (roleModalError) setRoleModalError(null)
+                }}
                 placeholder="openaw.internal"
-                className="w-full rounded-lg border border-white/[0.14] bg-black/50 px-2.5 py-1.5 text-white outline-none focus:border-sky-400"
+                className={`w-full rounded-lg border bg-black/50 px-2.5 py-1.5 text-white outline-none ${FOCUS_RING} ${
+                  roleModalError ? 'border-rose-400/55' : 'border-white/[0.14] focus:border-sky-400'
+                }`}
               />
+              {roleModalError && <div className="text-[10px] text-rose-300">{roleModalError}</div>}
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setRoleSmallModal(null)} className="rounded-lg border border-white/[0.14] px-3 py-1.5 text-slate-300">Cancel</button>
                 <button
                   type="button"
                   onClick={() => {
-                    if (roleDomainDraft.trim()) setInternalDomain(roleDomainDraft.trim())
+                    setRoleModalError(null)
                     setRoleSmallModal(null)
                   }}
-                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E]"
+                  className={`rounded-lg border border-white/[0.14] px-3 py-1.5 text-slate-300 hover:bg-white/[0.06] ${FOCUS_RING}`}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className={`rounded-lg bg-[#38BDF8] px-3 py-1.5 font-bold text-[#03101E] hover:opacity-90 ${FOCUS_RING}`}
                 >
                   Save Domain
                 </button>
               </div>
-            </div>
+            </form>
           )}
         </OsSmallActionModal>
       )}

@@ -40,6 +40,12 @@ export interface UnifiedQuotaSnapshot {
   updated_at: string
 }
 
+import {
+  scheduleVisibilityAwareInterval,
+  type VisibilityIntervalHandle,
+  type VisibilityIntervalOptions,
+} from './perf-budget'
+
 const QUOTA_STORAGE_KEY = 'uprizeos:quota-telemetry:v1'
 
 function createEmptySnapshot(): UnifiedQuotaSnapshot {
@@ -74,21 +80,69 @@ function createEmptySnapshot(): UnifiedQuotaSnapshot {
 }
 
 let memorySnapshot: UnifiedQuotaSnapshot = createEmptySnapshot()
+let lastHydratedRaw: string | null = null
+const quotaListeners = new Set<(snap: UnifiedQuotaSnapshot) => void>()
+
+function emitQuotaUpdate(snap: UnifiedQuotaSnapshot): void {
+  for (const fn of quotaListeners) {
+    try {
+      fn(snap)
+    } catch {
+      /* isolate subscriber errors */
+    }
+  }
+}
+
+export function subscribeQuotaTelemetry(listener: (snap: UnifiedQuotaSnapshot) => void): () => void {
+  quotaListeners.add(listener)
+  return () => {
+    quotaListeners.delete(listener)
+  }
+}
+
+/** Visibility-aware quota polling helper that suspends automatically when the tab is hidden. */
+export function startQuotaTelemetryPoller(
+  refresh: () => Promise<UnifiedQuotaSnapshot | null | undefined>,
+  opts: Partial<VisibilityIntervalOptions> & { intervalMs?: number } = {},
+): VisibilityIntervalHandle {
+  return scheduleVisibilityAwareInterval(
+    async () => {
+      const next = await refresh()
+      if (!next) return false
+      emitQuotaUpdate(next)
+      return true
+    },
+    {
+      intervalMs: opts.intervalMs ?? 15_000,
+      hiddenMode: opts.hiddenMode ?? 'pause',
+      immediate: opts.immediate ?? false,
+      backoffOnError: opts.backoffOnError ?? true,
+      ...opts,
+    },
+  )
+}
 
 function readPersistedSnapshot(): UnifiedQuotaSnapshot {
-  if (typeof window === 'undefined') return memorySnapshot
+  if (typeof window === 'undefined' || !window.localStorage) return memorySnapshot
   try {
     const raw = window.localStorage.getItem(QUOTA_STORAGE_KEY)
-    if (!raw) return memorySnapshot
+    if (!raw) {
+      lastHydratedRaw = null
+      return memorySnapshot
+    }
+    // Fast-path: avoid JSON.parse & object churn when persisted payload hasn't changed
+    if (raw === lastHydratedRaw) return memorySnapshot
     const parsed = JSON.parse(raw) as Partial<UnifiedQuotaSnapshot>
     if (parsed && parsed.schema === 'aither.quota.v1' && parsed.local && parsed.cloud && parsed.swarms) {
+      const base = createEmptySnapshot()
       memorySnapshot = {
-        ...createEmptySnapshot(),
+        ...base,
         ...parsed,
-        local: { ...createEmptySnapshot().local, ...parsed.local },
-        cloud: { ...createEmptySnapshot().cloud, ...parsed.cloud },
-        swarms: { ...createEmptySnapshot().swarms, ...parsed.swarms },
+        local: { ...base.local, ...parsed.local },
+        cloud: { ...base.cloud, ...parsed.cloud },
+        swarms: { ...base.swarms, ...parsed.swarms },
       }
+      lastHydratedRaw = raw
       return memorySnapshot
     }
   } catch {
@@ -99,13 +153,18 @@ function readPersistedSnapshot(): UnifiedQuotaSnapshot {
 
 function persistSnapshot(next: UnifiedQuotaSnapshot): UnifiedQuotaSnapshot {
   memorySnapshot = next
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && window.localStorage) {
     try {
-      window.localStorage.setItem(QUOTA_STORAGE_KEY, JSON.stringify(next))
+      const serialized = JSON.stringify(next)
+      if (serialized !== lastHydratedRaw) {
+        window.localStorage.setItem(QUOTA_STORAGE_KEY, serialized)
+        lastHydratedRaw = serialized
+      }
     } catch {
       /* ignore storage errors */
     }
   }
+  emitQuotaUpdate(next)
   return next
 }
 
@@ -115,13 +174,15 @@ export function getUnifiedQuotaSnapshot(): UnifiedQuotaSnapshot {
 
 export function resetQuotaTelemetry(): void {
   memorySnapshot = createEmptySnapshot()
-  if (typeof window !== 'undefined') {
+  lastHydratedRaw = null
+  if (typeof window !== 'undefined' && window.localStorage) {
     try {
       window.localStorage.removeItem(QUOTA_STORAGE_KEY)
     } catch {
       /* ignore */
     }
   }
+  emitQuotaUpdate(memorySnapshot)
 }
 
 export function ingestRateLimitHeaders(
@@ -156,14 +217,31 @@ export function ingestRateLimitHeaders(
         ? Number(qLimit)
         : cur.cloud.quota_limit
 
+  const nextRateLimit = Number.isFinite(rlLimit) && rlLimit > 0 ? rlLimit : cur.local.rate_limit
+  const nextRateRem = Number.isFinite(rlRem) && rlRem >= 0 ? rlRem : cur.local.rate_remaining
+  const nextRateReset = Number.isFinite(rlReset) && rlReset > 0 ? rlReset : cur.local.rate_reset_epoch_s
+  const nextSource = hasQuotaHeaders ? 'gateway_headers' : cur.source
+
+  // Skip synchronous JSON.stringify + localStorage write when headers carry no delta
+  if (
+    nextSource === cur.source &&
+    nextRateLimit === cur.local.rate_limit &&
+    nextRateRem === cur.local.rate_remaining &&
+    nextRateReset === cur.local.rate_reset_epoch_s &&
+    parsedQuotaUsed === cur.cloud.quota_used &&
+    parsedQuotaLimit === cur.cloud.quota_limit
+  ) {
+    return cur
+  }
+
   return persistSnapshot({
     ...cur,
-    source: hasQuotaHeaders ? 'gateway_headers' : cur.source,
+    source: nextSource,
     local: {
       ...cur.local,
-      rate_limit: Number.isFinite(rlLimit) && rlLimit > 0 ? rlLimit : cur.local.rate_limit,
-      rate_remaining: Number.isFinite(rlRem) && rlRem >= 0 ? rlRem : cur.local.rate_remaining,
-      rate_reset_epoch_s: Number.isFinite(rlReset) && rlReset > 0 ? rlReset : cur.local.rate_reset_epoch_s,
+      rate_limit: nextRateLimit,
+      rate_remaining: nextRateRem,
+      rate_reset_epoch_s: nextRateReset,
     },
     cloud: {
       ...cur.cloud,

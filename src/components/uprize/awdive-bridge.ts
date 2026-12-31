@@ -35,14 +35,82 @@ export function setSavedComputerUseTarget(target: ComputerUseTarget): void {
   }
 }
 
-/** Dispatch unified Computer Use task: Local Screen (`awdive :9452`) vs Sandboxed Display (`AitherSkyDive 4B-Omni / Obscura`). */
+function makeAwdiveTimeoutSignal(ms: number): AbortSignal | undefined {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(ms)
+  }
+  return undefined
+}
+
+/** Converts transport or timeout exceptions into calm, human-readable status messages. */
+export function formatAwdiveError(err: unknown, fallback = 'Local Aither screen agent is offline'): string {
+  if (!err) return fallback
+  const name = err instanceof Error ? err.name : ''
+  const msg = err instanceof Error ? err.message : String(err)
+  if (name === 'TimeoutError' || name === 'AbortError' || /timed?\s*out|aborted/i.test(msg)) {
+    return 'Local Aither screen agent timed out — verify the desktop host is running'
+  }
+  if (/failed to fetch|networkerror|econnrefused|load failed/i.test(msg)) {
+    return fallback
+  }
+  return msg.trim() || fallback
+}
+
+export function describeAwdiveStatus(status: AwdiveLiveStatus): {
+  label: string
+  tone: 'live' | 'active' | 'paused' | 'offline'
+  detail: string
+} {
+  if (!status.online) {
+    return {
+      label: 'Offline',
+      tone: 'offline',
+      detail: 'Connect the local AitherOS desktop host to enable live screen guidance.',
+    }
+  }
+  if (status.pausedTakeover || status.state === 'paused') {
+    return {
+      label: 'Paused',
+      tone: 'paused',
+      detail: status.statusText || 'Waiting for your confirmation or manual takeover.',
+    }
+  }
+  if (status.active && status.mode === 'guide') {
+    return {
+      label: 'Guiding',
+      tone: 'active',
+      detail: status.goal ? `Guiding: ${status.goal}` : 'Highlighting next on-screen step.',
+    }
+  }
+  if (status.active) {
+    return {
+      label: status.step > 0 ? `Driving · Step ${status.step}` : 'Driving',
+      tone: 'active',
+      detail: status.goal || status.statusText || 'Executing live computer-use task.',
+    }
+  }
+  if (status.listening) {
+    return {
+      label: 'Listening',
+      tone: 'active',
+      detail: 'Aither Voice is listening for your next command.',
+    }
+  }
+  return {
+    label: 'Ready',
+    tone: 'live',
+    detail: status.scopeWindow ? `Scoped to ${status.scopeWindow}` : 'Connected to local Aither screen agent.',
+  }
+}
+
+/** Dispatch unified Computer Use task: Local Screen (`awdive`) vs Sandboxed Display (`AitherSkyDive`). */
 export async function dispatchComputerUse(
   target: ComputerUseTarget,
   task: string,
   opts?: { url?: string; userInitiated?: boolean; context_envelope?: AitherContextEnvelopeV1 },
 ): Promise<{ ok: boolean; target: ComputerUseTarget; error?: string; data?: Record<string, unknown> }> {
   const cleanTask = String(task || '').trim()
-  if (!cleanTask) return { ok: false, target, error: 'Task prompt required' }
+  if (!cleanTask) return { ok: false, target, error: 'Enter a task prompt to continue' }
   if (typeof window !== 'undefined' && isLoopbackUrl(window.location.origin)) {
     try {
       const res = await fetch('/api/skydive/run', {
@@ -55,18 +123,25 @@ export async function dispatchComputerUse(
           ...(opts?.context_envelope ? { context_envelope: opts.context_envelope } : {}),
         }),
         cache: 'no-store',
-        signal: AbortSignal.timeout(8000),
+        signal: makeAwdiveTimeoutSignal(8000),
       })
-      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+      const ctype = (res.headers.get('content-type') || '').toLowerCase()
+      const data = ctype.includes('json')
+        ? ((await res.json().catch(() => ({}))) as Record<string, unknown>)
+        : {}
       if (res.ok && data.ok !== false) {
         return { ok: true, target, data }
       }
       if (target === 'skydive') {
-        return { ok: false, target, error: String(data.detail || data.error || `HTTP ${res.status}`), data }
+        return { ok: false, target, error: String(data.detail || data.error || `Request failed (HTTP ${res.status})`), data }
       }
-    } catch {
+    } catch (err) {
       if (target === 'skydive') {
-        return { ok: false, target, error: 'Local desktop bridge unreachable for AitherSkyDive' }
+        return {
+          ok: false,
+          target,
+          error: formatAwdiveError(err, 'Local desktop bridge unreachable for AitherSkyDive'),
+        }
       }
     }
   }
@@ -86,7 +161,7 @@ export async function dispatchComputerUse(
     )
     return { ...res, target: 'awdive' }
   }
-  return { ok: false, target: 'skydive', error: 'AitherSkyDive requires the local desktop host (127.0.0.1)' }
+  return { ok: false, target: 'skydive', error: 'AitherSkyDive requires the local AitherOS desktop host' }
 }
 
 const DEFAULT_AWDIVE_BASE = 'http://127.0.0.1:9452'
@@ -148,11 +223,15 @@ export async function probeAwdiveStatus(
       method: 'GET',
       mode: 'cors',
       cache: 'no-store',
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: makeAwdiveTimeoutSignal(timeoutMs),
     })
     if (!res.ok) return OFFLINE_AWDIVE_STATUS
-    const data = (await res.json()) as Record<string, unknown>
-    if (!data || data.ok === false) return OFFLINE_AWDIVE_STATUS
+    const ctype = (res.headers.get('content-type') || '').toLowerCase()
+    if (ctype && !ctype.includes('json')) return OFFLINE_AWDIVE_STATUS
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null
+    if (!data || typeof data !== 'object' || Array.isArray(data) || data.ok === false) {
+      return OFFLINE_AWDIVE_STATUS
+    }
     const rawMode = String(data.mode || 'drive').toLowerCase()
     const active = Boolean(data.active)
     const pausedTakeover = Boolean(data.paused_takeover)
@@ -199,7 +278,7 @@ export async function sendAwdiveAction(
     enableLocalNodeProbing()
   }
   if (isLoopbackUrl(baseUrl) && !hasLocalNodeOptIn()) {
-    return { ok: false, error: 'Local awdive probing requires explicit user opt-in' }
+    return { ok: false, error: 'Local Aither screen agent requires opt-in from Settings' }
   }
   const mergedPayload =
     opts?.context_envelope && !payload.context_envelope
@@ -211,14 +290,17 @@ export async function sendAwdiveAction(
       mode: 'cors',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(mergedPayload),
-      signal: AbortSignal.timeout(3500),
+      signal: makeAwdiveTimeoutSignal(3500),
     })
-    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+    const ctype = (res.headers.get('content-type') || '').toLowerCase()
+    const data = !ctype || ctype.includes('json')
+      ? ((await res.json().catch(() => ({}))) as Record<string, unknown>)
+      : {}
     if (!res.ok || data.ok === false) {
-      return { ok: false, error: String(data.error || `HTTP ${res.status}`), data }
+      return { ok: false, error: String(data.error || `Request failed (HTTP ${res.status})`), data }
     }
     return { ok: true, data }
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Local awdive daemon unreachable' }
+    return { ok: false, error: formatAwdiveError(err, 'Local Aither screen agent is offline') }
   }
 }

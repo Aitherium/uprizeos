@@ -1,4 +1,4 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 const IS_UPRIZE_SURFACE = process.env.NEXT_PUBLIC_SURFACE === 'uprizeos'
@@ -13,6 +13,14 @@ const UPRIZE_DESCRIPTION =
 
 const ACTIVE_TITLE = IS_UPRIZE_SURFACE ? UPRIZE_TITLE : FAIRIES_TITLE
 const ACTIVE_DESCRIPTION = IS_UPRIZE_SURFACE ? UPRIZE_DESCRIPTION : FAIRIES_DESCRIPTION
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: '(prefers-color-scheme: dark)', color: '#07080b' },
+    { media: '(prefers-color-scheme: light)', color: '#f5f2eb' },
+  ],
+  colorScheme: 'dark light',
+}
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://fairies.space'),
@@ -69,7 +77,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           crossOrigin="anonymous"
         />
       </head>
-      <body className="bg-[var(--dg-bg-deep,#07080b)] font-sans text-[var(--dg-fg,#f1f5f9)] antialiased selection:bg-sky-500/30 selection:text-sky-100">
+      <body className="bg-[var(--dg-bg-deep,#07080b)] font-sans text-[var(--dg-fg,#f1f5f9)] antialiased selection:bg-[color-mix(in_srgb,var(--dg-accent,#38bdf8)_30%,transparent)] selection:text-[var(--dg-fg,#f1f5f9)]">
         {children}
       </body>
     </html>

@@ -22,6 +22,7 @@ export const LOCAL_NODE_OPTIN_KEY = 'aither-local-node-probe-optin'
 
 const listeners = new Set<() => void>()
 let cached: boolean | null = null
+let storageListenerAttached = false
 
 export function isLoopbackHostname(hostname?: string): boolean {
   const raw =
@@ -30,6 +31,7 @@ export function isLoopbackHostname(hostname?: string): boolean {
       : typeof window !== 'undefined'
         ? window.location?.hostname || ''
         : ''
+  if (!raw) return false
   const h = raw.trim().toLowerCase()
   return h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '[::1]'
 }
@@ -37,6 +39,15 @@ export function isLoopbackHostname(hostname?: string): boolean {
 export function isLoopbackUrl(rawUrl: string): boolean {
   const trimmed = String(rawUrl || '').trim()
   if (!trimmed) return false
+  // Fast-path before constructing URL (avoids URL parser allocation on typical remote URLs)
+  if (
+    !trimmed.includes('127.0.0.1') &&
+    !trimmed.includes('localhost') &&
+    !trimmed.includes('LOCALHOST') &&
+    !trimmed.includes('::1')
+  ) {
+    if (!/localhost/i.test(trimmed)) return false
+  }
   try {
     const parsed = new URL(trimmed)
     return isLoopbackHostname(parsed.hostname)
@@ -102,20 +113,31 @@ export function disableLocalNodeProbing(): void {
   }
 }
 
-function subscribe(cb: () => void): () => void {
-  listeners.add(cb)
-  const onStorage = (e: StorageEvent) => {
-    if (e.key !== null && e.key !== LOCAL_NODE_OPTIN_KEY) return
-    cached = readStoredOptIn()
+function handleSharedStorageEvent(e: StorageEvent): void {
+  if (e.key !== null && e.key !== LOCAL_NODE_OPTIN_KEY) return
+  const next = readStoredOptIn()
+  if (cached !== next) {
+    cached = next
     emit()
   }
-  if (typeof window !== 'undefined') {
-    window.addEventListener('storage', onStorage)
+}
+
+function subscribe(cb: () => void): () => void {
+  listeners.add(cb)
+  if (!storageListenerAttached && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', handleSharedStorageEvent)
+    storageListenerAttached = true
   }
   return () => {
     listeners.delete(cb)
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('storage', onStorage)
+    if (
+      listeners.size === 0 &&
+      storageListenerAttached &&
+      typeof window !== 'undefined' &&
+      typeof window.removeEventListener === 'function'
+    ) {
+      window.removeEventListener('storage', handleSharedStorageEvent)
+      storageListenerAttached = false
     }
   }
 }

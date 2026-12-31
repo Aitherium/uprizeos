@@ -125,16 +125,111 @@ const VERB_KEYWORDS: Record<string, string> = {
 
 export function inferVerbFromPrompt(text: string): string | undefined {
   const words = text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  let genericMatch: string | undefined
   for (const w of words) {
-    if (VERB_KEYWORDS[w]) return VERB_KEYWORDS[w]
+    const mapped = VERB_KEYWORDS[w]
+    if (!mapped) continue
+    if (mapped !== 'create') return mapped
+    if (!genericMatch) genericMatch = mapped
   }
-  return undefined
+  return genericMatch
+}
+
+const SPOKEN_NUMBER_WORDS: Record<string, number> = {
+  zero: 0,
+  one: 1,
+  first: 1,
+  two: 2,
+  second: 2,
+  three: 3,
+  third: 3,
+  four: 4,
+  fourth: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  fifteen: 15,
+  twenty: 20,
+  twentyfive: 25,
+  thirty: 30,
+  forty: 40,
+  fifty: 50,
+  half: 50,
+  sixty: 60,
+  seventy: 70,
+  seventyfive: 75,
+  eighty: 80,
+  ninety: 90,
+  hundred: 100,
+  full: 100,
+  max: 100,
+}
+
+function parseSpokenLevel(rawToken: string): number | null {
+  const clean = rawToken.toLowerCase().replace(/%/g, '').replace(/\s+percent$/i, '').trim()
+  if (/^\d{1,3}$/.test(clean)) return Math.min(100, Math.max(0, Number(clean)))
+  const collapsed = clean.replace(/[\s-]+/g, '')
+  if (collapsed in SPOKEN_NUMBER_WORDS) return SPOKEN_NUMBER_WORDS[collapsed]
+  if (/^one\s+hundred$/.test(clean)) return 100
+  const parts = clean.split(/[\s-]+/).filter(Boolean)
+  if (parts.length === 2 && parts[0] in SPOKEN_NUMBER_WORDS && parts[1] in SPOKEN_NUMBER_WORDS) {
+    const a = SPOKEN_NUMBER_WORDS[parts[0]]
+    const b = SPOKEN_NUMBER_WORDS[parts[1]]
+    if (a >= 20 && a <= 90 && b >= 1 && b <= 9) return a + b
+  }
+  return null
+}
+
+/**
+ * Strips spoken wake phrases and polite conversational wrappers so natural voice
+ * utterances ("Hey Aither, can you turn up the volume please?") resolve deterministically
+ * without altering free-form generative UI prompts.
+ */
+export function normalizeSpokenCommand(raw: string): string {
+  let s = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[.!?]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  // Strip spoken wake phrases (includes common speech-to-text homophones of "Aither")
+  s = s.replace(
+    /^(?:hey|ok|okay|hi|yo)\s+(?:aither|aether|either|ether|uprize|cortana|computer|assistant)(?:\s+os)?[,:\s]+/,
+    '',
+  )
+  s = s.replace(/^(?:aither|uprize)[,:]\s+/, '')
+
+  // Strip polite request wrappers
+  s = s.replace(/^(?:please|kindly)\s+/, '')
+  s = s.replace(/^(?:can|could|would|will)\s+you\s+(?:please\s+|kindly\s+)?/, '')
+  s = s.replace(/^(?:go\s+ahead\s+and|help\s+me(?:\s+to)?)\s+/, '')
+
+  // Strip trailing conversational fillers
+  s = s.replace(/\s+(?:please|thanks|thank\s+you|for\s+me|right\s+now)$/, '')
+  s = s.replace(/[,?.!]+$/g, '').trim()
+
+  // Normalize spoken workspace / F-key number words in unambiguous positions
+  s = s.replace(/\b(workspace|desk|desktop)\s+(one|first|two|second|three|third|four|fourth)\b/g, (_m, noun, num) => {
+    const n = SPOKEN_NUMBER_WORDS[num]
+    return n ? `${noun} ${n}` : _m
+  })
+  s = s.replace(
+    /\bf\s+(one|two|three|four|five|six|seven|eight|nine|ten)\b/g,
+    (_m, num) => (SPOKEN_NUMBER_WORDS[num] ? `f${SPOKEN_NUMBER_WORDS[num]}` : _m),
+  )
+
+  return s.trim()
 }
 
 /** Parses spoken or typed input in <15ms into an OS shell command or Dynamic AI UI generation. */
 export function parseShellCommand(raw: string): ShellIntent {
   const text = raw.trim()
-  const lower = text.toLowerCase().replace(/[.!?]+$/g, '').trim()
+  const lower = normalizeSpokenCommand(text)
 
   // Explicit MCP-to-UI / web embed command: "embed https://..." or "mcp https://..."
   const mcpMatch = text.match(/^(?:open\s+)?(?:mcp(?:\s+ui)?|embed|ui)\s+(https?:\/\/\S+)/i)
@@ -153,8 +248,8 @@ export function parseShellCommand(raw: string): ShellIntent {
     return { kind: 'trigger_slot', index: Number(slotMatch[1]) - 1 }
   }
 
-  // Workspace switching: "workspace 1..4"
-  const wsMatch = lower.match(/^(?:go\s+to\s+|switch\s+to\s+)?(?:workspace|desk|desktop)\s+([1-4])$/)
+  // Workspace switching: "workspace 1..4" / "switch to workspace two"
+  const wsMatch = lower.match(/^(?:go\s+to\s+|switch\s+to\s+|jump\s+to\s+|open\s+)?(?:the\s+)?(?:workspace|desk|desktop)\s+([1-4])$/)
   if (wsMatch) {
     return { kind: 'workspace', index: Number(wsMatch[1]) as 1 | 2 | 3 | 4 }
   }
@@ -178,16 +273,16 @@ export function parseShellCommand(raw: string): ShellIntent {
   }
 
   // Window management commands
-  if (/^(?:show\s+desktop|hide\s+windows|clear\s+screen|sweep\s+windows)$/.test(lower)) {
+  if (/^(?:show\s+(?:the\s+)?desktop|hide\s+(?:all\s+)?windows|clear\s+(?:the\s+)?(?:screen|desktop)|sweep\s+windows)$/.test(lower)) {
     return { kind: 'window_action', action: 'show_desktop' }
   }
-  if (/^(?:close\s+(?:this\s+)?window|close\s+app)$/.test(lower)) {
+  if (/^(?:close\s+(?:this\s+|the\s+|active\s+|current\s+)?window|close\s+(?:this\s+)?app)$/.test(lower)) {
     return { kind: 'window_action', action: 'close' }
   }
-  if (/^(?:maximize|full\s*screen|expand\s+window)$/.test(lower)) {
+  if (/^(?:maximize(?:\s+(?:this\s+|the\s+)?window)?|full\s*screen|expand\s+(?:this\s+|the\s+)?window)$/.test(lower)) {
     return { kind: 'window_action', action: 'maximize' }
   }
-  if (/^(?:minimize|hide\s+window)$/.test(lower)) {
+  if (/^(?:minimize(?:\s+(?:this\s+|the\s+)?window)?|hide\s+(?:this\s+|the\s+)?window)$/.test(lower)) {
     return { kind: 'window_action', action: 'minimize' }
   }
 
@@ -208,23 +303,41 @@ export function parseShellCommand(raw: string): ShellIntent {
     return { kind: 'open_url', url: 'https://getartcraft.com/', label: 'ArtCraft' }
   }
 
-  // Spatial primitives & overlays
-  if (/^(?:open|show|enlarge|zoom)?\s*(?:planet\s+)?(?:earth|globe|world\s+map|shadowbroker)$/.test(lower)) {
+  // Spatial primitives & overlays (explicit close/hide supported alongside open/show/toggle)
+  if (/^(?:close|hide|dismiss)\s+(?:the\s+)?(?:copilot(?:\s+drawer)?|side\s*panel|assistant(?:\s+drawer)?|ai\s+assistant)$/.test(lower)) {
+    return { kind: 'toggle_overlay', overlay: 'copilot', force: false }
+  }
+  if (/^(?:close|hide|dismiss)\s+(?:the\s+)?(?:aither\s+)?(?:brain(?:\s+drawer)?|memory(?:\s+drawer)?)$/.test(lower)) {
+    return { kind: 'toggle_overlay', overlay: 'brain', force: false }
+  }
+  if (/^(?:close|hide|dismiss)\s+(?:the\s+)?(?:xr(?:\s+hud|\s+deck|\s+panel)?|spatial\s+glass|glasses)$/.test(lower)) {
+    return { kind: 'toggle_overlay', overlay: 'xr', force: false }
+  }
+  if (/^(?:close|hide|dismiss)\s+(?:the\s+)?(?:rolodex|app\s+deck)$/.test(lower)) {
+    return { kind: 'toggle_overlay', overlay: 'rolodex', force: false }
+  }
+  if (/^(?:close|hide|dismiss)\s+(?:the\s+)?(?:radial(?:\s+menu)?|quick\s+menu)$/.test(lower)) {
+    return { kind: 'toggle_overlay', overlay: 'radial', force: false }
+  }
+  if (/^(?:close|hide|dismiss)\s+(?:the\s+)?(?:planet\s+)?(?:earth|globe)$/.test(lower)) {
+    return { kind: 'toggle_overlay', overlay: 'earth', force: false }
+  }
+  if (/^(?:open|show|enlarge|zoom)?\s*(?:the\s+)?(?:planet\s+)?(?:earth|globe|world\s+map|shadowbroker)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'earth', force: true }
   }
-  if (/^(?:open|show|toggle)?\s*(?:agents|agents\s+working|beadspace|who\s+is\s+working)$/.test(lower)) {
+  if (/^(?:open|show|toggle)?\s*(?:the\s+)?(?:agents|agents\s+working|beadspace|who\s+is\s+working)$/.test(lower)) {
     return { kind: 'workspace', index: 2 }
   }
-  if (/^(?:open|show|toggle)?\s*(?:rolodex|app\s+deck|my\s+apps)$/.test(lower)) {
+  if (/^(?:open|show|toggle)?\s*(?:the\s+)?(?:rolodex|app\s+deck|my\s+apps)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'rolodex', force: true }
   }
-  if (/^(?:open|show|toggle)?\s*(?:radial|quick\s+menu|launcher|start\s+menu)$/.test(lower)) {
+  if (/^(?:open|show|toggle)?\s*(?:the\s+)?(?:radial(?:\s+menu)?|quick\s+menu|launcher|start\s+menu)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'radial', force: true }
   }
-  if (/^(?:open|show|toggle)?\s*(?:copilot|side\s*panel|assistant\s+drawer)$/.test(lower)) {
+  if (/^(?:open|show|toggle)?\s*(?:the\s+)?(?:copilot(?:\s+drawer)?|side\s*panel|assistant(?:\s+drawer)?|ai\s+assistant)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'copilot', force: true }
   }
-  if (/^(?:open|show|start)?\s*(?:orientation|onboarding|tour|guide|help)$/.test(lower)) {
+  if (/^(?:open|show|start)?\s*(?:the\s+)?(?:orientation|onboarding|tour|guide|help)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'onboarding', tab: 'tour', force: true }
   }
   if (/^(?:download|install|get\s+uprize|run\s+locally|setup)$/.test(lower)) {
@@ -239,16 +352,16 @@ export function parseShellCommand(raw: string): ShellIntent {
   if (/^(?:open|show|start)?\s*(?:enterprise\s+)?demo$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'onboarding', tab: 'demo', force: true }
   }
-  if (/^(?:open|show|toggle)?\s*(?:extensions|extension\s+store|aithershop|shop|packs|skills)$/.test(lower)) {
+  if (/^(?:open|show|toggle)?\s*(?:the\s+)?(?:extensions|extension\s+store|aithershop|shop|packs|skills)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'extensions', force: true }
   }
-  if (/^(?:open|show|toggle)?\s*(?:backends|ai\s+backends|model\s+router|models)$/.test(lower)) {
+  if (/^(?:open|show|toggle)?\s*(?:the\s+)?(?:backends|ai\s+backends|model\s+router|models)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'backends', force: true }
   }
-  if (/^(?:open|show|toggle)?\s*(?:brain|aither\s+brain|memory|deep\s+research)$/.test(lower)) {
+  if (/^(?:open|show|toggle)?\s*(?:the\s+|my\s+)?(?:brain(?:\s+drawer)?|aither\s+brain|memory|deep\s+research|code\s+graph)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'brain', force: true }
   }
-  if (/^(?:open|show)?\s*(?:xr|xr\s+mode|xr\s+deck|spatial\s+glass|glasses|hand\s+cam)$|^toggle\s+(?:xr\s+deck|spatial\s+glass|glasses|hand\s+cam)$/.test(lower)) {
+  if (/^(?:open|show)?\s*(?:the\s+)?(?:xr|xr\s+mode|xr\s+hud|xr\s+deck|spatial\s+glass|glasses|hand\s+cam)$|^toggle\s+(?:xr\s+deck|xr\s+hud|spatial\s+glass|glasses|hand\s+cam)$/.test(lower)) {
     return { kind: 'toggle_overlay', overlay: 'xr', force: true }
   }
   if (/^(?:open|launch|show)?\s*(?:workos|enterprise(?:\s+identity|\s+trust)?|admin\s+portal|audit\s+log|fga|rbac|awiam|awdit)$/.test(lower)) {
@@ -614,54 +727,75 @@ export function parseShellCommand(raw: string): ShellIntent {
   }
 
   // ── Deterministic OS Configuration & Control Intents ──
-  const volSetMatch = lower.match(/^(?:set\s+)?(?:audio\s+)?volume\s+(?:to\s+)?(\d{1,3})%?$/)
+  const volSetMatch = lower.match(
+    /^(?:set\s+)?(?:the\s+)?(?:audio\s+|sound\s+)?volume\s+(?:to\s+)?(\d{1,3}%?|[a-z]+(?:[\s-][a-z]+)?(?:\s+percent)?)$/,
+  )
   if (volSetMatch) {
-    return {
-      kind: 'os_control',
-      controlId: 'audio.volume.set',
-      params: { level: Math.min(100, Math.max(0, Number(volSetMatch[1]))) },
-      label: `Volume ${volSetMatch[1]}%`,
+    const parsedLevel = parseSpokenLevel(volSetMatch[1])
+    if (parsedLevel !== null) {
+      return {
+        kind: 'os_control',
+        controlId: 'audio.volume.set',
+        params: { level: parsedLevel },
+        label: `Volume ${parsedLevel}%`,
+      }
     }
   }
-  if (/^(?:volume\s+up|turn\s+up(?:\s+the)?\s+volume|louder)$/.test(lower)) {
+  if (
+    /^(?:volume\s+(?:up|higher)|turn\s+up(?:\s+the)?\s+(?:volume|sound|audio)|raise\s+(?:the\s+)?volume|increase\s+(?:the\s+)?volume|(?:make\s+it\s+)?louder|turn\s+it\s+up)$/.test(
+      lower,
+    )
+  ) {
     return { kind: 'os_control', controlId: 'audio.volume.step', params: { delta: 10 }, label: 'Volume Up' }
   }
-  if (/^(?:volume\s+down|turn\s+down(?:\s+the)?\s+volume|quieter)$/.test(lower)) {
+  if (
+    /^(?:volume\s+(?:down|lower)|turn\s+down(?:\s+the)?\s+(?:volume|sound|audio)|lower\s+(?:the\s+)?volume|decrease\s+(?:the\s+)?volume|(?:make\s+it\s+)?(?:quieter|softer)|turn\s+it\s+down)$/.test(
+      lower,
+    )
+  ) {
     return { kind: 'os_control', controlId: 'audio.volume.step', params: { delta: -10 }, label: 'Volume Down' }
   }
-  if (/^(?:mute(?:\s+audio|\s+sound)?|silence)$/.test(lower)) {
+  if (/^(?:mute(?:\s+(?:the\s+)?(?:audio|sound|volume))?|silence|turn\s+off\s+(?:the\s+)?(?:sound|audio))$/.test(lower)) {
     return { kind: 'os_control', controlId: 'audio.volume.mute', params: { muted: true }, label: 'Mute Audio' }
   }
-  if (/^(?:unmute(?:\s+audio|\s+sound)?)$/.test(lower)) {
+  if (/^(?:unmute(?:\s+(?:the\s+)?(?:audio|sound|volume))?|turn\s+on\s+(?:the\s+)?(?:sound|audio))$/.test(lower)) {
     return { kind: 'os_control', controlId: 'audio.volume.mute', params: { muted: false }, label: 'Unmute Audio' }
   }
-  if (/^(?:mute\s+mic(?:rophone)?)$/.test(lower)) {
+  if (/^(?:mute\s+(?:the\s+|my\s+)?mic(?:rophone)?)$/.test(lower)) {
     return { kind: 'os_control', controlId: 'audio.mic.mute', params: { muted: true }, label: 'Mute Mic' }
   }
-  if (/^(?:unmute\s+mic(?:rophone)?)$/.test(lower)) {
+  if (/^(?:unmute\s+(?:the\s+|my\s+)?mic(?:rophone)?)$/.test(lower)) {
     return { kind: 'os_control', controlId: 'audio.mic.mute', params: { muted: false }, label: 'Unmute Mic' }
   }
-  const brightSetMatch = lower.match(/^(?:set\s+)?(?:display\s+)?brightness\s+(?:to\s+)?(\d{1,3})%?$/)
+  const brightSetMatch = lower.match(
+    /^(?:set\s+)?(?:the\s+)?(?:display\s+|screen\s+)?brightness\s+(?:to\s+)?(\d{1,3}%?|[a-z]+(?:[\s-][a-z]+)?(?:\s+percent)?)$/,
+  )
   if (brightSetMatch) {
-    return {
-      kind: 'os_control',
-      controlId: 'display.brightness.set',
-      params: { level: Math.min(100, Math.max(0, Number(brightSetMatch[1]))) },
-      label: `Brightness ${brightSetMatch[1]}%`,
+    const parsedBright = parseSpokenLevel(brightSetMatch[1])
+    if (parsedBright !== null) {
+      return {
+        kind: 'os_control',
+        controlId: 'display.brightness.set',
+        params: { level: parsedBright },
+        label: `Brightness ${parsedBright}%`,
+      }
     }
   }
-  if (/^(?:brightness\s+up|brighter|increase\s+brightness)$/.test(lower)) {
+  if (/^(?:brightness\s+(?:up|higher)|(?:make\s+(?:the\s+)?screen\s+)?brighter|(?:increase|raise)\s+(?:the\s+)?brightness)$/.test(lower)) {
     return { kind: 'os_control', controlId: 'display.brightness.step', params: { delta: 10 }, label: 'Brightness Up' }
   }
-  if (/^(?:brightness\s+down|dim(?:\s+screen)?|decrease\s+brightness)$/.test(lower)) {
+  if (/^(?:brightness\s+(?:down|lower)|dim(?:\s+(?:the\s+)?screen)?|(?:make\s+(?:the\s+)?screen\s+)?dimmer|(?:decrease|lower)\s+(?:the\s+)?brightness)$/.test(lower)) {
     return { kind: 'os_control', controlId: 'display.brightness.step', params: { delta: -10 }, label: 'Brightness Down' }
   }
-  const nightMatch = lower.match(/^(?:(?:turn|set)\s+)?night\s*light\s+(on|off)$|^toggle\s+night\s*light$/)
+  const nightMatch = lower.match(
+    /^(?:(?:turn|set)\s+)?night\s*light\s+(on|off)$|^(?:turn|switch)\s+(on|off)\s+(?:the\s+)?night\s*light$|^(enable|disable)\s+night\s*light$|^toggle\s+night\s*light$/,
+  )
   if (nightMatch) {
+    const state = nightMatch[1] || nightMatch[2] || (nightMatch[3] === 'enable' ? 'on' : nightMatch[3] === 'disable' ? 'off' : undefined)
     return {
       kind: 'os_control',
       controlId: 'display.nightlight.set',
-      params: nightMatch[1] ? { enabled: nightMatch[1] === 'on' } : {},
+      params: state ? { enabled: state === 'on' } : {},
       label: 'Night Light',
     }
   }
@@ -675,20 +809,32 @@ export function parseShellCommand(raw: string): ShellIntent {
       label: 'XR Display',
     }
   }
-  if (/^(?:enable|turn\s+on)\s+reduce\s*motion$/.test(lower)) {
+  if (/^(?:(?:enable|turn\s+on|switch\s+on)\s+reduced?\s*motion|reduced?\s*motion\s+on)$/.test(lower)) {
     return { kind: 'os_control', controlId: 'ui.reduce_motion.set', params: { enabled: true }, label: 'Reduce Motion ON' }
   }
-  if (/^(?:disable|turn\s+off)\s+reduce\s*motion$/.test(lower)) {
+  if (/^(?:(?:disable|turn\s+off|switch\s+off)\s+reduced?\s*motion|reduced?\s*motion\s+off)$/.test(lower)) {
     return { kind: 'os_control', controlId: 'ui.reduce_motion.set', params: { enabled: false }, label: 'Reduce Motion OFF' }
   }
-  const calmMatch = lower.match(/^(?:(?:turn|set)\s+)?calm\s+mode\s+(on|off)$|^(enable|disable)\s+calm(?:\s+mode)?$/)
+  const calmMatch = lower.match(
+    /^(?:(?:turn|set)\s+)?calm\s+mode\s+(on|off)$|^(?:turn|switch)\s+(on|off)\s+calm(?:\s+mode)?$|^(enable|disable)\s+calm(?:\s+mode)?$/,
+  )
   if (calmMatch) {
-    const enabled = calmMatch[1] ? calmMatch[1] === 'on' : calmMatch[2] === 'enable'
+    const enabled = calmMatch[1]
+      ? calmMatch[1] === 'on'
+      : calmMatch[2]
+        ? calmMatch[2] === 'on'
+        : calmMatch[3] === 'enable'
     return { kind: 'os_control', controlId: 'power.calm.set', params: { enabled }, label: `Calm Mode ${enabled ? 'ON' : 'OFF'}` }
   }
-  const dndMatch = lower.match(/^(?:(?:turn|set)\s+)?(?:do\s+not\s+disturb|dnd)\s+(on|off)$|^(enable|disable)\s+(?:do\s+not\s+disturb|dnd)$/)
+  const dndMatch = lower.match(
+    /^(?:(?:turn|set)\s+)?(?:do\s+not\s+disturb|dnd)\s+(on|off)$|^(?:turn|switch)\s+(on|off)\s+(?:do\s+not\s+disturb|dnd)$|^(enable|disable)\s+(?:do\s+not\s+disturb|dnd)$/,
+  )
   if (dndMatch) {
-    const enabled = dndMatch[1] ? dndMatch[1] === 'on' : dndMatch[2] === 'enable'
+    const enabled = dndMatch[1]
+      ? dndMatch[1] === 'on'
+      : dndMatch[2]
+        ? dndMatch[2] === 'on'
+        : dndMatch[3] === 'enable'
     return { kind: 'os_control', controlId: 'power.dnd.set', params: { enabled }, label: `DND ${enabled ? 'ON' : 'OFF'}` }
   }
   if (/^(?:wifi|wi-fi)\s+status$|^check\s+(?:wifi|wi-fi)$/.test(lower)) {
@@ -792,8 +938,135 @@ function getSpeechCtor(): SpeechCtor | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null
 }
 
+export type VoicePhase = 'idle' | 'requesting_mic' | 'listening' | 'processing' | 'error' | 'unsupported'
+
+export interface VoiceErrorInfo {
+  code: string
+  title: string
+  detail: string
+  recoverable: boolean
+  actionHint: string
+}
+
+export interface VoiceCapabilities {
+  webSpeech: boolean
+  mediaRecorder: boolean
+  speechSynthesis: boolean
+  secureContext: boolean
+  recommendedMode: 'web-speech' | 'aither-voice' | 'keyboard-only'
+}
+
 export function isBrowserVoiceSupported(): boolean {
   return getSpeechCtor() !== null
+}
+
+/** Reports browser voice/audio capabilities for graceful UI guidance without prompting permissions. */
+export function getVoiceCapabilities(): VoiceCapabilities {
+  const webSpeech = getSpeechCtor() !== null
+  const mediaRecorder =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== 'undefined'
+  const speechSynthesis = typeof window !== 'undefined' && 'speechSynthesis' in window
+  const secureContext = typeof window === 'undefined' ? false : window.isSecureContext !== false
+  const recommendedMode = webSpeech
+    ? 'web-speech'
+    : mediaRecorder && secureContext
+      ? 'aither-voice'
+      : 'keyboard-only'
+  return { webSpeech, mediaRecorder, speechSynthesis, secureContext, recommendedMode }
+}
+
+/** Translates Web Speech / MediaRecorder / AitherVoice error codes into calm, actionable UX copy. */
+export function describeVoiceError(code: string): VoiceErrorInfo {
+  const normalized = String(code || 'unknown').toLowerCase().trim()
+  switch (normalized) {
+    case 'not-allowed':
+    case 'service-not-allowed':
+      return {
+        code: normalized,
+        title: 'Microphone access blocked',
+        detail: 'Allow microphone permission in your browser site settings, or type your command directly.',
+        recoverable: true,
+        actionHint: 'Enable mic permission or continue with keyboard',
+      }
+    case 'audio-capture':
+      return {
+        code: normalized,
+        title: 'No microphone detected',
+        detail: 'Connect or select an audio input device to use Aither Voice.',
+        recoverable: true,
+        actionHint: 'Check audio input or type your command',
+      }
+    case 'mic-busy':
+      return {
+        code: normalized,
+        title: 'Microphone is in use',
+        detail: 'Another app or tab currently holds your audio input device.',
+        recoverable: true,
+        actionHint: 'Close the other mic session and try again',
+      }
+    case 'no-speech':
+    case 'empty_transcript':
+      return {
+        code: normalized,
+        title: 'No speech heard',
+        detail: 'Tap the microphone and speak naturally when ready.',
+        recoverable: true,
+        actionHint: 'Tap mic to try again',
+      }
+    case 'aborted':
+      return {
+        code: normalized,
+        title: 'Voice input stopped',
+        detail: 'Listening was canceled before a command finished.',
+        recoverable: true,
+        actionHint: 'Tap mic to resume',
+      }
+    case 'network':
+    case 'aither_voice_unreachable':
+      return {
+        code: normalized,
+        title: 'Voice transcription offline',
+        detail: 'Could not reach the Aither Voice transcription service. Keyboard commands still work locally.',
+        recoverable: true,
+        actionHint: 'Type command or reconnect local Aither host',
+      }
+    case 'insecure-context':
+      return {
+        code: normalized,
+        title: 'Secure origin required for mic',
+        detail: 'Browser microphone capture requires HTTPS or a local AitherOS desktop origin.',
+        recoverable: false,
+        actionHint: 'Use HTTPS or type commands directly',
+      }
+    case 'unsupported':
+    case 'aither_voice_mic_unavailable':
+      return {
+        code: normalized,
+        title: 'Voice input unavailable in this browser',
+        detail: 'This browser does not expose speech recognition or microphone recording. Keyboard commands work everywhere.',
+        recoverable: false,
+        actionHint: 'Type your command directly',
+      }
+    default:
+      if (normalized.startsWith('hear_http_')) {
+        return {
+          code: normalized,
+          title: 'Aither Voice service unavailable',
+          detail: 'The local transcription endpoint returned an error. You can retry or type your request.',
+          recoverable: true,
+          actionHint: 'Retry or use keyboard input',
+        }
+      }
+      return {
+        code: normalized,
+        title: 'Voice input interrupted',
+        detail: 'Could not start microphone capture cleanly. Tap the mic to retry or type your command.',
+        recoverable: true,
+        actionHint: 'Retry voice or continue with keyboard',
+      }
+  }
 }
 
 export interface VoiceSessionCallbacks {
@@ -802,15 +1075,29 @@ export interface VoiceSessionCallbacks {
   onFinal?: (transcript: string) => void
   onEnd?: () => void
   onError?: (code: string) => void
+  onPhaseChange?: (phase: VoicePhase) => void
+  onErrorInfo?: (info: VoiceErrorInfo) => void
 }
 
 export class BrowserVoiceController {
   private rec: SpeechRecognitionLike | null = null
   private active = false
+  private phase: VoicePhase = 'idle'
+
+  private setPhase(next: VoicePhase, cb?: VoiceSessionCallbacks): void {
+    this.phase = next
+    cb?.onPhaseChange?.(next)
+  }
+
+  getPhase(): VoicePhase {
+    return this.phase
+  }
 
   start(cb: VoiceSessionCallbacks): boolean {
     const Ctor = getSpeechCtor()
     if (!Ctor) {
+      this.setPhase('unsupported', cb)
+      cb.onErrorInfo?.(describeVoiceError('unsupported'))
       cb.onError?.('unsupported')
       return false
     }
@@ -819,11 +1106,15 @@ export class BrowserVoiceController {
     rec.continuous = false
     rec.interimResults = true
     rec.lang = 'en-US'
+    this.setPhase('requesting_mic', cb)
     rec.onstart = () => {
+      if (this.rec !== rec) return
       this.active = true
+      this.setPhase('listening', cb)
       cb.onStart?.()
     }
     rec.onresult = (ev) => {
+      if (this.rec !== rec) return
       let interim = ''
       let finalText = ''
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -833,14 +1124,26 @@ export class BrowserVoiceController {
         else interim += t
       }
       if (interim.trim()) cb.onInterim?.(interim.trim())
-      if (finalText.trim()) cb.onFinal?.(finalText.trim())
+      if (finalText.trim()) {
+        this.setPhase('processing', cb)
+        cb.onFinal?.(finalText.trim())
+      }
     }
     rec.onerror = (ev) => {
+      if (this.rec !== rec) return
+      const code = ev.error || 'error'
       this.active = false
-      cb.onError?.(ev.error || 'error')
+      this.setPhase(code === 'aborted' ? 'idle' : 'error', cb)
+      cb.onErrorInfo?.(describeVoiceError(code))
+      cb.onError?.(code)
     }
     rec.onend = () => {
+      if (this.rec !== rec) return
       this.active = false
+      this.rec = null
+      if (this.phase !== 'error' && this.phase !== 'unsupported') {
+        this.setPhase('idle', cb)
+      }
       cb.onEnd?.()
     }
     this.rec = rec
@@ -849,21 +1152,30 @@ export class BrowserVoiceController {
       return true
     } catch {
       this.active = false
+      this.rec = null
+      this.setPhase('error', cb)
+      cb.onErrorInfo?.(describeVoiceError('start_failed'))
       cb.onError?.('start_failed')
       return false
     }
   }
 
   stop(): void {
-    if (this.rec) {
-      try {
-        this.rec.stop()
-      } catch {
-        /* ignore */
-      }
-      this.rec = null
-    }
+    const prev = this.rec
+    this.rec = null
     this.active = false
+    this.phase = 'idle'
+    if (prev) {
+      try {
+        prev.stop()
+      } catch {
+        try {
+          prev.abort()
+        } catch {
+          /* ignore */
+        }
+      }
+    }
   }
 
   isActive(): boolean {
@@ -919,7 +1231,9 @@ export async function speakReplyWithFallback(
         voice: opts?.voice || 'chatterbox:vera',
         household: opts?.household ?? false,
       }),
-      signal: AbortSignal.timeout(4000),
+      signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(4000)
+        : undefined,
     })
     if (!res.ok) return { spoken: false, engine: 'silent' }
     const doc = (await res.json().catch(() => null)) as {
@@ -944,26 +1258,53 @@ export async function speakReplyWithFallback(
 export class AitherVoiceFallbackController {
   private recorder: MediaRecorder | null = null
   private stream: MediaStream | null = null
+  private maxTimer: ReturnType<typeof setTimeout> | null = null
   private active = false
+  private phase: VoicePhase = 'idle'
   private chunks: BlobPart[] = []
 
   isActive(): boolean {
     return this.active
   }
 
+  getPhase(): VoicePhase {
+    return this.phase
+  }
+
+  private setPhase(next: VoicePhase, cb?: VoiceSessionCallbacks): void {
+    this.phase = next
+    cb?.onPhaseChange?.(next)
+  }
+
+  private clearMaxTimer(): void {
+    if (this.maxTimer !== null) {
+      clearTimeout(this.maxTimer)
+      this.maxTimer = null
+    }
+  }
+
   async start(
     cb: VoiceSessionCallbacks,
     opts?: { voiceApiBase?: string; language?: string; maxDurationMs?: number; fetchImpl?: typeof fetch },
   ): Promise<boolean> {
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      this.setPhase('unsupported', cb)
+      cb.onErrorInfo?.(describeVoiceError('insecure-context'))
+      cb.onError?.('insecure-context')
+      return false
+    }
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices?.getUserMedia ||
       typeof MediaRecorder === 'undefined'
     ) {
+      this.setPhase('unsupported', cb)
+      cb.onErrorInfo?.(describeVoiceError('aither_voice_mic_unavailable'))
       cb.onError?.('aither_voice_mic_unavailable')
       return false
     }
     this.stop()
+    this.setPhase('requesting_mic', cb)
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const rec = new MediaRecorder(stream)
@@ -971,6 +1312,7 @@ export class AitherVoiceFallbackController {
       this.recorder = rec
       this.chunks = []
       this.active = true
+      this.setPhase('listening', cb)
       cb.onStart?.()
 
       rec.ondataavailable = (ev) => {
@@ -978,14 +1320,17 @@ export class AitherVoiceFallbackController {
       }
 
       rec.onstop = async () => {
+        this.clearMaxTimer()
         this.active = false
         this.cleanupTracks()
         const blob = new Blob(this.chunks, { type: rec.mimeType || 'audio/webm' })
         this.chunks = []
         if (blob.size === 0) {
+          this.setPhase('idle', cb)
           cb.onEnd?.()
           return
         }
+        this.setPhase('processing', cb)
         try {
           const form = new FormData()
           form.append('audio', blob, 'utterance.webm')
@@ -995,18 +1340,31 @@ export class AitherVoiceFallbackController {
           const res = await fx(`${base}/api/voice/hear`, {
             method: 'POST',
             body: form,
-            signal: AbortSignal.timeout(8000),
+            signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+              ? AbortSignal.timeout(8000)
+              : undefined,
           })
           if (!res.ok) {
-            cb.onError?.(`hear_http_${res.status}`)
+            const code = `hear_http_${res.status}`
+            this.setPhase('error', cb)
+            cb.onErrorInfo?.(describeVoiceError(code))
+            cb.onError?.(code)
             cb.onEnd?.()
             return
           }
           const data = (await res.json().catch(() => ({}))) as { text?: string }
           const transcript = String(data.text || '').trim()
-          if (transcript) cb.onFinal?.(transcript)
-          else cb.onError?.('empty_transcript')
+          if (transcript) {
+            cb.onFinal?.(transcript)
+            this.setPhase('idle', cb)
+          } else {
+            this.setPhase('error', cb)
+            cb.onErrorInfo?.(describeVoiceError('empty_transcript'))
+            cb.onError?.('empty_transcript')
+          }
         } catch {
+          this.setPhase('error', cb)
+          cb.onErrorInfo?.(describeVoiceError('aither_voice_unreachable'))
           cb.onError?.('aither_voice_unreachable')
         } finally {
           cb.onEnd?.()
@@ -1016,17 +1374,28 @@ export class AitherVoiceFallbackController {
       rec.start()
       const maxMs = opts?.maxDurationMs ?? 6000
       if (maxMs > 0 && typeof setTimeout === 'function') {
-        setTimeout(() => {
+        this.maxTimer = setTimeout(() => {
+          this.maxTimer = null
           if (this.active && this.recorder?.state === 'recording') {
             this.stop()
           }
         }, maxMs)
       }
       return true
-    } catch {
+    } catch (err) {
+      this.clearMaxTimer()
       this.active = false
       this.cleanupTracks()
-      cb.onError?.('not-allowed')
+      const errName = err instanceof Error ? err.name : ''
+      const code =
+        errName === 'NotFoundError' || errName === 'DevicesNotFoundError'
+          ? 'audio-capture'
+          : errName === 'NotReadableError' || errName === 'TrackStartError'
+            ? 'mic-busy'
+            : 'not-allowed'
+      this.setPhase('error', cb)
+      cb.onErrorInfo?.(describeVoiceError(code))
+      cb.onError?.(code)
       return false
     }
   }
@@ -1045,6 +1414,7 @@ export class AitherVoiceFallbackController {
   }
 
   stop(): void {
+    this.clearMaxTimer()
     if (this.recorder && this.recorder.state !== 'inactive') {
       try {
         this.recorder.stop()
@@ -1055,5 +1425,6 @@ export class AitherVoiceFallbackController {
       this.cleanupTracks()
     }
     this.active = false
+    this.phase = 'idle'
   }
 }

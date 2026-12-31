@@ -1,27 +1,123 @@
 'use client'
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   AETHER SWARM PARTICLE ENGINE — WebGL2 GLSL 300 es Port of `wizzense/aether`
+   AITHER SWARM PARTICLE ENGINE — WebGL2 GLSL 300 es Engine
    Fused with Live AitherOS / BeadSpace Swarm Hubs & HDR Bloom Brilliance
 
    • Up to 1,048,576 interactive GPU particles via pure analytical `gl_VertexID`
      shaders (zero per-particle CPU loops, zero per-frame vertex uploads)
    • HDR-tuned additive radiance + soft dual-lobe glow (crisp hot cores + rich
-     emerald/amber/cyan nebula halos that pop cleanly on `#030508` obsidian)
-   • 6 live `wizzense/aether` choreographies + 64-strand bundle morphing:
+     obsidian-glass electric-blue & amber nebula halos)
+   • 6 live choreographies + 64-strand bundle morphing:
        0. Galaxy · 1. Iris · 2. Swarm Flock · 3. Metropolis · 4. Mercury · 5. Resonance
    • Live Swarm Gravity Hubs (`hubs`): 8 real fleet / agent / ShadowBroker nodes
      injected into the vertex shader — 16% of particles form glowing neural
-     filaments streaming between the central Aither Core and each active hub!
-   • Always-alive passive pointer swirl + direct drag push / Shift-attract /
-     right-drag 3D orbit / wheel zoom / dispatch shockwave bursts
-   • High-craft 2D Canvas swarm fallback if WebGL2 is unavailable (never blank)
+     filaments streaming between the central Aither Core and each active hub
+   • Smooth damped inertia 3D orbit, normalized zoom, passive pointer swirl,
+     tab-hidden / reduced-motion / zero-intensity RAF gating, clean GL disposal,
+     and crisp HiDPI 2D Canvas fallback if WebGL2 is unavailable
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
+import {
+  getAdaptiveFrameBudgetMs,
+  isPageHidden,
+  shallowEqualRecords,
+  subscribePageVisibility,
+} from '@/lib/perf-budget'
 
 export type AetherSceneId = 0 | 1 | 2 | 3 | 4 | 5
 export type ParticleDensity = 131072 | 262144 | 524288 | 1048576
+
+export const MAX_PARTICLE_DPR = 2
+export const STATS_REPORT_INTERVAL_MS = 2000
+export const PARTICLE_IDLE_AFTER_MS = 1800
+
+export function computeParticleBackingSize(
+  clientW: number,
+  clientH: number,
+  rawDpr: number,
+): { width: number; height: number; dpr: number } {
+  const safeDpr = Math.max(1, Math.min(MAX_PARTICLE_DPR, Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1))
+  return {
+    width: Math.max(1, Math.round(Math.max(1, clientW) * safeDpr)),
+    height: Math.max(1, Math.round(Math.max(1, clientH) * safeDpr)),
+    dpr: safeDpr,
+  }
+}
+
+export interface OrbitCameraState {
+  yaw: number
+  pitch: number
+  zoom: number
+  targetYaw: number
+  targetPitch: number
+  targetZoom: number
+  velYaw: number
+  velPitch: number
+}
+
+export function createOrbitCameraState(): OrbitCameraState {
+  return {
+    yaw: 0,
+    pitch: 0,
+    zoom: 1.04,
+    targetYaw: 0,
+    targetPitch: 0,
+    targetZoom: 1.04,
+    velYaw: 0,
+    velPitch: 0,
+  }
+}
+
+export function stepOrbitCamera(
+  cam: OrbitCameraState,
+  dtSec: number,
+  opts?: { dragging?: boolean; reducedMotion?: boolean },
+): boolean {
+  const dt = Math.min(0.05, Math.max(0.001, dtSec))
+  if (opts?.reducedMotion) {
+    cam.velYaw = 0
+    cam.velPitch = 0
+    cam.yaw = cam.targetYaw
+    cam.pitch = cam.targetPitch
+    cam.zoom = cam.targetZoom
+    return false
+  }
+
+  let hasMomentum = false
+  if (!opts?.dragging) {
+    if (Math.abs(cam.velYaw) > 0.002 || Math.abs(cam.velPitch) > 0.002) {
+      cam.targetYaw += cam.velYaw * dt
+      cam.targetPitch = Math.max(-1.35, Math.min(1.35, cam.targetPitch + cam.velPitch * dt))
+      const friction = Math.exp(-5.6 * dt)
+      cam.velYaw *= friction
+      cam.velPitch *= friction
+      hasMomentum = true
+    } else {
+      cam.velYaw = 0
+      cam.velPitch = 0
+    }
+  }
+
+  const ease = 1 - Math.exp(-10.5 * dt)
+  cam.yaw += (cam.targetYaw - cam.yaw) * ease
+  cam.pitch += (cam.targetPitch - cam.pitch) * ease
+  cam.zoom += (cam.targetZoom - cam.zoom) * ease
+
+  const settled =
+    !hasMomentum &&
+    Math.abs(cam.targetYaw - cam.yaw) < 0.0004 &&
+    Math.abs(cam.targetPitch - cam.pitch) < 0.0004 &&
+    Math.abs(cam.targetZoom - cam.zoom) < 0.0004
+
+  if (settled) {
+    cam.yaw = cam.targetYaw
+    cam.pitch = cam.targetPitch
+    cam.zoom = cam.targetZoom
+  }
+  return !settled
+}
 
 export interface AetherSceneMeta {
   id: AetherSceneId
@@ -112,7 +208,7 @@ const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
 const vec3 GOLD = vec3(1.0, 0.56, 0.18);
 const vec3 HONEY = vec3(1.0, 0.78, 0.36);
-const vec3 ICE = vec3(0.24, 0.82, 1.0);
+const vec3 ICE = vec3(0.22, 0.74, 0.97);
 const vec3 BLUE = vec3(0.10, 0.34, 0.92);
 const vec3 PEARL = vec3(0.95, 0.98, 1.0);
 
@@ -578,11 +674,26 @@ function compileShader(gl: WebGL2RenderingContext, type: number, src: string): W
   return sh
 }
 
+function readReducedMotion(): boolean {
+  if (typeof window === 'undefined') return false
+  const mediaMatch =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const attrMatch =
+    typeof document !== 'undefined' &&
+    document.documentElement?.getAttribute('data-reduce-motion') === 'true'
+  return mediaMatch || attrMatch
+}
+
 function draw2DFallback(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   t: number,
+  scene: AetherSceneId,
+  intensity: number,
+  yaw: number,
+  zoom: number,
   accentHex: string,
   secondaryHex: string,
   hubs: readonly SwarmHubInput[],
@@ -591,22 +702,77 @@ function draw2DFallback(
   pulseAge: number,
 ) {
   ctx.clearRect(0, 0, w, h)
+  if (intensity <= 0.001) return
+
+  const clampedIntensity = Math.min(1.35, Math.max(0.05, intensity))
   ctx.globalCompositeOperation = 'lighter'
   const cx = w * 0.5
   const cy = h * 0.5
-  const scale = Math.min(w, h) * 0.36
+  const scale = Math.min(w, h) * 0.36 * zoom
 
-  // 5-arm spiral nebula + swarm streams (1,800 lightweight 2D fallback particles)
-  const total = 1800
+  // Scene-aware lightweight 2D fallback swarm (1,400 crisp particles — silky 60fps even on software Canvas2D)
+  const total = 1400
   for (let i = 0; i < total; i++) {
-    const u = ((i * 0.6180339887) % 1)
-    const arm = i % 5
-    const r = Math.pow(u, 0.85) * 1.25
-    const ang = arm * ((Math.PI * 2) / 5) - 3.2 * Math.log(r + 0.18) + t * 0.18 + (i % 13) * 0.03
-    let px = cx + Math.cos(ang) * r * scale * 1.25
-    let py = cy + Math.sin(ang) * r * scale * 0.72
+    const u = (i * 0.6180339887) % 1
+    let px = cx
+    let py = cy
+    let alpha = 0.55
 
-    // Pointer push
+    if (scene === 1) {
+      // Iris: radial optical fibres
+      const ang = (i / total) * Math.PI * 2 + yaw * 0.6 + 0.04 * Math.sin(t * 0.7 + i * 0.05)
+      const r = (0.28 + 0.68 * u) * scale
+      px = cx + Math.cos(ang) * r
+      py = cy + Math.sin(ang) * r * 0.88
+      alpha = (0.2 + 0.55 * (1 - Math.abs(u - 0.38))) * clampedIntensity
+    } else if (scene === 2) {
+      // Swarm Flock: undulating horizontal murmuration streams
+      const flow = (u + t * 0.075) % 1
+      const x = (flow - 0.5) * w * 0.92
+      const lane = ((i % 11) - 5) * 0.11
+      const y = (Math.sin(flow * Math.PI * 3 - t * 0.65 + lane * 4) * 0.34 + lane) * scale
+      px = cx + x
+      py = cy + y
+      alpha = Math.sin(flow * Math.PI) * 0.68 * clampedIntensity
+    } else if (scene === 3) {
+      // Metropolis: structured isometric data lattice
+      const col = (i % 20) - 9.5
+      const row = Math.floor(i / 20) % 14 - 6.5
+      const elev = ((i * 7) % 19) * 0.035
+      const rotX = col * Math.cos(yaw * 0.3 + 0.25) - row * Math.sin(yaw * 0.3 + 0.25)
+      const rotY = col * Math.sin(yaw * 0.3 + 0.25) + row * Math.cos(yaw * 0.3 + 0.25)
+      px = cx + rotX * scale * 0.11
+      py = cy + rotY * scale * 0.065 - elev * scale * (0.4 + 0.6 * Math.sin(t + col))
+      alpha = (0.22 + 0.48 * u) * clampedIntensity
+    } else if (scene === 4) {
+      // Mercury: liquid shimmering sphere
+      const phi = Math.acos(1 - 2 * u)
+      const theta = i * 2.39996 + t * 0.24 + yaw
+      const ripple = 1 + 0.09 * Math.sin(phi * 5 + t * 1.4) * Math.cos(theta * 3 - t)
+      const r = scale * 0.82 * ripple
+      px = cx + Math.sin(phi) * Math.cos(theta) * r
+      py = cy + Math.cos(phi) * r
+      alpha = (0.18 + 0.54 * Math.abs(Math.sin(phi))) * clampedIntensity
+    } else if (scene === 5) {
+      // Resonance: 80 BPM concentric pulse rings
+      const ring = (i % 9) + 1
+      const beat = Math.exp(-Math.pow((((t / 1.5) % 1) - 0.14) / 0.09, 2))
+      const ang = u * Math.PI * 2 + t * (ring % 2 === 0 ? 0.18 : -0.14) + yaw
+      const r = (0.14 + ring * 0.11 + beat * 0.05) * scale
+      px = cx + Math.cos(ang) * r
+      py = cy + Math.sin(ang) * r * 0.64
+      alpha = (0.24 + 0.48 * beat) * clampedIntensity
+    } else {
+      // Galaxy: 5-arm logarithmic spiral nebula
+      const arm = i % 5
+      const r = Math.pow(u, 0.85) * 1.25
+      const ang = arm * ((Math.PI * 2) / 5) - 3.2 * Math.log(r + 0.18) + t * 0.18 + yaw + (i % 13) * 0.03
+      px = cx + Math.cos(ang) * r * scale * 1.22
+      py = cy + Math.sin(ang) * r * scale * 0.72
+      alpha = Math.max(0.08, (1 - r / 1.35) * 0.72) * clampedIntensity
+    }
+
+    // Interactive pointer ripple
     const dx = px - pointerX
     const dy = py - pointerY
     const d2 = dx * dx + dy * dy
@@ -617,37 +783,36 @@ function draw2DFallback(
       py += dy * inv * f
     }
 
-    const alpha = Math.max(0.08, (1 - r / 1.35) * 0.72)
     ctx.fillStyle = i % 3 === 0 ? secondaryHex : accentHex
-    ctx.globalAlpha = alpha
-    const sz = i % 19 === 0 ? 2.6 : 1.5
+    ctx.globalAlpha = Math.min(1, alpha)
+    const sz = i % 19 === 0 ? 2.4 : 1.45
     ctx.fillRect(px, py, sz, sz)
   }
 
-  // Live hub filaments
+  // Live hub neural filaments
   for (let hIdx = 0; hIdx < hubs.length; hIdx++) {
     const hb = hubs[hIdx]
     const hx = cx + hb.x * scale * 0.85
     const hy = cy - hb.y * scale * 0.85
-    ctx.globalAlpha = 0.25 + hb.activity * 0.35
+    ctx.globalAlpha = Math.min(1, (0.22 + hb.activity * 0.35) * clampedIntensity)
     ctx.strokeStyle = accentHex
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(cx, cy)
     ctx.lineTo(hx, hy)
     ctx.stroke()
-    for (let k = 0; k < 24; k++) {
-      const p = ((k / 24 + t * (0.28 + hb.activity * 0.3)) % 1)
+    for (let k = 0; k < 20; k++) {
+      const p = (k / 20 + t * (0.28 + hb.activity * 0.3)) % 1
       const fx = cx + (hx - cx) * p
       const fy = cy + (hy - cy) * p
-      ctx.globalAlpha = 0.7
-      ctx.fillStyle = k % 4 === 0 ? '#FFFFFF' : secondaryHex
+      ctx.globalAlpha = Math.min(1, 0.7 * clampedIntensity)
+      ctx.fillStyle = k % 4 === 0 ? '#F1F5F9' : secondaryHex
       ctx.fillRect(fx - 1, fy - 1, 2.2, 2.2)
     }
   }
 
   if (pulseAge >= 0 && pulseAge < 2.0) {
-    ctx.globalAlpha = Math.max(0, (1 - pulseAge / 2.0) * 0.55)
+    ctx.globalAlpha = Math.max(0, (1 - pulseAge / 2.0) * 0.55 * clampedIntensity)
     ctx.strokeStyle = accentHex
     ctx.lineWidth = 2
     ctx.beginPath()
@@ -658,11 +823,11 @@ function draw2DFallback(
   ctx.globalAlpha = 1
 }
 
-export function AetherParticleField({
+function AetherParticleFieldImpl({
   scene,
   particleCount = 262144,
   accentHex = '#38BDF8',
-  secondaryHex = '#F97316',
+  secondaryHex = '#F5A642',
   intensity = 1.0,
   interactive = true,
   hoverField = true,
@@ -675,6 +840,7 @@ export function AetherParticleField({
 }: AetherParticleFieldProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [use2D, setUse2D] = useState(false)
+  const [restoreEpoch, setRestoreEpoch] = useState(0)
 
   const targetSceneRef = useRef<AetherSceneId>(scene)
   const fromSceneRef = useRef<AetherSceneId>(scene)
@@ -691,6 +857,15 @@ export function AetherParticleField({
   const pulseStartRef = useRef<number>(-10)
   const clockRef = useRef<number>(0)
   const onStatsRef = useRef(onStats)
+  const lastReportedStatsRef = useRef<{ fps: number; particles: number; webgl2: boolean } | null>(null)
+  const wakeLoopRef = useRef<(() => void) | null>(null)
+  const markActiveRef = useRef<(() => void) | null>(null)
+
+  const emitStatsIfChanged = (next: { fps: number; particles: number; webgl2: boolean }) => {
+    if (shallowEqualRecords(lastReportedStatsRef.current, next)) return
+    lastReportedStatsRef.current = next
+    onStatsRef.current?.(next)
+  }
 
   useEffect(() => {
     onStatsRef.current = onStats
@@ -699,90 +874,126 @@ export function AetherParticleField({
     if (scene !== targetSceneRef.current) {
       fromSceneRef.current = targetSceneRef.current
       targetSceneRef.current = scene
-      morphRef.current = 0.0
+      morphRef.current = readReducedMotion() ? 1.0 : 0.0
+      markActiveRef.current?.()
+      wakeLoopRef.current?.()
     }
   }, [scene])
   useEffect(() => {
     countRef.current = particleCount
+    wakeLoopRef.current?.()
   }, [particleCount])
   useEffect(() => {
     accentHexRef.current = accentHex
     accentRef.current = hexToRgbNorm(accentHex)
+    wakeLoopRef.current?.()
   }, [accentHex])
   useEffect(() => {
     secondaryHexRef.current = secondaryHex
     secondaryRef.current = hexToRgbNorm(secondaryHex)
+    wakeLoopRef.current?.()
   }, [secondaryHex])
   useEffect(() => {
     intensityRef.current = intensity
+    markActiveRef.current?.()
+    wakeLoopRef.current?.()
   }, [intensity])
   useEffect(() => {
     dragModeRef.current = dragMode
   }, [dragMode])
   useEffect(() => {
     hubsRef.current = hubs
+    wakeLoopRef.current?.()
   }, [hubs])
   useEffect(() => {
     swarmActivityRef.current = swarmActivity
+    wakeLoopRef.current?.()
   }, [swarmActivity])
   useEffect(() => {
-    if (pulseNonce > 0) pulseStartRef.current = clockRef.current
+    if (pulseNonce > 0) {
+      pulseStartRef.current = clockRef.current
+      markActiveRef.current?.()
+      wakeLoopRef.current?.()
+    }
   }, [pulseNonce])
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const reduceMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    let disposed = false
+    let reduceMotion = readReducedMotion()
+    const mql =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null
 
     let gl: WebGL2RenderingContext | null = null
     if (!use2D) {
-      gl = canvas.getContext('webgl2', {
-        alpha: true,
-        antialias: false,
-        depth: false,
-        powerPreference: 'high-performance',
-        premultipliedAlpha: true,
-      })
+      try {
+        gl = canvas.getContext('webgl2', {
+          alpha: true,
+          antialias: false,
+          depth: false,
+          powerPreference: 'high-performance',
+          premultipliedAlpha: true,
+        })
+      } catch {
+        gl = null
+      }
     }
 
     if (!gl) {
-      // High-craft 2D Canvas swarm fallback (never blank)
-      if (!use2D) setUse2D(true)
+      // High-craft HiDPI 2D Canvas swarm fallback (never blank, mounts once cleanly with zero flash)
+      if (!use2D) {
+        setUse2D(true)
+        return
+      }
       const ctx = canvas.getContext('2d')
       if (!ctx) return
+
+      const cam = createOrbitCameraState()
       let px = -9999
       let py = -9999
-      const resize2D = () => {
-        const w = Math.max(1, Math.floor(canvas.clientWidth))
-        const h = Math.max(1, Math.floor(canvas.clientHeight))
-        if (canvas.width !== w || canvas.height !== h) {
-          canvas.width = w
-          canvas.height = h
-        }
-      }
-      resize2D()
-      const ro2 = new ResizeObserver(resize2D)
-      ro2.observe(canvas)
-      const onMove2D = (e: PointerEvent) => {
-        const r = canvas.getBoundingClientRect()
-        px = e.clientX - r.left
-        py = e.clientY - r.top
-      }
-      window.addEventListener('pointermove', onMove2D, { passive: true })
+      let cssW = Math.max(1, canvas.clientWidth)
+      let cssH = Math.max(1, canvas.clientHeight)
+      let dpr = 1
       let raf2 = 0
       let last2 = performance.now()
-      const tick2 = (now: number) => {
-        raf2 = requestAnimationFrame(tick2)
+      let lastPaint2 = 0
+      let lastActive2 = performance.now()
+      let renderedIntensity = intensityRef.current
+
+      const resize2D = () => {
+        cssW = Math.max(1, canvas.clientWidth)
+        cssH = Math.max(1, canvas.clientHeight)
+        const next = computeParticleBackingSize(cssW, cssH, window.devicePixelRatio || 1)
+        dpr = next.dpr
+        if (canvas.width !== next.width || canvas.height !== next.height) {
+          canvas.width = next.width
+          canvas.height = next.height
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        lastPaint2 = 0
+        schedule2D()
+      }
+
+      const paint2D = (now: number) => {
         const dt = Math.min(0.05, Math.max(0.001, (now - last2) / 1000))
         last2 = now
-        clockRef.current += reduceMotion ? 0 : dt
+        if (!reduceMotion) clockRef.current += dt
+        const camMoving = stepOrbitCamera(cam, dt, { reducedMotion: reduceMotion })
+        renderedIntensity += (intensityRef.current - renderedIntensity) * (reduceMotion ? 1 : Math.min(1, dt * 8))
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
         draw2DFallback(
           ctx,
-          canvas.width,
-          canvas.height,
+          cssW,
+          cssH,
           clockRef.current,
+          targetSceneRef.current,
+          renderedIntensity,
+          cam.yaw,
+          cam.zoom,
           accentHexRef.current,
           secondaryHexRef.current,
           hubsRef.current,
@@ -790,25 +1001,125 @@ export function AetherParticleField({
           py,
           clockRef.current - pulseStartRef.current,
         )
+        return camMoving
       }
-      raf2 = requestAnimationFrame(tick2)
-      onStatsRef.current?.({ fps: 60, particles: 1800, webgl2: false })
+
+      const tick2 = (now: number) => {
+        raf2 = 0
+        if (disposed || isPageHidden()) return
+        const pulseAge2 = clockRef.current - pulseStartRef.current
+        const isIdle2 =
+          Math.abs(intensityRef.current - renderedIntensity) <= 0.005 &&
+          !(pulseAge2 >= 0 && pulseAge2 < 2.0) &&
+          now - lastActive2 > PARTICLE_IDLE_AFTER_MS
+        const budgetMs = getAdaptiveFrameBudgetMs({
+          idle: isIdle2,
+          hidden: false,
+          reducedMotion: reduceMotion,
+        })
+        if (Number.isFinite(budgetMs) && lastPaint2 > 0 && now - lastPaint2 < budgetMs - 1) {
+          raf2 = requestAnimationFrame(tick2)
+          return
+        }
+        lastPaint2 = now
+        const camMoving = paint2D(now)
+        if ((!reduceMotion || camMoving) && (intensityRef.current > 0.001 || renderedIntensity > 0.005)) {
+          raf2 = requestAnimationFrame(tick2)
+        }
+      }
+
+      const schedule2D = () => {
+        if (disposed || isPageHidden()) return
+        if (raf2) return
+        last2 = performance.now()
+        raf2 = requestAnimationFrame(tick2)
+      }
+
+      markActiveRef.current = () => {
+        lastActive2 = performance.now()
+        lastPaint2 = 0
+      }
+      wakeLoopRef.current = schedule2D
+      resize2D()
+      const ro2 = new ResizeObserver(resize2D)
+      ro2.observe(canvas)
+
+      const onMove2D = (e: PointerEvent) => {
+        if (!interactive && !hoverField) return
+        const r = canvas.getBoundingClientRect()
+        px = e.clientX - r.left
+        py = e.clientY - r.top
+        lastActive2 = performance.now()
+        if (reduceMotion) schedule2D()
+      }
+      const onWheel2D = (e: WheelEvent) => {
+        if (!interactive) return
+        e.preventDefault()
+        const normDelta = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaY
+        const factor = Math.exp(-Math.max(-180, Math.min(180, normDelta)) * 0.0016)
+        cam.targetZoom = Math.max(0.55, Math.min(2.4, cam.targetZoom * factor))
+        lastActive2 = performance.now()
+        schedule2D()
+      }
+      const onVis2D = () => {
+        if (isPageHidden()) {
+          if (raf2) {
+            cancelAnimationFrame(raf2)
+            raf2 = 0
+          }
+        } else {
+          lastPaint2 = 0
+          schedule2D()
+        }
+      }
+      const onMotion2D = () => {
+        reduceMotion = readReducedMotion()
+        lastPaint2 = 0
+        schedule2D()
+      }
+
+      window.addEventListener('pointermove', onMove2D, { passive: true })
+      if (interactive) canvas.addEventListener('wheel', onWheel2D, { passive: false })
+      document.addEventListener('visibilitychange', onVis2D)
+      const unsubVis2D = subscribePageVisibility(onVis2D)
+      mql?.addEventListener?.('change', onMotion2D)
+      const mo2 =
+        typeof MutationObserver !== 'undefined'
+          ? new MutationObserver(onMotion2D)
+          : null
+      mo2?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-reduce-motion'] })
+
+      emitStatsIfChanged({ fps: reduceMotion ? 0 : 30, particles: 1400, webgl2: false })
       return () => {
-        cancelAnimationFrame(raf2)
+        disposed = true
+        wakeLoopRef.current = null
+        markActiveRef.current = null
+        if (raf2) cancelAnimationFrame(raf2)
         ro2.disconnect()
+        mo2?.disconnect()
+        unsubVis2D()
         window.removeEventListener('pointermove', onMove2D)
+        if (interactive) canvas.removeEventListener('wheel', onWheel2D)
+        document.removeEventListener('visibilitychange', onVis2D)
+        mql?.removeEventListener?.('change', onMotion2D)
+        canvas.width = 0
+        canvas.height = 0
       }
     }
 
     const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SHADER)
     const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SHADER)
     if (!vs || !fs) {
+      if (vs) gl.deleteShader(vs)
+      if (fs) gl.deleteShader(fs)
       setUse2D(true)
       return
     }
 
     const prog = gl.createProgram()
     if (!prog) {
+      gl.deleteShader(vs)
+      gl.deleteShader(fs)
       setUse2D(true)
       return
     }
@@ -817,6 +1128,8 @@ export function AetherParticleField({
     gl.linkProgram(prog)
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
       gl.deleteProgram(prog)
+      gl.deleteShader(vs)
+      gl.deleteShader(fs)
       setUse2D(true)
       return
     }
@@ -838,125 +1151,57 @@ export function AetherParticleField({
     gl.blendFunc(gl.ONE, gl.ONE)
     gl.disable(gl.DEPTH_TEST)
 
-    let yaw = 0
-    let pitch = 0
-    let zoom = 1.04
+    const cam = createOrbitCameraState()
     let handX = 0
     let handY = 0
     let handSign = 1.0
     let handStrength = 0
     let handTarget = 0
+    let renderedIntensity = intensityRef.current
     let dragging = false
     let orbitDragging = false
+    let activePointerId: number | null = null
     let lastX = 0
     let lastY = 0
-
-    const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.75)
-      const w = Math.max(1, Math.floor(canvas.clientWidth * dpr))
-      const h = Math.max(1, Math.floor(canvas.clientHeight * dpr))
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w
-        canvas.height = h
-      }
-      gl!.viewport(0, 0, canvas.width, canvas.height)
-    }
-    resize()
-    const ro = new ResizeObserver(resize)
-    ro.observe(canvas)
-
-    const toNdc = (clientX: number, clientY: number) => {
-      const r = canvas.getBoundingClientRect()
-      const nx = ((clientX - r.left) / Math.max(1, r.width)) * 2 - 1
-      const ny = -(((clientY - r.top) / Math.max(1, r.height)) * 2 - 1)
-      return [nx, ny] as const
-    }
-
-    const onPointerDown = (e: PointerEvent) => {
-      if (!interactive) return
-      dragging = true
-      orbitDragging = e.button === 2 || e.altKey || dragModeRef.current === 'orbit'
-      lastX = e.clientX
-      lastY = e.clientY
-      if (!orbitDragging) {
-        const [nx, ny] = toNdc(e.clientX, e.clientY)
-        handX = nx
-        handY = ny
-        handSign = e.shiftKey || dragModeRef.current === 'attract' ? -1.0 : 1.0
-        handTarget = 1.0
-      }
-    }
-    const onPointerMove = (e: PointerEvent) => {
-      if (!interactive && !hoverField) return
-      const [nx, ny] = toNdc(e.clientX, e.clientY)
-      if (interactive && dragging && orbitDragging) {
-        yaw += (e.clientX - lastX) * 0.0055
-        pitch = Math.max(-1.35, Math.min(1.35, pitch + (e.clientY - lastY) * 0.0055))
-        lastX = e.clientX
-        lastY = e.clientY
-      } else if (interactive && dragging) {
-        handX = nx
-        handY = ny
-        handSign = e.shiftKey || dragModeRef.current === 'attract' ? -1.0 : 1.0
-        handTarget = 1.0
-      } else if (hoverField) {
-        handX = nx
-        handY = ny
-        handSign = e.shiftKey ? -1.0 : 1.0
-        handTarget = interactive ? 0.42 : 0.32
-      }
-    }
-    const onPointerUp = () => {
-      dragging = false
-      orbitDragging = false
-      handTarget = 0.0
-    }
-    const onWheel = (e: WheelEvent) => {
-      if (!interactive) return
-      e.preventDefault()
-      zoom = Math.max(0.5, Math.min(2.8, zoom * (e.deltaY > 0 ? 0.92 : 1.08)))
-    }
-    const onDblClick = () => {
-      if (!interactive) return
-      yaw = 0
-      pitch = 0
-      zoom = 1.04
-      pulseStartRef.current = clockRef.current
-    }
-    const onContext = (e: MouseEvent) => {
-      if (interactive) e.preventDefault()
-    }
-
-    if (interactive) {
-      canvas.addEventListener('pointerdown', onPointerDown)
-      canvas.addEventListener('wheel', onWheel, { passive: false })
-      canvas.addEventListener('dblclick', onDblClick)
-      canvas.addEventListener('contextmenu', onContext)
-    }
-    if (interactive || hoverField) {
-      window.addEventListener('pointermove', onPointerMove, { passive: true })
-      window.addEventListener('pointerup', onPointerUp, { passive: true })
-    }
-
+    let lastMoveTs = 0
+    let currentDpr = 1
+    let contextLost = false
     let raf = 0
     let lastTs = performance.now()
+    let lastPaintTs = 0
+    let lastInteractionTs = performance.now()
     let frameCount = 0
     let fpsTimer = lastTs
 
-    const renderFrame = (now: number) => {
-      raf = requestAnimationFrame(renderFrame)
-      if (document.hidden) {
-        lastTs = now
-        return
+    const stopLoop = () => {
+      if (raf) {
+        cancelAnimationFrame(raf)
+        raf = 0
       }
+    }
+
+    const paintGlFrame = (now: number) => {
+      if (disposed || contextLost || !gl || gl.isContextLost()) return
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000))
       lastTs = now
-      clockRef.current += reduceMotion ? 0 : dt
+      if (!reduceMotion) clockRef.current += dt
 
       if (morphRef.current < 1.0) {
-        morphRef.current = Math.min(1.0, morphRef.current + dt * 0.68)
+        morphRef.current = reduceMotion ? 1.0 : Math.min(1.0, morphRef.current + dt * 0.68)
       }
-      handStrength += (handTarget - handStrength) * Math.min(1, dt * 7)
+      const camMoving = stepOrbitCamera(cam, dt, { dragging: dragging && orbitDragging, reducedMotion: reduceMotion })
+      handStrength += (handTarget - handStrength) * (reduceMotion ? 1 : Math.min(1, dt * 8))
+      renderedIntensity +=
+        (intensityRef.current - renderedIntensity) * (reduceMotion ? 1 : Math.min(1, dt * 7.5))
+
+      gl.clearColor(0, 0, 0, 0)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+
+      // When hidden by tier switch (intensity === 0), clear once and pause GPU draw calls completely
+      if (renderedIntensity <= 0.001 && intensityRef.current <= 0.001) {
+        renderedIntensity = 0
+        return
+      }
 
       const aspect = canvas.width / Math.max(1, canvas.height)
       const count = reduceMotion ? Math.min(countRef.current, 65536) : countRef.current
@@ -976,35 +1221,257 @@ export function AetherParticleField({
         hubBuf[i * 4 + 3] = 1.0
       }
 
-      gl!.clearColor(0, 0, 0, 0)
-      gl!.clear(gl!.COLOR_BUFFER_BIT)
-      gl!.useProgram(prog)
-      gl!.bindVertexArray(vao)
+      gl.useProgram(prog)
+      gl.bindVertexArray(vao)
+      gl.uniform4f(uStage, fromSceneRef.current, targetSceneRef.current, morphRef.current, clockRef.current)
+      gl.uniform4f(uView, cam.yaw, cam.pitch, cam.zoom, aspect)
+      gl.uniform4f(uHand, handX, handY, handSign, handStrength)
+      gl.uniform4f(uAccent, ar, ag, ab, renderedIntensity * densityCompensation)
+      gl.uniform4f(uSecondary, sr, sg, sb, pulseAge >= 0 ? pulseAge : -1.0)
+      if (uHubs) gl.uniform4fv(uHubs, hubBuf)
+      gl.uniform2f(uMeta, Math.min(currentDpr, 1.75), swarmActivityRef.current)
 
-      gl!.uniform4f(uStage, fromSceneRef.current, targetSceneRef.current, morphRef.current, clockRef.current)
-      gl!.uniform4f(uView, yaw, pitch, zoom, aspect)
-      gl!.uniform4f(uHand, handX, handY, handSign, handStrength)
-      gl!.uniform4f(uAccent, ar, ag, ab, intensityRef.current * densityCompensation)
-      gl!.uniform4f(uSecondary, sr, sg, sb, pulseAge >= 0 ? pulseAge : -1.0)
-      if (uHubs) gl!.uniform4fv(uHubs, hubBuf)
-      gl!.uniform2f(uMeta, Math.min(window.devicePixelRatio || 1, 1.75), swarmActivityRef.current)
-
-      gl!.drawArrays(gl!.POINTS, 0, count)
+      gl.drawArrays(gl.POINTS, 0, count)
 
       frameCount++
-      if (now - fpsTimer >= 600) {
-        const fps = Math.round((frameCount * 1000) / (now - fpsTimer))
+      if (now - fpsTimer >= STATS_REPORT_INTERVAL_MS) {
+        const fps = reduceMotion ? 0 : Math.round((frameCount * 1000) / (now - fpsTimer))
         frameCount = 0
         fpsTimer = now
-        onStatsRef.current?.({ fps, particles: count, webgl2: true })
+        emitStatsIfChanged({ fps, particles: count, webgl2: true })
+      }
+
+      const needsAnotherFrame =
+        !reduceMotion ||
+        camMoving ||
+        morphRef.current < 1.0 ||
+        Math.abs(intensityRef.current - renderedIntensity) > 0.005
+
+      if (needsAnotherFrame && (intensityRef.current > 0.001 || renderedIntensity > 0.005)) {
+        raf = requestAnimationFrame(renderFrame)
       }
     }
 
-    raf = requestAnimationFrame(renderFrame)
+    const renderFrame = (now: number) => {
+      raf = 0
+      if (disposed || isPageHidden() || contextLost) return
+      const pulseAge = clockRef.current - pulseStartRef.current
+      const isIdle =
+        !dragging &&
+        morphRef.current >= 1.0 &&
+        Math.abs(intensityRef.current - renderedIntensity) <= 0.005 &&
+        Math.abs(handTarget - handStrength) <= 0.01 &&
+        Math.abs(cam.velYaw) <= 0.002 &&
+        Math.abs(cam.velPitch) <= 0.002 &&
+        Math.abs(cam.targetZoom - cam.zoom) <= 0.001 &&
+        !(pulseAge >= 0 && pulseAge < 2.2) &&
+        now - lastInteractionTs > PARTICLE_IDLE_AFTER_MS
+      const budgetMs = getAdaptiveFrameBudgetMs({
+        idle: isIdle,
+        hidden: false,
+        reducedMotion: reduceMotion,
+      })
+      if (Number.isFinite(budgetMs) && lastPaintTs > 0 && now - lastPaintTs < budgetMs - 1) {
+        raf = requestAnimationFrame(renderFrame)
+        return
+      }
+      lastPaintTs = now
+      paintGlFrame(now)
+    }
+
+    const scheduleGl = () => {
+      if (disposed || isPageHidden() || contextLost) return
+      if (raf) return
+      lastTs = performance.now()
+      raf = requestAnimationFrame(renderFrame)
+    }
+
+    markActiveRef.current = () => {
+      lastInteractionTs = performance.now()
+      lastPaintTs = 0
+    }
+    wakeLoopRef.current = scheduleGl
+
+    const resize = () => {
+      if (disposed || contextLost || !gl || gl.isContextLost()) return
+      const next = computeParticleBackingSize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1)
+      currentDpr = next.dpr
+      if (canvas.width !== next.width || canvas.height !== next.height) {
+        canvas.width = next.width
+        canvas.height = next.height
+      }
+      gl.viewport(0, 0, canvas.width, canvas.height)
+      lastPaintTs = 0
+      scheduleGl()
+    }
+    resize()
+    const ro = new ResizeObserver(resize)
+    ro.observe(canvas)
+
+    const toNdc = (clientX: number, clientY: number) => {
+      const r = canvas.getBoundingClientRect()
+      const nx = ((clientX - r.left) / Math.max(1, r.width)) * 2 - 1
+      const ny = -(((clientY - r.top) / Math.max(1, r.height)) * 2 - 1)
+      return [nx, ny] as const
+    }
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (!interactive) return
+      dragging = true
+      activePointerId = e.pointerId
+      orbitDragging = e.button === 2 || e.altKey || dragModeRef.current === 'orbit'
+      lastX = e.clientX
+      lastY = e.clientY
+      lastMoveTs = performance.now()
+      lastInteractionTs = lastMoveTs
+      cam.velYaw = 0
+      cam.velPitch = 0
+      try {
+        canvas.setPointerCapture(e.pointerId)
+      } catch {
+        // Synthetic pointer events may not support capture
+      }
+      if (!orbitDragging) {
+        const [nx, ny] = toNdc(e.clientX, e.clientY)
+        handX = nx
+        handY = ny
+        handSign = e.shiftKey || dragModeRef.current === 'attract' ? -1.0 : 1.0
+        handTarget = 1.0
+      }
+      scheduleGl()
+    }
+    const onPointerMove = (e: PointerEvent) => {
+      if (!interactive && !hoverField) return
+      const [nx, ny] = toNdc(e.clientX, e.clientY)
+      lastInteractionTs = performance.now()
+      if (interactive && dragging && orbitDragging) {
+        const now = lastInteractionTs
+        const moveDt = Math.max(0.008, (now - lastMoveTs) / 1000)
+        const dYaw = (e.clientX - lastX) * 0.0055
+        const dPitch = (e.clientY - lastY) * 0.0055
+        cam.targetYaw += dYaw
+        cam.targetPitch = Math.max(-1.35, Math.min(1.35, cam.targetPitch + dPitch))
+        cam.velYaw = Math.max(-4.5, Math.min(4.5, dYaw / moveDt))
+        cam.velPitch = Math.max(-3.5, Math.min(3.5, dPitch / moveDt))
+        lastX = e.clientX
+        lastY = e.clientY
+        lastMoveTs = now
+        scheduleGl()
+      } else if (interactive && dragging) {
+        handX = nx
+        handY = ny
+        handSign = e.shiftKey || dragModeRef.current === 'attract' ? -1.0 : 1.0
+        handTarget = 1.0
+        if (reduceMotion) scheduleGl()
+      } else if (hoverField) {
+        handX = nx
+        handY = ny
+        handSign = e.shiftKey ? -1.0 : 1.0
+        handTarget = interactive ? 0.42 : 0.32
+        if (reduceMotion) scheduleGl()
+      }
+    }
+    const onPointerUp = (e: PointerEvent) => {
+      if (activePointerId !== null && e.pointerId === activePointerId) {
+        try {
+          canvas.releasePointerCapture(e.pointerId)
+        } catch {
+          // Ignore if already released
+        }
+        activePointerId = null
+      }
+      dragging = false
+      orbitDragging = false
+      handTarget = 0.0
+      lastInteractionTs = performance.now()
+      scheduleGl()
+    }
+    const onWheel = (e: WheelEvent) => {
+      if (!interactive) return
+      e.preventDefault()
+      const normDelta = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaY
+      const factor = Math.exp(-Math.max(-180, Math.min(180, normDelta)) * 0.0018)
+      cam.targetZoom = Math.max(0.5, Math.min(2.8, cam.targetZoom * factor))
+      lastInteractionTs = performance.now()
+      scheduleGl()
+    }
+    const onDblClick = () => {
+      if (!interactive) return
+      cam.targetYaw = 0
+      cam.targetPitch = 0
+      cam.targetZoom = 1.04
+      cam.velYaw = 0
+      cam.velPitch = 0
+      pulseStartRef.current = clockRef.current
+      lastInteractionTs = performance.now()
+      scheduleGl()
+    }
+    const onContext = (e: MouseEvent) => {
+      if (interactive) e.preventDefault()
+    }
+    const onVisibilityChange = () => {
+      if (isPageHidden()) {
+        stopLoop()
+      } else {
+        frameCount = 0
+        fpsTimer = performance.now()
+        lastPaintTs = 0
+        scheduleGl()
+      }
+    }
+    const onMotionChange = () => {
+      reduceMotion = readReducedMotion()
+      if (reduceMotion) morphRef.current = 1.0
+      lastPaintTs = 0
+      scheduleGl()
+    }
+    const onContextLost = (e: Event) => {
+      e.preventDefault()
+      contextLost = true
+      stopLoop()
+    }
+    const onContextRestored = () => {
+      contextLost = false
+      setRestoreEpoch((n) => n + 1)
+    }
+
+    canvas.addEventListener('webglcontextlost', onContextLost, false)
+    canvas.addEventListener('webglcontextrestored', onContextRestored, false)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    const unsubVis = subscribePageVisibility(onVisibilityChange)
+    mql?.addEventListener?.('change', onMotionChange)
+    const mo =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(onMotionChange)
+        : null
+    mo?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-reduce-motion'] })
+
+    if (interactive) {
+      canvas.addEventListener('pointerdown', onPointerDown)
+      canvas.addEventListener('wheel', onWheel, { passive: false })
+      canvas.addEventListener('dblclick', onDblClick)
+      canvas.addEventListener('contextmenu', onContext)
+    }
+    if (interactive || hoverField) {
+      window.addEventListener('pointermove', onPointerMove, { passive: true })
+      window.addEventListener('pointerup', onPointerUp, { passive: true })
+      window.addEventListener('pointercancel', onPointerUp, { passive: true })
+    }
+
+    scheduleGl()
 
     return () => {
-      cancelAnimationFrame(raf)
+      disposed = true
+      wakeLoopRef.current = null
+      markActiveRef.current = null
+      stopLoop()
       ro.disconnect()
+      mo?.disconnect()
+      unsubVis()
+      canvas.removeEventListener('webglcontextlost', onContextLost)
+      canvas.removeEventListener('webglcontextrestored', onContextRestored)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      mql?.removeEventListener?.('change', onMotionChange)
       if (interactive) {
         canvas.removeEventListener('pointerdown', onPointerDown)
         canvas.removeEventListener('wheel', onWheel)
@@ -1014,20 +1481,33 @@ export function AetherParticleField({
       if (interactive || hoverField) {
         window.removeEventListener('pointermove', onPointerMove)
         window.removeEventListener('pointerup', onPointerUp)
+        window.removeEventListener('pointercancel', onPointerUp)
       }
-      gl!.deleteVertexArray(vao)
-      gl!.deleteProgram(prog)
-      gl!.deleteShader(vs)
-      gl!.deleteShader(fs)
+      if (gl && !gl.isContextLost()) {
+        gl.bindVertexArray(null)
+        gl.useProgram(null)
+        gl.deleteVertexArray(vao)
+        gl.deleteProgram(prog)
+        gl.deleteShader(vs)
+        gl.deleteShader(fs)
+      }
+      canvas.width = 0
+      canvas.height = 0
     }
-  }, [interactive, hoverField, use2D])
+  }, [interactive, hoverField, use2D, restoreEpoch])
 
   return (
     <canvas
       ref={canvasRef}
+      data-aither-particle-field="true"
+      data-renderer={use2D ? 'canvas2d' : 'webgl2'}
+      aria-label="Aither Swarm Particle Field"
+      style={{ touchAction: interactive ? 'none' : undefined }}
       className={`block h-full w-full ${interactive ? 'cursor-crosshair' : 'pointer-events-none'} ${className}`}
     />
   )
 }
+
+export const AetherParticleField = memo(AetherParticleFieldImpl)
 
 export default AetherParticleField

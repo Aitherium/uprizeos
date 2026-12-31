@@ -9,8 +9,15 @@
    browser mode 100% unchanged.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { isLoopbackHostname } from '@/lib/local-node-optin'
-import type { AitherContextEnvelopeV1 } from '@/lib/context-envelope'
+import { isLoopbackHostname } from '../../lib/local-node-optin'
+import type { AitherContextEnvelopeV1 } from '../../lib/context-envelope'
+import {
+  CoalescedAsyncCache,
+  scheduleVisibilityAwareInterval,
+  setNativeVisibilityHidden,
+  type VisibilityIntervalHandle,
+  type VisibilityIntervalOptions,
+} from '../../lib/perf-budget'
 
 export interface NativeDriveState {
   up?: boolean
@@ -163,6 +170,7 @@ export async function switchNativeStage(
       })
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
       if (res.ok && data.ok !== false) {
+        invalidateNativeTelemetryCache()
         return { ok: true, via: 'http' }
       }
     } catch {
@@ -197,6 +205,7 @@ export async function postLocalDriveAction(
       })
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
       if (res.ok && data.ok !== false) {
+        invalidateNativeTelemetryCache()
         return { ok: true, via: 'http', data }
       }
       return { ok: false, via: 'http', data, error: String(data.error || `HTTP ${res.status}`) }
@@ -276,7 +285,7 @@ export function subscribeNativeAppearance(
   }
 }
 
-/** Subscribes to warm-standby visibility changes (`window` `'uprize:visibility'`) to pause GPU particles when hidden. */
+/** Subscribes to warm-standby visibility changes (`window` `'uprize:visibility'`) to pause GPU particles & pollers when hidden. */
 export function subscribeNativeVisibility(
   cb: (hidden: boolean) => void,
 ): () => void {
@@ -284,6 +293,7 @@ export function subscribeNativeVisibility(
   const handler = (event: Event) => {
     const custom = event as CustomEvent<{ hidden?: boolean } | null>
     if (typeof custom.detail?.hidden === 'boolean') {
+      setNativeVisibilityHidden(custom.detail.hidden)
       cb(custom.detail.hidden)
     }
   }
@@ -308,6 +318,7 @@ export async function switchNativeAppearance(
       })
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; color_scheme?: string }
       if (res.ok && data.ok !== false) {
+        invalidateNativeTelemetryCache()
         return { ok: true, color_scheme: normalizeThemePalette(data.color_scheme) }
       }
     } catch {
@@ -317,19 +328,90 @@ export async function switchNativeAppearance(
   return { ok: false }
 }
 
-/** Fetch live telemetry (including drive status) from desktop-host /api/telemetry. */
-export async function fetchLocalTelemetry(): Promise<{ ok?: boolean; drive?: NativeDriveState } | null> {
-  if (!isDesktopHostOrigin()) return null
-  try {
-    const res = await fetch('/api/telemetry', {
-      method: 'GET',
-      cache: 'no-store',
-      signal: AbortSignal.timeout(1500),
-    })
-    if (!res.ok) return null
-    const data = (await res.json()) as { ok?: boolean; drive?: NativeDriveState }
-    return data && typeof data === 'object' ? data : null
-  } catch {
-    return null
+type LocalTelemetryPayload = { ok?: boolean; drive?: NativeDriveState } | null
+
+let nativeTelemetryEpoch = 0
+const nativeTelemetryCacheByFetch = new WeakMap<
+  typeof fetch,
+  { epoch: number; cache: CoalescedAsyncCache<LocalTelemetryPayload> }
+>()
+
+function getNativeTelemetryCache(fx: typeof fetch): CoalescedAsyncCache<LocalTelemetryPayload> {
+  const existing = nativeTelemetryCacheByFetch.get(fx)
+  if (existing && existing.epoch === nativeTelemetryEpoch) {
+    return existing.cache
   }
+  const cache = new CoalescedAsyncCache<LocalTelemetryPayload>({
+    maxEntries: 8,
+    defaultTtlMs: 1200,
+    offlineBaseCooldownMs: 3000,
+    offlineMaxCooldownMs: 30000,
+  })
+  nativeTelemetryCacheByFetch.set(fx, { epoch: nativeTelemetryEpoch, cache })
+  return cache
+}
+
+function invalidateNativeTelemetryCache(): void {
+  nativeTelemetryEpoch++
+}
+
+export function resetNativeBridgeCache(): void {
+  nativeTelemetryEpoch++
+}
+
+/** Fetch live telemetry (including drive status) from desktop-host /api/telemetry with dedupe, short TTL & offline backoff. */
+export async function fetchLocalTelemetry(opts?: {
+  force?: boolean
+  ttlMs?: number
+}): Promise<LocalTelemetryPayload> {
+  if (!isDesktopHostOrigin()) return null
+  const fx = fetch
+  const cache = getNativeTelemetryCache(fx)
+  const originKey =
+    typeof window !== 'undefined'
+      ? `${window.location?.hostname || ''}:${window.location?.port || ''}|/api/telemetry`
+      : '/api/telemetry'
+  return cache.run(
+    originKey,
+    async () => {
+      try {
+        const res = await fx('/api/telemetry', {
+          method: 'GET',
+          cache: 'no-store',
+          signal: AbortSignal.timeout(1500),
+        })
+        if (!res.ok) return null
+        const data = (await res.json()) as { ok?: boolean; drive?: NativeDriveState }
+        return data && typeof data === 'object' ? data : null
+      } catch {
+        return null
+      }
+    },
+    {
+      force: opts?.force,
+      ttlMs: opts?.ttlMs ?? 1200,
+      isOffline: (val) => val === null,
+    },
+  )
+}
+
+/** Visibility-aware desktop-host telemetry poller that automatically pauses when hidden and backs off offline. */
+export function startNativeTelemetryPoller(
+  onTelemetry: (telemetry: LocalTelemetryPayload) => void,
+  opts: Partial<VisibilityIntervalOptions> & { intervalMs?: number } = {},
+): VisibilityIntervalHandle {
+  return scheduleVisibilityAwareInterval(
+    async () => {
+      const tel = await fetchLocalTelemetry()
+      onTelemetry(tel)
+      return tel !== null
+    },
+    {
+      intervalMs: opts.intervalMs ?? 5000,
+      hiddenMode: opts.hiddenMode ?? 'pause',
+      immediate: opts.immediate ?? true,
+      backoffOnError: opts.backoffOnError ?? true,
+      ...opts,
+    },
+  )
 }

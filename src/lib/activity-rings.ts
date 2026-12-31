@@ -7,6 +7,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import type { OSAppId } from '@/components/os/app-registry'
+import { createLruMemoizer } from './perf-budget'
 
 export type ActivityNodeKind = 'branch' | 'prompt' | 'app' | 'task' | 'url'
 export type ActivityDeckMode = 'suggestions' | 'tasks' | 'apps'
@@ -672,6 +673,29 @@ export const ACTIVITY_VERBS: readonly ActivityVerb[] = [
   },
 ]
 
+// Precomputed O(1) verb lookup indices + bounded orbit coordinate cache
+export const ACTIVITY_VERB_BY_ID: ReadonlyMap<string, ActivityVerb> = new Map(
+  ACTIVITY_VERBS.map((v) => [v.id, v]),
+)
+export const UPRIZE_BUSINESS_VERB_BY_ID: ReadonlyMap<string, ActivityVerb> = new Map(
+  UPRIZE_BUSINESS_VERBS.map((v) => [v.id, v]),
+)
+export const FAIRIES_CLUSTER_VERB_BY_ID: ReadonlyMap<string, ActivityVerb> = new Map(
+  FAIRIES_CLUSTER_VERBS.map((v) => [v.id, v]),
+)
+
+export function findActivityVerbById(
+  id: string,
+  verbs?: readonly ActivityVerb[],
+): ActivityVerb | undefined {
+  if (!verbs || verbs === ACTIVITY_VERBS) return ACTIVITY_VERB_BY_ID.get(id)
+  if (verbs === UPRIZE_BUSINESS_VERBS) return UPRIZE_BUSINESS_VERB_BY_ID.get(id)
+  if (verbs === FAIRIES_CLUSTER_VERBS) return FAIRIES_CLUSTER_VERB_BY_ID.get(id)
+  return verbs.find((v) => v.id === id)
+}
+
+const orbitCoordsCache = createLruMemoizer<string, { x: number; y: number }[]>(64)
+
 export function walkActivityPath(
   verb: ActivityVerb,
   path: readonly string[],
@@ -683,22 +707,29 @@ export function walkActivityPath(
   depth: number
 } {
   const breadcrumb: { id: string; label: string }[] = [{ id: verb.id, label: verb.label }]
-  const verbTasks: ActivityNode[] = tasks
-    .filter((t) => !t.done && t.verb === verb.id)
-    .slice(0, 4)
-    .map((t) => ({
-      id: t.id,
-      label: t.title,
-      hint: t.due ? `Task · ${t.due}` : 'Pinned task',
-      icon: '✓',
-      kind: 'task' as const,
-      source: 'task' as const,
-      prompt: `Help me complete my task: ${t.title}`,
-      accent: '#38BDF8',
-    }))
+  const verbTasks: ActivityNode[] = []
+  for (let i = 0; i < tasks.length && verbTasks.length < 4; i++) {
+    const t = tasks[i]
+    if (!t.done && t.verb === verb.id) {
+      verbTasks.push({
+        id: t.id,
+        label: t.title,
+        hint: t.due ? `Task · ${t.due}` : 'Pinned task',
+        icon: '✓',
+        kind: 'task' as const,
+        source: 'task' as const,
+        prompt: `Help me complete my task: ${t.title}`,
+        accent: '#38BDF8',
+      })
+    }
+  }
 
-  let currentPool: ActivityNode[] = [...verbTasks, ...liveExtras, ...verb.children]
-  for (const seg of path) {
+  let currentPool: ActivityNode[] =
+    verbTasks.length === 0 && liveExtras.length === 0
+      ? verb.children
+      : [...verbTasks, ...liveExtras, ...verb.children]
+  for (let i = 0; i < path.length; i++) {
+    const seg = path[i]
     const next = currentPool.find((n) => n.id === seg)
     if (!next || !next.children || next.children.length === 0) break
     breadcrumb.push({ id: next.id, label: next.label })
@@ -738,12 +769,20 @@ export function buildActivityDeckSlots(params: {
       })
     }
   } else if (deckMode === 'tasks') {
-    const activeTasks = tasks.filter((t) => !t.done)
-    const sorted = [
-      ...activeTasks.filter((t) => t.verb === verb.id),
-      ...activeTasks.filter((t) => t.verb !== verb.id),
-    ]
-    for (const t of sorted.slice(0, 7)) {
+    // Single-pass O(N) partition: verb-matched tasks first, then remaining active tasks (capped at 7)
+    const primary: ActivityTask[] = []
+    const secondary: ActivityTask[] = []
+    for (let i = 0; i < tasks.length; i++) {
+      const t = tasks[i]
+      if (t.done) continue
+      if (t.verb === verb.id) {
+        if (primary.length < 7) primary.push(t)
+      } else if (secondary.length < 7) {
+        secondary.push(t)
+      }
+    }
+    const sorted = primary.length >= 7 ? primary : [...primary, ...secondary.slice(0, 7 - primary.length)]
+    for (const t of sorted) {
       const tNode: ActivityNode = {
         id: t.id,
         label: t.title,
@@ -868,10 +907,14 @@ export function computeOrbitCoords(
   ry: number,
 ): { x: number; y: number }[] {
   if (count <= 0) return []
-  const out: { x: number; y: number }[] = []
-  for (let i = 0; i < count; i++) {
-    const angle = -Math.PI / 2 + (i * Math.PI * 2) / count
-    out.push({ x: cx + rx * Math.cos(angle), y: 50 + ry * Math.sin(angle) })
-  }
-  return out
+  const key = `${count}|${cx}|${rx}|${ry}`
+  return orbitCoordsCache.getOrCompute(key, () => {
+    const out: { x: number; y: number }[] = new Array(count)
+    const step = (Math.PI * 2) / count
+    for (let i = 0; i < count; i++) {
+      const angle = -Math.PI / 2 + i * step
+      out[i] = { x: cx + rx * Math.cos(angle), y: 50 + ry * Math.sin(angle) }
+    }
+    return out
+  })
 }

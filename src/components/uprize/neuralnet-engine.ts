@@ -226,6 +226,288 @@ export const LAYER_LABELS: Record<string, string> = {
   L12: 'Access Edge',
 }
 
+export interface LayerMeta {
+  id: string
+  label: string
+  shortDesc: string
+  fluxRole: string
+  accent: string
+}
+
+export const LAYER_META: Record<string, LayerMeta> = {
+  L0: {
+    id: 'L0',
+    label: 'Substrate',
+    shortDesc: 'Core event bus and distributed storage forming the neural floor.',
+    fluxRole: 'Carries AitherFlux mailbox packets and persistent RAID state across nodes.',
+    accent: NEURAL_COLORS.electricBlue,
+  },
+  L1: {
+    id: 'L1',
+    label: 'Control + Trust',
+    shortDesc: 'Fleet orchestration, AitherPulse vital signs, and policy governance.',
+    fluxRole: 'Monitors pain signals, schedules health checks, and gates remediation.',
+    accent: NEURAL_COLORS.electricBlue,
+  },
+  L2: {
+    id: 'L2',
+    label: 'Context',
+    shortDesc: 'Linked memory and evidence graphs grounding decisions in real state.',
+    fluxRole: 'Indexes telemetry and workspace knowledge for fast semantic recall.',
+    accent: NEURAL_COLORS.electricBlue,
+  },
+  L3: {
+    id: 'L3',
+    label: 'Cognition',
+    shortDesc: 'Predictive world models (JEPA) and simulation rollouts.',
+    fluxRole: 'Forecasts state transitions and scores candidate action trajectories.',
+    accent: NEURAL_COLORS.violet,
+  },
+  L4: {
+    id: 'L4',
+    label: 'Execution',
+    shortDesc: 'Shell runtimes, PTY harnesses, and semantic MCP tool gateways.',
+    fluxRole: 'Dispatches bounded tool invocations and collects structured receipts.',
+    accent: NEURAL_COLORS.electricBlue,
+  },
+  L5: {
+    id: 'L5',
+    label: 'Agents',
+    shortDesc: 'Autonomous Forge personas and A2A multi-agent coordinators.',
+    fluxRole: 'Routes task handoffs and swarm messages across specialized agents.',
+    accent: NEURAL_COLORS.violet,
+  },
+  L6: {
+    id: 'L6',
+    label: 'Model Serving',
+    shortDesc: 'Sovereign local GPU inference lanes and MicroScheduler routing.',
+    fluxRole: 'Balances token streams across RTX 5090, DGX Spark, and laptop silicon.',
+    accent: NEURAL_COLORS.amber,
+  },
+  L7: {
+    id: 'L7',
+    label: 'Autonomics',
+    shortDesc: 'Deterministic wake schedules, self-healing loops, and sleep migration.',
+    fluxRole: 'Triggers periodic maintenance and hands workloads off before sleep.',
+    accent: NEURAL_COLORS.emerald,
+  },
+  L8: {
+    id: 'L8',
+    label: 'Security Ops',
+    shortDesc: 'Zero-libc threat telemetry, STIX firewalling, and runtime posture.',
+    fluxRole: 'Inspects anomalous traffic and isolates compromised endpoints.',
+    accent: NEURAL_COLORS.crimson,
+  },
+  L9: {
+    id: 'L9',
+    label: 'Training',
+    shortDesc: 'LoRA fine-tuning, quantization pipelines, and silicon benchmarks.',
+    fluxRole: 'Evaluates throughput regressions and promotes calibrated weights.',
+    accent: NEURAL_COLORS.amber,
+  },
+  L10: {
+    id: 'L10',
+    label: 'Mesh',
+    shortDesc: 'Encrypted Headscale/WireGuard AitherMesh overlay connecting peers.',
+    fluxRole: 'Maintains private low-latency tunnels across home, workstation, and cloud.',
+    accent: NEURAL_COLORS.electricBlue,
+  },
+  L11: {
+    id: 'L11',
+    label: 'Surfaces',
+    shortDesc: 'Spatial OS shells, Fairies NeuralNet, and interactive operator apps.',
+    fluxRole: 'Streams live telemetry snapshots and translates gestures into intents.',
+    accent: NEURAL_COLORS.electricBlue,
+  },
+  L12: {
+    id: 'L12',
+    label: 'Access Edge',
+    shortDesc: 'Public edge gateways, TLS relays, and authenticated external entry.',
+    fluxRole: 'Terminates edge connections cleanly and guards origin services.',
+    accent: NEURAL_COLORS.emerald,
+  },
+}
+
+export interface HumanDiagnostic {
+  headline: string
+  detail: string
+  tone: 'healthy' | 'warn' | 'critical'
+}
+
+export function describeNodeFlux(node: NeuralNode): HumanDiagnostic {
+  if (node.health === 'down') {
+    return {
+      headline: 'Service offline',
+      detail: 'Node is not reporting live heartbeats. Probe live or inspect upstream dependencies.',
+      tone: 'critical',
+    }
+  }
+  if (node.flux_dropped > 0) {
+    return {
+      headline: `Dropping ${node.flux_dropped.toFixed(1)} Flux/s`,
+      detail: `Mailbox overflow or downstream stall (${node.flux_inbox} queued). Enable Blast Radius to isolate consumers.`,
+      tone: 'critical',
+    }
+  }
+  if (node.pain_score >= 0.7) {
+    return {
+      headline: `High AitherPulse alert (${Math.round(node.pain_score * 100)}%)`,
+      detail: 'Active critical signal requires triage or remediation approval.',
+      tone: 'critical',
+    }
+  }
+  if (node.health === 'degraded' || node.pain_score >= 0.35 || node.flux_inbox >= 250) {
+    return {
+      headline: node.flux_inbox >= 250 ? `Backpressure (${node.flux_inbox} queued)` : 'Elevated pressure',
+      detail: 'Throughput is active but approaching saturation; watch downstream latency.',
+      tone: 'warn',
+    }
+  }
+  if (node.flux_rps > 0) {
+    return {
+      headline: `Streaming ${node.flux_rps.toFixed(1)} Flux/s`,
+      detail: `Healthy flow with ${node.flux_inbox} queued and zero dropped packets.`,
+      tone: 'healthy',
+    }
+  }
+  return {
+    headline: 'Calm & healthy',
+    detail: 'Connected to AitherFlux with zero queued backlog or alerts.',
+    tone: 'healthy',
+  }
+}
+
+export function describeLayerFlux(
+  layerId: string,
+  frame: NeuralNetFrameV1,
+): { title: string; summary: string; fluxText: string; healthTone: 'healthy' | 'warn' | 'critical' } {
+  const meta = LAYER_META[layerId]
+  const summary = frame.layers.find((l) => l.id === layerId)
+  const title = meta ? `${layerId} · ${meta.label}` : layerId
+  const desc = meta?.shortDesc || 'Platform service layer'
+  if (!summary) {
+    return { title, summary: desc, fluxText: 'No live telemetry yet', healthTone: 'healthy' }
+  }
+  const healthTone: 'healthy' | 'warn' | 'critical' =
+    summary.health === 'down' || summary.flux_dropped > 0 || summary.pain_score >= 0.7
+      ? 'critical'
+      : summary.degraded_count > 0 || summary.pain_score >= 0.35
+        ? 'warn'
+        : 'healthy'
+  const fluxText =
+    summary.flux_dropped > 0
+      ? `${summary.healthy_count}/${summary.service_count} ok · ${summary.flux_rps.toFixed(1)}/s (${summary.flux_dropped.toFixed(1)}/s dropped)`
+      : `${summary.healthy_count}/${summary.service_count} healthy · ${summary.flux_rps.toFixed(1)} Flux/s`
+  return { title, summary: desc, fluxText, healthTone }
+}
+
+// ── 2D Spatial Camera Damped Inertia & Cursor-Anchored Zoom Physics ──
+
+export const CAMERA_MIN_K = 0.28
+export const CAMERA_MAX_K = 3.8
+
+export interface Camera2DState {
+  x: number
+  y: number
+  k: number
+  targetX: number
+  targetY: number
+  targetK: number
+  vx: number
+  vy: number
+}
+
+export function createCameraState(k = 1): Camera2DState {
+  const clamped = clampCameraZoom(k)
+  return { x: 0, y: 0, k: clamped, targetX: 0, targetY: 0, targetK: clamped, vx: 0, vy: 0 }
+}
+
+export function clampCameraZoom(k: number): number {
+  if (!Number.isFinite(k)) return 1
+  return Math.max(CAMERA_MIN_K, Math.min(CAMERA_MAX_K, k))
+}
+
+/**
+ * Zooms the camera smoothly toward a screen-space cursor position so the world point
+ * beneath the pointer stays anchored during wheel or trackpad pinch gestures.
+ */
+export function zoomCameraAtScreenPoint(
+  cam: Camera2DState,
+  factor: number,
+  screenX: number,
+  screenY: number,
+  viewportW: number,
+  viewportH: number,
+): number {
+  const prevK = cam.targetK
+  const nextK = clampCameraZoom(prevK * factor)
+  if (Math.abs(nextK - prevK) < 1e-6) return nextK
+
+  const ox = screenX - viewportW * 0.5
+  const oy = screenY - viewportH * 0.5
+  const worldX = ox / prevK + cam.targetX
+  const worldY = oy / prevK + cam.targetY
+
+  cam.targetK = nextK
+  cam.targetX = worldX - ox / nextK
+  cam.targetY = worldY - oy / nextK
+  cam.vx *= 0.4
+  cam.vy *= 0.4
+  return nextK
+}
+
+/**
+ * Advances damped spring interpolation + release glide inertia for the 2D spatial canvas.
+ * Returns `true` while the camera still has perceptible motion, `false` once settled.
+ */
+export function stepDampedCamera(
+  cam: Camera2DState,
+  dtSec: number,
+  opts?: { reducedMotion?: boolean; dragging?: boolean },
+): boolean {
+  const dt = Math.min(0.06, Math.max(0.001, dtSec))
+  if (opts?.reducedMotion) {
+    cam.vx = 0
+    cam.vy = 0
+    cam.x = cam.targetX
+    cam.y = cam.targetY
+    cam.k = cam.targetK
+    return false
+  }
+
+  let hasInertia = false
+  if (!opts?.dragging) {
+    const speed = Math.hypot(cam.vx, cam.vy)
+    if (speed > 0.6) {
+      cam.targetX += cam.vx * dt
+      cam.targetY += cam.vy * dt
+      const dragDecay = Math.exp(-5.8 * dt)
+      cam.vx *= dragDecay
+      cam.vy *= dragDecay
+      hasInertia = true
+    } else {
+      cam.vx = 0
+      cam.vy = 0
+    }
+  }
+
+  const ease = 1 - Math.exp(-11.5 * dt)
+  cam.x += (cam.targetX - cam.x) * ease
+  cam.y += (cam.targetY - cam.y) * ease
+  cam.k += (cam.targetK - cam.k) * ease
+
+  const dx = Math.abs(cam.targetX - cam.x)
+  const dy = Math.abs(cam.targetY - cam.y)
+  const dk = Math.abs(cam.targetK - cam.k)
+  if (dx < 0.04 && dy < 0.04 && dk < 0.0004 && !hasInertia) {
+    cam.x = cam.targetX
+    cam.y = cam.targetY
+    cam.k = cam.targetK
+    return false
+  }
+  return true
+}
+
 export const DIAGNOSTIC_LENSES: ReadonlyArray<{ id: DiagnosticLens; label: string; hint: string }> = [
   { id: 'topology', label: 'Topology', hint: 'Full AitherNet Universe & L0–L12 dependency graph' },
   { id: 'pulse_pain', label: 'Pulse Pain', hint: 'Isolate active AitherPulse alerts & blast radius' },
@@ -613,11 +895,12 @@ export function computeNeuralLayout(frame: NeuralNetFrameV1, zoom: NeuralZoomSta
       })
     })
 
-    // Place 3 silicon hubs near L6 outer arc + Forge agents near L5
+    // Place silicon hubs in the wide-open left/lower-left corridor so zero labels overlap L6–L8 layer anchors
     const gpus = frame.nodes.filter((n) => n.kind === 'gpu')
+    const gpuRingR = baseR + 6 * stepR + 14
     gpus.forEach((g, idx) => {
-      const a = 0.2 + idx * 0.35
-      add(g, Math.cos(a) * (baseR + 6 * stepR + 14), Math.sin(a) * (baseR + 6 * stepR + 14), 10)
+      const a = 2.15 + idx * 0.5
+      add(g, Math.cos(a) * gpuRingR, Math.sin(a) * gpuRingR, 10)
     })
 
     return { neurons, byId, rings }
@@ -641,13 +924,17 @@ export function computeNeuralLayout(frame: NeuralNetFrameV1, zoom: NeuralZoomSta
     rings.push({ radius: outerR, label: `${targetLayer} EXTENDED RING`, layerId: targetLayer, color: 'rgba(56,189,248,0.14)' })
   }
 
+  // Offset ring start angles cleanly away from 12 o'clock (-π/2) so ring captions never collide with nodes
+  const innerStartA = -Math.PI / 2 + (innerCap <= 1 ? 0.65 : Math.PI / innerCap)
+  const remCount = Math.max(1, primaries.length - innerCap)
+  const outerStartA = -Math.PI / 2 + (remCount <= 1 ? 0.72 : Math.PI / remCount) + 0.14
+
   primaries.forEach((n, idx) => {
     if (idx < innerCap) {
-      const a = -Math.PI / 2 + (idx * Math.PI * 2) / Math.max(1, innerCap)
+      const a = innerStartA + (idx * Math.PI * 2) / Math.max(1, innerCap)
       add(n, Math.cos(a) * innerR, Math.sin(a) * innerR, n.kind === 'gpu' || n.kind === 'agent' ? 13 : n.criticality === 'critical' ? 11.5 : 9)
     } else {
-      const rem = primaries.length - innerCap
-      const a = -Math.PI / 2 + ((idx - innerCap) * Math.PI * 2) / Math.max(1, rem) + 0.14
+      const a = outerStartA + ((idx - innerCap) * Math.PI * 2) / remCount
       add(n, Math.cos(a) * outerR, Math.sin(a) * outerR, n.criticality === 'critical' ? 10 : 8)
     }
   })
@@ -666,8 +953,9 @@ export function computeNeuralLayout(frame: NeuralNetFrameV1, zoom: NeuralZoomSta
   if (satellites.length > 0) {
     const satR = primaries.length > innerCap ? 330 : 275
     rings.push({ radius: satR, label: 'CROSS-LAYER BRIDGES', color: 'rgba(148,163,184,0.16)' })
+    const satStartA = -Math.PI / 2 + (satellites.length <= 1 ? 0.65 : Math.max(0.45, Math.PI / (satellites.length * 1.4)))
     satellites.forEach((s, idx) => {
-      const a = -Math.PI / 2 + (idx * Math.PI * 2) / satellites.length
+      const a = satStartA + (idx * Math.PI * 2) / satellites.length
       add(s, Math.cos(a) * satR, Math.sin(a) * satR, 8.5, true)
     })
   }
@@ -681,6 +969,15 @@ export interface NeuralSearchHit {
   node: NeuralNode
   score: number
   reason: string
+}
+
+function isSubsequence(needle: string, haystack: string): boolean {
+  if (!needle || needle.length > haystack.length) return false
+  let ni = 0
+  for (let hi = 0; hi < haystack.length && ni < needle.length; hi++) {
+    if (haystack[hi] === needle[ni]) ni++
+  }
+  return ni === needle.length
 }
 
 export function searchNeuralNodes(frame: NeuralNetFrameV1, query: string, limit = 14): NeuralSearchHit[] {
@@ -722,6 +1019,7 @@ export function searchNeuralNodes(frame: NeuralNetFrameV1, query: string, limit 
     const lbl = n.label.toLowerCase()
     const idl = n.id.toLowerCase()
     const lay = n.layer.toLowerCase()
+    const layerLabel = (LAYER_LABELS[n.layer] || '').toLowerCase()
     const role = (n.role || '').toLowerCase()
     const portStr = n.port ? String(n.port) : ''
     let score = 0
@@ -737,10 +1035,13 @@ export function searchNeuralNodes(frame: NeuralNetFrameV1, query: string, limit 
       reason = `Layer ${n.layer}`
     } else if (portStr && portStr === q) {
       score = 105
-      reason = `Port :${n.port}`
+      reason = `Endpoint · ${n.layer}`
     } else if (lbl.includes(q) || idl.includes(q)) {
       score = 78
       reason = `${n.layer} · name`
+    } else if (layerLabel && layerLabel.includes(q)) {
+      score = n.kind === 'layer' ? 88 : 58
+      reason = `${n.layer} · ${LAYER_LABELS[n.layer]}`
     } else if (role.includes(q) || (n.model || '').toLowerCase().includes(q) || (n.division || '').toLowerCase().includes(q)) {
       score = 52
       reason = 'Role / capability'
@@ -749,6 +1050,19 @@ export function searchNeuralNodes(frame: NeuralNetFrameV1, query: string, limit 
         score = 98
         reason = 'Active Pulse alert'
       }
+    } else if (q === 'gpu' || q === 'silicon') {
+      if (n.kind === 'gpu' || n.gpu || n.layer === 'L6') {
+        score = n.kind === 'gpu' ? 92 : 66
+        reason = `Silicon · ${n.layer}`
+      }
+    } else if (q === 'flux') {
+      if (n.flux_rps > 0 || n.has_mailbox || n.id === 'svc:Flux') {
+        score = n.id === 'svc:Flux' ? 115 : 64
+        reason = `${n.flux_rps.toFixed(1)} Flux/s`
+      }
+    } else if (q.length >= 2 && isSubsequence(q, lbl)) {
+      score = 40
+      reason = `${n.layer} · fuzzy`
     }
     if (score > 0) {
       if (painTargetIds.has(n.id)) score += 15
@@ -1011,6 +1325,22 @@ export function buildFallbackNeuralNetFrame(): NeuralNetFrameV1 {
     }
   })
 
+  // Backfill bidirectional downstream dependents so 1-click Inspector traversal works in blueprint mode
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  for (const n of nodes) {
+    if (n.kind !== 'service') continue
+    for (const depId of n.deps) {
+      const target = byId.get(depId)
+      if (target && !target.dependents.includes(n.id)) {
+        target.dependents.push(n.id)
+      }
+    }
+  }
+
+  const totalFluxRps = Number(
+    nodes.reduce((acc, n) => acc + (n.kind === 'service' ? n.flux_rps : 0), 0).toFixed(1),
+  )
+
   return {
     ok: true,
     schema: 'aither.fairies-neuralnet/1',
@@ -1030,7 +1360,7 @@ export function buildFallbackNeuralNetFrame(): NeuralNetFrameV1 {
       nodes_total: nodes.length,
       edges_total: edges.length,
       flux_mailboxes: 374,
-      flux_rps: 0,
+      flux_rps: totalFluxRps,
       flux_dropped_rps: 0,
       active_pain_signals: 0,
       total_pain_score: 0,

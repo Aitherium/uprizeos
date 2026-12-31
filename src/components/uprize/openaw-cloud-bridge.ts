@@ -160,11 +160,13 @@ export async function openawFetch<T = Record<string, unknown>>(
     headers.Authorization = `Bearer ${ctx.token}`
   }
   try {
+    const useCredentials = (!isAbsHttp && isTrustedOpenawTokenTarget(ctx.apiBase)) || isTrustedOpenawTokenTarget(url)
     const res = await fetch(url, {
       method,
       headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       mode: 'cors',
+      ...(useCredentials ? { credentials: 'include' as RequestCredentials } : {}),
       cache: 'no-store',
       signal: AbortSignal.timeout(opts.timeoutMs ?? 6000),
     })
@@ -196,39 +198,182 @@ export interface OpenawSearchResult {
   source?: string
 }
 
+export function formatOpenawSourceHost(rawUrl?: string): string {
+  if (!rawUrl) return ''
+  try {
+    const u = new URL(rawUrl)
+    return u.hostname.replace(/^www\./i, '')
+  } catch {
+    return ''
+  }
+}
+
+function normalizeOpenawSearchResults(
+  raw: Array<{ title?: string; name?: string; url?: string; href?: string; snippet?: string; description?: string; summary?: string; source?: string }>,
+): OpenawSearchResult[] {
+  const seen = new Set<string>()
+  const out: OpenawSearchResult[] = []
+  for (const it of raw) {
+    if (!it || typeof it !== 'object') continue
+    const url = String(it.url || it.href || '').trim()
+    const title = String(it.title || it.name || url || 'Result').trim()
+    const snippet = String(it.snippet || it.description || it.summary || '').trim()
+    if (!title && !url && !snippet) continue
+    const dedupeKey = (url || `${title}:${snippet.slice(0, 40)}`).toLowerCase()
+    if (seen.has(dedupeKey)) continue
+    seen.add(dedupeKey)
+    out.push({
+      title,
+      url,
+      snippet,
+      source: it.source || formatOpenawSourceHost(url) || undefined,
+    })
+  }
+  return out
+}
+
+async function tryParentOpenawSearchRelay(
+  query: string,
+): Promise<{ answer: string; results: OpenawSearchResult[]; model?: string } | null> {
+  if (typeof window === 'undefined' || window.self === window.top || typeof window.parent?.postMessage !== 'function') {
+    return null
+  }
+  const relayId = `oaw_s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+  return new Promise((resolve) => {
+    let done = false
+    const finish = (val: { answer: string; results: OpenawSearchResult[]; model?: string } | null) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      window.removeEventListener('message', onMsg)
+      resolve(val)
+    }
+    const onMsg = (ev: MessageEvent) => {
+      const msg = ev.data as Record<string, unknown> | null
+      if (!msg || typeof msg !== 'object' || msg.type !== 'openaw:ai_result' || msg.requestId !== relayId) return
+      if (msg.ok === false) {
+        finish(null)
+        return
+      }
+      const answer = String(msg.answer || msg.text || msg.reply || msg.summary || '').trim()
+      const rawSources = (Array.isArray(msg.sources) ? msg.sources : Array.isArray(msg.results) ? msg.results : Array.isArray(msg.items) ? msg.items : []) as Array<{
+        title?: string
+        name?: string
+        url?: string
+        href?: string
+        snippet?: string
+        description?: string
+        summary?: string
+        source?: string
+      }>
+      const results = normalizeOpenawSearchResults(rawSources)
+      if (!answer && results.length === 0) {
+        finish(null)
+        return
+      }
+      finish({ answer, results, model: msg.model ? String(msg.model) : 'openAW' })
+    }
+    const timer = setTimeout(() => finish(null), 12000)
+    window.addEventListener('message', onMsg)
+    try {
+      window.parent.postMessage(
+        {
+          type: 'openaw:ai_generate',
+          requestId: relayId,
+          prompt: query,
+          verb: 'research',
+          needWebSearch: true,
+        },
+        '*',
+      )
+    } catch {
+      finish(null)
+    }
+  })
+}
+
 export async function searchOpenawLive(query: string): Promise<{
   ok: boolean
   answer?: string
   results: OpenawSearchResult[]
   source: 'openaw_api' | 'offline'
+  model?: string
   error?: string
 }> {
   const q = query.trim()
-  if (!q) return { ok: false, results: [], source: 'offline', error: 'Empty query' }
-  let r = await openawFetch<{
-    answer?: string
-    summary?: string
-    results?: Array<{ title?: string; url?: string; snippet?: string; description?: string; source?: string }>
-    items?: Array<{ title?: string; url?: string; snippet?: string; description?: string; source?: string }>
-  }>('/api/search', { body: { query: q, mode: 'quick', synthesize: true }, timeoutMs: 8000 })
-  if (!r.ok) {
-    r = await openawFetch(`/api/search?q=${encodeURIComponent(q)}`, { timeoutMs: 6000 })
-  }
-  if (r.ok) {
-    const raw = r.data.results || r.data.items || []
+  if (!q) return { ok: false, results: [], source: 'offline', error: 'Enter a question or search query.' }
+
+  const relayed = await tryParentOpenawSearchRelay(q)
+  if (relayed && (relayed.answer || relayed.results.length > 0)) {
     return {
       ok: true,
-      answer: r.data.answer || r.data.summary,
-      results: raw.map((it) => ({
-        title: String(it.title || it.url || 'Result'),
-        url: String(it.url || ''),
-        snippet: String(it.snippet || it.description || ''),
-        source: it.source,
-      })),
+      answer: relayed.answer || undefined,
+      results: relayed.results,
       source: 'openaw_api',
+      model: relayed.model || 'openAW',
     }
   }
-  return { ok: false, results: [], source: 'offline', error: r.error }
+
+  type SearchPayload = {
+    answer?: string
+    text?: string
+    reply?: string
+    summary?: string
+    model?: string
+    engine?: string
+    results?: Array<{ title?: string; name?: string; url?: string; href?: string; snippet?: string; description?: string; summary?: string; source?: string }>
+    sources?: Array<{ title?: string; name?: string; url?: string; href?: string; snippet?: string; description?: string; summary?: string; source?: string }>
+    items?: Array<{ title?: string; name?: string; url?: string; href?: string; snippet?: string; description?: string; summary?: string; source?: string }>
+  }
+
+  const [searchSettled, askSettled] = await Promise.allSettled([
+    openawFetch<SearchPayload>('/api/search', {
+      body: { query: q, mode: 'quick', max_results: 6, synthesize: true },
+      timeoutMs: 9000,
+    }),
+    openawFetch<SearchPayload>('/api/ask', {
+      body: { prompt: q, query: q, needWebSearch: true },
+      timeoutMs: 12000,
+    }),
+  ])
+
+  let sRes = searchSettled.status === 'fulfilled' ? searchSettled.value : null
+  const aRes = askSettled.status === 'fulfilled' ? askSettled.value : null
+
+  if (!sRes?.ok && (!aRes?.ok)) {
+    sRes = await openawFetch<SearchPayload>(`/api/search?q=${encodeURIComponent(q)}`, { timeoutMs: 6000 })
+  }
+
+  const answer = String(
+    (aRes?.ok ? aRes.data.answer || aRes.data.text || aRes.data.reply || aRes.data.summary : '') ||
+      (sRes?.ok ? sRes.data.answer || sRes.data.summary : '') ||
+      '',
+  ).trim()
+
+  const rawList = [
+    ...(aRes?.ok ? aRes.data.sources || aRes.data.results || [] : []),
+    ...(sRes?.ok ? sRes.data.results || sRes.data.items || [] : []),
+  ]
+  const results = normalizeOpenawSearchResults(rawList)
+
+  if (answer || results.length > 0) {
+    return {
+      ok: true,
+      answer: answer || undefined,
+      results,
+      source: 'openaw_api',
+      model: String((aRes?.ok && aRes.data.model) || (sRes?.ok && sRes.data.engine) || 'openAW'),
+    }
+  }
+
+  const statusCode = aRes?.status || sRes?.status || 0
+  const friendlyError =
+    statusCode === 401
+      ? 'Sign in to openAW to unlock live AI answers and web search.'
+      : statusCode >= 500
+        ? 'openAW live search is temporarily busy — please try again in a moment.'
+        : 'Could not reach openAW live search right now — check your connection or try another query.'
+  return { ok: false, results: [], source: 'offline', error: friendlyError }
 }
 
 export interface OpenawFeedItem {

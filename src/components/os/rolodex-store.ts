@@ -2,10 +2,11 @@
 
 /**
  * Clean-Room Local Rolodex Store for UprizeOS (Apache-2.0).
- * Persists user pins in `localStorage['uprizeos:rolodex:v1']`.
+ * Persists user pins in `localStorage['uprizeos:rolodex:v1']` with
+ * synchronous validation, safe target sanitization, and cross-tab sync.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 export type RolodexDeck = 'Play' | 'Create' | 'Ops' | 'Custom'
 export type RolodexKind = 'app' | 'url'
@@ -36,6 +37,7 @@ export interface AddRolodexInput {
 }
 
 export const ROLODEX_DECKS: readonly RolodexDeck[] = ['Play', 'Create', 'Ops', 'Custom']
+const VALID_DECK_SET: ReadonlySet<string> = new Set(ROLODEX_DECKS)
 const STORAGE_KEY = 'uprizeos:rolodex:v1'
 const MAX_ITEMS = 120
 
@@ -173,19 +175,88 @@ export const DEFAULT_ROLODEX_ITEMS: ReadonlyArray<RolodexItem> = [
   },
 ]
 
-function sanitizeTarget(kind: RolodexKind, raw: string): string | null {
+export function sanitizeRolodexTarget(kind: RolodexKind, raw: string): string | null {
   const s = (raw || '').trim()
   if (!s || s.length > 400) return null
   if (kind === 'app') return /^[a-z0-9_-]{1,64}$/i.test(s) ? s : null
+  if (/[\u0000-\u001f\u007f]/.test(s)) return null
   if (
     s.startsWith('https://') ||
     s.startsWith('http://localhost') ||
     s.startsWith('http://127.0.0.1') ||
-    s.startsWith('/')
+    (s.startsWith('/') && !s.startsWith('//'))
   ) {
     return s
   }
   return null
+}
+
+export function validateRolodexInput(
+  input: AddRolodexInput,
+):
+  | {
+      ok: true
+      title: string
+      subtitle?: string
+      kind: RolodexKind
+      target: string
+      deck: RolodexDeck
+      favorite: boolean
+      openMode: RolodexOpenMode
+    }
+  | { ok: false; error: string } {
+  const title = (input.title || '').trim().slice(0, 80)
+  if (!title) return { ok: false, error: 'Title is required' }
+  const kind: RolodexKind = input.kind === 'app' ? 'app' : 'url'
+  const target = sanitizeRolodexTarget(kind, input.target)
+  if (!target) {
+    return {
+      ok: false,
+      error: kind === 'app' ? 'App ID must use letters, numbers, dashes, or underscores' : 'URL must start with https:// or /',
+    }
+  }
+  const deck: RolodexDeck = VALID_DECK_SET.has(input.deck) ? input.deck : 'Custom'
+  return {
+    ok: true,
+    title,
+    subtitle: input.subtitle?.trim().slice(0, 140) || undefined,
+    kind,
+    target,
+    deck,
+    favorite: input.favorite ?? true,
+    openMode: input.openMode ?? (kind === 'url' ? 'tab' : 'window'),
+  }
+}
+
+export function normalizeLoadedRolodexItems(raw: unknown): RolodexItem[] {
+  if (!Array.isArray(raw) || raw.length === 0) return [...DEFAULT_ROLODEX_ITEMS]
+  const valid: RolodexItem[] = []
+  const seenIds = new Set<string>()
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const rec = entry as Partial<RolodexItem>
+    const id = typeof rec.id === 'string' ? rec.id.trim() : ''
+    const title = typeof rec.title === 'string' ? rec.title.trim().slice(0, 80) : ''
+    const kind: RolodexKind = rec.kind === 'url' ? 'url' : 'app'
+    const target = typeof rec.target === 'string' ? sanitizeRolodexTarget(kind, rec.target) : null
+    if (!id || !title || !target || seenIds.has(id)) continue
+    seenIds.add(id)
+    const deck: RolodexDeck = typeof rec.deck === 'string' && VALID_DECK_SET.has(rec.deck) ? (rec.deck as RolodexDeck) : 'Custom'
+    valid.push({
+      id,
+      title,
+      subtitle: typeof rec.subtitle === 'string' ? rec.subtitle.trim().slice(0, 140) || undefined : undefined,
+      kind,
+      target,
+      deck,
+      favorite: Boolean(rec.favorite),
+      openMode: rec.openMode === 'tab' || rec.openMode === 'window' ? rec.openMode : undefined,
+      adminOnly: rec.adminOnly ? true : undefined,
+      order: valid.length,
+    })
+    if (valid.length >= MAX_ITEMS) break
+  }
+  return valid.length > 0 ? valid : [...DEFAULT_ROLODEX_ITEMS]
 }
 
 function loadItems(): RolodexItem[] {
@@ -193,25 +264,33 @@ function loadItems(): RolodexItem[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) return [...DEFAULT_ROLODEX_ITEMS]
-    const parsed = JSON.parse(raw)
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed as RolodexItem[]
+    return normalizeLoadedRolodexItems(JSON.parse(raw))
   } catch {
-    // ignore storage errors
+    return [...DEFAULT_ROLODEX_ITEMS]
   }
-  return [...DEFAULT_ROLODEX_ITEMS]
 }
 
 export function useRolodex(_isAdmin?: boolean | { isAdmin?: boolean }) {
   const [allItems, setAllItems] = useState<RolodexItem[]>(() => [...DEFAULT_ROLODEX_ITEMS])
+  const allItemsRef = useRef<RolodexItem[]>(allItems)
+  allItemsRef.current = allItems
   const [syncState] = useState<RolodexSyncState>('local')
 
   useEffect(() => {
     setAllItems(loadItems())
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === STORAGE_KEY) {
+        setAllItems(loadItems())
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   }, [])
 
   const commit = useCallback((updater: (prev: RolodexItem[]) => RolodexItem[]) => {
     setAllItems((prev) => {
       const next = updater(prev).slice(0, MAX_ITEMS).map((it, idx) => ({ ...it, order: idx }))
+      allItemsRef.current = next
       try {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
       } catch {
@@ -232,19 +311,17 @@ export function useRolodex(_isAdmin?: boolean | { isAdmin?: boolean }) {
   }, [commit])
 
   const addItem = useCallback((input: AddRolodexInput): string | null => {
-    const target = sanitizeTarget(input.kind, input.target)
-    if (!target) return input.kind === 'app' ? 'Invalid app id' : 'URL must start with https:// or /'
-    const title = (input.title || '').trim().slice(0, 80)
-    if (!title) return 'Title is required'
+    const validated = validateRolodexInput(input)
+    if (!validated.ok) return validated.error
     const item: RolodexItem = {
       id: `pin_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-      title,
-      subtitle: input.subtitle?.trim().slice(0, 140) || undefined,
-      kind: input.kind,
-      target,
-      deck: input.deck || 'Custom',
-      favorite: input.favorite ?? true,
-      openMode: input.openMode ?? (input.kind === 'url' ? 'tab' : 'window'),
+      title: validated.title,
+      subtitle: validated.subtitle,
+      kind: validated.kind,
+      target: validated.target,
+      deck: validated.deck,
+      favorite: validated.favorite,
+      openMode: validated.openMode,
       order: 0,
     }
     commit((prev) => [...prev, item])
@@ -252,34 +329,36 @@ export function useRolodex(_isAdmin?: boolean | { isAdmin?: boolean }) {
   }, [commit])
 
   const updateItem = useCallback((id: string, patch: Partial<AddRolodexInput>): string | null => {
-    let err: string | null = null
+    const existing = allItemsRef.current.find((it) => it.id === id)
+    if (!existing) return 'Card not found'
+    const merged: AddRolodexInput = {
+      title: patch.title !== undefined ? patch.title : existing.title,
+      subtitle: patch.subtitle !== undefined ? patch.subtitle : existing.subtitle,
+      kind: patch.kind ?? existing.kind,
+      target: patch.target !== undefined ? patch.target : existing.target,
+      deck: patch.deck ?? existing.deck,
+      favorite: patch.favorite ?? existing.favorite,
+      openMode: patch.openMode ?? existing.openMode,
+    }
+    const validated = validateRolodexInput(merged)
+    if (!validated.ok) return validated.error
     commit((prev) =>
-      prev.map((it) => {
-        if (it.id !== id) return it
-        const nextKind = patch.kind ?? it.kind
-        const nextTarget = patch.target !== undefined ? sanitizeTarget(nextKind, patch.target) : it.target
-        if (!nextTarget) {
-          err = nextKind === 'app' ? 'Invalid app id' : 'URL must start with https:// or /'
-          return it
-        }
-        const nextTitle = patch.title !== undefined ? patch.title.trim().slice(0, 80) : it.title
-        if (!nextTitle) {
-          err = 'Title is required'
-          return it
-        }
-        return {
-          ...it,
-          title: nextTitle,
-          subtitle: patch.subtitle !== undefined ? patch.subtitle.trim().slice(0, 140) || undefined : it.subtitle,
-          kind: nextKind,
-          target: nextTarget,
-          deck: patch.deck ?? it.deck,
-          favorite: patch.favorite ?? it.favorite,
-          openMode: patch.openMode ?? it.openMode,
-        }
-      }),
+      prev.map((it) =>
+        it.id === id
+          ? {
+              ...it,
+              title: validated.title,
+              subtitle: validated.subtitle,
+              kind: validated.kind,
+              target: validated.target,
+              deck: validated.deck,
+              favorite: validated.favorite,
+              openMode: validated.openMode,
+            }
+          : it,
+      ),
     )
-    return err
+    return null
   }, [commit])
 
   const removeItem = useCallback((id: string) => {
@@ -294,6 +373,18 @@ export function useRolodex(_isAdmin?: boolean | { isAdmin?: boolean }) {
       const copy = prev.slice()
       const [moved] = copy.splice(idx, 1)
       copy.splice(nextIdx, 0, moved)
+      return copy
+    })
+  }, [commit])
+
+  const reorderItem = useCallback((fromIdx: number, toIdx: number) => {
+    commit((prev) => {
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= prev.length || toIdx >= prev.length || fromIdx === toIdx) {
+        return prev
+      }
+      const copy = prev.slice()
+      const [moved] = copy.splice(fromIdx, 1)
+      copy.splice(toIdx, 0, moved)
       return copy
     })
   }, [commit])
@@ -313,6 +404,7 @@ export function useRolodex(_isAdmin?: boolean | { isAdmin?: boolean }) {
     updateItem,
     removeItem,
     moveItem,
+    reorderItem,
     resetDefaults,
   }
 }

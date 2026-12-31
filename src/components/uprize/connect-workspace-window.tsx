@@ -3,13 +3,13 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    UNIVERSAL + CONNECT WORKSPACE OS WINDOW
 
-   Aitherium Engineering Dark Glass floating OS window for connecting:
-     Tab 1 · Aither Stack — Native awdk (:8099), awsh (:8362), awnode (:8150/:8126),
-             and awdaemons (:8182/:47931) fleet probe & 1-click stack binding +
-             sovereign daemon health strip & copyable --stack / install commands.
+   Aitherium Obsidian DarkGlass floating OS window for connecting:
+     Tab 1 · Aither Stack — Native awdk, awsh, awnode, and awdaemons fleet
+             probe & 1-click stack binding + sovereign daemon health strip &
+             collapsible connection details / install commands.
      Tab 2 · Coding Agents — Google Antigravity, Claude Code, Codex, Cursor,
-             Windsurf, Hermes (1-click auto-wire on awnix0 or instant copyable
-             command + .mcp.json / TOML / YAML on public static web) + live
+             Windsurf, Hermes (1-click auto-wire locally or instant copyable
+             command + collapsible .mcp.json / TOML / YAML snippets) + live
              two-way connected sessions.
      Tab 3 · Remote MCPs — Streamable-HTTP MCP URLs + presets (Linear, Notion,
              Figma, Stripe, Sentry, GitHub), OAuth 2.1 PKCE / AitherSecrets,
@@ -21,16 +21,19 @@
              local ACP agent with tight allowed_namespaces + <=4 Read-Auto hops
              and fail-closed Write-Gated Decision Cards.
 
-   Design Doctrine: Inter + JetBrains Mono, canonical --dg-* live theme tokens,
-   14px monochrome Lucide icons (strokeWidth=1.6), hairline tables, underline
-   tabs, single-CTA discipline, zero emojis, zero pill-spam, zero teal/cyan,
-   zero localhost probing on public static hosts.
+   Design Doctrine: Obsidian DarkGlass (--dg-*), 14px monochrome Lucide icons,
+   hairline tables, underline tabs, semantic emerald/amber/rose/muted status
+   pills, collapsible Details disclosures for raw ports & JSON/CLI config,
+   zero private tailnet IP strings on default surface, zero emojis, zero
+   teal/cyan, zero localhost probing on public static hosts.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  AlertCircle,
   Bot,
   Check,
+  ChevronDown,
   Code2,
   Copy,
   Cpu,
@@ -120,23 +123,64 @@ const SAMPLE_LOCAL_MCP_JSON = JSON.stringify(
   2,
 )
 
-function StatusDot({ online, warn }: { online?: boolean; warn?: boolean }) {
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dg-accent,#38bdf8)]/70 focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--dg-bg-deep,#07080b)]'
+
+type SemanticTone = 'good' | 'warn' | 'danger' | 'muted'
+
+function StatusDot({ tone }: { tone: SemanticTone }) {
+  const color =
+    tone === 'good'
+      ? 'var(--dg-good, #34d399)'
+      : tone === 'warn'
+        ? 'var(--dg-warn, #f5a642)'
+        : tone === 'danger'
+          ? 'var(--dg-urgent, #f87171)'
+          : 'var(--dg-muted, #7b8ba1)'
   return (
     <span
       className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
       style={{
-        backgroundColor: online
-          ? 'var(--dg-accent, #38bdf8)'
-          : warn
-            ? 'var(--dg-warn, #f5a642)'
-            : 'var(--dg-muted, #64748b)',
+        backgroundColor: color,
+        boxShadow: tone === 'good' ? '0 0 6px rgba(52, 211, 153, 0.55)' : undefined,
       }}
     />
   )
 }
 
+function StatusPill({
+  tone,
+  label,
+  title,
+  dataAttr,
+}: {
+  tone: SemanticTone
+  label: string
+  title?: string
+  dataAttr?: Record<string, string>
+}) {
+  const toneCls =
+    tone === 'good'
+      ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-300'
+      : tone === 'warn'
+        ? 'border-amber-400/25 bg-amber-500/10 text-amber-300'
+        : tone === 'danger'
+          ? 'border-rose-400/25 bg-rose-500/10 text-rose-300'
+          : 'border-white/[0.09] bg-white/[0.03] text-[var(--dg-fg-dim,#94a3b8)]'
+  return (
+    <span
+      title={title}
+      {...dataAttr}
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] leading-tight whitespace-nowrap ${toneCls}`}
+    >
+      <StatusDot tone={tone} />
+      <span>{label}</span>
+    </span>
+  )
+}
+
 function StackComponentIcon({ id }: { id: AitherStackComponentId }) {
-  const cls = 'h-3.5 w-3.5 shrink-0 text-[var(--dg-muted,#64748b)]'
+  const cls = 'h-3.5 w-3.5 shrink-0 text-[var(--dg-fg-dim,#94a3b8)]'
   switch (id) {
     case 'awdk':
       return <Package className={cls} strokeWidth={1.6} />
@@ -156,6 +200,56 @@ function normalizeAntigravityPath(h: ConnectHarnessInfo): string {
   return h.config_path || ''
 }
 
+/**
+ * Scrub private tailnet / LAN IP literals and raw :port suffixes from human-facing
+ * summary lines so the default workspace canvas stays calm and free of owner IP leaks.
+ */
+function sanitizeHumanDetail(detail: string): string {
+  if (!detail) return ''
+  return detail
+    .replace(/\bAitherMesh\s+100\.64\.\d+\.(?:\d+|x)\b/gi, 'Private AitherMesh')
+    .replace(/\b100\.64\.\d+\.(?:\d+|x)\b/g, 'private mesh')
+    .replace(/\b192\.168\.\d+\.(?:\d+|x)\b/g, 'local LAN')
+    .replace(/\s*\(:\d+(?:\/:\d+)?\)/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
+function describeStackStatus(comp: AitherStackComponentInfo): {
+  tone: SemanticTone
+  label: string
+  hint: string
+} {
+  const isConnected = comp.connected || comp.status === 'connected'
+  const isLive = comp.healthy || comp.status === 'live'
+  if (isConnected) {
+    return {
+      tone: 'good',
+      label: 'Connected',
+      hint: `${comp.name} is live and bound to this workspace.`,
+    }
+  }
+  if (isLive) {
+    return {
+      tone: 'good',
+      label: 'Live',
+      hint: `${comp.name} is responding locally and ready to bind.`,
+    }
+  }
+  if (comp.status === 'detected') {
+    return {
+      tone: 'warn',
+      label: 'Detected',
+      hint: `${comp.name} was detected on this machine and can be connected.`,
+    }
+  }
+  return {
+    tone: 'muted',
+    label: 'Ready to pair',
+    hint: `Run the workspace command on your workstation to connect ${comp.name}.`,
+  }
+}
+
 export function ConnectWorkspaceWindow({
   workspace = 'openaw',
   accentHex,
@@ -166,7 +260,8 @@ export function ConnectWorkspaceWindow({
   onOpenTerminal,
 }: ConnectWorkspaceWindowProps) {
   const activeAccent = accentHex ? `var(--dg-accent, ${accentHex})` : 'var(--dg-accent, #38bdf8)'
-  const surfaceBg = 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 72%, transparent)'
+  const surfaceBg = 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 82%, transparent)'
+  const elevatedBg = 'var(--dg-bg-elevated, #141824)'
   const deepBg = 'var(--dg-bg-deep, #07080b)'
 
   const [wsSlug, setWsSlug] = useState<string>(() => sanitizeWorkspaceSlug(workspace))
@@ -179,26 +274,27 @@ export function ConnectWorkspaceWindow({
 
   const [status, setStatus] = useState<ConnectStatusResponse>(() => getStaticConnectStatus(workspace))
   const [stack, setStack] = useState<ConnectStackResponse>(() => aitherStack || getStaticConnectStack(workspace))
-  const [expandedSnippet, setExpandedSnippet] = useState<ConnectHarnessId | null>(null)
   const [dryRunPreview, setDryRunPreview] = useState<string | null>(null)
 
-  // Tab 2: Remote MCP form
+  // Tab 3: Remote MCP form
   const [mcpName, setMcpName] = useState('')
   const [mcpUrl, setMcpUrl] = useState('')
   const [mcpAuthMode, setMcpAuthMode] = useState<'oauth2_pkce' | 'aither_secrets' | 'none'>('oauth2_pkce')
   const [mcpEnvelope, setMcpEnvelope] = useState('demiurge')
   const [mcpSampleTools, setMcpSampleTools] = useState<string[]>([])
+  const [mcpTouched, setMcpTouched] = useState(false)
 
-  // Tab 3: Local mcp.json paste
+  // Tab 4: Local mcp.json paste
   const [localJsonInput, setLocalJsonInput] = useState('')
 
-  // Tab 4: External A2A / ACP Agent form
+  // Tab 5: External A2A / ACP Agent form
   const [agentName, setAgentName] = useState('')
   const [agentProtocol, setAgentProtocol] = useState<'a2a' | 'acp'>('a2a')
   const [agentCardUrl, setAgentCardUrl] = useState('')
   const [agentCommand, setAgentCommand] = useState('')
   const [agentNamespaces, setAgentNamespaces] = useState('docs.*, search.*')
   const [agentMaxHops, setAgentMaxHops] = useState<number>(4)
+  const [agentTouched, setAgentTouched] = useState(false)
 
   useEffect(() => {
     setTab(initialTab)
@@ -207,6 +303,25 @@ export function ConnectWorkspaceWindow({
   useEffect(() => {
     setWsSlug(sanitizeWorkspaceSlug(workspace))
   }, [workspace])
+
+  // Escape dismisses inline diff preview or toast banner cleanly
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (dryRunPreview) {
+        e.stopPropagation()
+        setDryRunPreview(null)
+        return
+      }
+      if (banner) {
+        e.stopPropagation()
+        setBanner(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [dryRunPreview, banner])
 
   const selectTab = (next: ConnectWorkspaceTab) => {
     setTab(next)
@@ -226,46 +341,48 @@ export function ConnectWorkspaceWindow({
     }
   }, [])
 
-  const refreshStatus = useCallback(async (targetWs = wsSlug) => {
-    const cleanWs = sanitizeWorkspaceSlug(targetWs)
-    if (!isPlatformBridgeAvailable()) {
-      setLiveBridge(false)
-      setStack(aitherStack && aitherStack.workspace === cleanWs ? aitherStack : getStaticConnectStack(cleanWs))
-      setStatus((prev) => {
-        const nextBase = getStaticConnectStatus(cleanWs)
-        // Preserve user's locally staged items in web preview session
-        return {
-          ...nextBase,
-          connected_mcps: prev.workspace === cleanWs ? prev.connected_mcps : [],
-          connected_agents: prev.workspace === cleanWs ? prev.connected_agents : [],
-        }
-      })
-      return
-    }
-    setLoading(true)
-    try {
-      const [statusRes, stackRes] = await Promise.all([
-        fetchConnectStatus(cleanWs),
-        fetchConnectStack(cleanWs),
-      ])
-      let bridgeOk = false
-      if (statusRes.ok && statusRes.data && Array.isArray(statusRes.data.harnesses)) {
-        setStatus(statusRes.data)
-        bridgeOk = true
-      } else {
-        setStatus(getStaticConnectStatus(cleanWs))
-      }
-      if (stackRes.ok && stackRes.data && Array.isArray(stackRes.data.components)) {
-        setStack(stackRes.data)
-        bridgeOk = true
-      } else {
+  const refreshStatus = useCallback(
+    async (targetWs = wsSlug) => {
+      const cleanWs = sanitizeWorkspaceSlug(targetWs)
+      if (!isPlatformBridgeAvailable()) {
+        setLiveBridge(false)
         setStack(aitherStack && aitherStack.workspace === cleanWs ? aitherStack : getStaticConnectStack(cleanWs))
+        setStatus((prev) => {
+          const nextBase = getStaticConnectStatus(cleanWs)
+          return {
+            ...nextBase,
+            connected_mcps: prev.workspace === cleanWs ? prev.connected_mcps : [],
+            connected_agents: prev.workspace === cleanWs ? prev.connected_agents : [],
+          }
+        })
+        return
       }
-      setLiveBridge(bridgeOk)
-    } finally {
-      setLoading(false)
-    }
-  }, [aitherStack, wsSlug])
+      setLoading(true)
+      try {
+        const [statusRes, stackRes] = await Promise.all([
+          fetchConnectStatus(cleanWs),
+          fetchConnectStack(cleanWs),
+        ])
+        let bridgeOk = false
+        if (statusRes.ok && statusRes.data && Array.isArray(statusRes.data.harnesses)) {
+          setStatus(statusRes.data)
+          bridgeOk = true
+        } else {
+          setStatus(getStaticConnectStatus(cleanWs))
+        }
+        if (stackRes.ok && stackRes.data && Array.isArray(stackRes.data.components)) {
+          setStack(stackRes.data)
+          bridgeOk = true
+        } else {
+          setStack(aitherStack && aitherStack.workspace === cleanWs ? aitherStack : getStaticConnectStack(cleanWs))
+        }
+        setLiveBridge(bridgeOk)
+      } finally {
+        setLoading(false)
+      }
+    },
+    [aitherStack, wsSlug],
+  )
 
   useEffect(() => {
     void refreshStatus(wsSlug)
@@ -290,7 +407,7 @@ export function ConnectWorkspaceWindow({
                 ? `Re-probed ${label}: ${res.data.stack.healthy_count}/${res.data.stack.total} live · ${res.data.stack.connected_count}/${res.data.stack.total} connected.`
                 : action === 'disconnect'
                   ? `Disconnected ${label} from w/${wsSlug}.`
-                  : `Bound ${label} to w/${wsSlug} (${res.data.stack.store_path || '~/.aither/stack_bindings.json'}, 0600, zero raw tokens).`,
+                  : `Bound ${label} to w/${wsSlug} (private local store, zero raw tokens).`,
           })
           return
         }
@@ -299,7 +416,10 @@ export function ConnectWorkspaceWindow({
       }
       if (action === 'probe') {
         await refreshStatus(wsSlug)
-        setBanner({ kind: 'info', text: `Cloud web view refreshed for w/${wsSlug} — run ${stack.stack_command} locally.` })
+        setBanner({
+          kind: 'info',
+          text: `Cloud web view refreshed for w/${wsSlug} — run the workspace connect command locally to bind.`,
+        })
         return
       }
       const cmd =
@@ -326,7 +446,7 @@ export function ConnectWorkspaceWindow({
           } else {
             setBanner({
               kind: 'ok',
-              text: `Connected ${harness} to ${res.data.mcp_url || status.mcp_url} (--routed, atomic backup saved).`,
+              text: `Connected ${harness} to ${res.data.mcp_url || status.mcp_url} (routed search, atomic backup saved).`,
             })
             await refreshStatus(wsSlug)
           }
@@ -335,7 +455,6 @@ export function ConnectWorkspaceWindow({
         setBanner({ kind: 'err', text: res.error || `Failed to wire ${harness}.` })
         return
       }
-      // On public static web: copy the exact command immediately
       const bundle = buildHarnessConnectCommands(wsSlug)
       const cmd = bundle.commands[harness]
       await copyText(`cmd:${harness}`, cmd, `${harness} connect command`)
@@ -350,10 +469,28 @@ export function ConnectWorkspaceWindow({
     setMcpAuthMode(preset.auth_mode)
     setMcpEnvelope(preset.agent_envelope)
     setMcpSampleTools(preset.sample_tools)
+    setMcpTouched(false)
+    setBanner({ kind: 'info', text: `Prefilled ${preset.name} preset — review and click Connect Remote MCP.` })
   }
+
+  const remoteUrlCheck = useMemo(() => {
+    if (!mcpUrl.trim()) return null
+    return validateRemoteHttpsUrl(mcpUrl)
+  }, [mcpUrl])
+
+  const remoteFormErrors = useMemo(() => {
+    const nameError = !mcpName.trim() ? 'Enter a connector name (for example, Linear or GitHub).' : null
+    const urlError = !mcpUrl.trim()
+      ? 'Enter a remote HTTPS Streamable-HTTP MCP URL.'
+      : remoteUrlCheck && !remoteUrlCheck.ok
+        ? remoteUrlCheck.error || 'Enter a valid public HTTPS URL.'
+        : null
+    return { nameError, urlError }
+  }, [mcpName, mcpUrl, remoteUrlCheck])
 
   const handleRegisterRemoteMcp = async (e: React.FormEvent) => {
     e.preventDefault()
+    setMcpTouched(true)
     const cleanName = mcpName.trim()
     const urlCheck = validateRemoteHttpsUrl(mcpUrl)
     if (!cleanName) {
@@ -370,7 +507,10 @@ export function ConnectWorkspaceWindow({
       const tools =
         mcpSampleTools.length > 0
           ? mcpSampleTools
-          : [`${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_list_items`, `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_create_item`]
+          : [
+              `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_list_items`,
+              `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_create_item`,
+            ]
 
       if (isPlatformBridgeAvailable()) {
         const res = await registerByoMcp({
@@ -383,10 +523,11 @@ export function ConnectWorkspaceWindow({
           tools,
         })
         if (res.ok) {
-          setBanner({ kind: 'ok', text: `Connected remote MCP "${cleanName}" -> indexed into 2-hop routed search.` })
+          setBanner({ kind: 'ok', text: `Connected remote MCP "${cleanName}" — indexed into routed search.` })
           setMcpName('')
           setMcpUrl('')
           setMcpSampleTools([])
+          setMcpTouched(false)
           await refreshStatus(wsSlug)
           return
         }
@@ -394,7 +535,6 @@ export function ConnectWorkspaceWindow({
         return
       }
 
-      // Honest interactive preview registration on static web
       const classified = tools.map((t) => {
         const acc = classifyMcpToolAccess(t)
         return { name: t, access: acc, requires_approval: acc === 'write' }
@@ -418,9 +558,10 @@ export function ConnectWorkspaceWindow({
       setMcpName('')
       setMcpUrl('')
       setMcpSampleTools([])
+      setMcpTouched(false)
       setBanner({
         kind: 'info',
-        text: `Validated "${cleanName}" (${rec.read_tools_count} read-auto · ${rec.write_tools_count} write-gated) — connect awnix0 or run adk connect to persist.`,
+        text: `Validated "${cleanName}" (${rec.read_tools_count} read-auto · ${rec.write_tools_count} write-gated) — connect local workstation to persist.`,
       })
     } finally {
       setBusy(null)
@@ -432,7 +573,8 @@ export function ConnectWorkspaceWindow({
     return parseMcpJsonSnippet(localJsonInput)
   }, [localJsonInput])
 
-  const handleRegisterLocalMcpJson = async () => {
+  const handleRegisterLocalMcpJson = async (e?: React.FormEvent) => {
+    e?.preventDefault()
     const parsed = parseMcpJsonSnippet(localJsonInput)
     if (!parsed.ok) {
       setBanner({ kind: 'err', text: parsed.error || 'Invalid mcp.json snippet.' })
@@ -481,15 +623,36 @@ export function ConnectWorkspaceWindow({
       setLocalJsonInput('')
       setBanner({
         kind: 'info',
-        text: `Validated ${added.length} local MCP server(s) (env values stripped, awrun + awwall confined) — pair via a30.link or awnix0 to run.`,
+        text: `Validated ${added.length} local MCP server(s) (env values stripped, awrun + awwall confined) — pair via a30.link to run.`,
       })
     } finally {
       setBusy(null)
     }
   }
 
+  const agentCardUrlCheck = useMemo(() => {
+    if (agentProtocol !== 'a2a' || !agentCardUrl.trim()) return null
+    return validateRemoteHttpsUrl(agentCardUrl)
+  }, [agentProtocol, agentCardUrl])
+
+  const agentFormErrors = useMemo(() => {
+    const nameError = !agentName.trim() ? 'Enter an agent name (for example, partner-qa-agent).' : null
+    const endpointError =
+      agentProtocol === 'a2a'
+        ? !agentCardUrl.trim()
+          ? 'Enter an HTTPS Agent Card URL ending in /.well-known/agent.json.'
+          : agentCardUrlCheck && !agentCardUrlCheck.ok
+            ? agentCardUrlCheck.error || 'Valid HTTPS Agent Card URL required.'
+            : null
+        : !agentCommand.trim()
+          ? 'Enter a local ACP command or binary name.'
+          : null
+    return { nameError, endpointError }
+  }, [agentName, agentProtocol, agentCardUrl, agentCardUrlCheck, agentCommand])
+
   const handleRegisterExternalAgent = async (e: React.FormEvent) => {
     e.preventDefault()
+    setAgentTouched(true)
     const cleanName = agentName.trim()
     if (!cleanName) {
       setBanner({ kind: 'err', text: 'Enter an agent name.' })
@@ -526,10 +689,14 @@ export function ConnectWorkspaceWindow({
           max_read_hops: clampedHops,
         })
         if (res.ok) {
-          setBanner({ kind: 'ok', text: `Registered ${agentProtocol.toUpperCase()} agent "${cleanName}" (<= ${clampedHops} read hops, write-gated).` })
+          setBanner({
+            kind: 'ok',
+            text: `Registered ${agentProtocol.toUpperCase()} agent "${cleanName}" (<= ${clampedHops} read hops, write-gated).`,
+          })
           setAgentName('')
           setAgentCardUrl('')
           setAgentCommand('')
+          setAgentTouched(false)
           await refreshStatus(wsSlug)
           return
         }
@@ -553,9 +720,10 @@ export function ConnectWorkspaceWindow({
       setAgentName('')
       setAgentCardUrl('')
       setAgentCommand('')
+      setAgentTouched(false)
       setBanner({
         kind: 'info',
-        text: `Staged ${agentProtocol.toUpperCase()} agent "${cleanName}" with envelope [${rec.allowed_namespaces.join(', ')}] — connect awnix0 to persist.`,
+        text: `Staged ${agentProtocol.toUpperCase()} agent "${cleanName}" with envelope [${rec.allowed_namespaces.join(', ')}] — connect local workstation to persist.`,
       })
     } finally {
       setBusy(null)
@@ -588,6 +756,7 @@ export function ConnectWorkspaceWindow({
 
   const connectedHarnessesCount = status.harnesses.filter((h) => h.connected).length
   const installedHarnessesCount = status.harnesses.filter((h) => h.installed).length
+  const isBusyOrLoading = loading || busy !== null
 
   return (
     <div
@@ -595,31 +764,72 @@ export function ConnectWorkspaceWindow({
       className="relative flex h-full min-h-0 flex-col overflow-hidden text-[var(--dg-fg,#f1f5f9)]"
       style={{ backgroundColor: deepBg }}
     >
-      {/* ── Flat Architectural Header ── */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-5 py-3">
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
+      <style>{`
+        @keyframes dgConnectProgress {
+          0% { transform: translateX(-100%); }
+          100% { transform: translateX(300%); }
+        }
+        .dg-connect-progress-bar {
+          animation: dgConnectProgress 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+        }
+        .dg-connect-details > summary::-webkit-details-marker { display: none; }
+        .dg-connect-details[open] .dg-connect-chevron { transform: rotate(180deg); }
+        @media (prefers-reduced-motion: reduce) {
+          .dg-connect-progress-bar { animation: none; transform: translateX(0); width: 100%; opacity: 0.45; }
+        }
+        [data-reduce-motion="true"] .dg-connect-progress-bar {
+          animation: none;
+          transform: translateX(0);
+          width: 100%;
+          opacity: 0.45;
+        }
+      `}</style>
+
+      {/* Specular top hairline */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none h-px w-full shrink-0"
+        style={{
+          background:
+            'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.14) 35%, rgba(255,255,255,0.14) 65%, transparent 100%)',
+        }}
+      />
+
+      {/* ── Architectural Header Bar ── */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-2">
-            <Plug className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} style={{ color: activeAccent }} />
-            <h2 className="truncate text-[15px] font-medium tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
+            <span
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.09]"
+              style={{ backgroundColor: elevatedBg }}
+            >
+              <Plug className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} style={{ color: activeAccent }} />
+            </span>
+            <h2 className="truncate text-[15px] font-semibold tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
               Connect to Workspace
             </h2>
           </div>
-          <label className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--dg-muted,#64748b)]">
+
+          <label className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-white/[0.02] px-2 py-0.5 font-mono text-[11px] text-[var(--dg-muted,#7b8ba1)]">
             <span>w/</span>
             <input
               aria-label="Workspace slug"
               value={wsSlug}
               onChange={(e) => setWsSlug(sanitizeWorkspaceSlug(e.target.value))}
-              className="w-24 rounded border border-white/[0.08] bg-black/30 px-1.5 py-0.5 text-[11px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-white/25"
+              className={`w-24 bg-transparent py-0.5 text-[11px] text-[var(--dg-fg,#f1f5f9)] outline-none ${FOCUS_RING} rounded`}
             />
           </label>
-          <span
-            data-connect-bridge-status="true"
-            className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]"
-          >
-            <StatusDot online={liveBridge} warn={!liveBridge} />
-            <span>{liveBridge ? 'live · awnix0' : 'web · copy & pair'}</span>
-          </span>
+
+          <StatusPill
+            tone={liveBridge ? 'good' : 'warn'}
+            label={liveBridge ? 'live · local bridge' : 'web · copy & pair'}
+            title={
+              liveBridge
+                ? 'Connected directly to the local Aither workspace bridge.'
+                : 'Cloud preview mode — copy workspace commands or pair a workstation via a30.link.'
+            }
+            dataAttr={{ 'data-connect-bridge-status': 'true' }}
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-[10.5px]">
@@ -627,12 +837,12 @@ export function ConnectWorkspaceWindow({
             type="button"
             data-connect-copy-mcp-url="true"
             onClick={() => void copyText('mcp-url', status.mcp_url, 'workspace MCP URL')}
-            className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
+            className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors duration-150 hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
             title="Copy scoped Streamable-HTTP MCP URL"
           >
-            <span className="max-w-[260px] truncate">{status.mcp_url}</span>
+            <span className="max-w-[240px] truncate">{status.mcp_url}</span>
             {copiedKey === 'mcp-url' ? (
-              <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} style={{ color: activeAccent }} />
+              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" strokeWidth={1.7} />
             ) : (
               <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
             )}
@@ -641,79 +851,137 @@ export function ConnectWorkspaceWindow({
             <button
               type="button"
               onClick={onOpenMcpStudio}
-              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
+              className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors duration-150 hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
             >
-              <Wrench className="h-3.5 w-3.5" strokeWidth={1.6} />
+              <Wrench className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
               <span>MCP Studio</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => void refreshStatus(wsSlug)}
-            className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
+            disabled={loading}
+            className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors duration-150 hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-45 ${FOCUS_RING}`}
           >
-            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.6} /> : <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} />}
+            {loading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" strokeWidth={1.6} />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+            )}
             <span>Sync</span>
           </button>
         </div>
       </div>
 
+      {/* Non-jumping top loading hairline */}
+      <div className="relative h-[2px] w-full shrink-0 overflow-hidden bg-transparent" aria-hidden="true">
+        {isBusyOrLoading && (
+          <div
+            className="dg-connect-progress-bar h-full w-1/3 rounded-full"
+            style={{ backgroundColor: activeAccent }}
+          />
+        )}
+      </div>
+
       {/* ── Compact Hairline Telemetry Strip ── */}
-      <div className="grid shrink-0 grid-cols-2 border-b border-white/[0.06] bg-white/[0.015] font-mono text-[11px] tabular-nums sm:grid-cols-4 sm:divide-x sm:divide-white/[0.06]">
-        <div className="flex items-baseline justify-between px-4 py-2 sm:flex-col sm:gap-0.5">
-          <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Aither Stack</span>
-          <span className="text-[11.5px] text-[var(--dg-fg,#f1f5f9)]">
+      <div className="grid shrink-0 grid-cols-2 border-b border-white/[0.07] bg-white/[0.015] font-mono text-[11px] tabular-nums sm:grid-cols-4 sm:divide-x sm:divide-white/[0.07]">
+        <div className="flex items-baseline justify-between px-5 py-2.5 sm:flex-col sm:gap-0.5">
+          <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">Aither Stack</span>
+          <span className="text-[12px] font-medium text-[var(--dg-fg,#f1f5f9)]">
             {stack.connected_count}/{stack.total} wired · {stack.healthy_count} live
           </span>
         </div>
-        <div className="flex items-baseline justify-between px-4 py-2 sm:flex-col sm:gap-0.5">
-          <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Coding Harnesses</span>
-          <span className="text-[11.5px] text-[var(--dg-fg,#f1f5f9)]">
+        <div className="flex items-baseline justify-between px-5 py-2.5 sm:flex-col sm:gap-0.5">
+          <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">Coding Harnesses</span>
+          <span className="text-[12px] font-medium text-[var(--dg-fg,#f1f5f9)]">
             {connectedHarnessesCount} wired · {installedHarnessesCount} detected
           </span>
         </div>
-        <div className="flex items-baseline justify-between px-4 py-2 sm:flex-col sm:gap-0.5">
-          <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">BYO MCPs</span>
-          <span className="text-[11.5px] text-[var(--dg-fg,#f1f5f9)]">
-            {status.connected_mcps.length} connected · --routed ({MCP_META_TOOLS.length})
+        <div className="flex items-baseline justify-between px-5 py-2.5 sm:flex-col sm:gap-0.5">
+          <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">BYO MCPs</span>
+          <span className="text-[12px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+            {status.connected_mcps.length} connected · {MCP_META_TOOLS.length} routed
           </span>
         </div>
-        <div className="flex items-baseline justify-between px-4 py-2 sm:flex-col sm:gap-0.5">
-          <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">External Agents</span>
-          <span className="text-[11.5px] text-[var(--dg-fg,#f1f5f9)]">{status.connected_agents.length} A2A / ACP</span>
+        <div className="flex items-baseline justify-between px-5 py-2.5 sm:flex-col sm:gap-0.5">
+          <span className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">External Agents</span>
+          <span className="text-[12px] font-medium text-[var(--dg-fg,#f1f5f9)]">{status.connected_agents.length} A2A / ACP</span>
         </div>
       </div>
 
-      {/* ── Feedback Line ── */}
+      {/* ── Feedback Toast Banner ── */}
       {banner && (
         <div
+          role="status"
+          aria-live="polite"
           data-connect-banner="true"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] bg-white/[0.02] px-5 py-1.5 font-mono text-[10.5px]"
-          style={{
-            color:
-              banner.kind === 'err'
-                ? 'var(--dg-urgent, #fda4af)'
-                : banner.kind === 'ok'
-                  ? activeAccent
-                  : 'var(--dg-fg-dim, #94a3b8)',
-          }}
+          className={`flex shrink-0 items-center justify-between gap-3 border-b px-5 py-2 text-[11.5px] ${
+            banner.kind === 'err'
+              ? 'border-rose-400/20 bg-rose-500/10 text-rose-200'
+              : banner.kind === 'ok'
+                ? 'border-emerald-400/20 bg-emerald-500/10 text-emerald-200'
+                : 'border-white/[0.08] bg-white/[0.03] text-[var(--dg-fg-dim,#94a3b8)]'
+          }`}
         >
-          <span className="truncate">{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)} aria-label="Dismiss" className="text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg,#f1f5f9)]">
+          <div className="flex min-w-0 items-center gap-2">
+            {banner.kind === 'err' ? (
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-300" strokeWidth={1.7} />
+            ) : banner.kind === 'ok' ? (
+              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" strokeWidth={1.7} />
+            ) : (
+              <StatusDot tone="warn" />
+            )}
+            <span className="truncate">{banner.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            aria-label="Dismiss notification"
+            className={`shrink-0 rounded-md p-1 text-current opacity-75 transition-opacity hover:opacity-100 ${FOCUS_RING}`}
+          >
             <X className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
         </div>
       )}
 
-      {/* ── 5 Underline Segmented Tabs ── */}
-      <div className="flex shrink-0 items-center gap-5 overflow-x-auto border-b border-white/[0.07] px-5">
+      {/* ── 5 Clean Underline Segmented Tabs ── */}
+      <div
+        role="tablist"
+        aria-label="Workspace connection categories"
+        className="flex shrink-0 items-center gap-5 overflow-x-auto border-b border-white/[0.08] px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
         {(
           [
-            { id: 'aither_stack' as ConnectWorkspaceTab, label: 'Aither Stack', count: `${stack.connected_count}/${stack.total}`, icon: Layers },
-            { id: 'harnesses' as ConnectWorkspaceTab, label: 'Coding Agents', count: status.harnesses.length, icon: Code2 },
-            { id: 'remote_mcp' as ConnectWorkspaceTab, label: 'Remote MCPs', count: status.connected_mcps.filter((m) => m.transport === 'http').length, icon: Globe },
-            { id: 'local_mcp' as ConnectWorkspaceTab, label: 'Local PC & mcp.json', count: status.connected_mcps.filter((m) => m.transport === 'stdio').length, icon: Laptop },
-            { id: 'external_agents' as ConnectWorkspaceTab, label: 'External Agents (A2A / ACP)', count: status.connected_agents.length, icon: Bot },
+            {
+              id: 'aither_stack' as ConnectWorkspaceTab,
+              label: 'Aither Stack',
+              count: `${stack.connected_count}/${stack.total}`,
+              icon: Layers,
+            },
+            {
+              id: 'harnesses' as ConnectWorkspaceTab,
+              label: 'Coding Agents',
+              count: status.harnesses.length,
+              icon: Code2,
+            },
+            {
+              id: 'remote_mcp' as ConnectWorkspaceTab,
+              label: 'Remote MCPs',
+              count: status.connected_mcps.filter((m) => m.transport === 'http').length,
+              icon: Globe,
+            },
+            {
+              id: 'local_mcp' as ConnectWorkspaceTab,
+              label: 'Local PC & mcp.json',
+              count: status.connected_mcps.filter((m) => m.transport === 'stdio').length,
+              icon: Laptop,
+            },
+            {
+              id: 'external_agents' as ConnectWorkspaceTab,
+              label: 'External Agents (A2A / ACP)',
+              count: status.connected_agents.length,
+              icon: Bot,
+            },
           ] as const
         ).map((item) => {
           const Icon = item.icon
@@ -722,42 +990,54 @@ export function ConnectWorkspaceWindow({
             <button
               key={item.id}
               type="button"
+              role="tab"
+              aria-selected={active}
               data-connect-tab={item.id}
               onClick={() => selectTab(item.id)}
-              className={`-mb-px inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-[12.5px] font-medium transition-colors ${
+              className={`-mb-px inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 py-2.5 text-[12.5px] font-medium transition-colors duration-150 ${FOCUS_RING} ${
                 active
                   ? 'text-[var(--dg-fg,#f1f5f9)]'
-                  : 'border-transparent text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg-dim,#94a3b8)]'
+                  : 'border-transparent text-[var(--dg-muted,#7b8ba1)] hover:text-[var(--dg-fg-dim,#94a3b8)]'
               }`}
               style={active ? { borderBottomColor: activeAccent } : undefined}
             >
-              <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} style={active ? { color: activeAccent } : undefined} />
+              <Icon
+                className="h-3.5 w-3.5 shrink-0"
+                strokeWidth={1.6}
+                style={active ? { color: activeAccent } : undefined}
+              />
               <span>{item.label}</span>
-              <span className="font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#64748b)]">{item.count}</span>
+              <span className="rounded-full bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--dg-muted,#7b8ba1)]">
+                {item.count}
+              </span>
             </button>
           )
         })}
       </div>
 
       {/* ── Tab Viewport ── */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 pb-14">
         {/* ════════════════════════════════════════════════════════════════
             TAB 1 · AITHER STACK (awdk · awsh · awnode · awdaemons)
            ════════════════════════════════════════════════════════════════ */}
         {tab === 'aither_stack' && (
           <div className="space-y-4" data-connect-panel="aither_stack">
-            {/* Single-CTA Stack Header Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Single-CTA Stack Action Row */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2 text-[12px]">
                 <button
                   type="button"
                   data-connect-stack-all="true"
                   disabled={busy === 'stack:all:connect'}
                   onClick={() => void handleStackAction('all', 'connect')}
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 font-medium text-[#07080b] transition hover:brightness-110 disabled:opacity-45"
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-1.5 font-medium text-[#07080b] transition-opacity duration-150 hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
                   style={{ backgroundColor: activeAccent }}
                 >
-                  <Layers className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
+                  {busy === 'stack:all:connect' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" strokeWidth={1.7} />
+                  ) : (
+                    <Layers className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
+                  )}
                   <span>{liveBridge ? 'Connect Full Stack' : 'Copy Full Stack Command'}</span>
                 </button>
                 <button
@@ -767,17 +1047,17 @@ export function ConnectWorkspaceWindow({
                     void copyText(
                       'stack-cmd-all',
                       stack.stack_command || `adk connect w/${wsSlug} --stack`,
-                      '--stack command',
+                      'stack connect command',
                     )
                   }
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.08] bg-white/[0.02] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors duration-150 hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
                 >
                   {copiedKey === 'stack-cmd-all' ? (
-                    <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} style={{ color: activeAccent }} />
+                    <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" strokeWidth={1.7} />
                   ) : (
                     <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
                   )}
-                  <span>Copy --stack Cmd</span>
+                  <span>Copy Stack Cmd</span>
                 </button>
                 <button
                   type="button"
@@ -786,10 +1066,10 @@ export function ConnectWorkspaceWindow({
                     void copyText(
                       'stack-install',
                       stack.install_command || AITHER_STACK_INSTALL_COMMAND,
-                      'Aither Stack install one-liner',
+                      'Aither Stack install command',
                     )
                   }
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.08] bg-white/[0.02] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors duration-150 hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
                 >
                   <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
                   <span>Copy Install</span>
@@ -799,7 +1079,7 @@ export function ConnectWorkspaceWindow({
                   data-connect-stack-reprobe="true"
                   disabled={busy === 'stack:all:probe' || loading}
                   onClick={() => void handleStackAction('all', 'probe')}
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-45"
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors duration-150 hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-45 ${FOCUS_RING}`}
                 >
                   {busy === 'stack:all:probe' || loading ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" strokeWidth={1.6} />
@@ -809,61 +1089,69 @@ export function ConnectWorkspaceWindow({
                   <span>Re-Probe</span>
                 </button>
               </div>
-              <span className="font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]">
-                {stack.store_path || '~/.aither/stack_bindings.json'} · 0600 · zero raw secrets
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--dg-muted,#7b8ba1)]">
+                <Shield className="h-3.5 w-3.5 shrink-0 text-emerald-300/80" strokeWidth={1.6} />
+                <span>Private local bindings · zero raw secrets on disk</span>
               </span>
             </div>
 
             {/* 4 Canonical Aither Stack Components */}
             <section
-              className="overflow-hidden rounded-lg border border-white/[0.07]"
+              className="overflow-hidden rounded-xl border border-white/[0.08]"
               style={{ backgroundColor: surfaceBg }}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-3.5 py-2.5">
-                <h3 className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">
-                  Native Aither Stack Components
-                </h3>
-                <span className="font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]">
-                  {stack.stack_command}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-3">
+                <div>
+                  <h3 className="text-[13.5px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                    Native Aither Stack Components
+                  </h3>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                    Core workspace runtimes and mesh services bound to w/{wsSlug}.
+                  </p>
+                </div>
+                <StatusPill
+                  tone={stack.healthy_count > 0 ? 'good' : 'muted'}
+                  label={`${stack.connected_count}/${stack.total} bound`}
+                  title="Components currently bound to this workspace"
+                />
               </div>
+
               <div className="divide-y divide-white/[0.06]">
                 {stack.components.map((comp: AitherStackComponentInfo) => {
                   const isConnected = comp.connected || comp.status === 'connected'
-                  const isLive = comp.healthy || comp.status === 'live' || isConnected
-                  const portText = comp.port ? (String(comp.port).startsWith(':') ? String(comp.port) : `:${comp.port}`) : null
+                  const statusMeta = describeStackStatus(comp)
+                  const cleanDetail = sanitizeHumanDetail(comp.detail)
+                  const portText = comp.port
+                    ? String(comp.port).startsWith(':')
+                      ? String(comp.port)
+                      : `:${comp.port}`
+                    : null
                   return (
                     <div
                       key={comp.id}
                       data-connect-stack-component={comp.id}
-                      className="px-3.5 py-3 transition-colors hover:bg-white/[0.02]"
+                      className="px-4 py-3.5 transition-colors duration-150 hover:bg-white/[0.02]"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <StackComponentIcon id={comp.id} />
-                            <span className="font-mono text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                            <span className="font-mono text-[13px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
                               {comp.name}
                             </span>
-                            {portText && (
-                              <span className="rounded border border-white/[0.08] bg-black/30 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--dg-fg-dim,#94a3b8)]">
-                                {portText}
-                              </span>
-                            )}
-                            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--dg-muted,#64748b)]">
-                              <StatusDot online={isLive} warn={comp.status === 'detected'} />
-                              <span>{comp.status}</span>
-                            </span>
+                            <StatusPill tone={statusMeta.tone} label={statusMeta.label} title={statusMeta.hint} />
                           </div>
-                          <div className="mt-1 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                          <div className="mt-1 text-[12px] text-[var(--dg-fg-dim,#94a3b8)]">
                             {comp.role}
                           </div>
-                          <div className="mt-0.5 truncate font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]">
-                            {comp.detail} · <span className="text-[var(--dg-fg-dim,#94a3b8)]">{comp.command}</span>
-                          </div>
+                          {cleanDetail && (
+                            <div className="mt-0.5 text-[11px] text-[var(--dg-muted,#7b8ba1)]">
+                              {cleanDetail}
+                            </div>
+                          )}
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-2 font-mono text-[10.5px]">
+                        <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px]">
                           {liveBridge && (
                             <>
                               <button
@@ -871,7 +1159,7 @@ export function ConnectWorkspaceWindow({
                                 data-connect-stack-btn={comp.id}
                                 disabled={busy === `stack:${comp.id}:connect`}
                                 onClick={() => void handleStackAction(comp.id, 'connect')}
-                                className="rounded px-2 py-1 text-[var(--dg-accent,#38bdf8)] hover:bg-white/[0.06] disabled:opacity-45"
+                                className={`rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[var(--dg-accent,#38bdf8)] transition-colors hover:bg-white/[0.08] disabled:opacity-45 ${FOCUS_RING}`}
                               >
                                 {isConnected ? 'Re-Sync' : 'Connect'}
                               </button>
@@ -880,7 +1168,7 @@ export function ConnectWorkspaceWindow({
                                   type="button"
                                   disabled={busy === `stack:${comp.id}:disconnect`}
                                   onClick={() => void handleStackAction(comp.id, 'disconnect')}
-                                  className="rounded px-2 py-1 text-[var(--dg-muted,#64748b)] hover:bg-white/[0.05] hover:text-[var(--dg-urgent,#fda4af)] disabled:opacity-45"
+                                  className={`rounded-md px-2 py-1 text-[var(--dg-muted,#7b8ba1)] transition-colors hover:bg-white/[0.05] hover:text-rose-300 disabled:opacity-45 ${FOCUS_RING}`}
                                 >
                                   Unbind
                                 </button>
@@ -890,11 +1178,13 @@ export function ConnectWorkspaceWindow({
                           <button
                             type="button"
                             data-copy-stack-cmd={comp.id}
-                            onClick={() => void copyText(`stack-cmd:${comp.id}`, comp.command, `${comp.name} connect command`)}
-                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 py-1 text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/[0.05] hover:text-[var(--dg-fg,#f1f5f9)]"
+                            onClick={() =>
+                              void copyText(`stack-cmd:${comp.id}`, comp.command, `${comp.name} connect command`)
+                            }
+                            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-white/[0.15] hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
                           >
                             {copiedKey === `stack-cmd:${comp.id}` ? (
-                              <Check className="h-3 w-3 shrink-0" strokeWidth={1.6} style={{ color: activeAccent }} />
+                              <Check className="h-3 w-3 shrink-0 text-emerald-300" strokeWidth={1.7} />
                             ) : (
                               <Copy className="h-3 w-3 shrink-0" strokeWidth={1.6} />
                             )}
@@ -902,79 +1192,173 @@ export function ConnectWorkspaceWindow({
                           </button>
                         </div>
                       </div>
+
+                      {/* Collapsible Technical Details (raw CLI + local port tucked away by default) */}
+                      <details
+                        data-connect-stack-details={comp.id}
+                        className="dg-connect-details mt-2.5 rounded-lg border border-white/[0.06] bg-black/25"
+                      >
+                        <summary
+                          className={`flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-1.5 text-[11px] text-[var(--dg-muted,#7b8ba1)] transition-colors hover:text-[var(--dg-fg-dim,#94a3b8)] ${FOCUS_RING} rounded-lg`}
+                        >
+                          <span>Details · CLI &amp; endpoint</span>
+                          <ChevronDown className="dg-connect-chevron h-3.5 w-3.5 transition-transform duration-150" strokeWidth={1.6} />
+                        </summary>
+                        <div className="space-y-1.5 border-t border-white/[0.06] px-3 py-2 font-mono text-[10.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[var(--dg-muted,#7b8ba1)]">Connect command</span>
+                            <code className="truncate text-[var(--dg-fg,#f1f5f9)]">{comp.command}</code>
+                          </div>
+                          {portText && (
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[var(--dg-muted,#7b8ba1)]">Local service port</span>
+                              <span className="tabular-nums text-[var(--dg-fg-dim,#94a3b8)]">{portText}</span>
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[var(--dg-muted,#7b8ba1)]">Binding store</span>
+                            <span className="text-[var(--dg-fg-dim,#94a3b8)]">
+                              {stack.store_path || '~/.aither/stack_bindings.json'} (0600)
+                            </span>
+                          </div>
+                        </div>
+                      </details>
                     </div>
                   )
                 })}
               </div>
             </section>
 
-            {/* Compact Sovereign Daemons Health Strip */}
+            {/* Sovereign Fleet Daemons — Calm Cards (raw ports tucked in Details) */}
             <section
               data-connect-daemons-strip="true"
-              className="overflow-hidden rounded-lg border border-white/[0.07]"
+              className="overflow-hidden rounded-xl border border-white/[0.08]"
               style={{ backgroundColor: surfaceBg }}
             >
-              <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2">
-                <h3 className="text-[12px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+              <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-2.5">
+                <h3 className="text-[12.5px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
                   Sovereign Fleet Daemons
                 </h3>
-                <span className="font-mono text-[10px] tabular-nums text-[var(--dg-muted,#64748b)]">
-                  {stack.daemons.filter((d) => d.healthy).length}/{stack.daemons.length} live
-                </span>
+                <StatusPill
+                  tone={stack.daemons.some((d) => d.healthy) ? 'good' : 'muted'}
+                  label={`${stack.daemons.filter((d) => d.healthy).length}/${stack.daemons.length} live`}
+                />
               </div>
-              <div className="grid grid-cols-2 gap-px bg-white/[0.05] sm:grid-cols-3">
+
+              <div className="grid grid-cols-1 gap-px bg-white/[0.06] sm:grid-cols-2 lg:grid-cols-3">
                 {stack.daemons.map((d) => (
                   <div
                     key={d.id}
                     data-connect-daemon={d.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 font-mono text-[10.5px]"
+                    className="flex items-center justify-between gap-2.5 px-3.5 py-2.5"
                     style={{ backgroundColor: deepBg }}
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <StatusDot online={d.healthy} />
-                        <span className="truncate text-[var(--dg-fg,#f1f5f9)]">{d.name}</span>
+                      <div className="flex items-center gap-2">
+                        <StatusDot tone={d.healthy ? 'good' : 'muted'} />
+                        <span className="truncate font-mono text-[11.5px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                          {d.name}
+                        </span>
                       </div>
-                      <div className="truncate pl-3 text-[9.5px] text-[var(--dg-muted,#64748b)]">
+                      <div className="mt-0.5 truncate pl-3.5 text-[10.5px] text-[var(--dg-muted,#7b8ba1)]">
                         {d.role}
                       </div>
                     </div>
-                    <span className="shrink-0 tabular-nums text-[10px] text-[var(--dg-muted,#64748b)]">
-                      :{d.port}
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[9.5px] ${
+                        d.healthy
+                          ? 'bg-emerald-500/10 text-emerald-300'
+                          : 'bg-white/[0.04] text-[var(--dg-muted,#7b8ba1)]'
+                      }`}
+                    >
+                      {d.healthy ? 'Live' : 'Ready'}
                     </span>
                   </div>
                 ))}
               </div>
+
+              <details
+                data-connect-daemons-details="true"
+                className="dg-connect-details border-t border-white/[0.06] bg-black/25"
+              >
+                <summary
+                  className={`flex cursor-pointer list-none items-center justify-between px-4 py-2 text-[11px] text-[var(--dg-muted,#7b8ba1)] transition-colors hover:text-[var(--dg-fg-dim,#94a3b8)] ${FOCUS_RING}`}
+                >
+                  <span>Details · Daemon ports &amp; stack command</span>
+                  <ChevronDown className="dg-connect-chevron h-3.5 w-3.5 transition-transform duration-150" strokeWidth={1.6} />
+                </summary>
+                <div className="space-y-2 border-t border-white/[0.06] px-4 py-2.5 font-mono text-[10.5px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--dg-fg-dim,#94a3b8)]">
+                    <span className="text-[var(--dg-muted,#7b8ba1)]">Full stack command</span>
+                    <code className="text-[var(--dg-fg,#f1f5f9)]">{stack.stack_command}</code>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    {stack.daemons.map((d) => (
+                      <div
+                        key={`port-${d.id}`}
+                        className="flex items-center justify-between rounded-md border border-white/[0.06] bg-white/[0.02] px-2.5 py-1 text-[10px]"
+                      >
+                        <span className="truncate text-[var(--dg-fg-dim,#94a3b8)]">{d.name}</span>
+                        <span className="tabular-nums text-[var(--dg-muted,#7b8ba1)]">:{d.port}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </details>
             </section>
 
-            {/* Cloud / Remote Workstation Quick-Start Footer */}
+            {/* Cloud / Remote Workstation Quick-Start Card */}
             {!liveBridge && (
               <section
                 data-connect-stack-web-fallback="true"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[0.07] px-3.5 py-2.5 font-mono text-[10.5px]"
+                className="overflow-hidden rounded-xl border border-white/[0.08]"
                 style={{ backgroundColor: surfaceBg }}
               >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="text-[var(--dg-fg-dim,#94a3b8)]">
-                    Install &amp; bind your workstation to <span className="text-[var(--dg-fg,#f1f5f9)]">w/{wsSlug}</span>:
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                      Connect a remote workstation to <span className="font-mono">w/{wsSlug}</span>
+                    </div>
+                    <p className="mt-0.5 text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                      Downloads the verified installer first, then binds your Aither Stack with zero inbound ports.
+                    </p>
                   </div>
-                  <div className="truncate text-[var(--dg-muted,#64748b)]">
-                    {stack.install_command || AITHER_STACK_INSTALL_COMMAND} &amp;&amp; {stack.stack_command}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyText(
+                        'stack-bootstrap',
+                        `${stack.install_command || AITHER_STACK_INSTALL_COMMAND} && ${stack.stack_command}`,
+                        'bootstrap + stack command',
+                      )
+                    }
+                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 font-mono text-[11px] text-[var(--dg-accent,#38bdf8)] transition-colors hover:bg-white/[0.08] ${FOCUS_RING}`}
+                  >
+                    {copiedKey === 'stack-bootstrap' ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-300" strokeWidth={1.7} />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    )}
+                    <span>Copy One-Liner</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void copyText(
-                      'stack-bootstrap',
-                      `${stack.install_command || AITHER_STACK_INSTALL_COMMAND} && ${stack.stack_command}`,
-                      'bootstrap + --stack command',
-                    )
-                  }
-                  className="shrink-0 whitespace-nowrap rounded border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 text-[var(--dg-accent,#38bdf8)] hover:bg-white/[0.07]"
+
+                <details
+                  data-connect-bootstrap-details="true"
+                  className="dg-connect-details border-t border-white/[0.06] bg-black/25"
                 >
-                  Copy One-Liner
-                </button>
+                  <summary
+                    className={`flex cursor-pointer list-none items-center justify-between px-4 py-2 text-[11px] text-[var(--dg-muted,#7b8ba1)] transition-colors hover:text-[var(--dg-fg-dim,#94a3b8)] ${FOCUS_RING}`}
+                  >
+                    <span>Details · Inspect bootstrap command</span>
+                    <ChevronDown className="dg-connect-chevron h-3.5 w-3.5 transition-transform duration-150" strokeWidth={1.6} />
+                  </summary>
+                  <div className="overflow-x-auto border-t border-white/[0.06] px-4 py-2.5 font-mono text-[10.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                    <code>
+                      {stack.install_command || AITHER_STACK_INSTALL_COMMAND} &amp;&amp; {stack.stack_command}
+                    </code>
+                  </div>
+                </details>
               </section>
             )}
           </div>
@@ -986,17 +1370,21 @@ export function ConnectWorkspaceWindow({
         {tab === 'harnesses' && (
           <div className="space-y-5" data-connect-panel="harnesses">
             {/* Single-CTA Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2 text-[12px]">
                 <button
                   type="button"
                   data-connect-autowire-all="true"
                   disabled={busy === 'wire:all'}
                   onClick={() => void handleAutoWire('all', false)}
-                  className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium text-[#07080b] transition hover:brightness-110 disabled:opacity-45"
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium text-[#07080b] transition-opacity duration-150 hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
                   style={{ backgroundColor: activeAccent }}
                 >
-                  <Plug className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  {busy === 'wire:all' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.7} />
+                  ) : (
+                    <Plug className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  )}
                   <span>{liveBridge ? 'Auto-Wire All Detected' : 'Copy Universal Command'}</span>
                 </button>
                 <button
@@ -1008,7 +1396,7 @@ export function ConnectWorkspaceWindow({
                       '.mcp.json snippet',
                     )
                   }
-                  className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
+                  className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors duration-150 hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
                 >
                   <FileJson className="h-3.5 w-3.5" strokeWidth={1.6} />
                   <span>Copy .mcp.json</span>
@@ -1017,59 +1405,73 @@ export function ConnectWorkspaceWindow({
                   <button
                     type="button"
                     onClick={onOpenTerminal}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
+                    className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors duration-150 hover:border-white/[0.16] hover:bg-white/[0.07] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
                   >
                     <Terminal className="h-3.5 w-3.5" strokeWidth={1.6} />
                     <span>Open Terminal</span>
                   </button>
                 )}
               </div>
-              <span className="font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]">
-                OAuth 2.1 · zero raw tokens written to disk
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--dg-muted,#7b8ba1)]">
+                <Shield className="h-3.5 w-3.5 shrink-0 text-emerald-300/80" strokeWidth={1.6} />
+                <span>OAuth 2.1 · zero raw tokens written to disk</span>
               </span>
             </div>
 
             {/* 6 Coding Harnesses Hairline Table */}
             <section
-              className="overflow-hidden rounded-lg border border-white/[0.07]"
+              className="overflow-hidden rounded-xl border border-white/[0.08]"
               style={{ backgroundColor: surfaceBg }}
             >
-              <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5">
-                <h3 className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">
-                  Supported Coding Harnesses
-                </h3>
-                <span className="font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]">
-                  {status.commands.all}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-3">
+                <div>
+                  <h3 className="text-[13.5px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                    Supported Coding Harnesses
+                  </h3>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                    One-click setup or clean copyable config snippets for your favorite editor.
+                  </p>
+                </div>
+                <span className="font-mono text-[10.5px] text-[var(--dg-muted,#7b8ba1)]">
+                  {connectedHarnessesCount}/{status.harnesses.length} connected
                 </span>
               </div>
+
               <div className="divide-y divide-white/[0.06]">
                 {status.harnesses.map((h: ConnectHarnessInfo) => {
-                  const isOpen = expandedSnippet === h.id
+                  const configPath = normalizeAntigravityPath(h)
+                  const tone: SemanticTone = h.connected ? 'good' : h.installed ? 'warn' : 'muted'
+                  const statusLabel = h.connected ? 'Connected' : h.installed ? 'Installed' : 'Available'
                   return (
-                    <div key={h.id} data-connect-harness={h.id} className="px-3.5 py-2.5 transition-colors hover:bg-white/[0.02]">
+                    <div
+                      key={h.id}
+                      data-connect-harness={h.id}
+                      className="px-4 py-3 transition-colors duration-150 hover:bg-white/[0.02]"
+                    >
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <Code2 className="h-3.5 w-3.5 shrink-0 text-[var(--dg-muted,#64748b)]" strokeWidth={1.6} />
-                            <span className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">{h.name}</span>
-                            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
-                              <StatusDot online={h.connected} warn={h.installed && !h.connected} />
-                              <span>{h.connected ? 'connected' : h.installed ? 'installed' : 'available'}</span>
-                            </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Code2 className="h-3.5 w-3.5 shrink-0 text-[var(--dg-fg-dim,#94a3b8)]" strokeWidth={1.6} />
+                            <span className="text-[13px] font-semibold text-[var(--dg-fg,#f1f5f9)]">{h.name}</span>
+                            <StatusPill tone={tone} label={statusLabel} />
                           </div>
-                          <div className="mt-0.5 truncate font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]">
-                            {normalizeAntigravityPath(h)} · <span className="text-[var(--dg-fg-dim,#94a3b8)]">{h.command}</span>
+                          <div className="mt-0.5 text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                            {h.connected
+                              ? 'Connected via routed MCP gateway with automatic backups.'
+                              : h.installed
+                                ? 'Detected locally — ready to wire in one click.'
+                                : 'Copy the command or expand Details to paste the config snippet.'}
                           </div>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-2 font-mono text-[10.5px]">
+                        <div className="flex shrink-0 items-center gap-1.5 font-mono text-[11px]">
                           {liveBridge && (
                             <>
                               <button
                                 type="button"
                                 disabled={busy === `wire:${h.id}`}
                                 onClick={() => void handleAutoWire(h.id, false)}
-                                className="rounded px-2 py-1 text-[var(--dg-accent,#38bdf8)] hover:bg-white/[0.06]"
+                                className={`rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[var(--dg-accent,#38bdf8)] transition-colors hover:bg-white/[0.08] disabled:opacity-45 ${FOCUS_RING}`}
                               >
                                 Auto-Wire
                               </button>
@@ -1077,7 +1479,7 @@ export function ConnectWorkspaceWindow({
                                 type="button"
                                 disabled={busy === `wire:${h.id}`}
                                 onClick={() => void handleAutoWire(h.id, true)}
-                                className="rounded px-2 py-1 text-[var(--dg-muted,#64748b)] hover:bg-white/[0.05] hover:text-[var(--dg-fg,#f1f5f9)]"
+                                className={`rounded-md px-2 py-1 text-[var(--dg-muted,#7b8ba1)] transition-colors hover:bg-white/[0.05] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-45 ${FOCUS_RING}`}
                               >
                                 Diff
                               </button>
@@ -1087,42 +1489,44 @@ export function ConnectWorkspaceWindow({
                             type="button"
                             data-copy-harness-cmd={h.id}
                             onClick={() => void copyText(`cmd:${h.id}`, h.command, `${h.name} command`)}
-                            className="inline-flex items-center gap-1 rounded px-2 py-1 text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/[0.05] hover:text-[var(--dg-fg,#f1f5f9)]"
+                            className={`inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-white/[0.15] hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
                           >
                             {copiedKey === `cmd:${h.id}` ? (
-                              <Check className="h-3 w-3" strokeWidth={1.6} style={{ color: activeAccent }} />
+                              <Check className="h-3 w-3 text-emerald-300" strokeWidth={1.7} />
                             ) : (
                               <Copy className="h-3 w-3" strokeWidth={1.6} />
                             )}
                             <span>Copy Cmd</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setExpandedSnippet(isOpen ? null : h.id)}
-                            className="rounded px-2 py-1 text-[var(--dg-muted,#64748b)] hover:bg-white/[0.05] hover:text-[var(--dg-fg,#f1f5f9)]"
-                          >
-                            {isOpen ? 'Hide Config' : 'Config'}
-                          </button>
                         </div>
                       </div>
 
-                      {isOpen && (
-                        <div className="mt-2.5 rounded-md border border-white/[0.07] bg-black/35 p-2.5">
-                          <div className="mb-1.5 flex items-center justify-between font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
-                            <span>{normalizeAntigravityPath(h)}</span>
+                      <details
+                        data-connect-harness-details={h.id}
+                        className="dg-connect-details mt-2.5 rounded-lg border border-white/[0.06] bg-black/25"
+                      >
+                        <summary
+                          className={`flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-1.5 text-[11px] text-[var(--dg-muted,#7b8ba1)] transition-colors hover:text-[var(--dg-fg-dim,#94a3b8)] ${FOCUS_RING} rounded-lg`}
+                        >
+                          <span className="truncate font-mono text-[10.5px]">Details · {configPath}</span>
+                          <ChevronDown className="dg-connect-chevron h-3.5 w-3.5 shrink-0 transition-transform duration-150" strokeWidth={1.6} />
+                        </summary>
+                        <div className="space-y-2 border-t border-white/[0.06] p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] text-[var(--dg-muted,#7b8ba1)]">
+                            <span className="truncate">{h.command}</span>
                             <button
                               type="button"
                               onClick={() => void copyText(`snip:${h.id}`, h.snippet, `${h.name} config`)}
-                              className="text-[var(--dg-accent,#38bdf8)] hover:underline"
+                              className={`shrink-0 text-[var(--dg-accent,#38bdf8)] hover:underline ${FOCUS_RING} rounded`}
                             >
-                              Copy Snippet
+                              {copiedKey === `snip:${h.id}` ? 'Copied' : 'Copy Snippet'}
                             </button>
                           </div>
-                          <pre className="overflow-x-auto font-mono text-[10.5px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">
+                          <pre className="overflow-x-auto rounded-md border border-white/[0.06] bg-black/40 p-2.5 font-mono text-[10.5px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">
                             {h.snippet}
                           </pre>
                         </div>
-                      )}
+                      </details>
                     </div>
                   )
                 })}
@@ -1131,20 +1535,24 @@ export function ConnectWorkspaceWindow({
 
             {dryRunPreview && (
               <section
-                className="overflow-hidden rounded-lg border border-white/[0.07]"
+                className="overflow-hidden rounded-xl border border-amber-400/25"
                 style={{ backgroundColor: surfaceBg }}
               >
-                <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2">
-                  <span className="font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)]">Dry-Run Config Diff</span>
+                <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <StatusPill tone="warn" label="Dry-Run Diff" />
+                    <span className="text-[12px] text-[var(--dg-fg-dim,#94a3b8)]">No local files were modified</span>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setDryRunPreview(null)}
-                    className="text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg,#f1f5f9)]"
+                    aria-label="Close dry-run preview"
+                    className={`rounded-md p-1 text-[var(--dg-muted,#7b8ba1)] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
                   >
                     <X className="h-3.5 w-3.5" strokeWidth={1.6} />
                   </button>
                 </div>
-                <pre className="max-h-48 overflow-auto p-3 font-mono text-[10.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                <pre className="max-h-52 overflow-auto p-3.5 font-mono text-[10.5px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">
                   {dryRunPreview}
                 </pre>
               </section>
@@ -1153,25 +1561,40 @@ export function ConnectWorkspaceWindow({
             {/* Live Two-Way Connected Sessions */}
             <section
               data-connect-sessions-table="true"
-              className="overflow-hidden rounded-lg border border-white/[0.07]"
+              className="overflow-hidden rounded-xl border border-white/[0.08]"
               style={{ backgroundColor: surfaceBg }}
             >
-              <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5">
-                <h3 className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+              <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
+                <h3 className="text-[13px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
                   Connected Coding Sessions
                 </h3>
-                <span className="font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#64748b)]">
-                  {status.sessions.length} sessions
+                <span className="font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#7b8ba1)]">
+                  {status.sessions.length} active
                 </span>
               </div>
               <div className="divide-y divide-white/[0.06]">
                 {status.sessions.length === 0 ? (
-                  <div className="px-3.5 py-4 font-mono text-[11px] text-[var(--dg-muted,#64748b)]">
-                    No active harness sessions detected yet. Run {status.commands.all} to pair.
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-5">
+                    <div className="space-y-1">
+                      <div className="text-[12.5px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                        No live coding sessions yet
+                      </div>
+                      <p className="text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                        Wire any detected coding harness to stream two-way workspace context and tasks here.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleAutoWire('all', false)}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-[var(--dg-fg,#f1f5f9)] transition-colors hover:bg-white/[0.09] ${FOCUS_RING}`}
+                    >
+                      <Plug className="h-3.5 w-3.5" strokeWidth={1.6} style={{ color: activeAccent }} />
+                      <span>{liveBridge ? 'Auto-Wire Harnesses' : 'Copy Pair Command'}</span>
+                    </button>
                   </div>
                 ) : (
                   status.sessions.map((s) => (
-                    <div key={s.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <div key={s.id} className="flex items-center justify-between gap-3 px-4 py-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="font-mono text-[10.5px] uppercase" style={{ color: activeAccent }}>
@@ -1181,14 +1604,11 @@ export function ConnectWorkspaceWindow({
                             {s.title || s.id}
                           </span>
                         </div>
-                        <div className="mt-0.5 truncate font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
+                        <div className="mt-0.5 truncate font-mono text-[10.5px] text-[var(--dg-muted,#7b8ba1)]">
                           {s.cwd || '~/dev'} · {s.source || 'awsh_unified'}
                         </div>
                       </div>
-                      <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
-                        <StatusDot online={s.live} />
-                        <span>{s.live ? 'live' : s.status || 'ready'}</span>
-                      </span>
+                      <StatusPill tone={s.live ? 'good' : 'muted'} label={s.live ? 'Live' : s.status || 'Ready'} />
                     </div>
                   ))
                 )}
@@ -1198,20 +1618,22 @@ export function ConnectWorkspaceWindow({
         )}
 
         {/* ════════════════════════════════════════════════════════════════
-            TAB 2 · REMOTE MCPS (Streamable-HTTP)
+            TAB 3 · REMOTE MCPS (Streamable-HTTP)
            ════════════════════════════════════════════════════════════════ */}
         {tab === 'remote_mcp' && (
           <div className="space-y-5" data-connect-panel="remote_mcp">
             {/* Quick-Fill Presets Strip */}
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-              <span className="text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Presets:</span>
+            <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+              <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
+                Quick Presets:
+              </span>
               {REMOTE_MCP_PRESETS.map((preset) => (
                 <button
                   key={preset.id}
                   type="button"
                   data-mcp-preset={preset.id}
                   onClick={() => applyRemotePreset(preset)}
-                  className="rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
+                  className={`rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 font-medium text-[var(--dg-fg-dim,#94a3b8)] transition-colors duration-150 hover:border-white/[0.18] hover:bg-white/[0.08] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
                 >
                   {preset.name}
                 </button>
@@ -1221,75 +1643,114 @@ export function ConnectWorkspaceWindow({
             {/* Register Remote Streamable-HTTP MCP Form */}
             <form
               onSubmit={(e) => void handleRegisterRemoteMcp(e)}
-              className="rounded-lg border border-white/[0.07] p-4 space-y-3"
+              noValidate
+              className="space-y-3.5 rounded-xl border border-white/[0.08] p-4"
               style={{ backgroundColor: surfaceBg }}
             >
-              <div className="flex items-center justify-between">
-                <h3 className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">
-                  Connect Remote Streamable-HTTP MCP Server
-                </h3>
-                <span className="font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
-                  HTTPS only · SSRF-guarded · indexed into 2-hop routed search
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[13.5px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                    Connect Remote Streamable-HTTP MCP Server
+                  </h3>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                    HTTPS only · SSRF-guarded · automatically indexed into routed tool search.
+                  </p>
+                </div>
+                {remoteUrlCheck?.ok && <StatusPill tone="good" label="Valid HTTPS" />}
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1 font-mono text-[10.5px]">
-                  <span className="uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Connector Name</span>
+              <div className="grid gap-3.5 sm:grid-cols-2">
+                <label className="space-y-1 text-[11px]">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
+                    Connector Name
+                  </span>
                   <input
                     value={mcpName}
                     onChange={(e) => setMcpName(e.target.value)}
-                    placeholder="Linear, Notion, Stripe…"
-                    className="w-full rounded-md border border-white/[0.08] bg-black/30 px-2.5 py-1.5 text-[11.5px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-white/25"
+                    placeholder="Linear, Notion, Stripe..."
+                    aria-invalid={mcpTouched && Boolean(remoteFormErrors.nameError)}
+                    className={`w-full rounded-lg border bg-black/35 px-3 py-2 text-[12px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] transition-colors ${FOCUS_RING} ${
+                      mcpTouched && remoteFormErrors.nameError
+                        ? 'border-rose-400/50'
+                        : 'border-white/[0.09] focus:border-white/25'
+                    }`}
                   />
+                  {mcpTouched && remoteFormErrors.nameError && (
+                    <span className="block text-[10.5px] text-rose-300">{remoteFormErrors.nameError}</span>
+                  )}
                 </label>
-                <label className="space-y-1 font-mono text-[10.5px]">
-                  <span className="uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Streamable-HTTP URL</span>
+
+                <label className="space-y-1 text-[11px]">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
+                    Streamable-HTTP URL
+                  </span>
                   <input
                     value={mcpUrl}
                     onChange={(e) => setMcpUrl(e.target.value)}
                     placeholder="https://mcp.linear.app/mcp"
-                    className="w-full rounded-md border border-white/[0.08] bg-black/30 px-2.5 py-1.5 text-[11.5px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-white/25"
+                    aria-invalid={Boolean(remoteUrlCheck && !remoteUrlCheck.ok) || (mcpTouched && Boolean(remoteFormErrors.urlError))}
+                    className={`w-full rounded-lg border bg-black/35 px-3 py-2 font-mono text-[11.5px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] transition-colors ${FOCUS_RING} ${
+                      (remoteUrlCheck && !remoteUrlCheck.ok) || (mcpTouched && remoteFormErrors.urlError)
+                        ? 'border-rose-400/50'
+                        : 'border-white/[0.09] focus:border-white/25'
+                    }`}
                   />
+                  {((remoteUrlCheck && !remoteUrlCheck.ok) || (mcpTouched && remoteFormErrors.urlError)) && (
+                    <span className="block text-[10.5px] text-rose-300">
+                      {remoteUrlCheck && !remoteUrlCheck.ok ? remoteUrlCheck.error : remoteFormErrors.urlError}
+                    </span>
+                  )}
                 </label>
-                <label className="space-y-1 font-mono text-[10.5px]">
-                  <span className="uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Auth Mode</span>
+
+                <label className="space-y-1 text-[11px]">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
+                    Auth Mode
+                  </span>
                   <select
                     value={mcpAuthMode}
                     onChange={(e) => setMcpAuthMode(e.target.value as 'oauth2_pkce' | 'aither_secrets' | 'none')}
-                    className="w-full rounded-md border border-white/[0.08] bg-black/35 px-2.5 py-1.5 text-[11.5px] text-[var(--dg-fg,#f1f5f9)]"
+                    className={`w-full rounded-lg border border-white/[0.09] bg-black/40 px-3 py-2 text-[12px] text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
                   >
                     <option value="oauth2_pkce">OAuth 2.1 PKCE (Recommended)</option>
                     <option value="aither_secrets">AitherSecrets Vault Reference</option>
                     <option value="none">Public / Read-Only Endpoint</option>
                   </select>
                 </label>
-                <label className="space-y-1 font-mono text-[10.5px]">
-                  <span className="uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Agent Capability Envelope</span>
+
+                <label className="space-y-1 text-[11px]">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
+                    Agent Capability Envelope
+                  </span>
                   <select
                     value={mcpEnvelope}
                     onChange={(e) => setMcpEnvelope(e.target.value)}
-                    className="w-full rounded-md border border-white/[0.08] bg-black/35 px-2.5 py-1.5 text-[11.5px] text-[var(--dg-fg,#f1f5f9)]"
+                    className={`w-full rounded-lg border border-white/[0.09] bg-black/40 px-3 py-2 text-[12px] text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
                   >
                     {Object.keys(AGENT_CAPABILITY_ENVELOPES).map((ag) => (
-                      <option key={ag} value={ag}>@{ag}</option>
+                      <option key={ag} value={ag}>
+                        @{ag}
+                      </option>
                     ))}
                   </select>
                 </label>
               </div>
 
-              <div className="flex items-center justify-between pt-1">
-                <span className="font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
-                  Read tools auto-run (≤4 hops) · Mutating tools stage Decision Cards
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] text-[var(--dg-muted,#7b8ba1)]">
+                  Read tools auto-run (≤4 hops) · Mutating tools pause for Decision Card approval
                 </span>
                 <button
                   type="submit"
                   data-connect-submit-remote="true"
                   disabled={busy === 'register:remote'}
-                  className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium text-[#07080b] transition hover:brightness-110 disabled:opacity-45"
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12px] font-medium text-[#07080b] transition-opacity duration-150 hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
                   style={{ backgroundColor: activeAccent }}
                 >
-                  <Globe className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  {busy === 'register:remote' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.7} />
+                  ) : (
+                    <Globe className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  )}
                   <span>Connect Remote MCP</span>
                 </button>
               </div>
@@ -1298,33 +1759,60 @@ export function ConnectWorkspaceWindow({
             {/* Connected MCPs Hairline Table */}
             <section
               data-connected-mcp-table="true"
-              className="overflow-hidden rounded-lg border border-white/[0.07]"
+              className="overflow-hidden rounded-xl border border-white/[0.08]"
               style={{ backgroundColor: surfaceBg }}
             >
-              <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5">
-                <h3 className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+              <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
+                <h3 className="text-[13px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
                   Registered Workspace MCPs
                 </h3>
-                <span className="font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#64748b)]">
+                <span className="font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#7b8ba1)]">
                   {status.connected_mcps.length} total
                 </span>
               </div>
               <div className="divide-y divide-white/[0.06]">
                 {status.connected_mcps.length === 0 ? (
-                  <div className="px-3.5 py-4 font-mono text-[11px] text-[var(--dg-muted,#64748b)]">
-                    No BYO MCP servers registered yet. Pick a preset or paste a Streamable-HTTP URL above.
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-5">
+                    <div className="space-y-1">
+                      <div className="text-[12.5px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                        No remote MCP connectors registered yet
+                      </div>
+                      <p className="text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                        Start with a popular preset in one click, or enter any HTTPS Streamable-HTTP MCP URL above.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {REMOTE_MCP_PRESETS.slice(0, 3).map((p) => (
+                        <button
+                          key={`empty-${p.id}`}
+                          type="button"
+                          onClick={() => applyRemotePreset(p)}
+                          className={`rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-[var(--dg-fg,#f1f5f9)] transition-colors hover:bg-white/[0.09] ${FOCUS_RING}`}
+                        >
+                          Use {p.name}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 ) : (
                   status.connected_mcps.map((m) => (
-                    <div key={m.id} data-connected-mcp-row={m.id} className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
+                    <div
+                      key={m.id}
+                      data-connected-mcp-row={m.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                    >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">{m.name}</span>
-                          <span className="font-mono text-[10px] uppercase text-[var(--dg-muted,#64748b)]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13px] font-semibold text-[var(--dg-fg,#f1f5f9)]">{m.name}</span>
+                          <StatusPill
+                            tone={m.status === 'staged' ? 'warn' : 'good'}
+                            label={m.status === 'staged' ? 'Staged' : 'Active'}
+                          />
+                          <span className="font-mono text-[10px] uppercase text-[var(--dg-muted,#7b8ba1)]">
                             {m.transport} · @{m.agent_envelope || 'aither'}
                           </span>
                         </div>
-                        <div className="mt-0.5 truncate font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
+                        <div className="mt-0.5 truncate font-mono text-[10.5px] text-[var(--dg-muted,#7b8ba1)]">
                           {m.url || `${m.command || 'stdio'} ${(m.args || []).join(' ')}`}
                           {m.confinement?.confined ? ' · awrun + awwall' : ''}
                         </div>
@@ -1338,7 +1826,7 @@ export function ConnectWorkspaceWindow({
                           disabled={busy === `rm:mcp:${m.id}`}
                           onClick={() => void handleRemove('mcp', m.id)}
                           aria-label={`Remove ${m.name}`}
-                          className="inline-flex items-center gap-1 text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-urgent,#fda4af)]"
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[var(--dg-muted,#7b8ba1)] transition-colors hover:bg-rose-500/10 hover:text-rose-300 ${FOCUS_RING}`}
                         >
                           <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />
                           <span>Remove</span>
@@ -1353,30 +1841,48 @@ export function ConnectWorkspaceWindow({
         )}
 
         {/* ════════════════════════════════════════════════════════════════
-            TAB 3 · LOCAL PC & mcp.json + a30.link DEVICE PAIRING
+            TAB 4 · LOCAL PC & mcp.json + a30.link DEVICE PAIRING
            ════════════════════════════════════════════════════════════════ */}
         {tab === 'local_mcp' && (
           <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]" data-connect-panel="local_mcp">
-            <section
-              className="rounded-lg border border-white/[0.07] p-4 space-y-3"
+            <form
+              onSubmit={(e) => void handleRegisterLocalMcpJson(e)}
+              className="space-y-3 rounded-xl border border-white/[0.08] p-4"
               style={{ backgroundColor: surfaceBg }}
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                  <h3 className="text-[13.5px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
                     Paste Local mcp.json (stdio Servers)
                   </h3>
-                  <p className="mt-0.5 font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
-                    npx / uvx stdio servers run confined under awrun + awwall · raw env values are never stored or echoed
+                  <p className="mt-0.5 text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                    Local stdio tools run confined under awrun + awwall. Raw env secret values are stripped before storage.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setLocalJsonInput(SAMPLE_LOCAL_MCP_JSON)}
-                  className="shrink-0 font-mono text-[10.5px] text-[var(--dg-accent,#38bdf8)] hover:underline"
-                >
-                  Load Example
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  {parsedLocalJson && (
+                    <StatusPill
+                      tone={parsedLocalJson.ok ? 'good' : 'danger'}
+                      label={parsedLocalJson.ok ? `Valid · ${parsedLocalJson.servers.length} server(s)` : 'Invalid JSON'}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setLocalJsonInput(SAMPLE_LOCAL_MCP_JSON)}
+                    className={`rounded-md border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 font-mono text-[10.5px] text-[var(--dg-accent,#38bdf8)] transition-colors hover:bg-white/[0.07] ${FOCUS_RING}`}
+                  >
+                    Load Example
+                  </button>
+                  {localJsonInput.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setLocalJsonInput('')}
+                      className={`rounded-md px-2 py-1 font-mono text-[10.5px] text-[var(--dg-muted,#7b8ba1)] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
               </div>
 
               <textarea
@@ -1384,25 +1890,37 @@ export function ConnectWorkspaceWindow({
                 data-connect-mcp-json-input="true"
                 value={localJsonInput}
                 onChange={(e) => setLocalJsonInput(e.target.value)}
-                placeholder={'{\n  "mcpServers": {\n    "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "~/workspace"] }\n  }\n}'}
-                className="w-full rounded-md border border-white/[0.08] bg-black/35 p-3 font-mono text-[11px] leading-relaxed text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#64748b)] outline-none focus:border-white/25"
+                placeholder={
+                  '{\n  "mcpServers": {\n    "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "~/workspace"] }\n  }\n}'
+                }
+                className={`w-full rounded-lg border bg-black/40 p-3 font-mono text-[11px] leading-relaxed text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] transition-colors ${FOCUS_RING} ${
+                  parsedLocalJson && !parsedLocalJson.ok
+                    ? 'border-rose-400/50'
+                    : 'border-white/[0.09] focus:border-white/25'
+                }`}
               />
 
               {parsedLocalJson && (
-                <div className="rounded-md border border-white/[0.07] bg-black/25 p-2.5 font-mono text-[10.5px]">
+                <div className="rounded-lg border border-white/[0.07] bg-black/30 p-3 font-mono text-[10.5px]">
                   {!parsedLocalJson.ok ? (
-                    <span style={{ color: 'var(--dg-urgent, #fda4af)' }}>{parsedLocalJson.error}</span>
+                    <div className="flex items-center gap-2 text-rose-300">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
+                      <span>{parsedLocalJson.error}</span>
+                    </div>
                   ) : (
                     <div className="divide-y divide-white/[0.06]">
                       {parsedLocalJson.servers.map((srv) => (
-                        <div key={srv.name} className="flex flex-wrap items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0">
+                        <div
+                          key={srv.name}
+                          className="flex flex-wrap items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
+                        >
                           <div className="min-w-0">
                             <span className="font-medium text-[var(--dg-fg,#f1f5f9)]">{srv.name}</span>
-                            <span className="ml-2 text-[var(--dg-muted,#64748b)]">
+                            <span className="ml-2 text-[var(--dg-muted,#7b8ba1)]">
                               {srv.transport === 'http' ? srv.url : `${srv.command} ${srv.args.join(' ')}`}
                             </span>
                           </div>
-                          <span className="text-[10px] text-[var(--dg-fg-dim,#94a3b8)]">
+                          <span className="text-[10px] text-emerald-300/90">
                             {srv.confinement.confined ? 'awrun · awwall' : 'https'}
                             {srv.env_keys.length > 0 ? ` · env keys: ${srv.env_keys.join(', ')}` : ''}
                           </span>
@@ -1415,73 +1933,81 @@ export function ConnectWorkspaceWindow({
 
               <div className="flex items-center justify-end">
                 <button
-                  type="button"
+                  type="submit"
                   data-connect-submit-local-json="true"
                   disabled={!parsedLocalJson?.ok || busy === 'register:local'}
-                  onClick={() => void handleRegisterLocalMcpJson()}
-                  className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium text-[#07080b] transition hover:brightness-110 disabled:opacity-40"
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12px] font-medium text-[#07080b] transition-opacity duration-150 hover:opacity-90 disabled:opacity-40 ${FOCUS_RING}`}
                   style={{ backgroundColor: activeAccent }}
                 >
-                  <FileJson className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  {busy === 'register:local' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.7} />
+                  ) : (
+                    <FileJson className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  )}
                   <span>Register Local MCPs</span>
                 </button>
               </div>
-            </section>
+            </form>
 
             {/* a30.link RFC 8628 Device-Code Pairing Card */}
             <section
               data-connect-device-pair="true"
-              className="flex flex-col justify-between rounded-lg border border-white/[0.07] p-4"
+              className="flex flex-col justify-between rounded-xl border border-white/[0.08] p-4"
               style={{ backgroundColor: surfaceBg }}
             >
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
-                  <Link2 className="h-3.5 w-3.5" strokeWidth={1.6} style={{ color: activeAccent }} />
-                  <h3 className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                  <Link2 className="h-4 w-4 shrink-0" strokeWidth={1.6} style={{ color: activeAccent }} />
+                  <h3 className="text-[13.5px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
                     a30.link Device Pairing (RFC 8628)
                   </h3>
                 </div>
                 <p className="text-[12px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">
-                  Pair any local workstation (`awnode` + `awdk`) to workspace `w/{wsSlug}` with zero open inbound ports. Local stdio MCP servers execute exclusively on your hardware under `awrun` and `awwall`.
+                  Pair any local workstation (<code className="font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)]">awnode</code>{' '}
+                  + <code className="font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)]">awdk</code>) to workspace{' '}
+                  <code className="font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)]">w/{wsSlug}</code> with zero open
+                  inbound ports. Local stdio tools execute exclusively on your hardware under{' '}
+                  <code className="font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)]">awrun</code> and{' '}
+                  <code className="font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)]">awwall</code>.
                 </p>
 
-                <div className="space-y-2 border-t border-white/[0.06] pt-3 font-mono text-[10.5px]">
+                <div className="space-y-2.5 border-t border-white/[0.07] pt-3 font-mono text-[10.5px]">
                   <div>
-                    <div className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">
+                    <div className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
                       1 · Device Pair URL
                     </div>
-                    <div className="mt-1 flex items-center justify-between gap-2 rounded-md border border-white/[0.08] bg-black/35 px-2.5 py-1.5">
+                    <div className="mt-1 flex items-center justify-between gap-2 rounded-lg border border-white/[0.09] bg-black/40 px-3 py-2">
                       <span className="truncate text-[var(--dg-fg,#f1f5f9)]">{status.device_pair_url}</span>
                       <button
                         type="button"
                         onClick={() => void copyText('pair-url', status.device_pair_url, 'a30.link pair URL')}
-                        className="shrink-0 text-[var(--dg-accent,#38bdf8)] hover:underline"
+                        className={`shrink-0 text-[var(--dg-accent,#38bdf8)] hover:underline ${FOCUS_RING} rounded`}
                       >
-                        Copy
+                        {copiedKey === 'pair-url' ? 'Copied' : 'Copy'}
                       </button>
                     </div>
                   </div>
 
                   <div>
-                    <div className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">
+                    <div className="text-[9.5px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
                       2 · Terminal One-Liner
                     </div>
-                    <div className="mt-1 flex items-center justify-between gap-2 rounded-md border border-white/[0.08] bg-black/35 px-2.5 py-1.5">
+                    <div className="mt-1 flex items-center justify-between gap-2 rounded-lg border border-white/[0.09] bg-black/40 px-3 py-2">
                       <span className="truncate text-[var(--dg-fg,#f1f5f9)]">{status.device_pair_command}</span>
                       <button
                         type="button"
                         onClick={() => void copyText('pair-cmd', status.device_pair_command, 'adk login command')}
-                        className="shrink-0 text-[var(--dg-accent,#38bdf8)] hover:underline"
+                        className={`shrink-0 text-[var(--dg-accent,#38bdf8)] hover:underline ${FOCUS_RING} rounded`}
                       >
-                        Copy
+                        {copiedKey === 'pair-cmd' ? 'Copied' : 'Copy'}
                       </button>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <div className="mt-4 flex items-center gap-2 border-t border-white/[0.06] pt-3 font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
-                <Shield className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+              <div className="mt-4 flex items-center gap-2 border-t border-white/[0.07] pt-3 font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
+                <Shield className="h-3.5 w-3.5 shrink-0 text-emerald-300/80" strokeWidth={1.6} />
                 <span>Scoped bearer token · Ed25519 awseal receipts · 0600 local store</span>
               </div>
             </section>
@@ -1489,40 +2015,60 @@ export function ConnectWorkspaceWindow({
         )}
 
         {/* ════════════════════════════════════════════════════════════════
-            TAB 4 · EXTERNAL AGENTS (A2A / ACP)
+            TAB 5 · EXTERNAL AGENTS (A2A / ACP)
            ════════════════════════════════════════════════════════════════ */}
         {tab === 'external_agents' && (
           <div className="space-y-5" data-connect-panel="external_agents">
             <form
               onSubmit={(e) => void handleRegisterExternalAgent(e)}
-              className="rounded-lg border border-white/[0.07] p-4 space-y-3"
+              noValidate
+              className="space-y-3.5 rounded-xl border border-white/[0.08] p-4"
               style={{ backgroundColor: surfaceBg }}
             >
-              <div className="flex items-center justify-between">
-                <h3 className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">
-                  Register External A2A or ACP Agent
-                </h3>
-                <span className="font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
-                  Tight capability envelope · ≤4 read hops · write-gated Decision Cards
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[13.5px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                    Register External A2A or ACP Agent
+                  </h3>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                    Tight capability envelope · ≤4 read hops per turn · write-gated Decision Cards.
+                  </p>
+                </div>
+                {agentCardUrlCheck?.ok && <StatusPill tone="good" label="Valid Agent Card URL" />}
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1 font-mono text-[10.5px]">
-                  <span className="uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Agent Name</span>
+              <div className="grid gap-3.5 sm:grid-cols-2">
+                <label className="space-y-1 text-[11px]">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
+                    Agent Name
+                  </span>
                   <input
                     value={agentName}
                     onChange={(e) => setAgentName(e.target.value)}
                     placeholder="partner-qa-agent"
-                    className="w-full rounded-md border border-white/[0.08] bg-black/30 px-2.5 py-1.5 text-[11.5px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-white/25"
+                    aria-invalid={agentTouched && Boolean(agentFormErrors.nameError)}
+                    className={`w-full rounded-lg border bg-black/35 px-3 py-2 text-[12px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] transition-colors ${FOCUS_RING} ${
+                      agentTouched && agentFormErrors.nameError
+                        ? 'border-rose-400/50'
+                        : 'border-white/[0.09] focus:border-white/25'
+                    }`}
                   />
+                  {agentTouched && agentFormErrors.nameError && (
+                    <span className="block text-[10.5px] text-rose-300">{agentFormErrors.nameError}</span>
+                  )}
                 </label>
-                <label className="space-y-1 font-mono text-[10.5px]">
-                  <span className="uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Protocol</span>
+
+                <label className="space-y-1 text-[11px]">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
+                    Protocol
+                  </span>
                   <select
                     value={agentProtocol}
-                    onChange={(e) => setAgentProtocol(e.target.value as 'a2a' | 'acp')}
-                    className="w-full rounded-md border border-white/[0.08] bg-black/35 px-2.5 py-1.5 text-[11.5px] text-[var(--dg-fg,#f1f5f9)]"
+                    onChange={(e) => {
+                      setAgentProtocol(e.target.value as 'a2a' | 'acp')
+                      setAgentTouched(false)
+                    }}
+                    className={`w-full rounded-lg border border-white/[0.09] bg-black/40 px-3 py-2 text-[12px] text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
                   >
                     <option value="a2a">A2A/1.0 (/.well-known/agent.json)</option>
                     <option value="acp">ACP Local Agent Binary</option>
@@ -1530,45 +2076,81 @@ export function ConnectWorkspaceWindow({
                 </label>
 
                 {agentProtocol === 'a2a' ? (
-                  <label className="space-y-1 font-mono text-[10.5px] sm:col-span-2">
-                    <span className="uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Agent Card URL (HTTPS)</span>
+                  <label className="space-y-1 text-[11px] sm:col-span-2">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
+                      Agent Card URL (HTTPS)
+                    </span>
                     <input
                       value={agentCardUrl}
                       onChange={(e) => setAgentCardUrl(e.target.value)}
                       placeholder="https://agent.example.com/.well-known/agent.json"
-                      className="w-full rounded-md border border-white/[0.08] bg-black/30 px-2.5 py-1.5 text-[11.5px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-white/25"
+                      aria-invalid={
+                        Boolean(agentCardUrlCheck && !agentCardUrlCheck.ok) ||
+                        (agentTouched && Boolean(agentFormErrors.endpointError))
+                      }
+                      className={`w-full rounded-lg border bg-black/35 px-3 py-2 font-mono text-[11.5px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] transition-colors ${FOCUS_RING} ${
+                        (agentCardUrlCheck && !agentCardUrlCheck.ok) ||
+                        (agentTouched && agentFormErrors.endpointError)
+                          ? 'border-rose-400/50'
+                          : 'border-white/[0.09] focus:border-white/25'
+                      }`}
                     />
+                    {((agentCardUrlCheck && !agentCardUrlCheck.ok) ||
+                      (agentTouched && agentFormErrors.endpointError)) && (
+                      <span className="block text-[10.5px] text-rose-300">
+                        {agentCardUrlCheck && !agentCardUrlCheck.ok
+                          ? agentCardUrlCheck.error
+                          : agentFormErrors.endpointError}
+                      </span>
+                    )}
                   </label>
                 ) : (
-                  <label className="space-y-1 font-mono text-[10.5px] sm:col-span-2">
-                    <span className="uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Local ACP Command</span>
+                  <label className="space-y-1 text-[11px] sm:col-span-2">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
+                      Local ACP Command
+                    </span>
                     <input
                       value={agentCommand}
                       onChange={(e) => setAgentCommand(e.target.value)}
                       placeholder="acp-agent --stdio"
-                      className="w-full rounded-md border border-white/[0.08] bg-black/30 px-2.5 py-1.5 text-[11.5px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-white/25"
+                      aria-invalid={agentTouched && Boolean(agentFormErrors.endpointError)}
+                      className={`w-full rounded-lg border bg-black/35 px-3 py-2 font-mono text-[11.5px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] transition-colors ${FOCUS_RING} ${
+                        agentTouched && agentFormErrors.endpointError
+                          ? 'border-rose-400/50'
+                          : 'border-white/[0.09] focus:border-white/25'
+                      }`}
                     />
+                    {agentTouched && agentFormErrors.endpointError && (
+                      <span className="block text-[10.5px] text-rose-300">{agentFormErrors.endpointError}</span>
+                    )}
                   </label>
                 )}
 
-                <label className="space-y-1 font-mono text-[10.5px]">
-                  <span className="uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Allowed Namespaces</span>
+                <label className="space-y-1 text-[11px]">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
+                    Allowed Namespaces
+                  </span>
                   <input
                     value={agentNamespaces}
                     onChange={(e) => setAgentNamespaces(e.target.value)}
                     placeholder="docs.*, search.*, gidora.*"
-                    className="w-full rounded-md border border-white/[0.08] bg-black/30 px-2.5 py-1.5 text-[11.5px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-white/25"
+                    className={`w-full rounded-lg border border-white/[0.09] bg-black/35 px-3 py-2 font-mono text-[11.5px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] focus:border-white/25 ${FOCUS_RING}`}
                   />
                 </label>
-                <label className="space-y-1 font-mono text-[10.5px]">
-                  <span className="uppercase tracking-[0.08em] text-[var(--dg-muted,#64748b)]">Max Read-Auto Hops (1..4)</span>
+
+                <label className="space-y-1 text-[11px]">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--dg-muted,#7b8ba1)]">
+                    Max Read-Auto Hops (1..4)
+                  </span>
                   <select
                     value={agentMaxHops}
                     onChange={(e) => setAgentMaxHops(Number(e.target.value))}
-                    className="w-full rounded-md border border-white/[0.08] bg-black/35 px-2.5 py-1.5 text-[11.5px] text-[var(--dg-fg,#f1f5f9)]"
+                    className={`w-full rounded-lg border border-white/[0.09] bg-black/40 px-3 py-2 text-[12px] text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
                   >
                     {[1, 2, 3, 4].map((n) => (
-                      <option key={n} value={n}>≤ {n} read hops/turn (write-gated)</option>
+                      <option key={n} value={n}>
+                        ≤ {n} read hops/turn (write-gated)
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -1579,10 +2161,14 @@ export function ConnectWorkspaceWindow({
                   type="submit"
                   data-connect-submit-agent="true"
                   disabled={busy === 'register:agent'}
-                  className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium text-[#07080b] transition hover:brightness-110 disabled:opacity-45"
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12px] font-medium text-[#07080b] transition-opacity duration-150 hover:opacity-90 disabled:opacity-45 ${FOCUS_RING}`}
                   style={{ backgroundColor: activeAccent }}
                 >
-                  <Bot className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  {busy === 'register:agent' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.7} />
+                  ) : (
+                    <Bot className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  )}
                   <span>Register External Agent</span>
                 </button>
               </div>
@@ -1591,36 +2177,62 @@ export function ConnectWorkspaceWindow({
             {/* Connected External Agents Hairline Roster */}
             <section
               data-connected-agents-table="true"
-              className="overflow-hidden rounded-lg border border-white/[0.07]"
+              className="overflow-hidden rounded-xl border border-white/[0.08]"
               style={{ backgroundColor: surfaceBg }}
             >
-              <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5">
-                <h3 className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+              <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
+                <h3 className="text-[13px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
                   Registered External Agents
                 </h3>
-                <span className="font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#64748b)]">
+                <span className="font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#7b8ba1)]">
                   {status.connected_agents.length} total
                 </span>
               </div>
               <div className="divide-y divide-white/[0.06]">
                 {status.connected_agents.length === 0 ? (
-                  <div className="px-3.5 py-4 font-mono text-[11px] text-[var(--dg-muted,#64748b)]">
-                    No external A2A/ACP agents registered yet.
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-5">
+                    <div className="space-y-1">
+                      <div className="text-[12.5px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                        No external A2A or ACP agents registered yet
+                      </div>
+                      <p className="text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                        Prefill a sample agent card to see how namespace envelopes and write-gating work.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAgentProtocol('a2a')
+                        setAgentName('partner-qa-agent')
+                        setAgentCardUrl('https://agents.aitherium.com/.well-known/agent.json')
+                        setAgentNamespaces('docs.*, search.*')
+                        setAgentMaxHops(4)
+                        setAgentTouched(false)
+                      }}
+                      className={`shrink-0 rounded-lg border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-[var(--dg-fg,#f1f5f9)] transition-colors hover:bg-white/[0.09] ${FOCUS_RING}`}
+                    >
+                      Fill A2A Example
+                    </button>
                   </div>
                 ) : (
                   status.connected_agents.map((ag) => (
-                    <div key={ag.id} data-connected-agent-row={ag.id} className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
+                    <div
+                      key={ag.id}
+                      data-connected-agent-row={ag.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                    >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[13px] font-medium text-[var(--dg-fg,#f1f5f9)]">{ag.name}</span>
-                          <span className="font-mono text-[10px] uppercase" style={{ color: activeAccent }}>
-                            {ag.protocol}
-                          </span>
-                          <span className="font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13px] font-semibold text-[var(--dg-fg,#f1f5f9)]">{ag.name}</span>
+                          <StatusPill
+                            tone={ag.status === 'staged' ? 'warn' : 'good'}
+                            label={ag.protocol.toUpperCase()}
+                          />
+                          <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                             ≤{ag.max_read_hops} hops · write-gated
                           </span>
                         </div>
-                        <div className="mt-0.5 truncate font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
+                        <div className="mt-0.5 truncate font-mono text-[10.5px] text-[var(--dg-muted,#7b8ba1)]">
                           {ag.agent_card_url || ag.command} · [{ag.allowed_namespaces.join(', ')}]
                         </div>
                       </div>
@@ -1629,7 +2241,7 @@ export function ConnectWorkspaceWindow({
                         disabled={busy === `rm:agent:${ag.id}`}
                         onClick={() => void handleRemove('agent', ag.id)}
                         aria-label={`Remove ${ag.name}`}
-                        className="inline-flex shrink-0 items-center gap-1 font-mono text-[10.5px] text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-urgent,#fda4af)]"
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-mono text-[10.5px] text-[var(--dg-muted,#7b8ba1)] transition-colors hover:bg-rose-500/10 hover:text-rose-300 ${FOCUS_RING}`}
                       >
                         <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />
                         <span>Remove</span>

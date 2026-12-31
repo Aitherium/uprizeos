@@ -18,7 +18,14 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import {
+  isPageHidden,
+  scheduleVisibilityAwareInterval,
+  shallowEqualRecords,
+} from '@/lib/perf-budget'
+import {
+  AppWindow,
   ArrowLeft,
   Compass,
   CornerDownLeft,
@@ -27,6 +34,8 @@ import {
   Layers,
   Loader2,
   Mic,
+  PanelLeft,
+  PanelRight,
   Plug,
   Rocket,
   Server,
@@ -37,13 +46,19 @@ import {
 } from 'lucide-react'
 import type { OSAppProps } from '../app-registry'
 import { useRolodex, type RolodexDeck, type RolodexItem } from '../rolodex-store'
-import { HomeOsOpenAwSurface } from '../../uprize/homeos-openaw-surface'
-import { HearthWebEmbed } from '../../uprize/hearth-web-embed'
 import {
   clampExistingWindowRect,
+  clampWindowResizeRect,
   computeBoundedWindowRect,
+  computeSnapZoneRect,
   computeWorkspaceChromeInsets,
+  cycleWindowFocusOrder,
+  detectWindowSnapZone,
+  orderWindowsForSwitcher,
   shouldDefaultWindowMaximized,
+  WINDOW_SNAP_ZONE_LABELS,
+  type SwitchableWindowItem,
+  type WindowSnapZone,
 } from '../../../lib/window-geometry'
 import { fetchOpenawWfpApps, setOpenawContext, type DeployedProjectEntry } from '../../uprize/openaw-cloud-bridge'
 import {
@@ -61,13 +76,10 @@ import {
   type ActivityVerb,
 } from '@/lib/activity-rings'
 import type { ActionMessage, ErrorMessage } from '@/lib/a2ui/protocol'
-import {
-  AETHER_SCENES,
-  AetherParticleField,
-  VERB_TO_AETHER_SCENE,
-  type AetherSceneId,
-  type ParticleDensity,
-  type SwarmHubInput,
+import type {
+  AetherSceneId,
+  ParticleDensity,
+  SwarmHubInput,
 } from '../../uprize/aether-particle-field'
 import {
   ACTION_BAR_LANES,
@@ -104,14 +116,9 @@ import {
   type ProgressionStageId,
   type ThemePaletteId,
 } from '../../uprize/native-bridge'
-import {
-  SpatialRolodex,
-  type SpatialRolodexDeckFilter,
-} from '../../uprize/spatial-rolodex'
-import { SpatialCopilotDrawer } from '../../uprize/spatial-copilot-drawer'
-import { ExtensionStoreDrawer, type StoreTab } from '../../uprize/extension-store-drawer'
-import { AitherBrainDrawer, type BrainDrawerTab } from '../../uprize/aither-cortana-brain-drawer'
-import { McpUiProjectorCard } from '../../a2ui/a2ui-block'
+import type { SpatialRolodexDeckFilter } from '../../uprize/spatial-rolodex'
+import type { StoreTab } from '../../uprize/extension-store-drawer'
+import type { BrainDrawerTab } from '../../uprize/aither-cortana-brain-drawer'
 import {
   delegateA2aTask,
   fetchNativeAppsCatalog,
@@ -154,7 +161,7 @@ import {
   setLocalXrDisplayMode,
   type XrHostStatus,
 } from '../../uprize/xr-bridge'
-import { XrSpatialHud, type XrHudTab } from '../../uprize/xr-spatial-hud'
+import type { XrHudTab } from '../../uprize/xr-spatial-hud'
 import {
   DEFAULT_XR_OPTICS,
   classifyMultiSwipe,
@@ -164,21 +171,9 @@ import {
   type XrBackdropMode,
   type XrOpticsConfig,
 } from '@/lib/xr-gestures'
-import {
-  RadialQuickMenu,
-  SuperAltChordHud,
-  type RadialPrimaryWedge,
-} from '../../uprize/radial-quick-menu'
-import {
-  AgentWorkBeadspace,
-  cleanAgentRole,
-  type AgentWorkSummary,
-} from '../../uprize/agent-work-beadspace'
-import {
-  ShadowBrokerEarthGlobe,
-  type EarthOsintHeadline,
-} from '../../uprize/shadowbroker-earth-globe'
-import { NeuralNetUniverseCanvas } from '../../uprize/neuralnet-universe-canvas'
+import type { RadialPrimaryWedge } from '../../uprize/radial-quick-menu'
+import type { AgentWorkSummary } from '../../uprize/agent-work-beadspace'
+import type { EarthOsintHeadline } from '../../uprize/shadowbroker-earth-globe'
 import type { NeuralDeepLink, NeuralNode } from '../../uprize/neuralnet-engine'
 import {
   WaybarTopBar,
@@ -204,21 +199,12 @@ import {
   type AdaptiveBarStoreState,
   type AdaptiveTierKey,
 } from '../../uprize/adaptive-bar-store'
-import {
-  DynamicAiWindowHost,
-  type DynamicAiAction,
-  type DynamicAiWindow,
-} from '../../uprize/dynamic-ai-windows'
-import {
-  UprizeOnboardingModal,
-  type OnboardingTab,
-} from '../../uprize/uprize-onboarding'
-import { ServerOobeModal } from '../../uprize/server-oobe-modal'
+import type { DynamicAiAction, DynamicAiWindow } from '../../uprize/dynamic-ai-windows'
+import type { OnboardingTab } from '../../uprize/uprize-onboarding'
 import type { ServerManagerLaunchCommand } from '../../uprize/server-manager-window'
 import type { A2aMcpStudioLaunchCommand } from '../../uprize/a2a-mcp-studio-window'
 import type { ConnectWorkspaceTab } from '../../uprize/connect-workspace-window'
-import { OccupySaasSuiteWindow, type OccupySaasLaunchCommand, type OccupySaasTab } from '../../uprize/occupysaas-suite-window'
-import { HydraDeskRail, HYDRA_DESK_FKEY_SLOTS } from '../../uprize/hydra-desk-rail'
+import type { OccupySaasLaunchCommand, OccupySaasTab } from '../../uprize/occupysaas-suite-window'
 import { agUiBus } from '../../uprize/ag-ui-bus'
 import {
   AitherVoiceFallbackController,
@@ -246,6 +232,139 @@ import {
   resolveHydraSceneRoute,
 } from '../../uprize/static-client-fallback'
 import { useLocalNodeOptIn } from '@/lib/local-node-optin'
+
+// ── Code-Split Closed-By-Default Heavy Windows, Overlays & WebGL Surfaces ──
+const HomeOsOpenAwSurface = dynamic(
+  () => import('../../uprize/homeos-openaw-surface').then((m) => m.HomeOsOpenAwSurface),
+  { ssr: false },
+)
+const HearthWebEmbed = dynamic(
+  () => import('../../uprize/hearth-web-embed').then((m) => m.HearthWebEmbed),
+  { ssr: false },
+)
+const AetherParticleField = dynamic(
+  () => import('../../uprize/aether-particle-field').then((m) => m.AetherParticleField),
+  { ssr: false },
+)
+const SpatialRolodex = dynamic(
+  () => import('../../uprize/spatial-rolodex').then((m) => m.SpatialRolodex),
+  { ssr: false },
+)
+const SpatialCopilotDrawer = dynamic(
+  () => import('../../uprize/spatial-copilot-drawer').then((m) => m.SpatialCopilotDrawer),
+  { ssr: false },
+)
+const ExtensionStoreDrawer = dynamic(
+  () => import('../../uprize/extension-store-drawer').then((m) => m.ExtensionStoreDrawer),
+  { ssr: false },
+)
+const AitherBrainDrawer = dynamic(
+  () => import('../../uprize/aither-cortana-brain-drawer').then((m) => m.AitherBrainDrawer),
+  { ssr: false },
+)
+const McpUiProjectorCard = dynamic(
+  () => import('../../a2ui/a2ui-block').then((m) => m.McpUiProjectorCard),
+  { ssr: false },
+)
+const XrSpatialHud = dynamic(
+  () => import('../../uprize/xr-spatial-hud').then((m) => m.XrSpatialHud),
+  { ssr: false },
+)
+const RadialQuickMenu = dynamic(
+  () => import('../../uprize/radial-quick-menu').then((m) => m.RadialQuickMenu),
+  { ssr: false },
+)
+const SuperAltChordHud = dynamic(
+  () => import('../../uprize/radial-quick-menu').then((m) => m.SuperAltChordHud),
+  { ssr: false },
+)
+const AgentWorkBeadspace = dynamic(
+  () => import('../../uprize/agent-work-beadspace').then((m) => m.AgentWorkBeadspace),
+  { ssr: false },
+)
+const ShadowBrokerEarthGlobe = dynamic(
+  () => import('../../uprize/shadowbroker-earth-globe').then((m) => m.ShadowBrokerEarthGlobe),
+  { ssr: false },
+)
+const NeuralNetUniverseCanvas = dynamic(
+  () => import('../../uprize/neuralnet-universe-canvas').then((m) => m.NeuralNetUniverseCanvas),
+  { ssr: false },
+)
+const DynamicAiWindowHost = dynamic(
+  () => import('../../uprize/dynamic-ai-windows').then((m) => m.DynamicAiWindowHost),
+  { ssr: false },
+)
+const UprizeOnboardingModal = dynamic(
+  () => import('../../uprize/uprize-onboarding').then((m) => m.UprizeOnboardingModal),
+  { ssr: false },
+)
+const ServerOobeModal = dynamic(
+  () => import('../../uprize/server-oobe-modal').then((m) => m.ServerOobeModal),
+  { ssr: false },
+)
+const OccupySaasSuiteWindow = dynamic(
+  () => import('../../uprize/occupysaas-suite-window').then((m) => m.OccupySaasSuiteWindow),
+  { ssr: false },
+)
+const HydraDeskRail = dynamic(
+  () => import('../../uprize/hydra-desk-rail').then((m) => m.HydraDeskRail),
+  { ssr: false },
+)
+
+const PARTICLE_SCENES: readonly { id: AetherSceneId; name: string; subtitle: string }[] = [
+  { id: 0, name: 'Galaxy', subtitle: '5-arm spiral swarm nebula' },
+  { id: 1, name: 'Iris', subtitle: '1,800-fibre optical lattice' },
+  { id: 2, name: 'Swarm Flock', subtitle: '3D agent murmuration streams' },
+  { id: 3, name: 'Metropolis', subtitle: '3D grid towers & data lanes' },
+  { id: 4, name: 'Mercury', subtitle: 'Domain-warped liquid core' },
+  { id: 5, name: 'Resonance', subtitle: '80 BPM harmonic pulse rings' },
+]
+
+const VERB_TO_PARTICLE_SCENE: Record<string, AetherSceneId> = {
+  watch: 0,
+  locate: 0,
+  research: 1,
+  read: 1,
+  social: 2,
+  fix: 2,
+  news: 3,
+  finance: 3,
+  shop: 3,
+  create: 4,
+  listen: 5,
+}
+
+const HYDRA_DESK_FKEY_SLOTS: readonly {
+  key: string
+  id: string
+  icon: string
+  label: string
+  hint: string
+  accent: string
+  highlight?: boolean
+}[] = [
+  { key: 'F1', id: 'hd_brief', icon: '◎', label: 'Morning Brief', hint: '60s Hydra Ops T0/T1/T2', accent: '#F5A642', highlight: true },
+  { key: 'F2', id: 'hd_a2a', icon: '✦', label: 'A2A/MCP', hint: '16 Agents & 38 MCP Tools', accent: '#38BDF8' },
+  { key: 'F3', id: 'hd_hydra', icon: '◈', label: 'Summon Hydra', hint: 'Spawn @hydra Dynamic UI', accent: '#38BDF8' },
+  { key: 'F4', id: 'hd_crm', icon: '◈', label: 'SalesCompel', hint: 'Sovereign CRM & Pipeline', accent: '#38BDF8' },
+  { key: 'F5', id: 'hd_sign', icon: '◫', label: 'SignXLine', hint: 'eSignature Envelopes', accent: '#F5A642' },
+  { key: 'F6', id: 'hd_gidora', icon: '⬡', label: 'Gidora', hint: 'Issues & Sprint Board', accent: '#6366F1' },
+  { key: 'F7', id: 'hd_greet', icon: '◉', label: 'Greetwell', hint: 'Support & $0 Local AI', accent: '#34D399' },
+  { key: 'F8', id: 'hd_chat', icon: '◈', label: 'Whisperwell', hint: 'Team & Agent Streams', accent: '#38BDF8' },
+  { key: 'F9', id: 'hd_server', icon: '▣', label: 'Server Mgr', hint: 'Roles, GPO & awpatch', accent: '#38BDF8' },
+  { key: 'F10', id: 'hd_voice', icon: '◉', label: 'Voice Ops', hint: 'Hands-Free Business Ops', accent: '#38BDF8' },
+]
+
+function normalizeAgentRole(raw: string): string {
+  return stripVendorCopy(raw || 'agent').toLowerCase().trim() || 'agent'
+}
+
+function recordsEqual<T extends object>(a: T, b: T): boolean {
+  return shallowEqualRecords(
+    a as unknown as Record<string, unknown>,
+    b as unknown as Record<string, unknown>,
+  )
+}
 
 export const UPRIZE_OS_NATIVE_APP_MARKER = 'UPRIZE_OS_DEMO_READY_V10'
 
@@ -730,6 +849,19 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [density, setDensity] = useState<ParticleDensity>(524288)
   const [pulseNonce, setPulseNonce] = useState(0)
   const [gpuStats, setGpuStats] = useState({ fps: 0, particles: 524288, webgl2: true })
+  const lastGpuStatsAtRef = useRef(0)
+  const handleGpuStats = useCallback((next: { fps: number; particles: number; webgl2: boolean }) => {
+    if (isPageHidden()) return
+    const now = Date.now()
+    if (now - lastGpuStatsAtRef.current < 2000) return
+    lastGpuStatsAtRef.current = now
+    const rounded = {
+      fps: Math.round(next.fps),
+      particles: next.particles,
+      webgl2: next.webgl2,
+    }
+    setGpuStats((prev) => (recordsEqual(prev, rounded) ? prev : rounded))
+  }, [])
 
   // Clean Compute Telemetry
   const [compute, setCompute] = useState<ComputeSnapshot>({
@@ -926,9 +1058,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   )
 
   useEffect(() => {
-    return agUiBus.subscribe(() => {
-      setPulseNonce((n) => n + 1)
-    })
+    return agUiBus.subscribeBatched(
+      () => {
+        setPulseNonce((n) => n + 1)
+      },
+      { minFrameMs: 250, skipWhenHidden: true },
+    )
   }, [])
 
   const prevHasActiveWindowRef = useRef(hasActiveWindow)
@@ -943,10 +1078,17 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   }, [hasActiveWindow, workspace])
 
   useEffect(() => {
-    const tick = () => setClockText(formatWaybarClock(new Date()))
-    tick()
-    const id = window.setInterval(tick, 15_000)
-    return () => window.clearInterval(id)
+    const tick = () => {
+      const next = formatWaybarClock(new Date())
+      setClockText((prev) => (prev === next ? prev : next))
+    }
+    const handle = scheduleVisibilityAwareInterval(tick, {
+      intervalMs: 30_000,
+      immediate: true,
+      hiddenMode: 'pause',
+      backoffOnError: false,
+    })
+    return () => handle.stop()
   }, [])
 
   const firePulse = useCallback(() => {
@@ -1025,6 +1167,20 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   )
   const [nativeHidden, setNativeHidden] = useState(false)
   const [themePickerOpen, setThemePickerOpen] = useState(false)
+  const themePickerRef = useRef<HTMLDivElement | null>(null)
+  const layer1Ref = useRef<HTMLDivElement | null>(null)
+  const [snapPreviewZone, setSnapPreviewZone] = useState<WindowSnapZone | null>(null)
+  const activeDragSnapRef = useRef<{
+    kind: 'os' | 'ai' | 'hydra'
+    id: string
+    pointerId: number
+    zone: WindowSnapZone | null
+  } | null>(null)
+  const [windowSwitcherOpen, setWindowSwitcherOpen] = useState(false)
+  const [windowSwitcherKey, setWindowSwitcherKey] = useState<string | null>(null)
+  const snapFocusedWindowRef = useRef<(zone: WindowSnapZone) => void>(() => {})
+  const stepWindowSwitcherRef = useRef<(direction: 1 | -1) => void>(() => {})
+  const commitWindowSwitcherRef = useRef<(explicitKey?: string | null) => void>(() => {})
 
 
   useEffect(() => {
@@ -2196,26 +2352,32 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     try { window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(historyScores)) } catch { /* ignore */ }
   }, [historyScores])
 
-  // Poll live telemetry + live BeadSpace summary + Edge/Quota telemetry (zero dead 404s)
+  // Poll live telemetry + live BeadSpace summary + Edge/Quota telemetry (visibility-aware, overlap-safe, deduped)
   useEffect(() => {
     refreshQuotaState()
     if (isStaticOnlyHost()) return
     let cancelled = false
-    const poll = () => {
-      void getEdgeWorkerTelemetry()
+    const poll = async (): Promise<boolean> => {
+      let anySuccess = false
+
+      const edgeTask = getEdgeWorkerTelemetry()
         .then((tel) => {
           if (cancelled || !tel) return
+          anySuccess = true
           const onlineWorkers = tel.edge_workers.filter((w) => w.online).length
-          setCompute((prev) => ({
-            agentsOnline: Math.max(prev.agentsOnline, onlineWorkers * 3 + 6),
-            llmInFlight: Math.max(prev.llmInFlight, tel.microswarms.filter((m) => m.online).length),
-            computePct: tel.edge_workers.length > 0 ? Math.max(24, Math.round((onlineWorkers / tel.edge_workers.length) * 100)) : prev.computePct,
-            live: prev.live || onlineWorkers > 0 || tel.quota.available,
-          }))
+          setCompute((prev) => {
+            const next: ComputeSnapshot = {
+              agentsOnline: Math.max(prev.agentsOnline, onlineWorkers * 3 + 6),
+              llmInFlight: Math.max(prev.llmInFlight, tel.microswarms.filter((m) => m.online).length),
+              computePct: tel.edge_workers.length > 0 ? Math.max(24, Math.round((onlineWorkers / tel.edge_workers.length) * 100)) : prev.computePct,
+              live: prev.live || onlineWorkers > 0 || tel.quota.available,
+            }
+            return recordsEqual(prev, next) ? prev : next
+          })
         })
         .catch(() => { /* stay resilient */ })
 
-      void platformFetch<{
+      const pulseTask = platformFetch<{
         agents?: { online?: number }
         llm?: { in_flight?: number }
         gpu?: { pools?: Array<{ percent?: number }> }
@@ -2228,18 +2390,20 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       }>('/api/platform-pulse', { timeoutMs: 4500 })
         .then((res) => {
           if (cancelled || !res.ok || !res.data) return
+          anySuccess = true
           const d = res.data
           const pools = Array.isArray(d.gpu?.pools) ? d.gpu.pools : []
           const pcts = pools
             .map((p) => (typeof p?.percent === 'number' ? p.percent : null))
             .filter((n): n is number => n !== null)
           const avgPct = pcts.length > 0 ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : 50
-          setCompute({
+          const nextCompute: ComputeSnapshot = {
             agentsOnline: typeof d.agents?.online === 'number' ? d.agents.online : 12,
             llmInFlight: typeof d.llm?.in_flight === 'number' ? d.llm.in_flight : 0,
             computePct: avgPct,
             live: true,
-          })
+          }
+          setCompute((prev) => (recordsEqual(prev, nextCompute) ? prev : nextCompute))
           if (d.pulse || d.services) {
             const online =
               typeof d.services?.healthy === 'number'
@@ -2248,45 +2412,71 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   ? d.services.online
                   : undefined
             const total = typeof d.services?.total === 'number' ? d.services.total : undefined
-            setPulseVital({
+            const nextPulse: WaybarPulseStatus = {
               painLevel: typeof d.pulse?.pain_level === 'string' ? d.pulse.pain_level : 'none',
               activePain: typeof d.pulse?.active_pain_signals === 'number' ? d.pulse.active_pain_signals : 0,
               cpuPercent: typeof d.pulse?.cpu_percent === 'number' ? Math.round(d.pulse.cpu_percent) : undefined,
               servicesOnline: online,
               servicesTotal: total,
               live: true,
-            })
+            }
+            setPulseVital((prev) => (recordsEqual(prev, nextPulse) ? prev : nextPulse))
           }
         })
         .catch(() => { /* stay resilient */ })
 
-      void platformFetch<{
+      const graphTask = platformFetch<{
         meta?: { total_beads?: number; total?: number; active?: number; clusters?: string[]; sources?: Record<string, string> }
         nodes?: Array<{ status?: string; cluster?: string }>
       }>('/api/beadspace/graph?view=public', { timeoutMs: 5000 })
         .then((res) => {
           if (cancelled || !res.ok || !res.data) return
+          anySuccess = true
           const b = res.data
           const meta = b.meta || {}
           const nodes = Array.isArray(b.nodes) ? b.nodes : []
           const rawClusters: string[] = Array.isArray(meta.clusters) && meta.clusters.length > 0
             ? meta.clusters
             : nodes.map((n) => n.cluster || 'agent')
-          setWorkSummary((prev) => ({
-            totalBeads: typeof meta.total_beads === 'number' ? meta.total_beads : typeof meta.total === 'number' ? meta.total : nodes.length || prev.totalBeads,
-            activeCount: typeof meta.active === 'number' ? meta.active : nodes.filter((n) => n.status === 'in_progress').length,
-            clusters: rawClusters.length > 0 ? Array.from(new Set(rawClusters.map(cleanAgentRole))) : prev.clusters,
-            sources: meta.sources || { graph: 'live' },
-            live: true,
-          }))
+          setWorkSummary((prev) => {
+            const next: AgentWorkSummary = {
+              totalBeads: typeof meta.total_beads === 'number' ? meta.total_beads : typeof meta.total === 'number' ? meta.total : nodes.length || prev.totalBeads,
+              activeCount: typeof meta.active === 'number' ? meta.active : nodes.filter((n) => n.status === 'in_progress').length,
+              clusters: rawClusters.length > 0 ? Array.from(new Set(rawClusters.map(normalizeAgentRole))) : prev.clusters,
+              sources: meta.sources || { graph: 'live' },
+              live: true,
+            }
+            const sameClusters =
+              prev.clusters.length === next.clusters.length &&
+              prev.clusters.every((c, idx) => c === next.clusters[idx])
+            if (
+              prev.totalBeads === next.totalBeads &&
+              prev.activeCount === next.activeCount &&
+              prev.live === next.live &&
+              sameClusters &&
+              recordsEqual(prev.sources, next.sources)
+            ) {
+              return prev
+            }
+            return next
+          })
         })
         .catch(() => { /* stay resilient */ })
+
+      await Promise.allSettled([edgeTask, pulseTask, graphTask])
+      return anySuccess
     }
-    poll()
-    const id = window.setInterval(poll, 14_000)
+    const handle = scheduleVisibilityAwareInterval(poll, {
+      intervalMs: 14_000,
+      immediate: true,
+      hiddenMode: 'pause',
+      preventOverlap: true,
+      backoffOnError: true,
+      maxBackoffMs: 60_000,
+    })
     return () => {
       cancelled = true
-      window.clearInterval(id)
+      handle.stop()
     }
   }, [refreshQuotaState])
 
@@ -2383,15 +2573,41 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   )
 
   const syncRemainingTopWindowContext = useCallback(
-    (nextBasic: readonly BasicOsWindow[], nextAi: readonly DynamicAiWindow[]) => {
-      const topBasic = [...nextBasic].filter((w) => !w.minimized).sort((a, b) => b.z - a.z)[0]
-      const topAi = [...nextAi].filter((w) => !w.minimized).sort((a, b) => b.z - a.z)[0]
-      if (!topBasic && !topAi) {
+    (
+      nextBasic: readonly BasicOsWindow[],
+      nextAi: readonly DynamicAiWindow[],
+      nextHydra?: readonly {
+        key: string
+        ownerTier?: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
+        title: string
+        minimized: boolean
+        z: number
+      }[],
+    ) => {
+      const hydraPool = nextHydra ?? childHydraWindows
+      const topBasic = [...nextBasic]
+        .filter((w) => !w.minimized && (w.ownerTier ?? 'uprizeos') === activeOsTier)
+        .sort((a, b) => b.z - a.z)[0]
+      const topAi = [...nextAi]
+        .filter((w) => !w.minimized && (w.ownerTier ?? 'uprizeos') === activeOsTier)
+        .sort((a, b) => b.z - a.z)[0]
+      const topHydra = [...hydraPool]
+        .filter((w) => !w.minimized && (w.ownerTier ?? 'uprizeos') === activeOsTier)
+        .sort((a, b) => b.z - a.z)[0]
+
+      const candidates: Array<{ kind: 'os' | 'ai' | 'hydra'; z: number }> = []
+      if (topBasic) candidates.push({ kind: 'os', z: topBasic.z })
+      if (topAi) candidates.push({ kind: 'ai', z: topAi.z })
+      if (topHydra) candidates.push({ kind: 'hydra', z: topHydra.z })
+      candidates.sort((a, b) => b.z - a.z)
+      const winner = candidates[0]
+
+      if (!winner) {
         setActiveWinRef(null)
         dispatchContextEvent({ type: 'window_clear' })
         return
       }
-      if (topAi && (!topBasic || topAi.z >= topBasic.z)) {
+      if (winner.kind === 'ai' && topAi) {
         setActiveWinRef({ kind: 'ai', id: topAi.id })
         dispatchContextEvent({
           type: 'window_focus',
@@ -2402,6 +2618,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             backend: topAi.htmlSource ? 'html' : topAi.engine === 'mcp-ui' ? 'mcp-ui' : 'a2ui',
           },
         })
+      } else if (winner.kind === 'hydra' && topHydra) {
+        setActiveWinRef({ kind: 'hydra', id: topHydra.key })
+        dispatchContextEvent({
+          type: 'window_focus',
+          window: { id: `hydra:${topHydra.key}`, title: topHydra.title, app_id: 'occupysaas', backend: 'basic' },
+        })
       } else if (topBasic) {
         setActiveWinRef({ kind: 'os', id: topBasic.id })
         dispatchContextEvent({
@@ -2410,60 +2632,102 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         })
       }
     },
-    [dispatchContextEvent],
+    [activeOsTier, childHydraWindows, dispatchContextEvent],
   )
 
   const showDesktop = useCallback(() => {
-    const anyOpen = visibleBasicWindows.length > 0 || visibleAiWindows.length > 0
+    const anyOpen =
+      visibleBasicWindows.length > 0 || visibleAiWindows.length > 0 || visibleChildHydraWindows.length > 0
     const nextStaged = anyOpen ? !staged : false
     setStaged(nextStaged)
     setRolodexOpen(false)
     setRadialOpen(false)
     setEarthExpanded(false)
+    setWindowSwitcherOpen(false)
     if (nextStaged || !anyOpen) {
       dispatchContextEvent({ type: 'window_clear' })
     } else {
-      syncRemainingTopWindowContext(basicWindows, aiWindows)
+      syncRemainingTopWindowContext(basicWindows, aiWindows, childHydraWindows)
     }
     firePulse()
   }, [
     aiWindows,
     basicWindows,
+    childHydraWindows,
     dispatchContextEvent,
     firePulse,
     staged,
     syncRemainingTopWindowContext,
     visibleAiWindows.length,
     visibleBasicWindows.length,
+    visibleChildHydraWindows.length,
   ])
 
   const closeTopWindow = useCallback(() => {
     if (focusedAiWindow) {
       const nextAi = aiWindows.filter((w) => w.id !== focusedAiWindow.id)
       setAiWindows(nextAi)
-      syncRemainingTopWindowContext(basicWindows, nextAi)
+      syncRemainingTopWindowContext(basicWindows, nextAi, childHydraWindows)
+      return
+    }
+    if (focusedChildHydraWindow) {
+      const nextHydra = childHydraWindows.filter((w) => w.key !== focusedChildHydraWindow.key)
+      setChildHydraWindows(nextHydra)
+      syncRemainingTopWindowContext(basicWindows, aiWindows, nextHydra)
       return
     }
     if (focusedBasicWindow) {
-      const nextBasic = basicWindows.filter((w) => w.id !== focusedBasicWindow.id)
+      const nextBasic = basicWindows.filter(
+        (w) => !(w.id === focusedBasicWindow.id && (w.ownerTier ?? 'uprizeos') === activeOsTier),
+      )
       setBasicWindows(nextBasic)
-      syncRemainingTopWindowContext(nextBasic, aiWindows)
+      syncRemainingTopWindowContext(nextBasic, aiWindows, childHydraWindows)
     }
-  }, [aiWindows, basicWindows, focusedAiWindow, focusedBasicWindow, syncRemainingTopWindowContext])
+  }, [
+    activeOsTier,
+    aiWindows,
+    basicWindows,
+    childHydraWindows,
+    focusedAiWindow,
+    focusedBasicWindow,
+    focusedChildHydraWindow,
+    syncRemainingTopWindowContext,
+  ])
 
   const minimizeTopWindow = useCallback(() => {
     if (focusedAiWindow) {
       const nextAi = aiWindows.map((w) => (w.id === focusedAiWindow.id ? { ...w, minimized: true } : w))
       setAiWindows(nextAi)
-      syncRemainingTopWindowContext(basicWindows, nextAi)
+      syncRemainingTopWindowContext(basicWindows, nextAi, childHydraWindows)
+      return
+    }
+    if (focusedChildHydraWindow) {
+      const nextHydra = childHydraWindows.map((w) =>
+        w.key === focusedChildHydraWindow.key ? { ...w, minimized: true } : w,
+      )
+      setChildHydraWindows(nextHydra)
+      syncRemainingTopWindowContext(basicWindows, aiWindows, nextHydra)
       return
     }
     if (focusedBasicWindow) {
-      const nextBasic = basicWindows.map((w) => (w.id === focusedBasicWindow.id ? { ...w, minimized: true } : w))
+      const nextBasic = basicWindows.map((w) =>
+        w.id === focusedBasicWindow.id && (w.ownerTier ?? 'uprizeos') === activeOsTier
+          ? { ...w, minimized: true }
+          : w,
+      )
       setBasicWindows(nextBasic)
-      syncRemainingTopWindowContext(nextBasic, aiWindows)
+      syncRemainingTopWindowContext(nextBasic, aiWindows, childHydraWindows)
     }
-  }, [aiWindows, basicWindows, focusedAiWindow, focusedBasicWindow, syncRemainingTopWindowContext])
+  }, [
+    activeOsTier,
+    aiWindows,
+    basicWindows,
+    childHydraWindows,
+    focusedAiWindow,
+    focusedBasicWindow,
+    focusedChildHydraWindow,
+    syncRemainingTopWindowContext,
+  ])
 
   const toggleRolodex = useCallback(
     (force?: boolean) => {
@@ -2927,7 +3191,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       setFocusIdx(0)
       setFieldOnly(false)
       setRolodexOpen(false)
-      setSceneId(VERB_TO_AETHER_SCENE[verbId] ?? 0)
+      setSceneId(VERB_TO_PARTICLE_SCENE[verbId] ?? 0)
       setPulseNonce((n) => n + 1)
       dispatchContextEvent({ type: 'verb', verb: verbId })
       if (verbId === 'locate') {
@@ -2958,7 +3222,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   }, [firePulse])
 
   const cycleScene = useCallback(() => {
-    setSceneId((s) => (((s + 1) % AETHER_SCENES.length) as AetherSceneId))
+    setSceneId((s) => (((s + 1) % PARTICLE_SCENES.length) as AetherSceneId))
     firePulse()
   }, [firePulse])
 
@@ -3185,8 +3449,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           return
         case 'focus_agent':
           setWorkspace(2)
-          setAgentFilter(intent.agent ? cleanAgentRole(intent.agent) : null)
-          pushDispatch('AGENTS', intent.agent ? `Focused @${cleanAgentRole(intent.agent)}` : 'All agents')
+          setAgentFilter(intent.agent ? normalizeAgentRole(intent.agent) : null)
+          pushDispatch('AGENTS', intent.agent ? `Focused @${normalizeAgentRole(intent.agent)}` : 'All agents')
           return
         case 'swarm':
           setWorkspace(1)
@@ -4539,8 +4803,38 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         return
       }
 
+      if (windowSwitcherOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          setWindowSwitcherOpen(false)
+          setWindowSwitcherKey(null)
+          return
+        }
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          commitWindowSwitcherRef.current()
+          return
+        }
+        if (e.key === 'Tab' || e.key === 'ArrowRight') {
+          e.preventDefault()
+          stepWindowSwitcherRef.current(e.shiftKey ? -1 : 1)
+          return
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault()
+          stepWindowSwitcherRef.current(-1)
+          return
+        }
+      }
+
       if (chord) {
         const lower = e.key.toLowerCase()
+        if (e.key === 'Tab' || e.code === 'Backquote') {
+          e.preventDefault()
+          stepWindowSwitcherRef.current(e.shiftKey ? -1 : 1)
+          return
+        }
         if (e.code === 'Space') {
           e.preventDefault()
           setRolodexOpen(false)
@@ -4555,6 +4849,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (e.key === '4') { e.preventDefault(); selectWorkspace(4); return }
         if (lower === 'd') { e.preventDefault(); showDesktop(); return }
         if (lower === 'w') { e.preventDefault(); closeTopWindow(); return }
+        if (lower === 'm' && hasActiveWindow) { e.preventDefault(); minimizeTopWindow(); return }
         if (lower === 'v') { e.preventDefault(); triggerVoice(); return }
         if (lower === 'r') { e.preventDefault(); toggleRolodex(); return }
         if (lower === 'c') { e.preventDefault(); toggleCopilot(); return }
@@ -4574,6 +4869,26 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         if (lower === 'e') { e.preventDefault(); openBasicWindow('files'); return }
         if (e.key === '[') { e.preventDefault(); flipBarHorizontal(-1); return }
         if (e.key === ']') { e.preventDefault(); flipBarHorizontal(1); return }
+        if (e.key === 'ArrowLeft' && hasActiveWindow) {
+          e.preventDefault()
+          snapFocusedWindowRef.current('left')
+          return
+        }
+        if (e.key === 'ArrowRight' && hasActiveWindow) {
+          e.preventDefault()
+          snapFocusedWindowRef.current('right')
+          return
+        }
+        if (e.shiftKey && e.key === 'ArrowUp' && hasActiveWindow) {
+          e.preventDefault()
+          snapFocusedWindowRef.current('maximize')
+          return
+        }
+        if (e.shiftKey && e.key === 'ArrowDown' && hasActiveWindow) {
+          e.preventDefault()
+          snapFocusedWindowRef.current('center')
+          return
+        }
         if (e.key === 'ArrowUp') { e.preventDefault(); flipBarVertical(-1); return }
         if (e.key === 'ArrowDown') { e.preventDefault(); flipBarVertical(1); return }
       }
@@ -4587,13 +4902,16 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (rolodexOpen || radialOpen || earthExpanded) return
 
       if (e.key === 'Escape') {
+        if (themePickerOpen) return setThemePickerOpen(false)
+        if (adaptivePopoverOpen) return setAdaptivePopoverOpen(false)
+        if (hydraRailOpen) return setHydraRailOpen(false)
         if (xrHudOpen) return setXrHudOpen(false)
         if (showTaskBar) return setShowTaskBar(false)
-        if (inInput) return (e.target as HTMLElement).blur()
         if (mcpUiOpen) return setMcpUiOpen(false)
         if (brainOpen) return toggleBrain(false)
         if (extensionsOpen) return toggleExtensions(false)
         if (copilotOpen) return toggleCopilot(false)
+        if (inInput) return (e.target as HTMLElement).blur()
         if (fieldOnly) return setFieldOnly(false)
         if (path.length > 0) return popRing()
         return
@@ -4632,6 +4950,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   }, [
     activeVerb.id,
     adaptiveBar.slots,
+    adaptivePopoverOpen,
     brainOpen,
     closeTopWindow,
     copilotOpen,
@@ -4644,7 +4963,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     flipBarVertical,
     focusIdx,
     hasActiveWindow,
+    hydraRailOpen,
     mcpUiOpen,
+    minimizeTopWindow,
     openBasicWindow,
     openTaskComposer,
     orbitNodes,
@@ -4656,6 +4977,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     selectWorkspace,
     showDesktop,
     showTaskBar,
+    themePickerOpen,
     toggleBrain,
     toggleCopilot,
     toggleExtensions,
@@ -4663,11 +4985,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     triggerNode,
     triggerVoice,
     verbs,
+    windowSwitcherOpen,
     workspace,
     xrHudOpen,
   ])
 
-  const activeSceneMeta = AETHER_SCENES[sceneId] ?? AETHER_SCENES[0]
+  const activeSceneMeta = PARTICLE_SCENES[sceneId] ?? PARTICLE_SCENES[0]
   const densityLabel = DENSITY_STEPS.find((d) => d.value === density)?.label ?? '524K'
   const activeTaskCount = useMemo(() => tasks.filter((t) => !t.done).length, [tasks])
 
@@ -4786,19 +5109,334 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       if (kind === 'ai') {
         const nextAi = aiWindows.filter((w) => w.id !== id)
         setAiWindows(nextAi)
-        syncRemainingTopWindowContext(basicWindows, nextAi)
+        syncRemainingTopWindowContext(basicWindows, nextAi, childHydraWindows)
       } else if (id.startsWith('hydra:')) {
         const key = id.slice('hydra:'.length)
-        setChildHydraWindows((prev) => prev.filter((w) => w.key !== key))
+        const nextHydra = childHydraWindows.filter((w) => w.key !== key)
+        setChildHydraWindows(nextHydra)
+        syncRemainingTopWindowContext(basicWindows, aiWindows, nextHydra)
       } else {
         const nextBasic = basicWindows.filter((w) => !(w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier))
         setBasicWindows(nextBasic)
-        syncRemainingTopWindowContext(nextBasic, aiWindows)
+        syncRemainingTopWindowContext(nextBasic, aiWindows, childHydraWindows)
       }
       firePulse()
     },
-    [activeOsTier, aiWindows, basicWindows, firePulse, syncRemainingTopWindowContext],
+    [activeOsTier, aiWindows, basicWindows, childHydraWindows, firePulse, syncRemainingTopWindowContext],
   )
+
+  // Deterministic MRU list of all open/minimized windows in the current OS tier for Alt+Tab switcher
+  const switchableWindows = useMemo<SwitchableWindowItem[]>(() => {
+    const items: SwitchableWindowItem[] = [
+      ...tierBasicWindows.map((w) => ({
+        id: w.id,
+        kind: 'os' as const,
+        title: w.customTitle && !w.showNative ? w.customTitle : w.title,
+        z: w.z,
+        minimized: w.minimized,
+      })),
+      ...tierAiWindows.map((w) => ({
+        id: w.id,
+        kind: 'ai' as const,
+        title: w.title,
+        z: w.z,
+        minimized: w.minimized,
+      })),
+      ...tierChildHydraWindows.map((w) => ({
+        id: w.key,
+        kind: 'hydra' as const,
+        title: w.title,
+        z: w.z,
+        minimized: w.minimized,
+      })),
+    ]
+    return orderWindowsForSwitcher(items)
+  }, [tierAiWindows, tierBasicWindows, tierChildHydraWindows])
+
+  const applyWindowSnapZone = useCallback(
+    (target: { kind: 'os' | 'ai' | 'hydra'; id: string }, zone: WindowSnapZone) => {
+      const snapped = computeSnapZoneRect(zone, isEmbedded, windowRectOpts)
+      const z = ++nextZRef.current
+      setStaged(false)
+      if (target.kind === 'ai') {
+        setAiWindows((prev) =>
+          prev.map((w) =>
+            w.id === target.id
+              ? { ...w, minimized: false, maximized: snapped.maximized, x: snapped.x, y: snapped.y, w: snapped.w, h: snapped.h, z }
+              : w,
+          ),
+        )
+        setActiveWinRef({ kind: 'ai', id: target.id })
+      } else if (target.kind === 'hydra') {
+        setChildHydraWindows((prev) =>
+          prev.map((w) =>
+            w.key === target.id
+              ? { ...w, minimized: false, maximized: snapped.maximized, x: snapped.x, y: snapped.y, w: snapped.w, h: snapped.h, z }
+              : w,
+          ),
+        )
+        setActiveWinRef({ kind: 'hydra', id: target.id })
+      } else {
+        setBasicWindows((prev) =>
+          prev.map((w) =>
+            w.id === target.id && (w.ownerTier ?? 'uprizeos') === activeOsTier
+              ? { ...w, minimized: false, maximized: snapped.maximized, x: snapped.x, y: snapped.y, w: snapped.w, h: snapped.h, z }
+              : w,
+          ),
+        )
+        setActiveWinRef({ kind: 'os', id: target.id })
+      }
+      pushDispatch('WINDOW', WINDOW_SNAP_ZONE_LABELS[zone])
+      firePulse()
+    },
+    [activeOsTier, firePulse, isEmbedded, pushDispatch, windowRectOpts],
+  )
+
+  const snapFocusedWindow = useCallback(
+    (zone: WindowSnapZone) => {
+      if (focusedAiWindow) {
+        applyWindowSnapZone({ kind: 'ai', id: focusedAiWindow.id }, zone)
+      } else if (focusedChildHydraWindow) {
+        applyWindowSnapZone({ kind: 'hydra', id: focusedChildHydraWindow.key }, zone)
+      } else if (focusedBasicWindow) {
+        applyWindowSnapZone({ kind: 'os', id: focusedBasicWindow.id }, zone)
+      }
+    },
+    [applyWindowSnapZone, focusedAiWindow, focusedBasicWindow, focusedChildHydraWindow],
+  )
+
+  const activateSwitcherKey = useCallback(
+    (key: string) => {
+      const idx = key.indexOf(':')
+      if (idx < 0) return
+      const kind = key.slice(0, idx)
+      const id = key.slice(idx + 1)
+      if (kind === 'ai') {
+        const w = aiWindows.find((win) => win.id === id)
+        if (!w) return
+        setStaged(false)
+        const z = ++nextZRef.current
+        setAiWindows((p) =>
+          p.map((item) =>
+            item.id === id ? { ...clampExistingWindowRect(item, isEmbedded, windowRectOpts), minimized: false, z } : item,
+          ),
+        )
+        setActiveWinRef({ kind: 'ai', id })
+      } else if (kind === 'hydra') {
+        const hw = childHydraWindows.find((win) => win.key === id)
+        if (!hw) return
+        setStaged(false)
+        const z = ++nextZRef.current
+        setChildHydraWindows((p) =>
+          p.map((item) =>
+            item.key === id ? { ...clampExistingWindowRect(item, isEmbedded, windowRectOpts), minimized: false, z } : item,
+          ),
+        )
+        setActiveWinRef({ kind: 'hydra', id })
+      } else {
+        const w = basicWindows.find((win) => win.id === id && (win.ownerTier ?? 'uprizeos') === activeOsTier)
+        if (!w) return
+        setStaged(false)
+        const z = ++nextZRef.current
+        setBasicWindows((p) =>
+          p.map((item) =>
+            item.id === id && (item.ownerTier ?? 'uprizeos') === activeOsTier
+              ? { ...clampExistingWindowRect(item, isEmbedded, windowRectOpts), minimized: false, z }
+              : item,
+          ),
+        )
+        setActiveWinRef({ kind: 'os', id })
+      }
+      firePulse()
+    },
+    [activeOsTier, aiWindows, basicWindows, childHydraWindows, firePulse, isEmbedded, windowRectOpts],
+  )
+
+  const stepWindowSwitcher = useCallback(
+    (direction: 1 | -1) => {
+      if (switchableWindows.length === 0) return
+      if (switchableWindows.length === 1) {
+        const only = switchableWindows[0]
+        activateSwitcherKey(`${only.kind}:${only.id}`)
+        return
+      }
+      const currentKey =
+        windowSwitcherOpen && windowSwitcherKey
+          ? windowSwitcherKey
+          : activeWinRef
+            ? `${activeWinRef.kind}:${activeWinRef.id}`
+            : null
+      const next = cycleWindowFocusOrder(switchableWindows, currentKey, direction)
+      if (!next) return
+      setWindowSwitcherOpen(true)
+      setWindowSwitcherKey(`${next.kind}:${next.id}`)
+    },
+    [activateSwitcherKey, activeWinRef, switchableWindows, windowSwitcherKey, windowSwitcherOpen],
+  )
+
+  const commitWindowSwitcher = useCallback(
+    (explicitKey?: string | null) => {
+      const targetKey = explicitKey ?? windowSwitcherKey
+      setWindowSwitcherOpen(false)
+      setWindowSwitcherKey(null)
+      if (targetKey) {
+        activateSwitcherKey(targetKey)
+      }
+    },
+    [activateSwitcherKey, windowSwitcherKey],
+  )
+
+  useEffect(() => {
+    snapFocusedWindowRef.current = snapFocusedWindow
+    stepWindowSwitcherRef.current = stepWindowSwitcher
+    commitWindowSwitcherRef.current = commitWindowSwitcher
+  }, [commitWindowSwitcher, snapFocusedWindow, stepWindowSwitcher])
+
+  // Auto-commit Alt+Tab selection when user releases Alt/Meta modifier
+  useEffect(() => {
+    if (!windowSwitcherOpen) return
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt' || e.key === 'Meta') {
+        commitWindowSwitcherRef.current()
+      }
+    }
+    window.addEventListener('keyup', onKeyUp)
+    return () => window.removeEventListener('keyup', onKeyUp)
+  }, [windowSwitcherOpen])
+
+  // Clamp all floating windows smoothly on viewport resize so zero windows ever clip off-screen
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    let rafId = 0
+    const onResize = () => {
+      if (rafId) window.cancelAnimationFrame(rafId)
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0
+        setBasicWindows((prev) => {
+          let changed = false
+          const next = prev.map((w) => {
+            if (w.maximized) return w
+            const clamped = clampExistingWindowRect(w, isEmbedded, windowRectOpts)
+            if (clamped !== w) changed = true
+            return clamped
+          })
+          return changed ? next : prev
+        })
+        setChildHydraWindows((prev) => {
+          let changed = false
+          const next = prev.map((w) => {
+            if (w.maximized) return w
+            const clamped = clampExistingWindowRect(w, isEmbedded, windowRectOpts)
+            if (clamped !== w) changed = true
+            return clamped
+          })
+          return changed ? next : prev
+        })
+        setAiWindows((prev) => {
+          let changed = false
+          const next = prev.map((w) => {
+            if (w.maximized) return w
+            const clamped = clampExistingWindowRect(w, isEmbedded, windowRectOpts)
+            if (clamped !== w) changed = true
+            return clamped
+          })
+          return changed ? next : prev
+        })
+      })
+    }
+    window.addEventListener('resize', onResize)
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [isEmbedded, windowRectOpts])
+
+  // Dismiss DarkGlass theme popover on outside pointer down
+  useEffect(() => {
+    if (!themePickerOpen) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (themePickerRef.current && !themePickerRef.current.contains(e.target as Node)) {
+        setThemePickerOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [themePickerOpen])
+
+  // Live drag-to-edge smart snap preview & release commit across all floating OS/Hydra/AI windows
+  const handleLayer1DragStartCapture = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      const target = e.target as HTMLElement | null
+      if (!target || target.closest('button, input, textarea, select')) return
+      const handle = target.closest('[data-uprize-drag-handle]')
+      if (!handle) return
+      const winSection = handle.closest<HTMLElement>('section[data-uprize-window]')
+      const winAttr = winSection?.getAttribute('data-uprize-window')
+      if (!winAttr) return
+      const hydraHost = winSection?.closest<HTMLElement>('[data-hydra-win-key]')
+      const hydraKey = hydraHost?.getAttribute('data-hydra-win-key')
+      if (hydraKey) {
+        const hw = tierChildHydraWindows.find((w) => w.key === hydraKey)
+        if (!hw || hw.maximized) return
+        activeDragSnapRef.current = { kind: 'hydra', id: hydraKey, pointerId: e.pointerId, zone: null }
+        return
+      }
+      const aiMatch = tierAiWindows.find((w) => w.id === winAttr)
+      if (aiMatch) {
+        if (aiMatch.maximized) return
+        activeDragSnapRef.current = { kind: 'ai', id: aiMatch.id, pointerId: e.pointerId, zone: null }
+        return
+      }
+      const osMatch = tierBasicWindows.find((w) => w.id === winAttr)
+      if (osMatch && !osMatch.maximized) {
+        activeDragSnapRef.current = { kind: 'os', id: osMatch.id, pointerId: e.pointerId, zone: null }
+      }
+    },
+    [tierAiWindows, tierBasicWindows, tierChildHydraWindows],
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onMove = (e: PointerEvent) => {
+      const drag = activeDragSnapRef.current
+      if (!drag || drag.pointerId !== e.pointerId) return
+      const stageEl = layer1Ref.current
+      if (!stageEl) return
+      const rect = stageEl.getBoundingClientRect()
+      const zone = detectWindowSnapZone(e.clientX, e.clientY, {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      })
+      if (zone !== drag.zone) {
+        drag.zone = zone
+        setSnapPreviewZone(zone)
+      }
+    }
+    const onEnd = (e: PointerEvent) => {
+      const drag = activeDragSnapRef.current
+      if (!drag || drag.pointerId !== e.pointerId) return
+      activeDragSnapRef.current = null
+      const commitZone = drag.zone
+      setSnapPreviewZone(null)
+      if (commitZone && e.type === 'pointerup') {
+        const target = { kind: drag.kind, id: drag.id }
+        window.requestAnimationFrame(() => {
+          applyWindowSnapZone(target, commitZone)
+        })
+      }
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onEnd)
+    window.addEventListener('pointercancel', onEnd)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onEnd)
+      window.removeEventListener('pointercancel', onEnd)
+    }
+  }, [applyWindowSnapZone])
 
   const localNodeOptIn = useLocalNodeOptIn()
   const [awdiveStatus, setAwdiveStatus] = useState<AwdiveLiveStatus>(OFFLINE_AWDIVE_STATUS)
@@ -4807,15 +5445,18 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     if (!d || typeof d !== 'object') return
     const up = Boolean(d.up)
     if (!up) {
-      setAwdiveStatus((prev) => ({
-        ...prev,
-        online: false,
-        active: false,
-        pausedTakeover: false,
-        listening: false,
-        state: 'offline',
-        statusText: String(d.status_text || 'Offline'),
-      }))
+      setAwdiveStatus((prev) => {
+        const next: AwdiveLiveStatus = {
+          ...prev,
+          online: false,
+          active: false,
+          pausedTakeover: false,
+          listening: false,
+          state: 'offline',
+          statusText: String(d.status_text || 'Offline'),
+        }
+        return recordsEqual(prev, next) ? prev : next
+      })
       return
     }
     const rawState = String(d.state || '').toLowerCase()
@@ -4832,21 +5473,24 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           : listening
             ? 'listening'
             : 'ready'
-    setAwdiveStatus((prev) => ({
-      ...prev,
-      online: true,
-      active,
-      pausedTakeover,
-      listening,
-      mode: rawMode === 'guide' || rawState === 'guiding' ? 'guide' : 'drive',
-      step: Number(d.step || 0),
-      phase: rawState || (active ? 'running' : 'idle'),
-      state,
-      goal: String(d.goal || ''),
-      statusText: String(d.status_text || ''),
-      osBrand: String(d.os_brand || prev.osBrand || 'UprizeOS'),
-      uiShell: String(d.ui_shell || prev.uiShell || 'uprizeos'),
-    }))
+    setAwdiveStatus((prev) => {
+      const next: AwdiveLiveStatus = {
+        ...prev,
+        online: true,
+        active,
+        pausedTakeover,
+        listening,
+        mode: rawMode === 'guide' || rawState === 'guiding' ? 'guide' : 'drive',
+        step: Number(d.step || 0),
+        phase: rawState || (active ? 'running' : 'idle'),
+        state,
+        goal: String(d.goal || ''),
+        statusText: String(d.status_text || ''),
+        osBrand: String(d.os_brand || prev.osBrand || 'UprizeOS'),
+        uiShell: String(d.ui_shell || prev.uiShell || 'uprizeos'),
+      }
+      return recordsEqual(prev, next) ? prev : next
+    })
   }, [])
 
   // Mirror live Drive status pushed from native LayerShell `uprize:os-state`
@@ -4863,42 +5507,38 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       return
     }
     const st = await probeAwdiveStatus(1200)
-    setAwdiveStatus(st)
+    setAwdiveStatus((prev) => (recordsEqual(prev, st) ? prev : st))
   }, [applyNativeDriveTelemetry])
 
   useEffect(() => {
     if (!localNodeOptIn) {
-      setAwdiveStatus(OFFLINE_AWDIVE_STATUS)
+      setAwdiveStatus((prev) => (recordsEqual(prev, OFFLINE_AWDIVE_STATUS) ? prev : OFFLINE_AWDIVE_STATUS))
       return
     }
     let cancelled = false
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const poll = async () => {
-      let nextMs = 6000
+    const poll = async (): Promise<boolean> => {
       const tel = await fetchLocalTelemetry()
-      if (cancelled) return
+      if (cancelled) return true
       if (tel?.drive) {
         applyNativeDriveTelemetry(tel.drive)
-        const dState = String(tel.drive.state || '')
-        const isBusy =
-          Boolean(tel.drive.active) ||
-          Boolean(tel.drive.listening) ||
-          dState === 'driving' ||
-          dState === 'guiding' ||
-          dState === 'listening'
-        nextMs = tel.drive.up ? (isBusy ? 1800 : 5000) : 12000
-      } else {
-        const st = await probeAwdiveStatus(1100)
-        if (cancelled) return
-        setAwdiveStatus(st)
-        nextMs = st.online ? (st.active || st.listening ? 2000 : 6000) : 25000
+        return Boolean(tel.drive.up)
       }
-      timer = setTimeout(poll, nextMs)
+      const st = await probeAwdiveStatus(1100)
+      if (cancelled) return true
+      setAwdiveStatus((prev) => (recordsEqual(prev, st) ? prev : st))
+      return st.online
     }
-    void poll()
+    const handle = scheduleVisibilityAwareInterval(poll, {
+      intervalMs: 6000,
+      immediate: true,
+      hiddenMode: 'pause',
+      preventOverlap: true,
+      backoffOnError: true,
+      maxBackoffMs: 30_000,
+    })
     return () => {
       cancelled = true
-      if (timer) clearTimeout(timer)
+      handle.stop()
     }
   }, [localNodeOptIn, applyNativeDriveTelemetry])
 
@@ -4922,7 +5562,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         errMsg = directRes.error || localRes.error
       }
       if (!dispatched && (action === 'toggle' || action === 'stop')) {
-        const msg = errMsg || 'Local awdive (:9452) offline'
+        const msg = errMsg || 'Local Drive assistant offline'
         setDriveWhisperNote(`Drive: ${msg}`)
         pushDispatch('DRIVE ERR', msg)
         setTimeout(() => setDriveWhisperNote(''), 4000)
@@ -4955,7 +5595,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     firePulse()
     void dispatchDriveModeAction('voice').then((ok) => {
       if (!ok) {
-        setDriveWhisperNote('Drive (:9452) offline — using browser voice (Alt+V)')
+        setDriveWhisperNote('Local Drive assistant offline — using browser voice (Alt+V)')
         triggerVoice()
       }
     })
@@ -4983,7 +5623,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     firePulse()
     void dispatchDriveModeAction(mode, clean || undefined).then((ok) => {
       if (!ok) {
-        const msg = 'awdive daemon (:9452) offline — start awdive locally or switch to Spatial / Copilot'
+        const msg = 'Local Drive assistant offline — start Drive locally or switch to Spatial / Copilot'
         setDriveWhisperNote(msg)
         pushDispatch('DRIVE', msg)
       }
@@ -5013,8 +5653,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       : composerMode === 'guide'
         ? 'Ask Guide to walk you through anything...'
         : isPureBusinessUprize
-          ? "Ask UprizeOS — e.g. 'open Morning Brief', 'deploy SereneHR', 'compare Q4 ARR'..."
-          : "Speak (Alt+V) or type any app to generate live, or 'open terminal'..."
+          ? "Ask UprizeOS — e.g. 'Morning Brief', 'open CRM'..."
+          : 'Speak (Alt+V) or describe any app to build live...'
 
   const handleSwitchStage = useCallback(
     async (target: ProgressionStageId) => {
@@ -5101,7 +5741,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       { userInitiated: true, context_envelope: contextEnvelopeRef.current },
     ).then((res) => {
       if (!res.ok) {
-        pushDispatch('PRIVACY ERR', res.error || 'awdive (:9452) offline')
+        pushDispatch('PRIVACY ERR', res.error || 'Local Drive assistant offline')
       } else {
         void refreshAwdiveStatus()
       }
@@ -5244,7 +5884,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       }
       if (action === 'host.virtual_monitor_add') {
         void setLocalXrDisplayMode('virtual-add').then((ok) => {
-          pushDispatch('XR', ok ? 'Virtual display requested' : 'XR host (:9455) offline — in-browser layout active')
+          pushDispatch('XR', ok ? 'Virtual display requested' : 'Local XR host offline — in-browser layout active')
         })
         return
       }
@@ -5305,7 +5945,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       }
       if (action.startsWith('host.')) {
         void sendLocalXrGesture(action.slice(5)).then((ok) => {
-          pushDispatch('XR', ok ? `Sent ${action.slice(5)}` : `${action.slice(5)} requires local XR host (:9455)`)
+          pushDispatch('XR', ok ? `Sent ${action.slice(5)}` : `${action.slice(5)} requires local XR host`)
         })
       }
     },
@@ -5468,6 +6108,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }}
         onOpenConnectWorkspace={() => openConnectWorkspace('aither_stack')}
         activeOsTier={activeOsTier}
+        onSelectOsTier={(tier) => void handleSwitchStage(tier)}
         pulseStatus={pulseVital}
       />
       )}
@@ -5482,7 +6123,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             : 'opacity-0 pointer-events-none'
         }`}
       >
-        {!nativeHidden && (
+        {!nativeHidden && isSpatialParticleTier && workspace !== 2 && !(xrGlassMode && xrOptics.backdrop === 'void_focus') && (
         <AetherParticleField
           scene={sceneId}
           particleCount={density}
@@ -5513,7 +6154,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 ? 0.96
                 : Math.min(1, 0.3 + compute.llmInFlight * 0.14)
           }
-          onStats={setGpuStats}
+          onStats={handleGpuStats}
         />
         )}
       </div>
@@ -5532,14 +6173,18 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           data-uprize-window-strip="true"
           role="region"
           aria-label="Open and minimized windows"
-          className={`pointer-events-auto absolute inset-x-0 flex h-[38px] items-center justify-between gap-2 border-b border-[#1E2330] bg-[#0C0E14]/95 px-2.5 backdrop-blur-xl ${
+          style={{
+            background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 94%, transparent)',
+            borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.06))',
+          }}
+          className={`pointer-events-auto absolute inset-x-0 flex h-[38px] items-center justify-between gap-2 border-b px-2.5 backdrop-blur-md ${
             isEmbedded ? 'top-0 z-[46]' : 'top-[var(--awnix-top-inset,34px)] z-[44]'
           }`}
         >
           <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <span className="hidden shrink-0 items-center gap-1 rounded-md border border-[#1E2330] bg-[#11141B] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-flex">
-              <Layers className="h-3 w-3 text-[#38BDF8]" />
-              <span>{waybarWindows.length}</span>
+            <span className="hidden shrink-0 items-center gap-1 rounded-[var(--dg-radius-xs,6px)] border border-[var(--dg-glass-border,rgba(255,255,255,0.09))] bg-[var(--dg-bg-elevated,#141824)]/70 px-1.5 py-0.5 font-mono text-[10px] text-[var(--dg-fg-dim,#94a3b8)] sm:inline-flex">
+              <Layers className="h-3 w-3 text-[var(--dg-accent,#38bdf8)]" />
+              <span className="dg-tabular">{waybarWindows.length}</span>
             </span>
             {waybarWindows.map((w) => {
               const isMin = Boolean(w.minimized)
@@ -5547,12 +6192,12 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               return (
                 <div
                   key={`${w.kind}:${w.id}`}
-                  className={`inline-flex shrink-0 items-center rounded-lg border transition ${
+                  className={`inline-flex shrink-0 items-center rounded-[var(--dg-radius-sm,8px)] border transition-colors duration-[140ms] ${
                     isFoc
-                      ? 'border-[#38BDF8]/65 bg-[#38BDF8]/16 text-white shadow-[0_0_12px_rgba(56,189,248,0.16)]'
+                      ? 'border-[color-mix(in_srgb,var(--dg-accent,#38bdf8)_55%,transparent)] bg-[color-mix(in_srgb,var(--dg-accent,#38bdf8)_14%,transparent)] text-[var(--dg-fg,#f1f5f9)]'
                       : isMin
-                        ? 'border-dashed border-[#38BDF8]/40 bg-[#080A0F] text-slate-300 hover:border-[#38BDF8]/75 hover:bg-[#11141B] hover:text-white'
-                        : 'border-[#1E2330] bg-[#11141B] text-slate-200 hover:border-[#38BDF8]/45 hover:text-white'
+                        ? 'border-[var(--dg-glass-border-subtle,rgba(255,255,255,0.06))] bg-[var(--dg-bg-deep,#07080b)]/75 text-[var(--dg-muted,#7b8ba1)] hover:border-[var(--dg-glass-border-hover,rgba(255,255,255,0.18))] hover:text-[var(--dg-fg,#f1f5f9)]'
+                        : 'border-[var(--dg-glass-border,rgba(255,255,255,0.09))] bg-[var(--dg-bg-elevated,#141824)]/60 text-[var(--dg-fg-dim,#94a3b8)] hover:border-[var(--dg-glass-border-hover,rgba(255,255,255,0.18))] hover:text-[var(--dg-fg,#f1f5f9)]'
                   }`}
                 >
                   <button
@@ -5565,23 +6210,27 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   >
                     <span
                       className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        isFoc ? 'bg-[#38BDF8]' : isMin ? 'border border-[#38BDF8]/75 bg-transparent' : 'bg-slate-400'
+                        isFoc
+                          ? 'bg-[var(--dg-accent,#38bdf8)]'
+                          : isMin
+                            ? 'bg-[var(--dg-warn,#f5a642)]/70'
+                            : 'bg-[var(--dg-good,#34d399)]/80'
                       }`}
                     />
                     {w.kind === 'ai' ? (
-                      <Sparkles className="h-3 w-3 shrink-0 text-[#38BDF8]" />
+                      <Sparkles className="h-3 w-3 shrink-0 text-[var(--dg-accent,#38bdf8)]" />
                     ) : w.id === 'server_manager' ? (
-                      <Server className="h-3 w-3 shrink-0 text-[#38BDF8]" />
+                      <Server className="h-3 w-3 shrink-0 text-[var(--dg-accent,#38bdf8)]" />
                     ) : w.id === 'connect_workspace' ? (
                       <Plug className="h-3 w-3 shrink-0 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
                     ) : w.id === 'terminal' ? (
-                      <Terminal className="h-3 w-3 shrink-0 text-[#38BDF8]" />
+                      <Terminal className="h-3 w-3 shrink-0 text-[var(--dg-accent,#38bdf8)]" />
                     ) : (
-                      <Layers className="h-3 w-3 shrink-0 text-slate-400" />
+                      <Layers className="h-3 w-3 shrink-0 text-[var(--dg-fg-dim,#94a3b8)]" />
                     )}
                     <span className="max-w-[130px] truncate font-medium">{w.title}</span>
                     {isMin && (
-                      <span className="rounded bg-[#38BDF8]/15 px-1 py-0.2 font-mono text-[8.5px] uppercase text-[#38BDF8]">
+                      <span className="rounded-[var(--dg-radius-xs,6px)] bg-amber-500/12 px-1 py-0.5 font-mono text-[8.5px] uppercase text-[var(--dg-warn,#f5a642)]">
                         Min
                       </span>
                     )}
@@ -5594,7 +6243,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       e.stopPropagation()
                       closeWindowById(w.id, w.kind)
                     }}
-                    className="mr-1 rounded p-0.5 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+                    className="mr-1 rounded-[var(--dg-radius-xs,6px)] p-0.5 text-[var(--dg-muted,#7b8ba1)] transition-colors duration-[140ms] hover:bg-rose-500/20 hover:text-rose-300"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -5603,34 +6252,59 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             })}
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {hasActiveWindow && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => snapFocusedWindow('left')}
+                  title="Snap active window to Left Half (Alt+←)"
+                  aria-label="Snap active window left"
+                  className="hidden h-7 w-7 items-center justify-center rounded-[var(--dg-radius-sm,8px)] border border-[var(--dg-glass-border,rgba(255,255,255,0.09))] bg-[var(--dg-bg-elevated,#141824)]/60 text-[var(--dg-fg-dim,#94a3b8)] transition-colors duration-[140ms] hover:border-[var(--dg-glass-border-hover,rgba(255,255,255,0.18))] hover:text-[var(--dg-fg,#f1f5f9)] md:inline-flex"
+                >
+                  <PanelLeft className="h-3.5 w-3.5" strokeWidth={1.6} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => snapFocusedWindow('right')}
+                  title="Snap active window to Right Half (Alt+→)"
+                  aria-label="Snap active window right"
+                  className="hidden h-7 w-7 items-center justify-center rounded-[var(--dg-radius-sm,8px)] border border-[var(--dg-glass-border,rgba(255,255,255,0.09))] bg-[var(--dg-bg-elevated,#141824)]/60 text-[var(--dg-fg-dim,#94a3b8)] transition-colors duration-[140ms] hover:border-[var(--dg-glass-border-hover,rgba(255,255,255,0.18))] hover:text-[var(--dg-fg,#f1f5f9)] md:inline-flex"
+                >
+                  <PanelRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => openBasicWindow('terminal')}
               title="Open or restore Terminal Shell"
-              className="inline-flex items-center gap-1 rounded-lg border border-[#1E2330] bg-[#11141B] px-2 py-1 font-mono text-[10.5px] text-slate-200 transition hover:border-[#38BDF8]/45 hover:text-white"
+              className="inline-flex items-center gap-1 rounded-[var(--dg-radius-sm,8px)] border border-[var(--dg-glass-border,rgba(255,255,255,0.09))] bg-[var(--dg-bg-elevated,#141824)]/60 px-2 py-1 font-mono text-[10.5px] text-[var(--dg-fg,#f1f5f9)] transition-colors duration-[140ms] hover:border-[var(--dg-glass-border-hover,rgba(255,255,255,0.18))]"
             >
-              <Terminal className="h-3 w-3 text-[#38BDF8]" />
+              <Terminal className="h-3 w-3 text-[var(--dg-accent,#38bdf8)]" />
               <span className="hidden sm:inline">Shell</span>
             </button>
             <button
               type="button"
+              title={visibleBasicWindows.length > 0 || visibleAiWindows.length > 0 || visibleChildHydraWindows.length > 0 ? 'Minimize all windows to show Desktop (Alt+D)' : 'Restore minimized windows'}
               onClick={() => {
-                if (visibleBasicWindows.length > 0 || visibleAiWindows.length > 0) {
+                if (visibleBasicWindows.length > 0 || visibleAiWindows.length > 0 || visibleChildHydraWindows.length > 0) {
                   setStaged(false)
-                  setBasicWindows((prev) => prev.map((w) => ({ ...w, minimized: true })))
-                  setAiWindows((prev) => prev.map((w) => ({ ...w, minimized: true })))
+                  setBasicWindows((prev) => prev.map((w) => ((w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...w, minimized: true } : w)))
+                  setChildHydraWindows((prev) => prev.map((w) => ((w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...w, minimized: true } : w)))
+                  setAiWindows((prev) => prev.map((w) => ((w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...w, minimized: true } : w)))
                   setActiveWinRef(null)
                   dispatchContextEvent({ type: 'window_clear' })
                 } else {
                   setStaged(false)
-                  setBasicWindows((prev) => prev.map((w) => ({ ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), minimized: false })))
-                  setAiWindows((prev) => prev.map((w) => ({ ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), minimized: false })))
+                  setBasicWindows((prev) => prev.map((w) => ((w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), minimized: false } : w)))
+                  setChildHydraWindows((prev) => prev.map((w) => ((w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), minimized: false } : w)))
+                  setAiWindows((prev) => prev.map((w) => ((w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), minimized: false } : w)))
                 }
                 firePulse()
               }}
-              className="inline-flex items-center rounded-lg border border-[#1E2330] bg-[#11141B] px-2 py-1 font-mono text-[10.5px] text-slate-300 transition hover:border-[#38BDF8]/45 hover:text-white"
+              className="inline-flex items-center rounded-[var(--dg-radius-sm,8px)] border border-[var(--dg-glass-border,rgba(255,255,255,0.09))] bg-[var(--dg-bg-elevated,#141824)]/60 px-2 py-1 font-mono text-[10.5px] text-[var(--dg-fg-dim,#94a3b8)] transition-colors duration-[140ms] hover:border-[var(--dg-glass-border-hover,rgba(255,255,255,0.18))] hover:text-[var(--dg-fg,#f1f5f9)]"
             >
-              {visibleBasicWindows.length > 0 || visibleAiWindows.length > 0 ? 'Desktop' : 'Restore'}
+              {visibleBasicWindows.length > 0 || visibleAiWindows.length > 0 || visibleChildHydraWindows.length > 0 ? 'Desktop' : 'Restore'}
             </button>
           </div>
         </div>
@@ -5638,8 +6312,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
       {/* LAYER 1: DESKTOP WORKSPACE (Safe-area inset clears native Waybar, active Window Strip, Adaptive Bar & 70° FOV XR edge margins — zero ghost top offset) */}
       <div
+        ref={layer1Ref}
         data-uprize-layer1="true"
         data-window-strip-visible={workspaceChrome.showWindowStrip ? 'true' : 'false'}
+        onPointerDownCapture={handleLayer1DragStartCapture}
         className={`pointer-events-none absolute inset-x-0 z-[4] overflow-hidden ${workspaceChrome.layer1Class}`}
         style={{
           paddingLeft: 'var(--xr-safe-x, 0px)',
@@ -5681,7 +6357,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         {workspace === 3 && !earthExpanded && activeOsTier === 'fairies' && shellMode !== 'hydra' && (
           <div
             data-uprize-ws3-backdrop="true"
-            className="pointer-events-auto absolute left-1/2 top-4 z-[12] flex -translate-x-1/2 items-center gap-3 rounded-full border border-amber-400/40 bg-[#06090F]/92 px-4 py-1.5 font-mono text-xs text-amber-100 shadow-2xl backdrop-blur-xl"
+            className="pointer-events-auto absolute left-1/2 top-4 z-[12] flex -translate-x-1/2 items-center gap-3 rounded-full border border-amber-400/40 bg-[#06090F]/94 px-4 py-1.5 font-mono text-xs text-amber-100 shadow-2xl backdrop-blur-md"
           >
             <span>◎ Workspace 3 — Planet Earth 3D OSINT</span>
             <button
@@ -5798,7 +6474,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               <div
                 data-spatial-verb-ribbon="true"
                 style={{ left: `${orbitCx}%` }}
-                className={`pointer-events-auto absolute z-20 hidden max-w-[78vw] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full border border-white/[0.08] bg-[#06090F]/78 px-2 py-1 backdrop-blur-xl [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden md:flex ${isEmbedded ? 'top-3' : 'top-12'}`}
+                className={`pointer-events-auto absolute z-20 hidden w-max max-w-[92vw] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full border border-[var(--dg-glass-border,rgba(255,255,255,0.09))] bg-[#06090F]/88 px-2 py-1 backdrop-blur-md [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden md:flex ${isEmbedded ? 'top-3' : 'top-12'}`}
               >
                 {verbs.map((v) => {
                   const active = v.id === activeVerb.id
@@ -5826,7 +6502,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             )}
 
             {!showHydraRail && (
-              <aside className="pointer-events-auto absolute left-3 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-0.5 rounded-2xl border border-white/[0.08] bg-[#06090F]/64 p-1.5 backdrop-blur-xl md:flex">
+              <aside className="pointer-events-auto absolute left-3 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-0.5 rounded-2xl border border-white/[0.08] bg-[#06090F]/76 p-1.5 backdrop-blur-md md:flex">
                 {verbs.map((v) => {
                   const active = v.id === activeVerb.id
                   return (
@@ -5848,7 +6524,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                         </span>
                         <span>{v.label}</span>
                       </span>
-                      <span className="font-mono text-[9px] text-slate-600 group-hover:text-slate-400">
+                      <span className="font-mono text-[9.5px] text-[var(--dg-muted,#7b8ba1)] group-hover:text-[var(--dg-fg-dim,#94a3b8)]">
                         {v.keyHint}
                       </span>
                     </button>
@@ -5859,7 +6535,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
 
             {/* ── DESKTOP FIRST-VISIT ORIENTATION / OCCUPYSAAS PILL (web demo only — never nag native desktop users to Download) ── */}
             {!isEmbedded && showWelcomePill && !onboardingOpen && !isNativeHost && shellMode !== 'hydra' && (
-              <div className="pointer-events-auto absolute left-1/2 top-16 z-30 hidden -translate-x-1/2 items-center gap-2 rounded-full border border-sky-400/35 bg-[#060B12]/88 px-3 py-1.5 font-mono text-[10px] backdrop-blur-xl shadow-2xl md:flex">
+              <div className="pointer-events-auto absolute left-1/2 top-16 z-30 hidden -translate-x-1/2 items-center gap-2 rounded-full border border-sky-400/35 bg-[#060B12]/92 px-3 py-1.5 font-mono text-[10px] backdrop-blur-md shadow-2xl md:flex">
                 <Rocket className="h-3.5 w-3.5 text-sky-400" />
                 <span className="text-slate-200">New to FAIRIES?</span>
                 <button
@@ -5925,7 +6601,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               {isEmbedded && (
                 <div
                   data-embedded-os-hub-inline="true"
-                  className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.10] bg-[#07080B]/88 px-3 py-2 backdrop-blur-xl"
+                  className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.10] bg-[#07080B]/94 px-3 py-2"
                 >
                   <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-sky-300">
                     <span>{activeVerb.icon}</span>
@@ -6075,7 +6751,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               {/* Mobile Full-Width Voice + Dynamic AI App Generator Capsule (hidden when embedded in openaw.org to avoid duplicate Ask bar) */}
               {!isEmbedded && (
               <div
-                className="shrink-0 rounded-2xl border bg-[#06090F]/86 shadow-2xl backdrop-blur-2xl"
+                className="shrink-0 rounded-2xl border bg-[#06090F]/90 shadow-2xl backdrop-blur-md"
                 style={{ borderColor: voiceListening ? '#38BDF8' : `${effectiveAccentHex}55` }}
               >
                 <div className="flex items-center justify-between gap-1.5 border-b border-white/[0.07] px-2.5 py-1.5 font-mono text-[10px]">
@@ -6199,7 +6875,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       key={node.id}
                       type="button"
                       onClick={() => triggerNode(node)}
-                      className="flex flex-col justify-between rounded-2xl border border-white/[0.11] bg-[#06090F]/82 p-3 text-left backdrop-blur-xl active:scale-[0.98]"
+                      className="flex flex-col justify-between rounded-2xl border border-white/[0.11] bg-[#0c0e13]/92 p-3 text-left active:scale-[0.98]"
                       style={{
                         borderColor: isApp ? 'rgba(250, 204, 21, 0.35)' : `${effectiveVerbAccent}44`,
                       }}
@@ -6321,7 +6997,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               return (
                 <div
                   data-hydra-ops-pulse="true"
-                  className="pointer-events-auto absolute right-[2.2%] top-1/2 z-20 hidden w-[216px] -translate-y-1/2 flex-col gap-2.5 rounded-2xl border border-sky-400/25 bg-[#06090F]/88 p-3.5 font-sans shadow-[0_14px_38px_rgba(0,0,0,0.55)] backdrop-blur-2xl lg:flex"
+                  className="pointer-events-auto absolute right-12 top-1/2 z-20 hidden w-[216px] -translate-y-1/2 flex-col gap-2.5 rounded-[var(--dg-radius-lg,16px)] border border-sky-400/25 bg-[#06090F]/92 p-3.5 font-sans shadow-[0_14px_38px_rgba(0,0,0,0.55)] backdrop-blur-md lg:flex"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-sky-300">
@@ -6403,8 +7079,8 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                         : orbitNodes.length >= 7
                           ? 'max-w-[164px] px-2.5 py-1.5'
                           : 'max-w-[178px] px-2.5 py-1.5'
-                    } -translate-x-1/2 -translate-y-1/2 rounded-2xl border bg-[#06090F]/72 text-left backdrop-blur-xl transition duration-150 hover:z-30 hover:bg-[#0D131F]/88 md:block ${
-                      focused ? 'z-20 scale-[1.05] shadow-xl' : 'z-10'
+                    } -translate-x-1/2 -translate-y-1/2 rounded-2xl border text-left transition-[transform,background-color,border-color,box-shadow] duration-150 hover:z-30 hover:bg-[#0D131F]/92 md:block ${
+                      focused ? 'z-20 scale-[1.05] bg-[#06090F]/86 shadow-xl backdrop-blur-md' : 'z-10 bg-[#0c0e13]/92'
                     }`}
                   >
                     <div className="flex items-center gap-1.5">
@@ -6425,7 +7101,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             {isEmbedded ? (
               <div
                 data-embedded-os-hub="true"
-                className="pointer-events-auto absolute top-1/2 z-20 hidden w-[min(360px,84vw)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2 rounded-2xl border border-white/[0.10] bg-[#07080B]/88 p-3 text-center shadow-2xl backdrop-blur-2xl md:flex"
+                className="pointer-events-auto absolute top-1/2 z-20 hidden w-[min(360px,84vw)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-2 rounded-2xl border border-white/[0.10] bg-[#07080B]/92 p-3 text-center shadow-2xl backdrop-blur-md md:flex"
                 style={{ left: `${orbitCx}%` }}
               >
                 <div className="flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.14em] text-sky-300">
@@ -6592,7 +7268,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   data-uprize-drive-whisper="true"
                   role="status"
                   aria-live="polite"
-                  className="mb-2 flex items-center justify-between gap-2 rounded-full border border-sky-400/35 bg-[#060B0E]/92 px-3 py-1 font-mono text-[11px] text-sky-200 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
+                  className="mb-2 flex items-center justify-between gap-2 rounded-full border border-sky-400/35 bg-[#060B0E]/94 px-3 py-1 font-mono text-[11px] text-sky-200 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-md"
                 >
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="h-2 w-2 shrink-0 rounded-full bg-sky-400 shadow-[0_0_8px_#38BDF8] animate-pulse" />
@@ -6610,7 +7286,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               )}
 
               <div
-                className="rounded-2xl border bg-[#06090F]/86 shadow-2xl backdrop-blur-2xl"
+                className="rounded-2xl border bg-[#06090F]/90 shadow-2xl backdrop-blur-md"
                 style={{
                   borderColor:
                     voiceListening || awdiveStatus.listening || driveBusy
@@ -6655,7 +7331,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       title="Spatial — generate Dynamic AI Windows or run UprizeOS commands"
                       className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
                         composerMode === 'spatial'
-                          ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 shadow-[0_0_10px_rgba(56, 189, 248,0.22)]'
+                          ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 shadow-[0_0_10px_rgba(56,189,248,0.22)]'
                           : 'border border-transparent text-slate-400 hover:text-slate-100'
                       }`}
                     >
@@ -6669,7 +7345,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       title="Drive — let Aither handle tasks on your screen hands-free (Ctrl+Space)"
                       className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
                         composerMode === 'drive'
-                          ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 shadow-[0_0_10px_rgba(56, 189, 248,0.22)]'
+                          ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 shadow-[0_0_10px_rgba(56,189,248,0.22)]'
                           : 'border border-transparent text-slate-400 hover:text-slate-100'
                       }`}
                     >
@@ -6690,7 +7366,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                       title="Guide — highlight and walk you through steps without moving your mouse (Ctrl+Shift+Space)"
                       className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
                         composerMode === 'guide'
-                          ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 shadow-[0_0_10px_rgba(56, 189, 248,0.22)]'
+                          ? 'border border-sky-400/50 bg-sky-500/20 text-sky-200 shadow-[0_0_10px_rgba(56,189,248,0.22)]'
                           : 'border border-transparent text-slate-400 hover:text-slate-100'
                       }`}
                     >
@@ -6734,7 +7410,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     aria-label="Voice Command"
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition ${
                       awdiveStatus.listening || voiceListening
-                        ? 'border-sky-400 bg-sky-500/25 text-sky-100 shadow-[0_0_12px_rgba(56, 189, 248,0.45)] animate-pulse'
+                        ? 'border-sky-400 bg-sky-500/25 text-sky-100 shadow-[0_0_12px_rgba(56,189,248,0.45)] animate-pulse'
                         : 'border-white/[0.12] bg-black/50 text-slate-300 hover:border-sky-400/50 hover:text-sky-200'
                     }`}
                   >
@@ -6743,7 +7419,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   <button
                     type="submit"
                     disabled={generatingUi}
-                    className="flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+                    className="flex shrink-0 items-center gap-1 rounded-[var(--dg-radius-sm,8px)] px-3 py-1.5 text-xs font-semibold text-slate-950 transition-[opacity,transform,box-shadow] duration-[140ms] hover:opacity-95 hover:shadow-[0_6px_18px_rgba(56,189,248,0.26)] active:scale-[0.98] disabled:opacity-50"
                     style={{ backgroundColor: effectiveAccentHex }}
                   >
                     <span>
@@ -6778,23 +7454,41 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             })
           }}
           onMove={(id, x, y) => {
-            setBasicWindows((p) => p.map((w) => (w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...w, x, y } : w)))
+            setBasicWindows((p) =>
+              p.map((w) =>
+                w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier
+                  ? clampExistingWindowRect({ ...w, x, y }, isEmbedded, windowRectOpts)
+                  : w,
+              ),
+            )
           }}
           onResize={(id, width, height) => {
-            setBasicWindows((p) => p.map((w) => (w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...w, w: width, h: height } : w)))
+            setBasicWindows((p) =>
+              p.map((w) => {
+                if (w.id !== id || (w.ownerTier ?? 'uprizeos') !== activeOsTier) return w
+                const clamped = clampWindowResizeRect({ x: w.x, y: w.y, w: width, h: height }, isEmbedded, windowRectOpts)
+                return { ...w, ...clamped }
+              }),
+            )
           }}
           onToggleMaximize={(id) => {
-            setBasicWindows((p) => p.map((w) => (w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...w, maximized: !w.maximized } : w)))
+            setBasicWindows((p) =>
+              p.map((w) => {
+                if (w.id !== id || (w.ownerTier ?? 'uprizeos') !== activeOsTier) return w
+                const nextMax = !w.maximized
+                return nextMax ? { ...w, maximized: true } : { ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), maximized: false }
+              }),
+            )
           }}
           onMinimize={(id) => {
             const nextBasic = basicWindows.map((w) => (w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier ? { ...w, minimized: true } : w))
             setBasicWindows(nextBasic)
-            syncRemainingTopWindowContext(nextBasic, aiWindows)
+            syncRemainingTopWindowContext(nextBasic, aiWindows, childHydraWindows)
           }}
           onClose={(id) => {
             const nextBasic = basicWindows.filter((w) => !(w.id === id && (w.ownerTier ?? 'uprizeos') === activeOsTier))
             setBasicWindows(nextBasic)
-            syncRemainingTopWindowContext(nextBasic, aiWindows)
+            syncRemainingTopWindowContext(nextBasic, aiWindows, childHydraWindows)
           }}
           onCustomize={(id, p) => void customizeBasicWindow(id, p)}
           onUndoCustom={undoBasicCustom}
@@ -6834,13 +7528,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         {visibleChildHydraWindows.length > 0 && (
           <div
             aria-hidden={staged}
-            className={`pointer-events-none absolute inset-0 z-[23] transition-all duration-300 ${
+            style={{ transitionTimingFunction: 'var(--dg-ease-fluid, cubic-bezier(0.22, 1, 0.36, 1))' }}
+            className={`pointer-events-none absolute inset-0 z-[23] transition-[opacity,transform] duration-[240ms] ${
               staged ? 'opacity-0 scale-[0.94] -translate-x-8 [&_*]:!pointer-events-none' : 'opacity-100'
             }`}
           >
             {visibleChildHydraWindows.map((hw) => (
+              <div key={hw.key} data-hydra-win-key={hw.key} className="contents">
               <BasicWindowFrame
-                key={hw.key}
                 win={{
                   id: 'occupysaas',
                   title: hw.title,
@@ -6859,14 +7554,36 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   setChildHydraWindows((p) => p.map((w) => (w.key === hw.key ? { ...w, z, minimized: false } : w)))
                   setActiveWinRef({ kind: 'hydra', id: hw.key })
                 }}
-                onMove={(x, y) => setChildHydraWindows((p) => p.map((w) => (w.key === hw.key ? { ...w, x, y } : w)))}
-                onResize={(w, h) => setChildHydraWindows((p) => p.map((item) => (item.key === hw.key ? { ...item, w, h } : item)))}
+                onMove={(x, y) =>
+                  setChildHydraWindows((p) =>
+                    p.map((w) =>
+                      w.key === hw.key ? clampExistingWindowRect({ ...w, x, y }, isEmbedded, windowRectOpts) : w,
+                    ),
+                  )
+                }
+                onResize={(w, h) =>
+                  setChildHydraWindows((p) =>
+                    p.map((item) => {
+                      if (item.key !== hw.key) return item
+                      const clamped = clampWindowResizeRect({ x: item.x, y: item.y, w, h }, isEmbedded, windowRectOpts)
+                      return { ...item, ...clamped }
+                    }),
+                  )
+                }
                 onToggleMaximize={() =>
-                  setChildHydraWindows((p) => p.map((w) => (w.key === hw.key ? { ...w, maximized: !w.maximized } : w)))
+                  setChildHydraWindows((p) =>
+                    p.map((w) => {
+                      if (w.key !== hw.key) return w
+                      const nextMax = !w.maximized
+                      return nextMax ? { ...w, maximized: true } : { ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), maximized: false }
+                    }),
+                  )
                 }
-                onMinimize={() =>
-                  setChildHydraWindows((p) => p.map((w) => (w.key === hw.key ? { ...w, minimized: true } : w)))
-                }
+                onMinimize={() => {
+                  const nextHydra = childHydraWindows.map((w) => (w.key === hw.key ? { ...w, minimized: true } : w))
+                  setChildHydraWindows(nextHydra)
+                  syncRemainingTopWindowContext(basicWindows, aiWindows, nextHydra)
+                }}
                 onClose={() => closeWindowById(`hydra:${hw.key}`, 'os')}
                 onCustomize={() => {}}
                 onUndoCustom={() => {}}
@@ -6884,11 +7601,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                   onOpenMcpTool={openMcpToolInStudio}
                 />
               </BasicWindowFrame>
+              </div>
             ))}
           </div>
         )}
 
         {/* 1E. Dynamically AI-Generated Floating OS Windows (A2UI v0.9 + MCP-to-UI) — strictly isolated per OS tier */}
+        {tierAiWindows.length > 0 && (
         <DynamicAiWindowHost
           windows={tierAiWindows}
           focusedId={focusedAiWindow?.id ?? null}
@@ -6911,23 +7630,37 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             }
           }}
           onMove={(id, x, y) => {
-            setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, x, y } : w)))
+            setAiWindows((p) =>
+              p.map((w) => (w.id === id ? clampExistingWindowRect({ ...w, x, y }, isEmbedded, windowRectOpts) : w)),
+            )
           }}
           onResize={(id, width, height) => {
-            setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, w: width, h: height } : w)))
+            setAiWindows((p) =>
+              p.map((w) => {
+                if (w.id !== id) return w
+                const clamped = clampWindowResizeRect({ x: w.x, y: w.y, w: width, h: height }, isEmbedded, windowRectOpts)
+                return { ...w, ...clamped }
+              }),
+            )
           }}
           onToggleMaximize={(id) => {
-            setAiWindows((p) => p.map((w) => (w.id === id ? { ...w, maximized: !w.maximized } : w)))
+            setAiWindows((p) =>
+              p.map((w) => {
+                if (w.id !== id) return w
+                const nextMax = !w.maximized
+                return nextMax ? { ...w, maximized: true } : { ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), maximized: false }
+              }),
+            )
           }}
           onMinimize={(id) => {
             const nextAi = aiWindows.map((w) => (w.id === id ? { ...w, minimized: true } : w))
             setAiWindows(nextAi)
-            syncRemainingTopWindowContext(basicWindows, nextAi)
+            syncRemainingTopWindowContext(basicWindows, nextAi, childHydraWindows)
           }}
           onClose={(id) => {
             const nextAi = aiWindows.filter((w) => w.id !== id)
             setAiWindows(nextAi)
-            syncRemainingTopWindowContext(basicWindows, nextAi)
+            syncRemainingTopWindowContext(basicWindows, nextAi, childHydraWindows)
           }}
           onUndo={(id) => {
             setAiWindows((p) =>
@@ -6972,13 +7705,124 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             })
           }}
         />
+        )}
+
+        {/* 1F. Live Drag-to-Edge Smart Snap-Zone Translucent Preview */}
+        {snapPreviewZone && (() => {
+          const previewRect = computeSnapZoneRect(snapPreviewZone, isEmbedded, windowRectOpts)
+          return (
+            <div
+              data-uprize-snap-preview={snapPreviewZone}
+              aria-hidden="true"
+              style={{
+                left: previewRect.x,
+                top: previewRect.y,
+                width: previewRect.w,
+                height: previewRect.h,
+              }}
+              className="dg-snap-preview pointer-events-none absolute z-[38] flex items-center justify-center"
+            >
+              <div className="rounded-[var(--dg-radius-sm,8px)] border border-white/15 bg-[#07080b]/94 px-3 py-1.5 font-mono text-[11px] font-medium text-[var(--dg-fg,#f1f5f9)] shadow-lg">
+                {WINDOW_SNAP_ZONE_LABELS[snapPreviewZone]}
+              </div>
+            </div>
+          )
+        })()}
       </div>
+
+      {/* Spatial Alt+Tab / Alt+` Window Switcher HUD */}
+      {windowSwitcherOpen && switchableWindows.length > 0 && (
+        <div
+          data-uprize-window-switcher="true"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Switch open window"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setWindowSwitcherOpen(false)
+              setWindowSwitcherKey(null)
+            }
+          }}
+          className="dg-modal-backdrop pointer-events-auto fixed inset-0 z-[58] flex items-center justify-center bg-[#04060a]/55 px-4 backdrop-blur-md"
+        >
+          <div
+            style={{
+              background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 94%, transparent)',
+              borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.09))',
+              boxShadow: 'var(--dg-shadow-lg)',
+              borderRadius: 'var(--dg-radius-lg, 16px)',
+            }}
+            className="dg-modal-surface relative w-full max-w-[680px] overflow-hidden border p-4"
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-px"
+              style={{
+                background:
+                  'radial-gradient(55% 100% at 50% 0%, color-mix(in srgb, var(--dg-accent, #38bdf8) 55%, transparent), transparent 100%)',
+              }}
+            />
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--dg-accent,#38bdf8)]">
+                <AppWindow className="h-3.5 w-3.5" />
+                <span>Switch Window</span>
+              </div>
+              <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
+                Alt+Tab / ←→ · Enter Focus · Esc Cancel
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+              {switchableWindows.map((win) => {
+                const key = `${win.kind}:${win.id}`
+                const selected = key === windowSwitcherKey
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    data-switcher-item={key}
+                    aria-current={selected ? 'true' : undefined}
+                    onClick={() => commitWindowSwitcher(key)}
+                    style={{
+                      borderColor: selected
+                        ? 'color-mix(in srgb, var(--dg-accent, #38bdf8) 65%, white 10%)'
+                        : 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.06))',
+                      background: selected
+                        ? 'color-mix(in srgb, var(--dg-accent, #38bdf8) 14%, var(--dg-bg-elevated, #141824))'
+                        : 'color-mix(in srgb, var(--dg-bg-deep, #07080b) 72%, transparent)',
+                      borderRadius: 'var(--dg-radius-md, 12px)',
+                    }}
+                    className="flex items-center gap-2.5 border px-3 py-2.5 text-left transition-colors duration-[140ms] hover:border-[var(--dg-glass-border-hover,rgba(255,255,255,0.18))]"
+                  >
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        win.minimized
+                          ? 'bg-[var(--dg-warn,#f5a642)]'
+                          : selected
+                            ? 'bg-[var(--dg-accent,#38bdf8)]'
+                            : 'bg-[var(--dg-good,#34d399)]'
+                      }`}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[12.5px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                        {win.title}
+                      </div>
+                      <div className="font-mono text-[9.5px] uppercase text-[var(--dg-muted,#7b8ba1)]">
+                        {win.minimized ? 'Minimized' : win.kind === 'ai' ? 'AI Window' : 'OS Window'}
+                      </div>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quick Task Floating Drawer */}
       {showTaskBar && (
         <form
           onSubmit={handleAddTask}
-          className="fixed left-1/2 top-[42px] z-[55] flex w-[min(480px,92vw)] -translate-x-1/2 items-center gap-2 rounded-2xl border border-sky-400/40 bg-[#060C0A]/94 px-3.5 py-2 backdrop-blur-xl shadow-2xl"
+          className="fixed left-1/2 top-[42px] z-[55] flex w-[min(480px,92vw)] -translate-x-1/2 items-center gap-2 rounded-2xl border border-sky-400/40 bg-[#060C0A]/94 px-3.5 py-2 backdrop-blur-md shadow-2xl"
         >
           <span className="font-mono text-[10px] uppercase text-sky-300">+ {activeVerb.label}</span>
           <input
@@ -7017,6 +7861,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       )}
 
       {/* 3D Spatial Rolodex (Alt+R) */}
+      {rolodexOpen && (
       <SpatialRolodex
         open={rolodexOpen}
         items={rolodexItems}
@@ -7025,6 +7870,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         activeDeck={rolodexDeck}
         activeOsTier={activeOsTier}
         nativeApps={nativeAppsCatalog}
+        openWindows={waybarWindows}
         onDeckChange={(d) => {
           setRolodexDeck(d)
           const idx = ROLODEX_BAR_SUBDECKS.findIndex((s) => s.id === d)
@@ -7036,11 +7882,14 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           toggleRolodex(false)
           void handleLaunchNativeApp(app, activeOsTier)
         }}
+        onFocusWindow={focusWindowById}
+        onCloseWindow={closeWindowById}
         onToggleFavorite={toggleRolodexFavorite}
         onAddItem={addRolodexItem}
         onRemoveItem={removeRolodexItem}
         onFlipPulse={firePulse}
       />
+      )}
 
       {/* 100% Native Zero-Aitherium UprizeOS Copilot Drawer (Alt+C) */}
       <SpatialCopilotDrawer
@@ -7119,6 +7968,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       />
 
       {/* Extensions & Shop Drawer (Alt+X) */}
+      {extensionsOpen && (
       <ExtensionStoreDrawer
         open={extensionsOpen}
         initialTab={extensionsTab}
@@ -7170,8 +8020,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           }
         }}
       />
+      )}
 
       {/* Aither Two-Tier Personal ↔ Company Brain & Local Intelligence Hub (Alt+B) */}
+      {brainOpen && (
       <AitherBrainDrawer
         open={brainOpen}
         initialTab={brainTab}
@@ -7182,6 +8034,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           void spawnOrUpdateDynamicUi(prompt, { verb: 'research' })
         }}
       />
+      )}
 
       {/* Dynamic MCP-to-UI Auto-Projection Floating Panel (M5) */}
       {mcpUiOpen && (
@@ -7214,6 +8067,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       )}
 
       {/* Concentric 2-Tier Radial Quick Menu (Alt+Space / Right-Click Desktop) */}
+      {radialOpen && (
       <RadialQuickMenu
         open={radialOpen}
         wedges={radialWedges}
@@ -7221,11 +8075,15 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         onClose={() => setRadialOpen(false)}
         onPulse={firePulse}
       />
+      )}
 
       {/* Hold-Alt Super / Alt Chord HUD */}
+      {altHeld && !radialOpen && (
       <SuperAltChordHud visible={altHeld && !radialOpen} accentHex={effectiveAccentHex} />
+      )}
 
       {/* Built-in Orientation, Enterprise Demo, Self-Service Download & OccupySaaS Dev Onboarding */}
+      {onboardingOpen && (
       <UprizeOnboardingModal
         open={onboardingOpen}
         activeOsTier={activeOsTier}
@@ -7252,8 +8110,10 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         onTryOpenServerManager={() => openBasicWindow('server_manager')}
         onTryOpenServerOobe={() => setServerOobeOpen(true)}
       />
+      )}
 
       {/* 4-Step UprizeOS Server First-Boot OOBE Modal */}
+      {serverOobeOpen && (
       <ServerOobeModal
         open={serverOobeOpen}
         accentHex={effectiveAccentHex}
@@ -7265,12 +8125,13 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           openBasicWindow('server_manager')
         }}
       />
+      )}
 
       {/* Native Mobile Touch Dock (< 768px — suppressed when embedded in openaw.org iframe) */}
       {!isEmbedded && (
       <nav
         aria-label="UprizeOS Mobile Dock"
-        className="pointer-events-auto fixed inset-x-0 bottom-0 z-[45] flex h-[62px] items-center justify-around border-t border-sky-400/25 bg-[#06090F]/96 px-1.5 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-2xl md:hidden"
+        className="pointer-events-auto fixed inset-x-0 bottom-0 z-[45] flex h-[62px] items-center justify-around border-t border-sky-400/25 bg-[#06090F]/96 px-1.5 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-md md:hidden"
       >
         <button
           type="button"
@@ -7327,18 +8188,22 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       </nav>
       )}
 
-      {/* Bottom-Left Symmetric 4-Tier OS Progression Pill (hidden when embedded in openaw.org which renders its own switcher) */}
+      {/* Bottom-Left Symmetric 4-Tier OS Progression Pill (hidden when embedded or smoothly tucked when an active window owns full canvas so it NEVER obscures window content) */}
       {!isEmbedded && (
       <div
         data-uprize-stage-pill="true"
         role="group"
+        aria-hidden={hasActiveWindow}
         aria-label="4-Tier OS progression: HomeOS, AitherOS, UprizeOS, FAIRIES, Zen"
         style={{
           background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 88%, transparent)',
-          borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.08))',
-          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 36px rgba(0,0,0,0.68)',
+          borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.09))',
+          boxShadow: 'var(--dg-shadow-md)',
+          transitionTimingFunction: 'var(--dg-ease-fluid, cubic-bezier(0.22, 1, 0.36, 1))',
         }}
-        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+8px)] left-5 z-30 hidden items-center gap-0.5 rounded-full border p-1 font-sans text-[11.5px] backdrop-blur-2xl md:flex"
+        className={`fixed bottom-[calc(var(--awnix-bottom-inset,60px)+8px)] left-3 z-30 hidden items-center gap-0.5 rounded-full border p-1 font-sans text-[10.5px] backdrop-blur-md transition-[opacity,transform] duration-[180ms] md:flex min-[1400px]:left-5 min-[1400px]:text-[11.5px] ${
+          hasActiveWindow ? 'pointer-events-none translate-y-3 opacity-0' : 'pointer-events-auto translate-y-0 opacity-100'
+        }`}
       >
         <button
           type="button"
@@ -7347,7 +8212,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('hearth')}
           title="Tier 1: HomeOS — OpenAW Personal Capabilities in Hearth Theme"
-          className={`rounded-full px-3 py-1 transition ${
+          className={`whitespace-nowrap rounded-full px-2 py-1 transition min-[1400px]:px-3 ${
             activeOsTier === 'hearth' && shellMode !== 'zen'
               ? 'border border-amber-400/55 bg-amber-500/20 font-semibold text-amber-200'
               : stageSwitching === 'hearth'
@@ -7364,7 +8229,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('aitheros')}
           title="Tier 2: AitherOS — OpenAW + Aitherium Developer & Platform OS"
-          className={`rounded-full px-3 py-1 transition ${
+          className={`whitespace-nowrap rounded-full px-2 py-1 transition min-[1400px]:px-3 ${
             activeOsTier === 'aitheros' && shellMode !== 'zen'
               ? 'border border-sky-400/55 bg-sky-500/20 font-semibold text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.28)]'
               : stageSwitching === 'aitheros'
@@ -7380,9 +8245,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           aria-pressed={activeOsTier === 'uprizeos' && shellMode !== 'zen'}
           onClick={() => void handleSwitchStage('uprizeos')}
           title="Tier 3: UprizeOS — Pure Business 10-Headed Hydra + Aitherium (NO Particles)"
-          className={`rounded-full px-3 py-1 transition ${
+          className={`whitespace-nowrap rounded-full px-2 py-1 transition min-[1400px]:px-3 ${
             activeOsTier === 'uprizeos' && shellMode !== 'zen'
-              ? 'border border-sky-400/45 bg-sky-500/18 font-semibold text-sky-200 shadow-[0_0_12px_rgba(56, 189, 248,0.22)]'
+              ? 'border border-sky-400/45 bg-sky-500/18 font-semibold text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.22)]'
               : 'border border-transparent font-medium text-slate-400 hover:bg-white/[0.05] hover:text-sky-200'
           }`}
         >
@@ -7395,7 +8260,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('fairies')}
           title="Tier 4: FAIRIES — THE Spatial OS (1M WebGL2 Particles · Planet Earth · GPU Cluster · a30.sh)"
-          className={`rounded-full px-3 py-1 transition ${
+          className={`whitespace-nowrap rounded-full px-2 py-1 transition min-[1400px]:px-3 ${
             activeOsTier === 'fairies' && shellMode !== 'zen'
               ? 'border border-amber-400/55 bg-amber-500/20 font-semibold text-amber-200'
               : stageSwitching === 'fairies'
@@ -7412,7 +8277,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('zen')}
           title="Zen Mode — Distraction-free OpenAW app & UI (toggle out anytime)"
-          className={`rounded-full px-2.5 py-1 transition ${
+          className={`whitespace-nowrap rounded-full px-1.5 py-1 transition min-[1400px]:px-2.5 ${
             shellMode === 'zen'
               ? 'border border-sky-400/55 bg-sky-500/20 font-semibold text-sky-200'
               : stageSwitching === 'zen'
@@ -7423,26 +8288,27 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           ◎ Zen
         </button>
         <span className="mx-0.5 h-3.5 w-px bg-white/15" aria-hidden="true" />
-        <div className="relative">
+        <div ref={themePickerRef} className="relative">
           <button
             type="button"
             data-uprize-appearance-btn="true"
             aria-expanded={themePickerOpen}
+            aria-label={`Theme: ${activeDarkglassPreset.label}`}
             onClick={() => setThemePickerOpen((v) => !v)}
-            title="Switch Aitherium DarkGlass theme across all 4 OS editions"
-            className="flex items-center gap-1.5 rounded-full border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 font-medium text-slate-200 transition hover:bg-white/[0.08]"
+            title={`Theme: ${activeDarkglassPreset.label} — Switch Aitherium DarkGlass theme across all 4 OS editions`}
+            className="flex h-7 items-center justify-center gap-1.5 rounded-full border border-white/[0.10] bg-white/[0.04] px-2 py-1 font-medium text-slate-200 transition hover:bg-white/[0.08] min-[1400px]:h-auto min-[1400px]:px-2.5"
           >
             <span
-              className="inline-block h-2.5 w-2.5 rounded-full border"
+              className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border"
               style={{
                 backgroundColor: activeDarkglassPreset.swatch,
                 borderColor: activeDarkglassPreset.accent,
               }}
               aria-hidden="true"
             />
-            <span>{activeDarkglassPreset.short}</span>
+            <span className="hidden min-[1400px]:inline">{activeDarkglassPreset.short}</span>
           </button>
-          {themePickerOpen && (
+          {themePickerOpen && !hasActiveWindow && (
             <div
               data-uprize-theme-popover="true"
               role="menu"
@@ -7450,9 +8316,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               style={{
                 background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 94%, transparent)',
                 borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.10))',
-                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), 0 20px 52px rgba(0,0,0,0.75)',
+                boxShadow: 'var(--dg-shadow-popover)',
               }}
-              className="absolute bottom-full left-0 mb-2 flex flex-wrap items-center gap-1 rounded-xl border p-1.5 backdrop-blur-2xl sm:flex-nowrap"
+              className="dg-popover absolute bottom-full left-0 mb-2 flex flex-wrap items-center gap-1 rounded-[var(--dg-radius-md,12px)] border p-1.5 sm:flex-nowrap"
             >
               {DARKGLASS_THEME_PRESETS.map((pal) => {
                 const isSel = pal.id === darkglassTheme
@@ -7486,18 +8352,22 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       </div>
       )}
 
-      {/* Bottom-Right Minimal Context-Adaptive Utility Pill (3-4 non-redundant controls — hidden when embedded so it never floats over HomeOS / FAIRIES!) */}
+      {/* Bottom-Right Minimal Context-Adaptive Utility Pill (hidden when embedded or smoothly tucked when an active window owns full canvas so it NEVER obscures window content) */}
       {!isEmbedded && (
       <div
         data-uprize-platform-pill="true"
         role="group"
+        aria-hidden={hasActiveWindow}
         aria-label="Context-adaptive compute, apps, and control actions"
         style={{
           background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 88%, transparent)',
-          borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.08))',
-          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08), 0 14px 36px rgba(0,0,0,0.68)',
+          borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.09))',
+          boxShadow: 'var(--dg-shadow-md)',
+          transitionTimingFunction: 'var(--dg-ease-fluid, cubic-bezier(0.22, 1, 0.36, 1))',
         }}
-        className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+8px)] right-5 z-30 hidden items-center gap-1 rounded-full border p-1 font-sans text-[11.5px] backdrop-blur-2xl md:flex"
+        className={`fixed bottom-[calc(var(--awnix-bottom-inset,60px)+8px)] right-3 z-30 hidden items-center gap-1 rounded-full border p-1 font-sans text-[10.5px] backdrop-blur-md transition-[opacity,transform] duration-[180ms] md:flex min-[1400px]:right-5 min-[1400px]:text-[11.5px] ${
+          hasActiveWindow ? 'pointer-events-none translate-y-3 opacity-0' : 'pointer-events-auto translate-y-0 opacity-100'
+        }`}
       >
         <button
           type="button"

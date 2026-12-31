@@ -10,6 +10,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import type { OsTierId } from './context-envelope'
+import { CoalescedAsyncCache } from './perf-budget'
 
 export type TaskClass =
   | 'quick_control'
@@ -67,6 +68,32 @@ export const TASK_LATENCY_BUDGET_MS: Record<TaskClass, number> = {
 
 const laneEmaMs = new Map<string, number>()
 const laneCooldownUntil = new Map<string, number>()
+
+interface DiscoveryOutcome {
+  ok: boolean
+  models: string[]
+}
+
+let discoveryEpoch = 0
+const discoveryCacheByFetch = new WeakMap<
+  typeof fetch,
+  { epoch: number; cache: CoalescedAsyncCache<DiscoveryOutcome> }
+>()
+
+function getDiscoveryCache(fx: typeof fetch): CoalescedAsyncCache<DiscoveryOutcome> {
+  const existing = discoveryCacheByFetch.get(fx)
+  if (existing && existing.epoch === discoveryEpoch) {
+    return existing.cache
+  }
+  const cache = new CoalescedAsyncCache<DiscoveryOutcome>({
+    maxEntries: 32,
+    defaultTtlMs: 15_000,
+    offlineBaseCooldownMs: 10_000,
+    offlineMaxCooldownMs: 60_000,
+  })
+  discoveryCacheByFetch.set(fx, { epoch: discoveryEpoch, cache })
+  return cache
+}
 
 export function isBlockedProvider(value: string | undefined | null): boolean {
   return BLOCKED_PROVIDER_RE.test(String(value || ''))
@@ -153,16 +180,12 @@ export function recordLaneResult(
 export function resetRouterState(): void {
   laneEmaMs.clear()
   laneCooldownUntil.clear()
+  discoveryEpoch++
 }
 
 export function rankModelsForTask(models: readonly string[], taskClass: TaskClass): string[] {
-  const clean = Array.from(
-    new Set(
-      models
-        .map((m) => String(m || '').trim())
-        .filter((m) => m.length > 0 && !/^byok[:/]/i.test(m) && !isBlockedProvider(m) && !isNonChatModel(m)),
-    ),
-  )
+  const seen = new Set<string>()
+  const scored: Array<[string, number]> = []
 
   const score = (id: string): number => {
     const low = id.toLowerCase()
@@ -196,7 +219,23 @@ export function rankModelsForTask(models: readonly string[], taskClass: TaskClas
     return 6
   }
 
-  return clean.sort((a, b) => score(a) - score(b))
+  for (let i = 0; i < models.length; i++) {
+    const m = String(models[i] || '').trim()
+    if (
+      m.length === 0 ||
+      seen.has(m) ||
+      /^byok[:/]/i.test(m) ||
+      isBlockedProvider(m) ||
+      isNonChatModel(m)
+    ) {
+      continue
+    }
+    seen.add(m)
+    scored.push([m, score(m)])
+  }
+
+  scored.sort((a, b) => a[1] - b[1])
+  return scored.map(([id]) => id)
 }
 
 export interface SelectRouteParams {
@@ -221,11 +260,13 @@ function buildCandidatePool(params: SelectRouteParams): RouteCandidate[] {
   } = params
 
   const pool: RouteCandidate[] = []
+  const seenKeys = new Set<string>()
   const push = (c: RouteCandidate) => {
     if (isBlockedProvider(c.endpoint) || isBlockedProvider(c.model) || isNonChatModel(c.model)) return
     if (c.cloud_egress && !allowCloudByok) return
     const key = laneKey(c.endpoint, c.model)
-    if (!pool.some((x) => laneKey(x.endpoint, x.model) === key)) {
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key)
       pool.push(c)
     }
   }
@@ -441,28 +482,50 @@ export function selectModelRoute(params: SelectRouteParams): ModelRouteDecision 
 
 export async function discoverModelsForEndpoint(
   endpoint: string,
-  opts?: { headers?: Record<string, string>; timeoutMs?: number; fetchImpl?: typeof fetch },
+  opts?: {
+    headers?: Record<string, string>
+    timeoutMs?: number
+    fetchImpl?: typeof fetch
+    force?: boolean
+    ttlMs?: number
+  },
 ): Promise<string[]> {
   const root = normalizeOpenAiRoot(endpoint)
   if (!root || isBlockedProvider(root)) return []
   const fx = opts?.fetchImpl || fetch
-  try {
-    const res = await fx(`${root}/v1/models`, {
-      method: 'GET',
-      headers: opts?.headers,
-      signal: AbortSignal.timeout(opts?.timeoutMs ?? 650),
-    })
-    if (!res.ok) return []
-    const doc = (await res.json()) as {
-      data?: Array<{ id?: string; aither?: { available?: boolean } }>
-    }
-    return (doc.data || [])
-      .filter((m) => m && typeof m.id === 'string' && m.aither?.available !== false)
-      .map((m) => String(m.id).trim())
-      .filter((id) => id.length > 0 && !/^byok[:/]/i.test(id) && !isBlockedProvider(id) && !isNonChatModel(id))
-  } catch {
-    return []
-  }
+  const cache = getDiscoveryCache(fx)
+  const headerKeys = opts?.headers ? Object.keys(opts.headers).sort().join(',') : ''
+  const cacheKey = `${root}::${headerKeys}`
+
+  const outcome = await cache.run(
+    cacheKey,
+    async (): Promise<DiscoveryOutcome> => {
+      try {
+        const res = await fx(`${root}/v1/models`, {
+          method: 'GET',
+          headers: opts?.headers,
+          signal: AbortSignal.timeout(opts?.timeoutMs ?? 650),
+        })
+        if (!res.ok) return { ok: false, models: [] }
+        const doc = (await res.json()) as {
+          data?: Array<{ id?: string; aither?: { available?: boolean } }>
+        }
+        const models = (doc.data || [])
+          .filter((m) => m && typeof m.id === 'string' && m.aither?.available !== false)
+          .map((m) => String(m.id).trim())
+          .filter((id) => id.length > 0 && !/^byok[:/]/i.test(id) && !isBlockedProvider(id) && !isNonChatModel(id))
+        return { ok: true, models }
+      } catch {
+        return { ok: false, models: [] }
+      }
+    },
+    {
+      ttlMs: opts?.ttlMs ?? 15_000,
+      force: opts?.force,
+      isOffline: (r) => !r.ok,
+    },
+  )
+  return outcome.models
 }
 
 export async function executeWithModelFallback<T>(params: {

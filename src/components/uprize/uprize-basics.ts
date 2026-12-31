@@ -328,7 +328,7 @@ export const UPRIZE_DEFAULT_ROLODEX: readonly RolodexItem[] = [
   {
     id: 'up_basic_a2a_studio',
     title: 'A2A · MCP-to-UI Studio',
-    subtitle: '14 A2A Agents, Live MCP-to-UI Projector & 60s Hydra Morning Brief',
+    subtitle: '16 A2A Agents, Live MCP-to-UI Projector & 60s Hydra Morning Brief',
     kind: 'app',
     target: 'a2a_studio',
     deck: 'Ops',

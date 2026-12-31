@@ -67,6 +67,34 @@ export const UPRIZE_OS_APP_REGISTRY: readonly OSAppRegistryEntry[] = [
     edition: 'uprizeos',
   },
   {
+    id: 'occupysaas',
+    title: 'Occupy Hydra Business Suite',
+    subtitle: '10-Headed sovereign business suite — CRM, HR, Chat, Wiki, eSign & Service Desk',
+    category: 'enterprise',
+    edition: 'uprizeos',
+  },
+  {
+    id: 'platform_command',
+    title: 'FAIRIES Platform Command',
+    subtitle: 'Software Factory, Research Engine, 62 Forge Personas & Silicon Fabric',
+    category: 'enterprise',
+    edition: 'fairies',
+  },
+  {
+    id: 'connect_workspace',
+    title: 'Connect Workspace',
+    subtitle: 'Aither Stack, Coding Agents, Remote MCPs, Local mcp.json & External A2A/ACP',
+    category: 'productivity',
+    edition: 'all',
+  },
+  {
+    id: 'openaw',
+    title: 'OpenAW Commons',
+    subtitle: 'Ask, community feed, spaces & local-first personal desk',
+    category: 'productivity',
+    edition: 'all',
+  },
+  {
     id: 'browser',
     title: 'Browser',
     subtitle: 'Sovereign web browser window',
@@ -124,3 +152,6 @@ export const UPRIZE_OS_APP_REGISTRY: readonly OSAppRegistryEntry[] = [
   },
 ]
 
+export function getAppRegistryEntry(id: OSAppId): OSAppRegistryEntry | undefined {
+  return UPRIZE_OS_APP_REGISTRY.find((entry) => entry.id === id)
+}

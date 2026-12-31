@@ -14,7 +14,8 @@
        (:9455) over loopback, USB-C adb reverse, or paired AitherMesh Tailnet
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { isPageHidden, subscribePageVisibility } from '@/lib/perf-budget'
 import {
   Camera,
   CameraOff,
@@ -24,6 +25,7 @@ import {
   Eye,
   FlipHorizontal,
   Hand,
+  Keyboard,
   Layers,
   Link2,
   Mic,
@@ -110,11 +112,30 @@ const AUTOMATION_MACROS: readonly {
   { id: 'glasses-spatial-desktop', icon: '✦', label: 'Live Agents 3D', desc: 'Jump to BeadSpace + open Spatial Copilot', localAction: 'uprize.ws2' },
   { id: 'glasses-agent-fix-screen', icon: '⚡', label: 'Aither Fix Screen', desc: 'Dispatch Agent-Do with active window context', localAction: 'uprize.agent_do' },
   { id: 'glasses-triage-cards', icon: '◈', label: 'Triage Decisions', desc: 'Open Aither Brain & Decision Inbox', localAction: 'uprize.brain' },
-  { id: 'glasses-voice-dictate', icon: '🎙', label: 'Hands-Free Dictate', desc: 'Toggle local Whisper STT straight to cursor', localAction: 'uprize.voice' },
-  { id: 'glasses-privacy-zen', icon: '◎', label: 'Void Focus Glass', desc: 'Switch to pure #000000 see-through Void Focus', localAction: 'xr.void_focus' },
+  { id: 'glasses-voice-dictate', icon: '◎', label: 'Hands-Free Dictate', desc: 'Toggle local Aither Voice STT straight to cursor', localAction: 'uprize.voice' },
+  { id: 'glasses-privacy-zen', icon: '◯', label: 'Void Focus Glass', desc: 'Switch to pure #000000 see-through Void Focus', localAction: 'xr.void_focus' },
 ]
 
-export function XrSpatialHud({
+/** Maps webcam / hand-tracking permission & device errors to calm, human-friendly guidance. */
+export function formatXrCamError(err: unknown): string {
+  const name = err instanceof Error ? err.name : ''
+  const msg = err instanceof Error ? err.message : String(err || '')
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || /permission\s+denied/i.test(msg)) {
+    return 'Camera permission blocked — allow camera access in browser settings to use Hand Cam.'
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || /requested device not found/i.test(msg)) {
+    return 'No camera detected on this device. Connect a webcam or use Air-Pad gestures.'
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'Camera is currently in use by another app or browser tab.'
+  }
+  if (/secure\s*context|https/i.test(msg)) {
+    return 'Hand Cam requires HTTPS or a local AitherOS desktop origin.'
+  }
+  return msg.trim() ? `Hand Cam unavailable: ${msg.trim()}` : 'Hand Cam could not start in this browser.'
+}
+
+export const XrSpatialHud = memo(function XrSpatialHud({
   optics,
   open,
   initialTab = 'pad',
@@ -167,6 +188,7 @@ export function XrSpatialHud({
   // Opt-In Webcam / Phone-Cam Hand Tracking state (Tier A — 100% client-side MediaPipe WASM)
   const [camActive, setCamActive] = useState(false)
   const [camLoading, setCamLoading] = useState(false)
+  const [camError, setCamError] = useState('')
   const [camFacing, setCamFacing] = useState<'user' | 'environment'>('user')
   const [camMirror, setCamMirror] = useState(true)
   const [camPose, setCamPose] = useState('idle')
@@ -180,6 +202,8 @@ export function XrSpatialHud({
   const camRafRef = useRef<number>(0)
   const camRunningRef = useRef<boolean>(false)
   const camMirrorRef = useRef<boolean>(true)
+  const camVisUnsubRef = useRef<(() => void) | null>(null)
+  const camLastPoseRef = useRef<string>('idle')
   useEffect(() => {
     camMirrorRef.current = camMirror
   }, [camMirror])
@@ -188,6 +212,33 @@ export function XrSpatialHud({
   useEffect(() => {
     setTab(initialTab)
   }, [initialTab])
+
+  // Single-Esc dismissal (cancels teach mode first if open, otherwise closes XR HUD)
+  useEffect(() => {
+    if (!open) return
+    const onEscapeCapture = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      const active = document.activeElement as HTMLElement | null
+      if (active && typeof active.blur === 'function') active.blur()
+      if (teachMode) {
+        setTeachMode(false)
+        return
+      }
+      onClose()
+    }
+    window.addEventListener('keydown', onEscapeCapture, true)
+    return () => window.removeEventListener('keydown', onEscapeCapture, true)
+  }, [open, teachMode, onClose])
+
+  // Clean up stratagem & hold timers on unmount
+  useEffect(() => {
+    return () => {
+      if (seqTimerRef.current) clearTimeout(seqTimerRef.current)
+      if (holdTimerRef.current) clearTimeout(holdTimerRef.current)
+    }
+  }, [])
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
@@ -277,25 +328,41 @@ export function XrSpatialHud({
     [bank, bankItems, onExecuteAction, notify],
   )
 
-  // Rune canvas handlers
+  // Rune canvas handlers (HiDPI DPR-scaled for razor-sharp optical ink)
   const clearRuneCanvas = useCallback(() => {
     runePtsRef.current = []
     const c = runeCanvasRef.current
     if (!c) return
     const ctx = c.getContext('2d')
-    if (ctx) ctx.clearRect(0, 0, c.width, c.height)
+    if (ctx) {
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, c.width, c.height)
+      ctx.restore()
+    }
   }, [])
 
   const onRuneDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const c = runeCanvasRef.current
     if (!c) return
     const rect = c.getBoundingClientRect()
-    if (c.width !== Math.round(rect.width) || c.height !== Math.round(rect.height)) {
-      c.width = Math.max(260, Math.round(rect.width))
-      c.height = Math.max(180, Math.round(rect.height))
+    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1
+    const targetW = Math.max(260, Math.round(rect.width * dpr))
+    const targetH = Math.max(180, Math.round(rect.height * dpr))
+    if (c.width !== targetW || c.height !== targetH) {
+      c.width = targetW
+      c.height = targetH
+    }
+    const ctx = c.getContext('2d')
+    if (ctx) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
     clearRuneCanvas()
-    c.setPointerCapture(e.pointerId)
+    try {
+      c.setPointerCapture(e.pointerId)
+    } catch {
+      /* ignore */
+    }
     runeDrawingRef.current = true
     runePtsRef.current = [[e.clientX - rect.left, e.clientY - rect.top]]
   }
@@ -305,22 +372,32 @@ export function XrSpatialHud({
     const c = runeCanvasRef.current
     if (!c) return
     const rect = c.getBoundingClientRect()
+    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1
     const pt: Pt2 = [e.clientX - rect.left, e.clientY - rect.top]
     const pts = runePtsRef.current
     const prev = pts[pts.length - 1]
     pts.push(pt)
     const ctx = c.getContext('2d')
     if (ctx && prev) {
+      ctx.save()
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.strokeStyle = '#38BDF8'
-      ctx.lineWidth = 4
+      ctx.lineWidth = 3.5
       ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
       ctx.shadowColor = '#38BDF8'
-      ctx.shadowBlur = 14
+      ctx.shadowBlur = 10
       ctx.beginPath()
       ctx.moveTo(prev[0], prev[1])
       ctx.lineTo(pt[0], pt[1])
       ctx.stroke()
+      ctx.restore()
     }
+  }
+
+  const onRuneCancel = () => {
+    runeDrawingRef.current = false
+    clearRuneCanvas()
   }
 
   const onRuneUp = () => {
@@ -342,7 +419,7 @@ export function XrSpatialHud({
       setRunes(updated)
       setTeachMode(false)
       setTeachName('')
-      setRuneNote(`✓ Taught ${teachGlyph || '✦'} ${label} — ready to cast!`)
+      setRuneNote(`Taught ${teachGlyph || '✦'} ${label} — ready to cast`)
       notify(`Taught rune: ${label}`)
       void sendLocalXrRune(pts, { teach: true, id, name: label, glyph: teachGlyph || '✦', cmd: 'awnix-agent-do' })
       return
@@ -350,7 +427,7 @@ export function XrSpatialHud({
 
     const res = recognizeAirRune(pts, runes, 0.66)
     if (res.matched && res.rune) {
-      setRuneNote(`✓ Cast ${res.rune.glyph} ${res.rune.name} (${Math.round(res.score * 100)}%)`)
+      setRuneNote(`Cast ${res.rune.glyph} ${res.rune.name} (${Math.round(res.score * 100)}%)`)
       notify(`${res.rune.glyph} ${res.rune.name}`)
       onExecuteAction(res.rune.action)
       if (hostStatus?.ok) {
@@ -358,11 +435,11 @@ export function XrSpatialHud({
       }
     } else {
       setRuneNote(
-        `No local match (${Math.round(res.score * 100)}% closest: ${res.closest?.name ?? 'none'}) — forwarding to awnix-xr`,
+        `No local match (${Math.round(res.score * 100)}% closest: ${res.closest?.name ?? 'none'}) — checking paired host`,
       )
       void sendLocalXrRune(pts, { execute: true }).then((r) => {
         if (r.matched && r.name) {
-          setRuneNote(`✓ Host cast ${r.name} (${Math.round((r.score ?? 1) * 100)}%)`)
+          setRuneNote(`Host cast ${r.name} (${Math.round((r.score ?? 1) * 100)}%)`)
           notify(`Host rune: ${r.name}`)
         }
       })
@@ -465,6 +542,15 @@ export function XrSpatialHud({
     }
   }
 
+  const onPadCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current)
+    touchesRef.current.delete(e.pointerId)
+    if (touchesRef.current.size < 2 && pinchActiveRef.current) {
+      pinchActiveRef.current = false
+      void sendLocalXrGesture('window.resize_end')
+    }
+  }
+
   const handlePairSubmit = async () => {
     const parsed = parseXrPairString(pairInput)
     if (!parsed) {
@@ -546,6 +632,10 @@ export function XrSpatialHud({
 
   const stopHandCam = useCallback(() => {
     camRunningRef.current = false
+    if (camVisUnsubRef.current) {
+      camVisUnsubRef.current()
+      camVisUnsubRef.current = null
+    }
     if (camRafRef.current) {
       cancelAnimationFrame(camRafRef.current)
       camRafRef.current = 0
@@ -556,6 +646,7 @@ export function XrSpatialHud({
     }
     if (camVideoRef.current) camVideoRef.current.srcObject = null
     camEngineRef.current?.reset()
+    camLastPoseRef.current = 'idle'
     setCamActive(false)
     setCamLoading(false)
     setCamPose('idle')
@@ -564,14 +655,17 @@ export function XrSpatialHud({
 
   const startHandCam = useCallback(
     async (facingOverride?: 'user' | 'environment') => {
+      setCamError('')
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        notify('Camera API unavailable in this browser context (requires HTTPS or localhost)')
+        const msg = 'Hand Cam unavailable in this browser context (requires HTTPS or local desktop origin).'
+        setCamError(msg)
+        notify(msg)
         return
       }
       const targetFacing = facingOverride ?? camFacing
       stopHandCam()
       setCamLoading(true)
-      notify('Loading on-device MediaPipe HandLandmarker…')
+      notify('Loading on-device HandLandmarker…')
       try {
         if (!camLandmarkerRef.current) {
           camLandmarkerRef.current = await loadBrowserHandLandmarker()
@@ -599,12 +693,16 @@ export function XrSpatialHud({
         camRunningRef.current = true
         setCamActive(true)
         setCamLoading(false)
-        notify('📷 Hand Cam LIVE (640×480 on-device)')
+        setCamError('')
+        notify('Hand Cam live (on-device 21-landmark tracking)')
 
         let frames = 0
         let fpsAt = performance.now()
         const tick = () => {
-          if (!camRunningRef.current) return
+          if (!camRunningRef.current || isPageHidden()) {
+            camRafRef.current = 0
+            return
+          }
           camRafRef.current = requestAnimationFrame(tick)
           const v = camVideoRef.current
           const c = camCanvasRef.current
@@ -615,7 +713,7 @@ export function XrSpatialHud({
           const det = lm.detectForVideo(v, nowMs)
           const hands = det.landmarks ?? []
 
-          // Draw faint video + crisp cyan/emerald 21-landmark wireframe on #000000 canvas (only when HUD Cam tab is mounted)
+          // Draw faint video + crisp sky 21-landmark wireframe on #000000 canvas (only when HUD Cam tab is mounted)
           const ctx = c ? c.getContext('2d') : null
           if (ctx && c) {
             ctx.clearRect(0, 0, c.width, c.height)
@@ -650,7 +748,11 @@ export function XrSpatialHud({
           }
 
           const out = eng.processFrame(hands, nowMs / 1000)
-          setCamPose(out.pinchFrozen ? `${out.pose} [freeze]` : out.pose)
+          const nextPose = out.pinchFrozen ? `${out.pose} [freeze]` : out.pose
+          if (nextPose !== camLastPoseRef.current) {
+            camLastPoseRef.current = nextPose
+            setCamPose(nextPose)
+          }
           for (const ev of out.events) dispatchHandCamEvent(ev)
 
           frames += 1
@@ -660,10 +762,29 @@ export function XrSpatialHud({
             fpsAt = nowMs
           }
         }
-        camRafRef.current = requestAnimationFrame(tick)
+        camVisUnsubRef.current = subscribePageVisibility((hidden) => {
+          if (!camRunningRef.current) return
+          if (hidden) {
+            if (camRafRef.current) {
+              cancelAnimationFrame(camRafRef.current)
+              camRafRef.current = 0
+            }
+            setCamFps(0)
+            return
+          }
+          if (!camRafRef.current) {
+            frames = 0
+            fpsAt = performance.now()
+            camRafRef.current = requestAnimationFrame(tick)
+          }
+        })
+        if (!isPageHidden()) {
+          camRafRef.current = requestAnimationFrame(tick)
+        }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        notify(`✕ Hand Cam error: ${msg}`)
+        const msg = formatXrCamError(err)
+        setCamError(msg)
+        notify(msg)
         stopHandCam()
       }
     },
@@ -702,13 +823,15 @@ export function XrSpatialHud({
         <div
           data-os-hit=""
           data-uprize-xr-rail="true"
-          className="pointer-events-auto fixed left-1/2 z-[46] flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-sky-400/50 bg-black/92 px-2.5 py-1.5 shadow-[0_0_28px_rgba(56, 189, 248,0.22)]"
-          style={{ bottom: 'calc(var(--awnix-bottom-inset, 64px) + 12px)' }}
+          role="toolbar"
+          aria-label="XR Quick Rail"
+          className="pointer-events-auto fixed left-1/2 z-[46] flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto rounded-2xl border border-sky-400/30 bg-[#05070c]/94 px-2.5 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_38px_rgba(0,0,0,0.72),0_0_24px_rgba(56,189,248,0.14)] backdrop-blur-md"
+          style={{ bottom: 'calc(var(--awnix-bottom-inset, 64px) + 12px)', contain: 'layout paint' }}
         >
           <button
             type="button"
             onClick={onOpenRadial}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 text-xs font-bold text-sky-200 transition hover:bg-sky-500/25"
+            className="flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/14 px-3 text-xs font-semibold text-sky-100 transition-[background-color,border-color,transform] duration-[140ms] hover:border-sky-400/55 hover:bg-sky-500/24 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             title="Summon 2-Tier Spirit Radial Wheel"
           >
             <Sparkles className="h-3.5 w-3.5" /> Radial
@@ -719,15 +842,15 @@ export function XrSpatialHud({
               onToggleVoice()
               void sendLocalXrGesture('voice.dictate')
             }}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 text-xs font-bold text-sky-200 transition hover:bg-sky-500/25"
-            title="Voice Command & Whisper Dictate"
+            className="flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/14 px-3 text-xs font-semibold text-sky-100 transition-[background-color,border-color,transform] duration-[140ms] hover:border-sky-400/55 hover:bg-sky-500/24 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            title="Aither Voice Command & Dictate"
           >
             <Mic className="h-3.5 w-3.5" /> Voice
           </button>
           <button
             type="button"
             onClick={() => onOpenTab('pad')}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3 text-xs font-bold text-slate-100 transition hover:border-sky-400/50"
+            className="flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-semibold text-[#f1f5f9] transition-[background-color,border-color,transform] duration-[140ms] hover:border-sky-400/45 hover:bg-white/[0.08] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             title="Spatial Air-Pad & Host Pointer"
           >
             <Hand className="h-3.5 w-3.5 text-sky-300" /> Pad
@@ -735,19 +858,20 @@ export function XrSpatialHud({
           <button
             type="button"
             onClick={() => onOpenTab('cam')}
-            className={`flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+            className={`flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-[background-color,border-color,transform] duration-[140ms] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
               camActive
-                ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
-                : 'border-white/15 bg-white/[0.05] text-slate-100 hover:border-sky-400/50'
+                ? 'border-emerald-400/50 bg-emerald-500/18 text-emerald-100'
+                : 'border-white/[0.11] bg-white/[0.04] text-[#f1f5f9] hover:border-sky-400/45 hover:bg-white/[0.08]'
             }`}
             title="Opt-In Webcam / Phone-Cam 21-Landmark Hand Tracking"
           >
-            <Camera className="h-3.5 w-3.5 text-sky-300" /> {camActive ? 'Cam LIVE' : 'Hand Cam'}
+            <Camera className={`h-3.5 w-3.5 ${camActive ? 'text-emerald-300' : 'text-sky-300'}`} />{' '}
+            {camActive ? 'Cam LIVE' : 'Hand Cam'}
           </button>
           <button
             type="button"
             onClick={() => onOpenTab('runes')}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3 text-xs font-bold text-slate-100 transition hover:border-sky-400/50"
+            className="flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-semibold text-[#f1f5f9] transition-[background-color,border-color,transform] duration-[140ms] hover:border-sky-400/45 hover:bg-white/[0.08] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             title="Air-Runes ($1 Unistroke Cast)"
           >
             <Wand2 className="h-3.5 w-3.5 text-sky-300" /> Runes
@@ -755,7 +879,7 @@ export function XrSpatialHud({
           <button
             type="button"
             onClick={() => onOpenTab('strat')}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3 text-xs font-bold text-slate-100 transition hover:border-amber-400/50"
+            className="flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-semibold text-[#f1f5f9] transition-[background-color,border-color,transform] duration-[140ms] hover:border-amber-400/45 hover:bg-white/[0.08] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             title="4-Bank Tactical Air-Stratagems"
           >
             <Zap className="h-3.5 w-3.5 text-amber-300" /> Strat
@@ -763,7 +887,7 @@ export function XrSpatialHud({
           <button
             type="button"
             onClick={onSpreadWindowsArc}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3 text-xs font-bold text-slate-100 transition hover:border-violet-400/50"
+            className="flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-semibold text-[#f1f5f9] transition-[background-color,border-color,transform] duration-[140ms] hover:border-violet-400/45 hover:bg-white/[0.08] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             title="Arrange Open Windows in 70° FOV Spatial Arc"
           >
             <Layers className="h-3.5 w-3.5 text-violet-300" /> 3D Arc
@@ -771,8 +895,8 @@ export function XrSpatialHud({
           <button
             type="button"
             onClick={() => onOpenTab('optics')}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-3 text-xs font-bold text-slate-100 transition hover:border-sky-400/50"
-            title="XR Optics, Scale, IMU & awnix-xr Pairing"
+            className="flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.11] bg-white/[0.04] px-3 text-xs font-semibold text-[#f1f5f9] transition-[background-color,border-color,transform] duration-[140ms] hover:border-sky-400/45 hover:bg-white/[0.08] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            title="XR Optics, Scale, IMU & Host Pairing"
           >
             <Sliders className="h-3.5 w-3.5 text-sky-300" /> Optics
           </button>
@@ -784,53 +908,63 @@ export function XrSpatialHud({
         <div
           data-os-hit=""
           data-uprize-xr-hud="true"
-          className="pointer-events-auto fixed inset-x-4 top-[52px] z-[58] mx-auto flex max-h-[calc(100vh-144px)] max-w-[920px] flex-col overflow-hidden rounded-2xl border-2 border-sky-400/55 bg-[#000000]/96 shadow-[0_0_50px_rgba(56, 189, 248,0.22)]"
+          role="dialog"
+          aria-label="Aither XR Spatial Command Deck"
+          style={{ contain: 'layout paint' }}
+          className="pointer-events-auto fixed inset-x-4 top-[52px] z-[58] mx-auto flex max-h-[calc(100vh-144px)] max-w-[920px] flex-col overflow-hidden rounded-2xl border border-sky-400/30 bg-[#05070c]/96 text-[#f1f5f9] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_28px_72px_rgba(0,0,0,0.82),0_0_40px_rgba(56,189,248,0.14)] backdrop-blur-md"
         >
           {/* Header */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-sky-400/30 bg-[#02060E] px-4 py-2.5">
-            <span className="font-mono text-sm font-extrabold tracking-wider text-sky-300">
-              ◈ UPRIZE XR COMMAND DECK
+          <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.09] bg-[#07090f]/96 px-4 py-2.5">
+            <span className="font-mono text-[12.5px] font-semibold tracking-[0.12em] text-sky-200">
+              ◈ AITHER XR COMMAND DECK
             </span>
             <span
-              className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-medium ${
                 hostStatus?.ok
-                  ? 'border-sky-400/50 bg-sky-500/15 text-sky-300'
-                  : 'border-slate-600/50 bg-black text-slate-400'
+                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                  : 'border-white/[0.11] bg-[#0c0e13] text-[#94a3b8]'
               }`}
             >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${hostStatus?.ok ? 'bg-emerald-400' : 'bg-[#7b8ba1]'}`}
+              />
               {hostStatus?.ok
-                ? `● awnix-xr: ${hostStatus.hostname || 'linked'}${hostStatus.hardware?.connected ? ' · XREAL LIVE' : ''}`
-                : '○ Standalone XR Mode'}
+                ? `XR Host: ${hostStatus.hostname || 'linked'}${hostStatus.hardware?.connected ? ' · XREAL LIVE' : ''}`
+                : 'Standalone XR Mode'}
             </span>
-            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            <div role="tablist" aria-label="XR HUD tabs" className="ml-auto flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  ['pad', '✋ Air-Pad'],
-                  ['cam', camActive ? '📷 Cam LIVE' : '📷 Hand Cam'],
-                  ['runes', '✧ Runes'],
-                  ['strat', '⚡ Stratagems'],
-                  ['optics', '⚙ Optics'],
-                  ['macros', '🤖 Macros'],
+                  { id: 'pad', label: 'Air-Pad', icon: <Hand className="h-3.5 w-3.5" /> },
+                  { id: 'cam', label: camActive ? 'Cam LIVE' : 'Hand Cam', icon: <Camera className="h-3.5 w-3.5" /> },
+                  { id: 'runes', label: 'Runes', icon: <Wand2 className="h-3.5 w-3.5" /> },
+                  { id: 'strat', label: 'Stratagems', icon: <Zap className="h-3.5 w-3.5" /> },
+                  { id: 'optics', label: 'Optics', icon: <Sliders className="h-3.5 w-3.5" /> },
+                  { id: 'macros', label: 'Macros', icon: <Cpu className="h-3.5 w-3.5" /> },
                 ] as const
-              ).map(([id, label]) => (
+              ).map((item) => (
                 <button
-                  key={id}
+                  key={item.id}
                   type="button"
-                  onClick={() => setTab(id)}
-                  className={`min-h-[38px] rounded-xl border px-3 text-xs font-bold transition ${
-                    tab === id
-                      ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                      : 'border-white/15 bg-black/70 text-slate-300 hover:border-sky-400/40'
+                  role="tab"
+                  aria-selected={tab === item.id}
+                  onClick={() => setTab(item.id)}
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-[background-color,border-color,color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                    tab === item.id
+                      ? 'border-sky-400/55 bg-sky-500/18 text-sky-100'
+                      : 'border-white/[0.09] bg-[#0c0e13]/85 text-[#cbd5e1] hover:border-white/[0.18] hover:text-white'
                   }`}
                 >
-                  {label}
+                  {item.icon}
+                  <span>{item.label}</span>
                 </button>
               ))}
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close XR Command Deck"
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-black/70 text-slate-300 hover:border-rose-400/60 hover:text-rose-200"
+                aria-label="Close XR Command Deck (Esc)"
+                title="Close (Esc)"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.10] bg-[#0c0e13]/85 text-[#94a3b8] transition-[background-color,border-color,color] duration-[140ms] hover:border-rose-400/45 hover:bg-rose-500/15 hover:text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -844,8 +978,8 @@ export function XrSpatialHud({
               <>
                 <div className="flex flex-wrap gap-2">
                   {[
-                    ['◂ Prev WS', async () => { onSelectWorkspace((workspace === 1 ? 4 : workspace - 1) as UprizeWorkspaceId); const ok = await sendLocalXrGesture('workspace.prev'); notify(ok ? 'Prev WS' : 'Workspace switched (host :9455 offline)') }],
-                    ['Next WS ▸', async () => { onSelectWorkspace((workspace === 4 ? 1 : workspace + 1) as UprizeWorkspaceId); const ok = await sendLocalXrGesture('workspace.next'); notify(ok ? 'Next WS' : 'Workspace switched (host :9455 offline)') }],
+                    ['◂ Prev WS', async () => { onSelectWorkspace((workspace === 1 ? 4 : workspace - 1) as UprizeWorkspaceId); const ok = await sendLocalXrGesture('workspace.prev'); notify(ok ? 'Prev Workspace' : 'Workspace switched (Standalone XR)') }],
+                    ['Next WS ▸', async () => { onSelectWorkspace((workspace === 4 ? 1 : workspace + 1) as UprizeWorkspaceId); const ok = await sendLocalXrGesture('workspace.next'); notify(ok ? 'Next Workspace' : 'Workspace switched (Standalone XR)') }],
                     ['◫ 3D Arc', () => { onSpreadWindowsArc(); notify('Windows arranged in 70° FOV arc') }],
                     ['◧ Snap L', () => { onExecuteAction('host.window.snap_left'); notify('Snap Left') }],
                     ['◨ Snap R', () => { onExecuteAction('host.window.snap_right'); notify('Snap Right') }],
@@ -857,7 +991,7 @@ export function XrSpatialHud({
                       key={label as string}
                       type="button"
                       onClick={() => { void (fn as () => void | Promise<void>)() }}
-                      className="min-h-[42px] rounded-xl border border-sky-400/30 bg-[#050B14] px-3.5 text-xs font-bold text-slate-100 hover:border-sky-400 hover:bg-sky-500/15"
+                      className="min-h-[40px] rounded-xl border border-white/[0.11] bg-[#0c0e13]/90 px-3.5 text-xs font-semibold text-[#f1f5f9] transition-[background-color,border-color,transform] duration-[140ms] hover:border-sky-400/50 hover:bg-sky-500/12 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                     >
                       {label as string}
                     </button>
@@ -868,12 +1002,17 @@ export function XrSpatialHud({
                   onPointerDown={onPadDown}
                   onPointerMove={onPadMove}
                   onPointerUp={onPadUp}
-                  className="flex min-h-[230px] flex-1 touch-none select-none flex-col items-center justify-center rounded-2xl border-2 border-sky-400/45 bg-[radial-gradient(circle_at_50%_45%,rgba(56, 189, 248,0.12),rgba(0,0,0,0.96)_72%)] p-5 text-center"
+                  onPointerCancel={onPadCancel}
+                  style={{
+                    backgroundImage:
+                      'radial-gradient(circle at 50% 45%, rgba(56,189,248,0.11), rgba(5,7,12,0.96) 72%)',
+                  }}
+                  className="flex min-h-[224px] flex-1 touch-none select-none flex-col items-center justify-center rounded-2xl border border-sky-400/35 p-5 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
                 >
-                  <p className="text-sm font-semibold text-sky-200">
+                  <p className="text-sm font-semibold text-sky-100">
                     Hand-Pinch / Compute Puck Multi-Touch Spatial Surface
                   </p>
-                  <p className="mt-2 max-w-xl text-xs leading-6 text-slate-400">
+                  <p className="mt-2 max-w-xl text-xs leading-6 text-[#94a3b8]">
                     <b className="text-sky-300">1F Slide</b> Pointer · <b className="text-sky-300">Tap</b> Click ·{' '}
                     <b className="text-sky-300">2-Tap</b> Double-Click · <b className="text-sky-300">Hold</b> Right-Click
                     <br />
@@ -886,15 +1025,15 @@ export function XrSpatialHud({
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => { void sendLocalXrGesture('pointer.click').then((ok) => notify(ok ? 'Left Click' : 'Standalone XR (:9455 offline)')) }}
-                    className="min-h-[42px] rounded-xl border border-sky-400/60 bg-sky-500/20 px-4 text-xs font-bold text-sky-200"
+                    onClick={() => { void sendLocalXrGesture('pointer.click').then((ok) => notify(ok ? 'Left Click' : 'Standalone XR (host link offline)')) }}
+                    className="min-h-[40px] rounded-xl border border-sky-400/45 bg-sky-500/18 px-4 text-xs font-semibold text-sky-100 transition-[background-color,transform] duration-[140ms] hover:bg-sky-500/28 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                   >
                     Left Click
                   </button>
                   <button
                     type="button"
-                    onClick={() => { void sendLocalXrGesture('pointer.rclick').then((ok) => notify(ok ? 'Right Click' : 'Standalone XR (:9455 offline)')) }}
-                    className="min-h-[42px] rounded-xl border border-white/15 bg-[#050B14] px-4 text-xs font-bold text-slate-200"
+                    onClick={() => { void sendLocalXrGesture('pointer.rclick').then((ok) => notify(ok ? 'Right Click' : 'Standalone XR (host link offline)')) }}
+                    className="min-h-[40px] rounded-xl border border-white/[0.11] bg-[#0c0e13]/90 px-4 text-xs font-semibold text-[#e2e8f0] transition-[background-color,border-color,transform] duration-[140ms] hover:border-white/[0.20] hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                   >
                     Right Click
                   </button>
@@ -904,30 +1043,32 @@ export function XrSpatialHud({
                       const next = !grabActive
                       setGrabActive(next)
                       void sendLocalXrGesture(next ? 'window.grab_begin' : 'window.grab_end').then((ok) =>
-                        notify(ok ? (next ? 'Window Grab ON' : 'Window Released') : 'Standalone XR (:9455 offline)'),
+                        notify(ok ? (next ? 'Window Grab ON' : 'Window Released') : 'Standalone XR (host link offline)'),
                       )
                     }}
-                    className={`min-h-[42px] rounded-xl border px-4 text-xs font-bold ${
+                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-4 text-xs font-semibold transition-[background-color,border-color,transform] duration-[140ms] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                       grabActive
-                        ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                        : 'border-white/15 bg-[#050B14] text-slate-200'
+                        ? 'border-amber-400/60 bg-amber-500/18 text-amber-100'
+                        : 'border-white/[0.11] bg-[#0c0e13]/90 text-[#e2e8f0] hover:border-white/[0.20]'
                     }`}
                   >
-                    ✋ {grabActive ? 'Release Window' : 'Grab Window'}
+                    <Hand className="h-3.5 w-3.5" />
+                    <span>{grabActive ? 'Release Window' : 'Grab Window'}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => { void sendLocalXrGesture('draw_type.open').then((ok) => notify(ok ? 'Draw-to-Type OCR' : 'Standalone XR (:9455 offline)')) }}
-                    className="min-h-[42px] rounded-xl border border-white/15 bg-[#050B14] px-4 text-xs font-bold text-slate-200"
+                    onClick={() => { void sendLocalXrGesture('draw_type.open').then((ok) => notify(ok ? 'Draw-to-Type OCR' : 'Standalone XR (host link offline)')) }}
+                    className="min-h-[40px] rounded-xl border border-white/[0.11] bg-[#0c0e13]/90 px-4 text-xs font-semibold text-[#e2e8f0] transition-[background-color,border-color,transform] duration-[140ms] hover:border-white/[0.20] hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                   >
                     ✎ Draw-Type OCR
                   </button>
                   <button
                     type="button"
-                    onClick={() => { void sendLocalXrGesture('vision.ask').then((ok) => notify(ok ? 'Vision Snip' : 'Standalone XR (:9455 offline)')) }}
-                    className="min-h-[42px] rounded-xl border border-white/15 bg-[#050B14] px-4 text-xs font-bold text-slate-200"
+                    onClick={() => { void sendLocalXrGesture('vision.ask').then((ok) => notify(ok ? 'Vision Snip' : 'Standalone XR (host link offline)')) }}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/[0.11] bg-[#0c0e13]/90 px-4 text-xs font-semibold text-[#e2e8f0] transition-[background-color,border-color,transform] duration-[140ms] hover:border-white/[0.20] hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                   >
-                    👁 Vision Ask
+                    <Eye className="h-3.5 w-3.5 text-sky-300" />
+                    <span>Vision Ask</span>
                   </button>
                 </div>
               </>
@@ -942,7 +1083,7 @@ export function XrSpatialHud({
                       key={r.id}
                       type="button"
                       onClick={() => { onExecuteAction(r.action); notify(`${r.glyph} ${r.name}`) }}
-                      className="rounded-full border border-sky-400/35 bg-sky-500/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20"
+                      className="rounded-full border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 font-mono text-[11px] font-medium text-sky-200 transition-colors duration-[140ms] hover:border-sky-400/50 hover:bg-sky-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                     >
                       {r.glyph} {r.name}
                     </button>
@@ -950,10 +1091,10 @@ export function XrSpatialHud({
                   <button
                     type="button"
                     onClick={() => setTeachMode((v) => !v)}
-                    className={`ml-auto flex min-h-[34px] items-center gap-1 rounded-full border px-3 text-xs font-bold ${
+                    className={`ml-auto flex min-h-[34px] items-center gap-1 rounded-full border px-3 text-xs font-semibold transition-colors duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                       teachMode
-                        ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                        : 'border-white/20 bg-black text-slate-200'
+                        ? 'border-amber-400/60 bg-amber-500/18 text-amber-100'
+                        : 'border-white/[0.12] bg-[#0c0e13] text-[#e2e8f0] hover:border-white/[0.22]'
                     }`}
                   >
                     <Plus className="h-3.5 w-3.5" /> {teachMode ? 'Cancel Teach' : 'Teach Rune'}
@@ -961,55 +1102,59 @@ export function XrSpatialHud({
                 </div>
 
                 {teachMode && (
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 p-2.5">
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/[0.09] p-2.5">
                     <input
                       type="text"
                       value={teachName}
                       onChange={(e) => setTeachName(e.target.value)}
                       placeholder="Rune name (e.g. Code Forge)"
-                      className="min-h-[38px] flex-1 rounded-lg border border-white/20 bg-black px-3 text-xs text-white outline-none focus:border-sky-400"
+                      aria-label="Custom rune name"
+                      className="min-h-[36px] flex-1 rounded-lg border border-white/[0.12] bg-[#07080b] px-3 text-xs text-[#f1f5f9] placeholder:text-[#7b8ba1] outline-none focus:border-sky-400/60"
                     />
                     <input
                       type="text"
                       value={teachGlyph}
                       onChange={(e) => setTeachGlyph(e.target.value)}
                       maxLength={2}
-                      className="min-h-[38px] w-14 rounded-lg border border-white/20 bg-black text-center text-sm text-sky-300 outline-none"
+                      aria-label="Custom rune glyph"
+                      className="min-h-[36px] w-14 rounded-lg border border-white/[0.12] bg-[#07080b] text-center text-sm text-sky-300 outline-none focus:border-sky-400/60"
                     />
                     <select
                       value={teachAction}
                       onChange={(e) => setTeachAction(e.target.value)}
-                      className="min-h-[38px] rounded-lg border border-white/20 bg-black px-2.5 text-xs text-slate-200"
+                      aria-label="Custom rune action"
+                      className="min-h-[36px] rounded-lg border border-white/[0.12] bg-[#07080b] px-2.5 text-xs text-[#e2e8f0] focus:border-sky-400/60 focus:outline-none"
                     >
                       <option value="uprize.agent_do">Aither Agent-Do</option>
                       <option value="uprize.copilot">Spatial Copilot</option>
-                      <option value="uprize.voice">Voice & Dictate</option>
+                      <option value="uprize.voice">Aither Voice &amp; Dictate</option>
                       <option value="uprize.radial">Radial Constellation</option>
                       <option value="uprize.ws2">BeadSpace 3D Agents</option>
                       <option value="uprize.ws3">3D Earth Globe</option>
                       <option value="uprize.spread_arc">3D Window Arc</option>
                       <option value="uprize.terminal">Terminal</option>
                     </select>
-                    <span className="text-[11px] font-semibold text-amber-200">Now draw your stroke below →</span>
+                    <span className="text-[11px] font-medium text-amber-200">Now draw your stroke below →</span>
                   </div>
                 )}
 
-                <div className="relative h-[230px] overflow-hidden rounded-2xl border-2 border-sky-400/50 bg-[#02050A]">
+                <div className="relative h-[230px] overflow-hidden rounded-2xl border border-sky-400/35 bg-[#04060b]">
                   <canvas
                     ref={runeCanvasRef}
                     onPointerDown={onRuneDown}
                     onPointerMove={onRuneMove}
                     onPointerUp={onRuneUp}
+                    onPointerCancel={onRuneCancel}
                     className="h-full w-full touch-none cursor-crosshair"
                   />
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-sky-300">{runeNote}</span>
+                  <span className="font-mono text-xs text-sky-200">{runeNote}</span>
                   <button
                     type="button"
                     onClick={clearRuneCanvas}
-                    className="min-h-[36px] rounded-lg border border-white/15 bg-black px-3 text-xs font-bold text-slate-300"
+                    className="min-h-[36px] rounded-lg border border-white/[0.12] bg-[#0c0e13] px-3 text-xs font-semibold text-[#cbd5e1] transition-colors duration-[140ms] hover:border-white/[0.22] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                   >
                     Clear Ink
                   </button>
@@ -1026,8 +1171,8 @@ export function XrSpatialHud({
                       key={b.id}
                       type="button"
                       onClick={() => { setBank(b.id); setSeqBuf([]); void sendLocalXrStratagem({ bank: b.id }) }}
-                      className={`min-h-[40px] rounded-xl border px-3.5 text-xs font-extrabold tracking-wider ${
-                        bank === b.id ? b.tone : 'border-white/15 bg-black text-slate-400'
+                      className={`min-h-[38px] rounded-xl border px-3.5 text-xs font-bold tracking-wider transition-[background-color,border-color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                        bank === b.id ? b.tone : 'border-white/[0.10] bg-[#0c0e13] text-[#94a3b8] hover:text-white'
                       }`}
                     >
                       {b.label}
@@ -1039,7 +1184,7 @@ export function XrSpatialHud({
                   <button
                     type="button"
                     onClick={() => { setSeqBuf([]); void sendLocalXrStratagem({ reset: true }) }}
-                    className="min-h-[38px] rounded-xl border border-white/15 bg-black px-3 text-xs font-bold text-slate-300"
+                    className="min-h-[36px] rounded-lg border border-white/[0.11] bg-[#0c0e13] px-3 text-xs font-semibold text-[#cbd5e1] transition-colors duration-[140ms] hover:border-white/[0.20] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                   >
                     Reset
                   </button>
@@ -1055,16 +1200,16 @@ export function XrSpatialHud({
                       flickStartRef.current = null
                       if (d) pushStratDir(d)
                     }}
-                    className="grid touch-none grid-cols-3 grid-rows-3 place-items-center gap-2 rounded-2xl border border-sky-400/35 bg-[#030710] p-3"
+                    className="grid touch-none grid-cols-3 grid-rows-3 place-items-center gap-2 rounded-2xl border border-sky-400/30 bg-[#07090f] p-3"
                   >
                     <div />
-                    <button type="button" onClick={() => pushStratDir('U')} className="h-14 w-16 rounded-xl border border-sky-400/50 bg-sky-500/15 text-2xl font-black text-sky-200 active:bg-sky-500/35">{ARROW_GLYPH.U}</button>
+                    <button type="button" aria-label="Stratagem Up" onClick={() => pushStratDir('U')} className="h-14 w-16 rounded-xl border border-sky-400/40 bg-sky-500/14 text-2xl font-black text-sky-100 transition-[background-color,transform] duration-[140ms] hover:bg-sky-500/24 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70">{ARROW_GLYPH.U}</button>
                     <div />
-                    <button type="button" onClick={() => pushStratDir('L')} className="h-14 w-16 rounded-xl border border-sky-400/50 bg-sky-500/15 text-2xl font-black text-sky-200 active:bg-sky-500/35">{ARROW_GLYPH.L}</button>
-                    <button type="button" onClick={() => setSeqBuf([])} className="h-14 w-16 rounded-xl border border-white/15 bg-black text-[11px] font-bold text-slate-400">FLICK</button>
-                    <button type="button" onClick={() => pushStratDir('R')} className="h-14 w-16 rounded-xl border border-sky-400/50 bg-sky-500/15 text-2xl font-black text-sky-200 active:bg-sky-500/35">{ARROW_GLYPH.R}</button>
+                    <button type="button" aria-label="Stratagem Left" onClick={() => pushStratDir('L')} className="h-14 w-16 rounded-xl border border-sky-400/40 bg-sky-500/14 text-2xl font-black text-sky-100 transition-[background-color,transform] duration-[140ms] hover:bg-sky-500/24 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70">{ARROW_GLYPH.L}</button>
+                    <button type="button" onClick={() => setSeqBuf([])} className="h-14 w-16 rounded-xl border border-white/[0.11] bg-[#0c0e13] text-[11px] font-semibold text-[#94a3b8] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70">FLICK</button>
+                    <button type="button" aria-label="Stratagem Right" onClick={() => pushStratDir('R')} className="h-14 w-16 rounded-xl border border-sky-400/40 bg-sky-500/14 text-2xl font-black text-sky-100 transition-[background-color,transform] duration-[140ms] hover:bg-sky-500/24 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70">{ARROW_GLYPH.R}</button>
                     <div />
-                    <button type="button" onClick={() => pushStratDir('D')} className="h-14 w-16 rounded-xl border border-sky-400/50 bg-sky-500/15 text-2xl font-black text-sky-200 active:bg-sky-500/35">{ARROW_GLYPH.D}</button>
+                    <button type="button" aria-label="Stratagem Down" onClick={() => pushStratDir('D')} className="h-14 w-16 rounded-xl border border-sky-400/40 bg-sky-500/14 text-2xl font-black text-sky-100 transition-[background-color,transform] duration-[140ms] hover:bg-sky-500/24 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70">{ARROW_GLYPH.D}</button>
                     <div />
                   </div>
 
@@ -1075,13 +1220,13 @@ export function XrSpatialHud({
                         key={item.id}
                         type="button"
                         onClick={() => { onExecuteAction(item.action); notify(`⚡ ${item.label}`) }}
-                        className="flex flex-col items-start gap-1 rounded-xl border border-white/15 bg-[#050B14] p-3 text-left transition hover:border-sky-400/60"
+                        className="flex flex-col items-start gap-1 rounded-xl border border-white/[0.10] bg-[#0c0e13]/90 p-3 text-left transition-[border-color,background-color,transform] duration-[140ms] hover:border-sky-400/45 hover:bg-[#141824]/80 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                       >
                         <div className="flex w-full items-center justify-between gap-2">
-                          <span className="text-xs font-extrabold text-white">{item.icon} {item.label}</span>
-                          <span className="font-mono text-sm font-black tracking-widest text-sky-300">{formatStratSeq(item.seq)}</span>
+                          <span className="text-xs font-semibold text-[#f1f5f9]">{item.icon} {item.label}</span>
+                          <span className="font-mono text-sm font-bold tracking-widest text-sky-300">{formatStratSeq(item.seq)}</span>
                         </div>
-                        <span className="text-[11px] text-slate-400">{item.desc}</span>
+                        <span className="text-[11px] text-[#94a3b8]">{item.desc}</span>
                       </button>
                     ))}
                   </div>
@@ -1093,8 +1238,8 @@ export function XrSpatialHud({
             {tab === 'optics' && (
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {/* Optical Backdrop & Contrast */}
-                <div className="flex flex-col gap-2.5 rounded-xl border border-sky-400/30 bg-[#040912] p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-sky-300">
+                <div className="flex flex-col gap-2.5 rounded-xl border border-white/[0.10] bg-[#090b10]/95 p-3.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-300">
                     <Eye className="h-4 w-4" /> Micro-OLED Prism Optics
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -1109,10 +1254,10 @@ export function XrSpatialHud({
                         key={id}
                         type="button"
                         onClick={() => { onUpdateOptics({ enabled: true, backdrop: id }); notify(`Backdrop: ${label}`) }}
-                        className={`min-h-[38px] rounded-lg border px-3 text-xs font-bold ${
+                        className={`min-h-[36px] rounded-lg border px-3 text-xs font-semibold transition-colors duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                           optics.backdrop === id
-                            ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                            : 'border-white/15 bg-black text-slate-300'
+                            ? 'border-sky-400/60 bg-sky-500/18 text-sky-100'
+                            : 'border-white/[0.10] bg-[#07080b] text-[#cbd5e1] hover:border-white/[0.20]'
                         }`}
                       >
                         {label}
@@ -1120,17 +1265,17 @@ export function XrSpatialHud({
                     ))}
                   </div>
 
-                  <div className="text-[11px] font-semibold text-slate-400">Optical Contrast & 32 PPD Scale</div>
+                  <div className="text-[11px] font-medium text-[#94a3b8]">Optical Contrast &amp; 32 PPD Scale</div>
                   <div className="flex flex-wrap gap-1.5">
                     {(['prism', 'daylight', 'cinema'] as XrContrastPreset[]).map((c) => (
                       <button
                         key={c}
                         type="button"
                         onClick={() => onUpdateOptics({ enabled: true, contrast: c })}
-                        className={`min-h-[36px] rounded-lg border px-3 text-xs font-bold capitalize ${
+                        className={`min-h-[34px] rounded-lg border px-3 text-xs font-semibold capitalize transition-colors duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                           optics.contrast === c
-                            ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                            : 'border-white/15 bg-black text-slate-300'
+                            ? 'border-sky-400/60 bg-sky-500/18 text-sky-100'
+                            : 'border-white/[0.10] bg-[#07080b] text-[#cbd5e1] hover:border-white/[0.20]'
                         }`}
                       >
                         {c}
@@ -1141,10 +1286,10 @@ export function XrSpatialHud({
                         key={sc}
                         type="button"
                         onClick={() => onUpdateOptics({ enabled: true, scalePct: sc })}
-                        className={`min-h-[36px] rounded-lg border px-2.5 font-mono text-xs font-bold ${
+                        className={`min-h-[34px] rounded-lg border px-2.5 font-mono text-xs font-semibold tabular-nums transition-colors duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                           optics.scalePct === sc
-                            ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                            : 'border-white/15 bg-black text-slate-300'
+                            ? 'border-sky-400/60 bg-sky-500/18 text-sky-100'
+                            : 'border-white/[0.10] bg-[#07080b] text-[#cbd5e1] hover:border-white/[0.20]'
                         }`}
                       >
                         {sc}%
@@ -1156,17 +1301,17 @@ export function XrSpatialHud({
                     <button
                       type="button"
                       onClick={() => onUpdateOptics({ fovSafeMargin: !optics.fovSafeMargin })}
-                      className={`min-h-[38px] rounded-lg border px-3 text-xs font-bold ${
-                        optics.fovSafeMargin ? 'border-sky-400/60 bg-sky-500/15 text-sky-200' : 'border-white/15 bg-black text-slate-400'
+                      className={`min-h-[36px] rounded-lg border px-3 text-xs font-semibold transition-colors duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                        optics.fovSafeMargin ? 'border-sky-400/50 bg-sky-500/14 text-sky-100' : 'border-white/[0.10] bg-[#07080b] text-[#94a3b8]'
                       }`}
                     >
-                      70° FOV Edge Safe-Zone: {optics.fovSafeMargin ? 'ON' : 'OFF'}
+                      70° FOV Safe-Zone: {optics.fovSafeMargin ? 'ON' : 'OFF'}
                     </button>
                     <button
                       type="button"
                       onClick={() => onUpdateOptics({ pinchTargets: !optics.pinchTargets })}
-                      className={`min-h-[38px] rounded-lg border px-3 text-xs font-bold ${
-                        optics.pinchTargets ? 'border-sky-400/60 bg-sky-500/15 text-sky-200' : 'border-white/15 bg-black text-slate-400'
+                      className={`min-h-[36px] rounded-lg border px-3 text-xs font-semibold transition-colors duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                        optics.pinchTargets ? 'border-sky-400/50 bg-sky-500/14 text-sky-100' : 'border-white/[0.10] bg-[#07080b] text-[#94a3b8]'
                       }`}
                     >
                       44px Pinch Targets: {optics.pinchTargets ? 'ON' : 'OFF'}
@@ -1174,17 +1319,17 @@ export function XrSpatialHud({
                   </div>
                 </div>
 
-                {/* Head-Pose IMU & 3D Workspace Arc + awnix-xr Host Link */}
-                <div className="flex flex-col gap-2.5 rounded-xl border border-sky-400/30 bg-[#040912] p-3.5">
-                  <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-sky-300">
-                    <Compass className="h-4 w-4" /> Head-Pose IMU & Spatial Arc
+                {/* Head-Pose IMU & 3D Workspace Arc + Host Link */}
+                <div className="flex flex-col gap-2.5 rounded-xl border border-white/[0.10] bg-[#090b10]/95 p-3.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-300">
+                    <Compass className="h-4 w-4" /> Head-Pose IMU &amp; Spatial Arc
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => onUpdateOptics({ imuEnabled: !optics.imuEnabled })}
-                      className={`min-h-[38px] rounded-lg border px-3 text-xs font-bold ${
-                        optics.imuEnabled ? 'border-sky-400 bg-sky-500/20 text-sky-200' : 'border-white/15 bg-black text-slate-300'
+                      className={`min-h-[36px] rounded-lg border px-3 text-xs font-semibold transition-colors duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                        optics.imuEnabled ? 'border-sky-400/60 bg-sky-500/18 text-sky-100' : 'border-white/[0.10] bg-[#07080b] text-[#cbd5e1]'
                       }`}
                     >
                       Head IMU: {optics.imuEnabled ? 'LIVE' : 'OFF'}
@@ -1192,8 +1337,8 @@ export function XrSpatialHud({
                     <button
                       type="button"
                       onClick={() => onUpdateOptics({ imuEnabled: true, imuHeadPanWorkspace: !optics.imuHeadPanWorkspace })}
-                      className={`min-h-[38px] rounded-lg border px-3 text-xs font-bold ${
-                        optics.imuHeadPanWorkspace ? 'border-sky-400 bg-sky-500/20 text-sky-200' : 'border-white/15 bg-black text-slate-300'
+                      className={`min-h-[36px] rounded-lg border px-3 text-xs font-semibold transition-colors duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                        optics.imuHeadPanWorkspace ? 'border-sky-400/60 bg-sky-500/18 text-sky-100' : 'border-white/[0.10] bg-[#07080b] text-[#cbd5e1]'
                       }`}
                     >
                       Head-Pan Spaces: {optics.imuHeadPanWorkspace ? 'ON' : 'OFF'}
@@ -1201,27 +1346,28 @@ export function XrSpatialHud({
                     <button
                       type="button"
                       onClick={recenterImu}
-                      className="flex min-h-[38px] items-center gap-1 rounded-lg border border-white/20 bg-black px-3 text-xs font-bold text-slate-200"
+                      className="flex min-h-[36px] items-center gap-1 rounded-lg border border-white/[0.12] bg-[#07080b] px-3 text-xs font-semibold text-[#e2e8f0] hover:border-white/[0.22] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                     >
                       <RotateCcw className="h-3.5 w-3.5" /> Recenter
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-2 pt-1 text-xs font-extrabold uppercase tracking-wider text-sky-300">
-                    <Link2 className="h-4 w-4" /> Pair `awnix-xr` Desktop Host
+                  <div className="flex items-center gap-2 pt-1 text-xs font-semibold uppercase tracking-wider text-sky-300">
+                    <Link2 className="h-4 w-4" /> Pair Aither XR Desktop Host
                   </div>
                   <div className="flex gap-1.5">
                     <input
                       type="text"
                       value={pairInput}
                       onChange={(e) => setPairInput(e.target.value)}
-                      placeholder="Paste aither://xr?... from `awnix-xr pair`"
-                      className="min-h-[38px] flex-1 rounded-lg border border-white/20 bg-black px-3 font-mono text-xs text-white outline-none focus:border-sky-400"
+                      placeholder="Paste aither://xr?… pairing link"
+                      aria-label="Aither XR pairing link"
+                      className="min-h-[36px] flex-1 rounded-lg border border-white/[0.12] bg-[#07080b] px-3 font-mono text-xs text-[#f1f5f9] placeholder:text-[#7b8ba1] outline-none focus:border-sky-400/60"
                     />
                     <button
                       type="button"
                       onClick={() => { void handlePairSubmit() }}
-                      className="min-h-[38px] rounded-lg border border-sky-400/60 bg-sky-500/20 px-3 text-xs font-bold text-sky-200"
+                      className="min-h-[36px] rounded-lg border border-sky-400/50 bg-sky-500/18 px-3 text-xs font-semibold text-sky-100 hover:bg-sky-500/28 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                     >
                       Pair
                     </button>
@@ -1229,15 +1375,15 @@ export function XrSpatialHud({
                   <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
-                      onClick={() => { void setLocalXrDisplayMode('virtual-add').then((ok) => notify(ok ? '+ Virtual XR Monitor (XREAL-V1)' : 'Virtual display requires host :9455')) }}
-                      className="min-h-[36px] rounded-lg border border-white/15 bg-black px-3 text-xs font-bold text-slate-200"
+                      onClick={() => { void setLocalXrDisplayMode('virtual-add').then((ok) => notify(ok ? '+ Virtual XR Monitor (XREAL-V1)' : 'Requires paired Aither XR host')) }}
+                      className="min-h-[34px] rounded-lg border border-white/[0.10] bg-[#07080b] px-3 text-xs font-semibold text-[#e2e8f0] hover:border-white/[0.20] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                     >
                       + Virtual XR Monitor
                     </button>
                     <button
                       type="button"
-                      onClick={() => { void setLocalXrDisplayMode('virtual-remove').then((ok) => notify(ok ? 'Removed XREAL-V1' : 'Virtual display requires host :9455')) }}
-                      className="min-h-[36px] rounded-lg border border-white/15 bg-black px-3 text-xs font-bold text-slate-400"
+                      onClick={() => { void setLocalXrDisplayMode('virtual-remove').then((ok) => notify(ok ? 'Removed XREAL-V1' : 'Requires paired Aither XR host')) }}
+                      className="min-h-[34px] rounded-lg border border-white/[0.10] bg-[#07080b] px-3 text-xs font-semibold text-[#94a3b8] hover:border-white/[0.20] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                     >
                       − Virtual Monitor
                     </button>
@@ -1246,7 +1392,7 @@ export function XrSpatialHud({
               </div>
             )}
 
-            {/* TAB 5: COMPUTER-USE AUTOMATIONS */}
+            {/* TAB 5: HAND CAM TRACKING */}
             {tab === 'cam' && (
               <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1257,10 +1403,10 @@ export function XrSpatialHud({
                       if (camActive) stopHandCam()
                       else void startHandCam()
                     }}
-                    className={`flex min-h-[42px] items-center gap-1.5 rounded-xl border px-4 text-xs font-extrabold transition ${
+                    className={`flex min-h-[40px] items-center gap-1.5 rounded-xl border px-4 text-xs font-semibold transition-[background-color,border-color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                       camActive
-                        ? 'border-rose-400/60 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
-                        : 'border-sky-400/60 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30'
+                        ? 'border-rose-400/50 bg-rose-500/18 text-rose-100 hover:bg-rose-500/28'
+                        : 'border-sky-400/50 bg-sky-500/18 text-sky-100 hover:bg-sky-500/28'
                     }`}
                   >
                     {camActive ? <CameraOff className="h-4 w-4" /> : <Camera className="h-4 w-4" />}
@@ -1274,7 +1420,7 @@ export function XrSpatialHud({
                       if (camActive) void startHandCam(next)
                       else notify(`Camera: ${next === 'user' ? 'Front / Selfie' : 'Rear / World'}`)
                     }}
-                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#050B14] px-3 text-xs font-bold text-slate-100 hover:border-sky-400/60"
+                    className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/[0.11] bg-[#0c0e13] px-3 text-xs font-semibold text-[#f1f5f9] hover:border-sky-400/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                   >
                     <FlipHorizontal className="h-3.5 w-3.5 text-sky-300" />
                     {camFacing === 'user' ? 'Front Cam' : 'Rear Cam'}
@@ -1288,24 +1434,34 @@ export function XrSpatialHud({
                         camEngineRef.current = new HandCamGestureEngine({ mirrorX: next })
                       }
                     }}
-                    className="min-h-[42px] rounded-xl border border-white/15 bg-[#050B14] px-3 text-xs font-bold text-slate-200"
+                    className="min-h-[40px] rounded-xl border border-white/[0.11] bg-[#0c0e13] px-3 text-xs font-semibold text-[#e2e8f0] hover:border-white/[0.20] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                   >
                     Mirror: {camMirror ? 'ON' : 'OFF'}
                   </button>
-                  <span className="rounded-full border border-sky-400/40 bg-black px-2.5 py-1 font-mono text-[11px] text-sky-300">
+                  <span className="rounded-full border border-sky-400/35 bg-[#07080b] px-2.5 py-1 font-mono text-[10.5px] text-sky-200">
                     pose: {camPose}
                   </span>
-                  <span className="rounded-full border border-white/15 bg-black px-2.5 py-1 font-mono text-[11px] text-slate-300">
+                  <span className="rounded-full border border-white/[0.11] bg-[#07080b] px-2.5 py-1 font-mono text-[10.5px] tabular-nums text-[#cbd5e1]">
                     {camFps} fps
                   </span>
                   {camLastAction && (
-                    <span className="rounded-full border border-sky-400/40 bg-sky-500/10 px-2.5 py-1 font-mono text-[11px] text-sky-300">
+                    <span className="rounded-full border border-sky-400/35 bg-sky-500/10 px-2.5 py-1 font-mono text-[10.5px] text-sky-200">
                       {camLastAction}
                     </span>
                   )}
                 </div>
 
-                <div className="relative flex h-[280px] w-full items-center justify-center overflow-hidden rounded-2xl border border-sky-400/40 bg-black">
+                {camError && (
+                  <div
+                    role="alert"
+                    data-xr-cam-error="true"
+                    className="rounded-xl border border-amber-400/30 bg-amber-500/[0.09] px-3 py-2 text-xs text-amber-100"
+                  >
+                    {camError}
+                  </div>
+                )}
+
+                <div className="relative flex h-[280px] w-full items-center justify-center overflow-hidden rounded-2xl border border-sky-400/30 bg-black">
                   <canvas
                     ref={camCanvasRef}
                     width={640}
@@ -1314,33 +1470,33 @@ export function XrSpatialHud({
                   />
                   {!camActive && (
                     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
-                      <span className="font-mono text-xs font-bold tracking-wider text-sky-300">
-                        100% ON-DEVICE MEDIAPIPE HAND TRACKING · ZERO FRAMES LEAVE DEVICE
+                      <span className="font-mono text-xs font-semibold tracking-wider text-sky-300">
+                        100% ON-DEVICE HAND TRACKING · ZERO FRAMES LEAVE DEVICE
                       </span>
-                      <p className="max-w-xl text-xs leading-5 text-slate-400">
-                        Works on your laptop webcam or any propped phone browser. One-Euro smoothing +
-                        90ms Vision-Pro Pinch-Freeze + rest-zone clutch guard.
+                      <p className="max-w-xl text-xs leading-5 text-[#94a3b8]">
+                        Works on your laptop webcam or phone browser with One-Euro smoothing, 90ms pinch-freeze
+                        stabilization, and rest-zone clutch guard.
                       </p>
                     </div>
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-300 sm:grid-cols-4">
-                  <div className="rounded-xl border border-white/10 bg-[#040912] p-2.5">
-                    <div className="font-bold text-sky-300">☝ Point + 🤏 Pinch</div>
-                    <div className="text-slate-400">Air-mouse move, tap click, double-pinch, hold drag</div>
+                <div className="grid grid-cols-2 gap-2 text-[11px] text-[#cbd5e1] sm:grid-cols-4">
+                  <div className="rounded-xl border border-white/[0.09] bg-[#090b10] p-2.5">
+                    <div className="font-semibold text-sky-300">Point + Pinch</div>
+                    <div className="mt-0.5 text-[#94a3b8]">Air-mouse move, tap click, double-pinch, hold drag</div>
                   </div>
-                  <div className="rounded-xl border border-white/10 bg-[#040912] p-2.5">
-                    <div className="font-bold text-sky-300">✌ Peace / ✋ Flick</div>
-                    <div className="text-slate-400">Peace drifts scroll; palm flicks WS / Max / Min</div>
+                  <div className="rounded-xl border border-white/[0.09] bg-[#090b10] p-2.5">
+                    <div className="font-semibold text-sky-300">Peace / Palm Flick</div>
+                    <div className="mt-0.5 text-[#94a3b8]">Peace drifts scroll; palm flicks WS / Max / Min</div>
                   </div>
-                  <div className="rounded-xl border border-white/10 bg-[#040912] p-2.5">
-                    <div className="font-bold text-violet-300">💍 Ring Pinch / ✊ Fist</div>
-                    <div className="text-slate-400">Ring pinch draws $1 Air-Runes; fist flicks Stratagems</div>
+                  <div className="rounded-xl border border-white/[0.09] bg-[#090b10] p-2.5">
+                    <div className="font-semibold text-violet-300">Ring Pinch / Fist</div>
+                    <div className="mt-0.5 text-[#94a3b8]">Ring pinch casts Air-Runes; fist flicks Stratagems</div>
                   </div>
-                  <div className="rounded-xl border border-white/10 bg-[#040912] p-2.5">
-                    <div className="font-bold text-sky-300">🤙 Shaka / 🤏🤏 Spread</div>
-                    <div className="text-slate-400">Shaka triggers Aither Voice; 2-hand pinch resizes</div>
+                  <div className="rounded-xl border border-white/[0.09] bg-[#090b10] p-2.5">
+                    <div className="font-semibold text-sky-300">Shaka / 2-Hand Spread</div>
+                    <div className="mt-0.5 text-[#94a3b8]">Shaka triggers Aither Voice; 2-hand pinch resizes</div>
                   </div>
                 </div>
               </div>
@@ -1357,10 +1513,10 @@ export function XrSpatialHud({
                       void sendLocalXrMacro(m.id)
                       notify(`${m.icon} ${m.label}`)
                     }}
-                    className="flex flex-col items-start gap-1.5 rounded-xl border border-sky-400/30 bg-[#040912] p-3.5 text-left transition hover:border-sky-400 hover:bg-sky-500/10"
+                    className="flex flex-col items-start gap-1.5 rounded-xl border border-white/[0.10] bg-[#090b10]/95 p-3.5 text-left transition-[border-color,background-color,transform] duration-[140ms] hover:border-sky-400/50 hover:bg-sky-500/[0.08] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                   >
-                    <span className="text-sm font-extrabold text-white">{m.icon} {m.label}</span>
-                    <span className="text-xs leading-5 text-slate-400">{m.desc}</span>
+                    <span className="text-[13px] font-semibold text-[#f1f5f9]">{m.icon} {m.label}</span>
+                    <span className="text-xs leading-5 text-[#94a3b8]">{m.desc}</span>
                   </button>
                 ))}
               </div>
@@ -1368,36 +1524,43 @@ export function XrSpatialHud({
           </div>
 
           {/* Footer: Agent-Do / Type to PC */}
-          <div className="flex flex-wrap items-center gap-2 border-t border-sky-400/30 bg-[#02060E] px-4 py-2.5">
-            <Cpu className="h-4 w-4 text-sky-300" />
+          <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.09] bg-[#07090f]/96 px-4 py-2.5">
+            <Cpu className="h-4 w-4 shrink-0 text-sky-300" />
             <input
               type="text"
               value={agentPrompt}
               onChange={(e) => setAgentPrompt(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') dispatchAgentBar(false) }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') dispatchAgentBar(false)
+              }}
               placeholder="Ask Aither Agent-Do to run on your desktop, or prefix /type to type to cursor…"
-              className="min-h-[40px] flex-1 rounded-xl border border-sky-400/40 bg-black px-3.5 text-xs text-white outline-none focus:border-sky-300"
+              aria-label="Aither Agent-Do or direct type prompt"
+              className="min-h-[38px] min-w-[200px] flex-1 rounded-lg border border-white/[0.12] bg-[#07080b] px-3 text-xs text-[#f1f5f9] placeholder:text-[#7b8ba1] outline-none transition-[border-color,box-shadow] duration-[140ms] focus:border-sky-400/60 focus:ring-2 focus:ring-sky-400/15"
             />
             <button
               type="button"
               onClick={() => dispatchAgentBar(false)}
-              className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-sky-400/60 bg-sky-500/20 px-4 text-xs font-bold text-sky-200"
+              className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/18 px-3.5 text-xs font-semibold text-sky-100 transition-[background-color,transform] duration-[140ms] hover:bg-sky-500/28 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               <Send className="h-3.5 w-3.5" /> Agent Do
             </button>
             <button
               type="button"
               onClick={() => dispatchAgentBar(true)}
-              className="min-h-[40px] rounded-xl border border-white/20 bg-black px-3.5 text-xs font-bold text-slate-200"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#0c0e13] px-3.5 text-xs font-semibold text-[#e2e8f0] transition-colors duration-[140ms] hover:border-white/[0.22] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
-              ⌨ Type
+              <Keyboard className="h-3.5 w-3.5 text-sky-300" /> Type
             </button>
-            <span className="flex items-center gap-1 font-mono text-[11px] text-sky-300">
-              <Crosshair className="h-3 w-3" /> {toast}
+            <span
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-1.5 font-mono text-[11px] text-sky-300"
+            >
+              <Crosshair className="h-3 w-3 shrink-0" /> {toast}
             </span>
           </div>
         </div>
       )}
     </>
   )
-}
+})

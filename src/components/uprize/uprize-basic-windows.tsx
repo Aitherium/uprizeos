@@ -11,8 +11,9 @@
      • Settings (Zen/Workspace/Power mode, voice/TTS, GPU density, geometry)
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowLeft,
   ArrowRight,
   Bot,
   Briefcase,
@@ -20,24 +21,29 @@ import {
   Copy,
   CornerDownLeft,
   ExternalLink,
+  Eye,
   FileText,
   Folder,
   Globe,
   KeyRound,
   Loader2,
+  Lock,
   LogIn,
   LogOut,
   Maximize2,
   Minimize2,
   Minus,
+  Pencil,
   Plug,
   Plus,
   RefreshCw,
   RotateCcw,
+  Search,
   Server,
   Settings,
   ShieldCheck,
   Sparkles,
+  Star,
   Terminal,
   Trash2,
   Upload,
@@ -56,6 +62,7 @@ import {
   type OsControlReceipt,
 } from '@/lib/os-control'
 import type { OsTierId } from '@/lib/context-envelope'
+import { scheduleVisibilityAwareInterval, type VisibilityIntervalHandle } from '@/lib/perf-budget'
 import { isBrowserVoiceSupported } from './voice-command-engine'
 import { invokeNativeSpatial, isNativeSpatialDesktop } from './native-bridge'
 import { resolveBasicAppUrl } from './uprize-basics'
@@ -260,6 +267,39 @@ const BASIC_CUSTOMIZE_CHIPS: Record<BasicWindowId, readonly string[]> = {
   connect_workspace: ['Coding agents auto-wire matrix', 'BYO Remote MCP & mcp.json inspector', 'External A2A / ACP capability envelopes'],
 }
 
+const BASIC_FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dg-accent,#38bdf8)]/75 focus-visible:ring-offset-1 focus-visible:ring-offset-[#07080b]'
+
+const BROWSER_BOOKMARKS_KEY = 'uprizeos:browser-bookmarks:v1'
+
+interface BrowserBookmark {
+  label: string
+  url: string
+  custom?: boolean
+}
+
+function loadCustomBookmarks(): BrowserBookmark[] {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = window.localStorage.getItem(BROWSER_BOOKMARKS_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter((b): b is BrowserBookmark => Boolean(b && typeof b.url === 'string' && typeof b.label === 'string'))
+      .map((b) => ({ label: b.label, url: b.url, custom: true }))
+  } catch {
+    return []
+  }
+}
+
+function hostnameLabel(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./i, '')
+  } catch {
+    return rawUrl.slice(0, 24)
+  }
+}
+
 function BrowserBody({
   accentHex,
   initialUrl,
@@ -271,8 +311,12 @@ function BrowserBody({
 }) {
   const defaultUrl = initialUrl || 'https://en.wikipedia.org/wiki/Operating_system'
   const [urlInput, setUrlInput] = useState(defaultUrl)
-  const [activeUrl, setActiveUrl] = useState(defaultUrl)
+  const [history, setHistory] = useState<string[]>([defaultUrl])
+  const [historyIdx, setHistoryIdx] = useState(0)
+  const activeUrl = history[historyIdx] || defaultUrl
   const [reloadNonce, setReloadNonce] = useState(0)
+  const [frameLoading, setFrameLoading] = useState(false)
+  const [customBookmarks, setCustomBookmarks] = useState<BrowserBookmark[]>(() => loadCustomBookmarks())
   const [obscuraOnline, setObscuraOnline] = useState<boolean | null>(null)
   const [obscuraBusy, setObscuraBusy] = useState(false)
   const [obscuraNote, setObscuraNote] = useState('')
@@ -282,9 +326,16 @@ function BrowserBody({
   useEffect(() => {
     if (initialUrl && initialUrl !== activeUrl) {
       setUrlInput(initialUrl)
-      setActiveUrl(initialUrl)
+      setHistory((prev) => [...prev.slice(0, historyIdx + 1), initialUrl])
+      setHistoryIdx((idx) => idx + 1)
     }
   }, [initialUrl]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    setFrameLoading(true)
+    const timer = window.setTimeout(() => setFrameLoading(false), 2400)
+    return () => window.clearTimeout(timer)
+  }, [activeUrl, reloadNonce])
 
   useEffect(() => {
     if (!bridge) return
@@ -294,14 +345,50 @@ function BrowserBody({
     })
   }, [bridge])
 
-  const artcraftUrl = resolveBasicAppUrl({ url: 'https://getartcraft.com/', nativeUrl: 'http://127.0.0.1:12345' }) || 'https://getartcraft.com/'
+  const artcraftUrl =
+    resolveBasicAppUrl({ url: 'https://getartcraft.com/', nativeUrl: 'http://127.0.0.1:12345' }) ||
+    'https://getartcraft.com/'
 
-  const bookmarks = [
+  const builtInBookmarks: BrowserBookmark[] = [
     { label: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Operating_system' },
     { label: 'Hacker News', url: 'https://news.ycombinator.com/' },
     { label: 'ArtCraft', url: artcraftUrl },
     { label: 'MDN Docs', url: 'https://developer.mozilla.org/' },
   ]
+
+  const allBookmarks = [...builtInBookmarks, ...customBookmarks]
+  const isBookmarked = allBookmarks.some((b) => b.url === activeUrl)
+  const isCustomBookmarked = customBookmarks.some((b) => b.url === activeUrl)
+  const canGoBack = historyIdx > 0
+  const canGoForward = historyIdx < history.length - 1
+  const isSecureUrl = /^https:\/\//i.test(activeUrl)
+
+  const toggleBookmark = () => {
+    let next: BrowserBookmark[]
+    if (isCustomBookmarked) {
+      next = customBookmarks.filter((b) => b.url !== activeUrl)
+    } else if (!isBookmarked) {
+      next = [...customBookmarks, { label: hostnameLabel(activeUrl), url: activeUrl, custom: true }]
+    } else {
+      return
+    }
+    setCustomBookmarks(next)
+    try {
+      window.localStorage.setItem(BROWSER_BOOKMARKS_KEY, JSON.stringify(next))
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const removeCustomBookmark = (url: string) => {
+    const next = customBookmarks.filter((b) => b.url !== url)
+    setCustomBookmarks(next)
+    try {
+      window.localStorage.setItem(BROWSER_BOOKMARKS_KEY, JSON.stringify(next))
+    } catch {
+      /* ignore */
+    }
+  }
 
   const runObscuraExtract = async () => {
     setObscuraBusy(true)
@@ -320,50 +407,123 @@ function BrowserBody({
     if (!trimmed) return
     const target = /^https?:\/\//i.test(trimmed)
       ? trimmed
-      : trimmed.includes('.')
+      : trimmed.includes('.') && !trimmed.includes(' ')
         ? `https://${trimmed}`
         : `https://duckduckgo.com/?q=${encodeURIComponent(trimmed)}`
     setUrlInput(target)
-    setActiveUrl(target)
+    if (target === activeUrl) {
+      setReloadNonce((n) => n + 1)
+      return
+    }
+    const nextHist = [...history.slice(0, historyIdx + 1), target]
+    setHistory(nextHist)
+    setHistoryIdx(nextHist.length - 1)
+  }
+
+  const goBack = () => {
+    if (!canGoBack) return
+    const nextIdx = historyIdx - 1
+    setHistoryIdx(nextIdx)
+    setUrlInput(history[nextIdx])
+  }
+
+  const goForward = () => {
+    if (!canGoForward) return
+    const nextIdx = historyIdx + 1
+    setHistoryIdx(nextIdx)
+    setUrlInput(history[nextIdx])
+  }
+
+  const openExternally = () => {
+    if (/^https?:\/\//i.test(activeUrl) && typeof window !== 'undefined') {
+      window.open(activeUrl, '_blank', 'noopener,noreferrer')
+    }
   }
 
   return (
-    <div className="flex h-full flex-col bg-[#05080F]">
+    <div className="flex h-full flex-col bg-[var(--dg-bg-deep,#07080b)]" data-uprize-browser-body="true">
       <form
         onSubmit={(e) => {
           e.preventDefault()
           navigate(urlInput)
         }}
-        className="flex items-center gap-1.5 border-b border-white/[0.08] bg-[#080C15] px-2.5 py-2"
+        className="flex items-center gap-1.5 border-b border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] px-2.5 py-2"
       >
-        <button
-          type="button"
-          onClick={() => setReloadNonce((n) => n + 1)}
-          title="Reload"
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-white/[0.08] hover:text-white"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-        </button>
-        <input
-          value={urlInput}
-          onChange={(e) => setUrlInput(e.target.value)}
-          placeholder="Enter URL or search..."
-          className="flex-1 rounded-lg border border-white/[0.10] bg-black/50 px-3 py-1 font-mono text-xs text-white placeholder:text-slate-500 focus:border-white/25 focus:outline-none"
-        />
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            disabled={!canGoBack}
+            onClick={goBack}
+            aria-label="Back"
+            title="Back"
+            className={`rounded-lg p-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition hover:bg-white/[0.08] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-35 ${BASIC_FOCUS_RING}`}
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={!canGoForward}
+            onClick={goForward}
+            aria-label="Forward"
+            title="Forward"
+            className={`rounded-lg p-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition hover:bg-white/[0.08] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-35 ${BASIC_FOCUS_RING}`}
+          >
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setReloadNonce((n) => n + 1)}
+            aria-label="Reload page"
+            title="Reload"
+            className={`rounded-lg p-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition hover:bg-white/[0.08] hover:text-[var(--dg-fg,#f1f5f9)] ${BASIC_FOCUS_RING}`}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${frameLoading ? 'animate-spin text-[var(--dg-accent,#38bdf8)]' : ''}`} />
+          </button>
+        </div>
+
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-white/[0.10] bg-[var(--dg-bg-deep,#07080b)]/85 px-2.5 py-1 transition focus-within:border-[var(--dg-accent,#38bdf8)]/55">
+          {isSecureUrl ? (
+            <Lock className="h-3 w-3 shrink-0 text-[#34d399]" aria-hidden="true" />
+          ) : (
+            <Globe className="h-3 w-3 shrink-0 text-[#7b8ba1]" aria-hidden="true" />
+          )}
+          <input
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            aria-label="Enter URL or search"
+            placeholder="Enter URL or search the web…"
+            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-[var(--dg-fg,#f1f5f9)] placeholder:text-[#7b8ba1] focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={toggleBookmark}
+            aria-label={isBookmarked ? 'Bookmarked' : 'Bookmark this page'}
+            title={isCustomBookmarked ? 'Remove bookmark' : isBookmarked ? 'Pinned bookmark' : 'Bookmark page'}
+            className={`rounded p-0.5 transition hover:bg-white/[0.08] ${BASIC_FOCUS_RING}`}
+          >
+            <Star
+              className={`h-3.5 w-3.5 ${
+                isBookmarked ? 'fill-[#f5a642] text-[#f5a642]' : 'text-[#7b8ba1] hover:text-[var(--dg-fg,#f1f5f9)]'
+              }`}
+            />
+          </button>
+        </div>
+
         <button
           type="submit"
-          className="rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-950"
+          className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#07080b] transition-[opacity,box-shadow,transform] duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-92 hover:shadow-[0_0_0_1px_rgba(255,255,255,0.22),0_4px_14px_rgba(0,0,0,0.35)] active:scale-[0.98] motion-reduce:transition-none ${BASIC_FOCUS_RING}`}
           style={{ backgroundColor: accentHex }}
         >
           Go
         </button>
+
         {bridge && (
           <button
             type="button"
             disabled={obscuraBusy}
             onClick={() => void runObscuraExtract()}
-            title="Extract active page via local Obscura (:3000) with zero cloud cookies"
-            className={`rounded-lg border px-2 py-1 font-mono text-[10px] transition ${
+            title="Extract active page via local Obscura privacy engine with zero cloud cookies"
+            className={`rounded-lg border px-2 py-1 font-mono text-[10px] transition ${BASIC_FOCUS_RING} ${
               obscuraOnline
                 ? 'border-sky-400/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
                 : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
@@ -372,6 +532,7 @@ function BrowserBody({
             {obscuraBusy ? 'Obscura…' : obscuraOnline ? '● Obscura' : '○ Obscura'}
           </button>
         )}
+
         <button
           type="button"
           onClick={() =>
@@ -379,17 +540,19 @@ function BrowserBody({
               `Build an interactive web reader, summary, and research workspace for ${activeUrl}`,
             )
           }
-          title="Remix this page into a live prompt-customizable AI App"
-          className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 font-mono text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25"
+          title="Distill this page into an interactive AI reader workspace"
+          className={`flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1.5 text-[11px] font-medium text-sky-200 transition hover:border-sky-400/55 hover:bg-sky-500/22 ${BASIC_FOCUS_RING}`}
         >
           <Sparkles className="h-3 w-3" />
           <span className="hidden sm:inline">AI Remix</span>
         </button>
+
         <button
           type="button"
-          onClick={() => { setUrlInput(activeUrl); setActiveUrl(activeUrl); onGenerateFromText(`Extract key facts and build an interactive briefing view for ${activeUrl}`) }}
-          title="Open live interactive view inside OS"
-          className="rounded-lg border border-white/[0.10] p-1.5 text-slate-300 hover:bg-white/[0.08] hover:text-white"
+          onClick={openExternally}
+          aria-label="Open in new browser tab"
+          title="Open in new browser tab (helpful if site blocks embedded frames)"
+          className={`rounded-lg border border-white/[0.10] p-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition hover:border-white/[0.18] hover:bg-white/[0.08] hover:text-[var(--dg-fg,#f1f5f9)] ${BASIC_FOCUS_RING}`}
         >
           <ExternalLink className="h-3.5 w-3.5" />
         </button>
@@ -404,7 +567,7 @@ function BrowserBody({
           <button
             type="button"
             onClick={() => setObscuraNote('')}
-            className="shrink-0 text-slate-400 hover:text-white"
+            className={`shrink-0 text-slate-400 hover:text-white ${BASIC_FOCUS_RING}`}
             aria-label="Dismiss Obscura output"
           >
             ✕
@@ -412,32 +575,85 @@ function BrowserBody({
         </div>
       )}
 
-      <div className="flex items-center gap-1.5 border-b border-white/[0.06] bg-[#060911] px-2.5 py-1.5">
-        {bookmarks.map((b) => (
-          <button
-            key={b.label}
-            type="button"
-            onClick={() => navigate(b.url)}
-            className="rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-slate-300 hover:border-white/20 hover:text-white"
-          >
-            {b.label}
-          </button>
-        ))}
-        <span className="ml-auto hidden font-mono text-[9px] text-slate-500 sm:inline">
-          In-OS Sovereign Frame · AI Remix ready
+      <div className="flex items-center gap-1.5 overflow-x-auto border-b border-white/[0.06] bg-[var(--dg-bg-base,#090b10)] px-2.5 py-1.5">
+        {allBookmarks.map((b) => {
+          const isActive = b.url === activeUrl
+          return (
+            <div
+              key={`${b.label}_${b.url}`}
+              className={`group flex shrink-0 items-center rounded-md border transition ${
+                isActive
+                  ? 'border-[var(--dg-accent,#38bdf8)]/45 bg-[var(--dg-accent,#38bdf8)]/12 text-[var(--dg-fg,#f1f5f9)]'
+                  : 'border-white/[0.08] bg-white/[0.03] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.18] hover:text-[var(--dg-fg,#f1f5f9)]'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => navigate(b.url)}
+                className={`px-2 py-0.5 text-[11px] font-medium ${BASIC_FOCUS_RING}`}
+              >
+                {b.label}
+              </button>
+              {b.custom && (
+                <button
+                  type="button"
+                  onClick={() => removeCustomBookmark(b.url)}
+                  aria-label={`Remove bookmark ${b.label}`}
+                  className={`pr-1.5 text-[#7b8ba1] hover:text-rose-300 ${BASIC_FOCUS_RING}`}
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              )}
+            </div>
+          )
+        })}
+        <span className="ml-auto hidden shrink-0 font-mono text-[10px] text-[#7b8ba1] md:inline">
+          Site blocked? Try AI Remix or Open Tab
         </span>
+      </div>
+
+      {/* Subtle Loading Hairline */}
+      <div className="relative h-0.5 w-full shrink-0 overflow-hidden bg-transparent">
+        {frameLoading && (
+          <div
+            className="h-full w-2/3 animate-pulse rounded-full"
+            style={{ backgroundColor: accentHex }}
+          />
+        )}
       </div>
 
       <iframe
         key={`${activeUrl}_${reloadNonce}`}
         src={activeUrl}
         title="UprizeOS Browser"
+        onLoad={() => setFrameLoading(false)}
         sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
         className="min-h-0 w-full flex-1 border-0 bg-white"
       />
     </div>
   )
 }
+
+const TERMINAL_BUILTIN_COMMANDS = [
+  'help',
+  'clear',
+  'brief',
+  'deals',
+  'issues',
+  'incidents',
+  'fleet',
+  'swarms',
+  'agents',
+  'status',
+  'ls',
+  'cat ',
+  'gen ',
+  'open ',
+  'ws ',
+  'mode ',
+  'date',
+  'uname',
+] as const
 
 function TerminalBody({
   accentHex,
@@ -448,24 +664,33 @@ function TerminalBody({
   onRunCommand: (cmd: string) => void
   onGenerateFromText: (prompt: string) => void
 }) {
-  const [lines, setLines] = useState<Array<{ kind: 'in' | 'out'; text: string }>>([
-    { kind: 'out', text: 'UprizeOS Shell v1.0 — type "help", any OS command, or "gen <app idea>"' },
+  const [lines, setLines] = useState<Array<{ kind: 'in' | 'out' | 'ok' | 'err'; text: string }>>([
+    { kind: 'out', text: 'UprizeOS Shell — type "help", press Tab to complete, or run "gen <idea>"' },
   ])
   const [input, setInput] = useState('')
+  const [cmdHistory, setCmdHistory] = useState<string[]>([])
+  const [historyCursor, setHistoryCursor] = useState<number>(-1)
+  const [draftBeforeHistory, setDraftBeforeHistory] = useState('')
+  const [copiedLog, setCopiedLog] = useState(false)
   const endRef = useRef<HTMLDivElement | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const workspaceSlug = getOpenawContext().slug || 'openaw'
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [lines])
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault()
-    const raw = input.trim()
+  const executeCommand = (rawInput: string) => {
+    const raw = rawInput.trim()
     if (!raw) return
     setInput('')
+    setHistoryCursor(-1)
+    setDraftBeforeHistory('')
+    setCmdHistory((prev) => (prev[prev.length - 1] === raw ? prev : [...prev.slice(-49), raw]))
+
     const lower = raw.toLowerCase()
     const slug = getOpenawContext().slug || 'openaw'
-    const next: Array<{ kind: 'in' | 'out'; text: string }> = [{ kind: 'in', text: raw }]
+    const next: Array<{ kind: 'in' | 'out' | 'ok' | 'err'; text: string }> = [{ kind: 'in', text: raw }]
 
     if (lower === 'clear') {
       setLines([])
@@ -474,7 +699,7 @@ function TerminalBody({
     if (lower === 'help') {
       const nativeExtra = isNativeSpatialDesktop()
         ? [
-            '  awsh / adk / awnode / awdesk    Launch AitherShell, ADK, awnode, or Aither Desk (:47931)',
+            '  awsh / adk / awnode / awdesk    Launch AitherShell, ADK, awnode, or Aither Desk',
             '  aitherone / decisions / strata  Launch AitherOne, Decision Cards, AitherStrata, or Care',
             '  open <app>                      Also supports awdesk, decisions, aitherone, awsh, awnode, care, awbeam, awcast, microsec, fusion',
           ]
@@ -483,14 +708,15 @@ function TerminalBody({
         kind: 'out',
         text: [
           'Commands:',
-          '  brief | deals | issues | incidents   Query live OpenAW workspace Hydra Ops, CRM, Gidora & Servidora',
+          '  brief | deals | issues | incidents   Query live openAW workspace Hydra Ops, CRM, Gidora & Servidora',
           '  fleet | swarms | agents              Inspect FAIRIES cluster nodes, Swarm100K & A2A specialists',
           '  gen <prompt>                         Generate a live interactive A2UI app window',
           '  mcp <https://...>                    Mount an external MCP-to-UI app window',
           '  open <app>                           Open browser | files | settings | salescompel | occupysaas | server | earth | copilot',
+          '  ls | cat <filename>                  List or read local workspace files',
           '  ws <1|2|3|4>                         Switch workspace (1 Canvas, 2 Swarms, 3 Earth, 4 AI Apps)',
-          '  mode <zen|workspace|power>',
-          '  uname / date / ls / clear',
+          '  mode <zen|workspace|power>           Switch shell layout mode',
+          '  uname / date / clear                 System info · Ctrl+L clears · ↑↓ history · Tab completes',
           ...nativeExtra,
         ].join('\n'),
       })
@@ -506,7 +732,7 @@ function TerminalBody({
               ...fb.fleetNodes.slice(0, 5).map((n) => `  • ${n.name} [${n.status}] ${n.gpu || n.role || n.endpoint || ''}`),
               ...fb.agents.slice(0, 5).map((a) => `  • @${a.id} (${a.status || 'active'}) ${a.role || a.name}`),
             ]
-            setLines((prev) => [...prev, { kind: 'out', text: outLines.join('\n') }])
+            setLines((prev) => [...prev, { kind: 'ok', text: outLines.join('\n') }])
           } else {
             const hb = await fetchOpenawHydraBundle(slug)
             const outLines: string[] = [`Hydra Workspace w/${hb.slug} · ${hb.live ? 'LIVE D1' : 'Preview'}`]
@@ -526,36 +752,36 @@ function TerminalBody({
               const incs = hb.incidents || []
               outLines.push(...(incs.length > 0 ? incs.slice(0, 8).map((x) => `  • [${x.number}] ${x.short_description} (${x.priority} · ${x.state})`) : ['  (0 incidents in workspace)']))
             }
-            setLines((prev) => [...prev, { kind: 'out', text: outLines.join('\n') }])
+            setLines((prev) => [...prev, { kind: 'ok', text: outLines.join('\n') }])
           }
         } catch (err) {
-          setLines((prev) => [...prev, { kind: 'out', text: `Query error: ${err instanceof Error ? err.message : 'failed'}` }])
+          setLines((prev) => [...prev, { kind: 'err', text: `Query error: ${err instanceof Error ? err.message : 'failed'}` }])
         }
       })()
       return
     } else if (/^(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|decisions|aitherone|aithermail|aitherbrowser|nexus|gobbonet|gargtracker|certtracker|swarm|awcode|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion)$/i.test(lower)) {
       if (isNativeSpatialDesktop() && invokeNativeSpatial('app.open', { app: lower })) {
-        next.push({ kind: 'out', text: `Launched native desktop app: ${lower}` })
+        next.push({ kind: 'ok', text: `Launched native desktop app: ${lower}` })
       } else if (lower === 'salescompel' || lower === 'zeroauthy') {
         onRunCommand(`open ${lower}`)
-        next.push({ kind: 'out', text: `Opened ${lower}` })
+        next.push({ kind: 'ok', text: `Opened ${lower}` })
       } else {
         next.push({
           kind: 'out',
-          text: `${lower} is a local host CLI/app — run inside the native UprizeOS desktop host or a local system terminal.`,
+          text: `${lower} runs on the native desktop host — open Orientation & Install (Alt+O) to set up local desktop tools.`,
         })
       }
     } else if (/^open\s+(awsh|adk|awdk|awnode|awstack|awdesk|desk|aither-desk|awdesk-overlay|awdesk-fleet|decisions|aither-decisions|aitherone|aitherone-sheets|aitherone-slides|aitherone-publish|aithermail|aither-mail|aitherbrowser|aither-browser|nexus|aither-nexus|gobbonet|gargtracker|certtracker|swarm|awcode|strata|care|system-care|awbeam|awcast|awdive|microsec|fusion|chat|mail|darkmatters|iris|eusyra|eusyra-studio|openaw|doctor|calendar)$/i.test(lower)) {
       const target = lower.split(/\s+/)[1]
       if (isNativeSpatialDesktop() && invokeNativeSpatial('app.open', { app: target })) {
-        next.push({ kind: 'out', text: `Opened native app: ${target}` })
+        next.push({ kind: 'ok', text: `Opened native app: ${target}` })
       } else if (target === 'salescompel' || target === 'zeroauthy' || target === 'mail') {
         onRunCommand(`open ${target === 'mail' ? 'proton' : target}`)
-        next.push({ kind: 'out', text: `Opened ${target}` })
+        next.push({ kind: 'ok', text: `Opened ${target}` })
       } else {
         next.push({
           kind: 'out',
-          text: `${target} requires the local UprizeOS desktop host — run locally or open Orientation & Download (Alt+O).`,
+          text: `${target} requires the local desktop host — open Orientation & Install (Alt+O) to configure.`,
         })
       }
     } else if (lower === 'uname' || lower === 'uname -a') {
@@ -565,19 +791,30 @@ function TerminalBody({
       next.push({ kind: 'out', text: new Date().toString() })
     } else if (lower === 'ls') {
       const files = loadLocalFiles()
-      next.push({ kind: 'out', text: files.map((f) => `${f.folder}/${f.name}`).join('   ') })
+      next.push({ kind: 'out', text: files.map((f) => `${f.folder}/${f.name}`).join('   ') || '(workspace empty)' })
+    } else if (/^cat\s+/i.test(raw)) {
+      const target = raw.replace(/^cat\s+/i, '').trim().toLowerCase()
+      const files = loadLocalFiles()
+      const match = files.find(
+        (f) => f.name.toLowerCase() === target || `${f.folder}/${f.name}`.toLowerCase() === target,
+      )
+      if (match) {
+        next.push({ kind: 'out', text: match.content || '(empty file)' })
+      } else {
+        next.push({ kind: 'err', text: `File not found: ${target}. Run "ls" to see available workspace files.` })
+      }
     } else if (/^gen\s+/i.test(raw)) {
       const prompt = raw.replace(/^gen\s+/i, '').trim()
       onGenerateFromText(prompt)
-      next.push({ kind: 'out', text: `Spawning dynamic AI app: "${prompt}"` })
+      next.push({ kind: 'ok', text: `Spawning dynamic AI app: "${prompt}"` })
     } else if (/^ws\s+([1-4])$/i.test(lower)) {
       const n = lower.split(/\s+/)[1]
       onRunCommand(`workspace ${n}`)
-      next.push({ kind: 'out', text: `Switched to Workspace ${n}` })
+      next.push({ kind: 'ok', text: `Switched to Workspace ${n}` })
     } else if (/^mode\s+(zen|workspace|power)$/i.test(lower)) {
       const m = lower.split(/\s+/)[1]
       onRunCommand(`${m} mode`)
-      next.push({ kind: 'out', text: `Switched to ${m} mode` })
+      next.push({ kind: 'ok', text: `Switched to ${m} mode` })
     } else {
       onRunCommand(raw)
       next.push({ kind: 'out', text: `Dispatched → ${raw}` })
@@ -586,42 +823,185 @@ function TerminalBody({
     setLines((prev) => [...prev, ...next])
   }
 
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    executeCommand(input)
+  }
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.ctrlKey && e.key.toLowerCase() === 'l') {
+      e.preventDefault()
+      setLines([])
+      return
+    }
+    if (e.key === 'ArrowUp') {
+      if (cmdHistory.length === 0) return
+      e.preventDefault()
+      if (historyCursor === -1) {
+        setDraftBeforeHistory(input)
+        const nextIdx = cmdHistory.length - 1
+        setHistoryCursor(nextIdx)
+        setInput(cmdHistory[nextIdx])
+      } else if (historyCursor > 0) {
+        const nextIdx = historyCursor - 1
+        setHistoryCursor(nextIdx)
+        setInput(cmdHistory[nextIdx])
+      }
+      return
+    }
+    if (e.key === 'ArrowDown') {
+      if (historyCursor === -1) return
+      e.preventDefault()
+      if (historyCursor < cmdHistory.length - 1) {
+        const nextIdx = historyCursor + 1
+        setHistoryCursor(nextIdx)
+        setInput(cmdHistory[nextIdx])
+      } else {
+        setHistoryCursor(-1)
+        setInput(draftBeforeHistory)
+      }
+      return
+    }
+    if (e.key === 'Tab') {
+      const cur = input.trimStart().toLowerCase()
+      if (!cur) return
+      const match = TERMINAL_BUILTIN_COMMANDS.find((c) => c.startsWith(cur))
+      if (match) {
+        e.preventDefault()
+        setInput(match)
+      }
+    }
+  }
+
+  const copyOutput = () => {
+    const text = lines.map((l) => (l.kind === 'in' ? `$ ${l.text}` : l.text)).join('\n')
+    try {
+      void navigator.clipboard.writeText(text)
+    } catch {
+      /* ignore */
+    }
+    setCopiedLog(true)
+    window.setTimeout(() => setCopiedLog(false), 1500)
+  }
+
   return (
-    <div className="flex h-full flex-col bg-[#04060B] font-mono text-xs">
-      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
-        {lines.map((l, i) => (
-          <div key={i} className="whitespace-pre-wrap leading-relaxed">
-            {l.kind === 'in' ? (
-              <span>
-                <span style={{ color: accentHex }}>uprize@os</span>
-                <span className="text-slate-500">:~$ </span>
-                <span className="text-white">{l.text}</span>
-              </span>
-            ) : (
-              <span className="text-slate-300">{l.text}</span>
-            )}
+    <div className="flex h-full flex-col bg-[var(--dg-bg-deep,#07080b)] font-mono text-xs" data-uprize-terminal-body="true">
+      {/* Compact Command Toolbar */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] bg-[var(--dg-bg-surface,#0c0e13)] px-3 py-1.5">
+        <div className="flex items-center gap-1 overflow-x-auto">
+          <span className="mr-1 rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-[var(--dg-fg-dim,#94a3b8)]">
+            w/{workspaceSlug}
+          </span>
+          {(['help', 'ls', 'brief', 'fleet', 'clear'] as const).map((cmd) => (
+            <button
+              key={cmd}
+              type="button"
+              onClick={() => executeCommand(cmd)}
+              className={`shrink-0 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[10px] text-[var(--dg-fg-dim,#94a3b8)] transition hover:border-white/[0.18] hover:text-[var(--dg-fg,#f1f5f9)] ${BASIC_FOCUS_RING}`}
+            >
+              {cmd}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={copyOutput}
+          className={`inline-flex shrink-0 items-center gap-1 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[10px] text-[var(--dg-fg-dim,#94a3b8)] transition hover:border-white/[0.18] hover:text-[var(--dg-fg,#f1f5f9)] ${BASIC_FOCUS_RING}`}
+        >
+          {copiedLog ? <Check className="h-3 w-3 text-[#34d399]" /> : <Copy className="h-3 w-3" />}
+          <span>{copiedLog ? 'Copied' : 'Copy'}</span>
+        </button>
+      </div>
+
+      {/* Output Log */}
+      <div
+        onClick={() => {
+          const sel = typeof window !== 'undefined' ? window.getSelection()?.toString() : ''
+          if (!sel) inputRef.current?.focus()
+        }}
+        className="min-h-0 flex-1 cursor-text space-y-1.5 overflow-y-auto p-3.5"
+      >
+        {lines.length === 0 ? (
+          <div className="py-4 text-[11px] text-[#7b8ba1]">
+            Terminal cleared — type <span className="text-[var(--dg-fg,#f1f5f9)]">help</span> or press ↑ for previous commands.
           </div>
-        ))}
+        ) : (
+          lines.map((l, i) => (
+            <div key={i} className="whitespace-pre-wrap leading-relaxed">
+              {l.kind === 'in' ? (
+                <span>
+                  <span style={{ color: accentHex }}>uprize@os</span>
+                  <span className="text-[#7b8ba1]">:~$ </span>
+                  <span className="text-[var(--dg-fg,#f1f5f9)]">{l.text}</span>
+                </span>
+              ) : l.kind === 'err' ? (
+                <span className="text-[#f87171]">{l.text}</span>
+              ) : l.kind === 'ok' ? (
+                <span className="text-[#e2e8f0]">{l.text}</span>
+              ) : (
+                <span className="text-[#cbd5e1]">{l.text}</span>
+              )}
+            </div>
+          ))
+        )}
         <div ref={endRef} />
       </div>
+
+      {/* Command Prompt */}
       <form
         onSubmit={submit}
-        className="flex items-center gap-2 border-t border-white/[0.08] bg-black/50 px-3 py-2"
+        className="flex items-center gap-2 border-t border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] px-3.5 py-2.5"
       >
-        <span style={{ color: accentHex }}>$</span>
+        <span style={{ color: accentHex }} aria-hidden="true">
+          $
+        </span>
         <input
+          ref={inputRef}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="help · gen budget planner · open files · ws 2..."
+          onChange={(e) => {
+            setInput(e.target.value)
+            setHistoryCursor(-1)
+          }}
+          onKeyDown={handleKeyDown}
+          aria-label="Terminal command input"
+          placeholder="help · ls · cat welcome.md · gen budget planner · ws 2…"
           autoFocus
-          className="flex-1 bg-transparent text-xs text-white placeholder:text-slate-600 focus:outline-none"
+          className="flex-1 bg-transparent text-xs text-[var(--dg-fg,#f1f5f9)] placeholder:text-[#7b8ba1] focus:outline-none"
         />
-        <button type="submit" className="text-slate-400 hover:text-white">
+        <button
+          type="submit"
+          aria-label="Run command"
+          className={`rounded-md p-1 text-[var(--dg-fg-dim,#94a3b8)] transition hover:bg-white/[0.08] hover:text-[var(--dg-fg,#f1f5f9)] ${BASIC_FOCUS_RING}`}
+        >
           <CornerDownLeft className="h-3.5 w-3.5" />
         </button>
       </form>
     </div>
   )
+}
+
+function renderSafeInlineMarkdown(line: string): React.ReactNode {
+  const parts = line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)
+  return parts.map((seg, i) => {
+    if (seg.startsWith('`') && seg.endsWith('`') && seg.length > 2) {
+      return (
+        <code
+          key={i}
+          className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[11px] text-sky-200"
+        >
+          {seg.slice(1, -1)}
+        </code>
+      )
+    }
+    if (seg.startsWith('**') && seg.endsWith('**') && seg.length > 4) {
+      return (
+        <strong key={i} className="font-semibold text-[var(--dg-fg,#f1f5f9)]">
+          {seg.slice(2, -2)}
+        </strong>
+      )
+    }
+    return <span key={i}>{seg}</span>
+  })
 }
 
 function FilesBody({
@@ -634,6 +1014,12 @@ function FilesBody({
   const [files, setFiles] = useState<LocalFileEntry[]>(() => loadLocalFiles())
   const [selectedId, setSelectedId] = useState<string>(() => loadLocalFiles()[0]?.id || 'f_welcome')
   const [folderFilter, setFolderFilter] = useState<'All' | 'Notes' | 'Projects' | 'Prompts'>('All')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [previewMode, setPreviewMode] = useState(false)
+  const [saveLabel, setSaveLabel] = useState('Saved')
+  const [copiedContent, setCopiedContent] = useState(false)
+  const [deletedEntry, setDeletedEntry] = useState<LocalFileEntry | null>(null)
+  const searchRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     try {
@@ -643,91 +1029,304 @@ function FilesBody({
     }
   }, [files])
 
-  const visible = folderFilter === 'All' ? files : files.filter((f) => f.folder === folderFilter)
-  const selected = files.find((f) => f.id === selectedId) || visible[0] || null
+  const folderCounts = useMemo(
+    () => ({
+      All: files.length,
+      Notes: files.filter((f) => f.folder === 'Notes').length,
+      Projects: files.filter((f) => f.folder === 'Projects').length,
+      Prompts: files.filter((f) => f.folder === 'Prompts').length,
+    }),
+    [files],
+  )
+
+  const visible = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return files.filter((f) => {
+      if (folderFilter !== 'All' && f.folder !== folderFilter) return false
+      if (q && !f.name.toLowerCase().includes(q) && !f.content.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [files, folderFilter, searchQuery])
+
+  const selected = visible.find((f) => f.id === selectedId) || visible[0] || null
+
+  const flashSaved = (msg = 'Saved') => {
+    setSaveLabel(msg)
+  }
 
   const createFile = () => {
     const folder = folderFilter === 'All' ? 'Notes' : folderFilter
+    const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     const created: LocalFileEntry = {
       id: `f_${Date.now()}`,
       folder,
       name: `note-${files.length + 1}.md`,
-      content: `# New ${folder.slice(0, -1)}\n\n`,
-      updatedAt: 'Just now',
+      content: `# New ${folder.slice(0, -1)}\n\n- [ ] Capture your first thought\n`,
+      updatedAt: stamp,
     }
     setFiles((p) => [created, ...p])
     setSelectedId(created.id)
+    setSearchQuery('')
+    setPreviewMode(false)
+    flashSaved(`Saved · ${stamp}`)
   }
 
+  const updateSelected = (patch: Partial<LocalFileEntry>) => {
+    if (!selected) return
+    const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    setFiles((p) => p.map((f) => (f.id === selected.id ? { ...f, ...patch, updatedAt: stamp } : f)))
+    flashSaved(`Saved · ${stamp}`)
+  }
+
+  const handleDeleteSelected = () => {
+    if (!selected || files.length <= 1) return
+    const removed = selected
+    setFiles((p) => p.filter((f) => f.id !== removed.id))
+    setDeletedEntry(removed)
+    window.setTimeout(() => setDeletedEntry((cur) => (cur?.id === removed.id ? null : cur)), 5000)
+  }
+
+  const undoDelete = () => {
+    if (!deletedEntry) return
+    setFiles((p) => [deletedEntry, ...p])
+    setSelectedId(deletedEntry.id)
+    setDeletedEntry(null)
+    flashSaved('Restored')
+  }
+
+  const copySelectedContent = () => {
+    if (!selected) return
+    try {
+      void navigator.clipboard.writeText(selected.content)
+    } catch {
+      /* ignore */
+    }
+    setCopiedContent(true)
+    window.setTimeout(() => setCopiedContent(false), 1500)
+  }
+
+  const toggleMarkdownCheckbox = (lineIndex: number) => {
+    if (!selected) return
+    const rawLines = selected.content.split('\n')
+    const line = rawLines[lineIndex]
+    if (line === undefined) return
+    if (/^\s*-\s+\[\s\]/.test(line)) {
+      rawLines[lineIndex] = line.replace(/^(\s*-\s+)\[\s\]/, '$1[x]')
+    } else if (/^\s*-\s+\[[xX]\]/.test(line)) {
+      rawLines[lineIndex] = line.replace(/^(\s*-\s+)\[[xX]\]/, '$1[ ]')
+    }
+    updateSelected({ content: rawLines.join('\n') })
+  }
+
+  const wordCount = selected ? (selected.content.trim() ? selected.content.trim().split(/\s+/).length : 0) : 0
+  const lineCount = selected ? selected.content.split('\n').length : 0
+
   return (
-    <div className="flex h-full bg-[#05080F] text-xs">
-      {/* Left Folder & File Rail */}
-      <div className="flex w-48 shrink-0 flex-col border-r border-white/[0.08] bg-[#070B13]">
-        <div className="flex items-center justify-between border-b border-white/[0.07] px-2.5 py-2">
-          <span className="font-mono text-[10px] font-semibold uppercase text-slate-400">Workspace</span>
+    <div className="flex h-full bg-[var(--dg-bg-deep,#07080b)] text-xs" data-uprize-files-body="true">
+      {/* Left Folder & File Rail (256px so all 4 content-fitted category tabs fit unclipped on 1 row) */}
+      <div className="flex w-64 shrink-0 flex-col border-r border-white/[0.08] bg-[var(--dg-bg-base,#090b10)]">
+        <div className="flex items-center justify-between border-b border-white/[0.07] px-3 py-2.5">
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--dg-fg-dim,#94a3b8)]">
+              Files &amp; Notes
+            </span>
+            <span className="rounded-full bg-white/[0.07] px-1.5 py-0.5 font-mono text-[9.5px] tabular-nums text-[var(--dg-fg-dim,#94a3b8)]">
+              {files.length}
+            </span>
+          </div>
           <button
             type="button"
             onClick={createFile}
-            title="New file"
-            className="rounded-md bg-white/[0.07] p-1 text-slate-200 hover:bg-white/[0.14]"
+            aria-label="Create new note"
+            title="New note"
+            className={`inline-flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.06] px-2 py-1 text-[11px] font-medium text-[var(--dg-fg,#f1f5f9)] transition hover:border-white/[0.18] hover:bg-white/[0.12] ${BASIC_FOCUS_RING}`}
           >
             <Plus className="h-3 w-3" />
+            <span>New</span>
           </button>
         </div>
-        <div className="flex flex-wrap gap-1 border-b border-white/[0.06] p-1.5">
-          {(['All', 'Notes', 'Projects', 'Prompts'] as const).map((f) => (
-            <button
-              key={f}
-              type="button"
-              onClick={() => setFolderFilter(f)}
-              className={`rounded px-1.5 py-0.5 font-mono text-[9px] ${
-                folderFilter === f ? 'bg-white/[0.12] text-white' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {f}
-            </button>
-          ))}
+
+        {/* Search input */}
+        <div className="border-b border-white/[0.06] p-2">
+          <div className="relative flex items-center">
+            <Search className="pointer-events-none absolute left-2.5 h-3 w-3 text-[#7b8ba1]" />
+            <input
+              ref={searchRef}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search files and notes"
+              placeholder="Search files & notes…"
+              className={`w-full rounded-lg border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] py-1.5 pl-7 pr-6 text-[11.5px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[#7b8ba1] ${BASIC_FOCUS_RING}`}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear file search"
+                className={`absolute right-1.5 rounded p-0.5 text-[#7b8ba1] hover:text-[var(--dg-fg,#f1f5f9)] ${BASIC_FOCUS_RING}`}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
         </div>
-        <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5">
-          {visible.map((file) => {
-            const active = selected?.id === file.id
+
+        {/* Single-Row Content-Fitted Category Tabs (zero wrap, zero truncation) */}
+        <div
+          role="tablist"
+          aria-label="Filter files by folder"
+          data-files-category-tabs="true"
+          className="flex items-center justify-between gap-1 border-b border-white/[0.06] p-1.5"
+        >
+          {(['All', 'Notes', 'Projects', 'Prompts'] as const).map((f) => {
+            const active = folderFilter === f
             return (
               <button
-                key={file.id}
+                key={f}
                 type="button"
-                onClick={() => setSelectedId(file.id)}
-                className={`flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left transition ${
-                  active ? 'bg-white/[0.10] text-white' : 'text-slate-400 hover:bg-white/[0.05] hover:text-slate-200'
+                role="tab"
+                aria-selected={active}
+                onClick={() => setFolderFilter(f)}
+                title={`${f} (${folderCounts[f]})`}
+                className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-center font-mono text-[10.5px] font-medium transition-[background-color,color] duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${BASIC_FOCUS_RING} ${
+                  active
+                    ? 'bg-white/[0.12] text-[var(--dg-fg,#f1f5f9)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                    : 'text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/[0.05] hover:text-[var(--dg-fg,#f1f5f9)]'
                 }`}
               >
-                <FileText className="h-3 w-3 shrink-0" style={{ color: active ? accentHex : undefined }} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[11px]">{file.name}</div>
-                  <div className="font-mono text-[9px] text-slate-500">{file.folder}</div>
-                </div>
+                {f}
               </button>
             )
           })}
         </div>
-      </div>
 
-      {/* Right Editor */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {selected ? (
-          <>
-            <div className="flex items-center justify-between border-b border-white/[0.07] px-3 py-2">
-              <input
-                value={selected.name}
-                onChange={(e) =>
-                  setFiles((p) => p.map((f) => (f.id === selected.id ? { ...f, name: e.target.value } : f)))
-                }
-                className="bg-transparent font-mono text-xs font-semibold text-white focus:outline-none"
-              />
-              <div className="flex items-center gap-1.5">
+        {/* File List or Helpful Empty State */}
+        <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5">
+          {visible.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-white/[0.10] bg-[var(--dg-bg-surface,#0c0e13)]/70 p-4 text-center">
+              <div className="text-[11.5px] font-medium text-[var(--dg-fg,#f1f5f9)]">No matching files</div>
+              <p className="mt-1 text-[10.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                Try another keyword or create a new note here.
+              </p>
+              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className={`rounded-md border border-white/[0.10] bg-white/[0.05] px-2 py-1 text-[10.5px] text-[var(--dg-fg,#f1f5f9)] hover:bg-white/[0.10] ${BASIC_FOCUS_RING}`}
+                  >
+                    Clear search
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => onGenerateFromText(`Build an interactive app from this file (${selected.name}): ${selected.content.slice(0, 320)}`)}
-                  className="flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[10px] font-semibold text-slate-950"
+                  onClick={createFile}
+                  className={`rounded-md px-2 py-1 text-[10.5px] font-semibold text-[#07080b] ${BASIC_FOCUS_RING}`}
+                  style={{ backgroundColor: accentHex }}
+                >
+                  + New Note
+                </button>
+              </div>
+            </div>
+          ) : (
+            visible.map((file) => {
+              const active = selected?.id === file.id
+              return (
+                <button
+                  key={file.id}
+                  type="button"
+                  onClick={() => setSelectedId(file.id)}
+                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-[background-color,color] duration-150 ${BASIC_FOCUS_RING} ${
+                    active
+                      ? 'bg-white/[0.10] text-[var(--dg-fg,#f1f5f9)] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                      : 'text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/[0.05] hover:text-[var(--dg-fg,#f1f5f9)]'
+                  }`}
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0" style={{ color: active ? accentHex : undefined }} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[11.5px] font-medium">{file.name}</div>
+                    <div className="flex items-center justify-between gap-1 font-mono text-[9.5px] text-[#7b8ba1]">
+                      <span>{file.folder}</span>
+                      <span>{file.updatedAt}</span>
+                    </div>
+                  </div>
+                </button>
+              )
+            })
+          )}
+        </div>
+      </div>
+
+      {/* Right Editor & Markdown Preview */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {deletedEntry && (
+          <div
+            role="status"
+            className="flex items-center justify-between border-b border-white/[0.08] bg-[var(--dg-bg-elevated,#141824)] px-3 py-1.5 text-[11px] text-[var(--dg-fg,#f1f5f9)]"
+          >
+            <span>Deleted &ldquo;{deletedEntry.name}&rdquo;</span>
+            <button
+              type="button"
+              onClick={undoDelete}
+              className={`rounded-md bg-white/[0.10] px-2 py-0.5 font-semibold text-[var(--dg-accent,#38bdf8)] hover:bg-white/[0.16] ${BASIC_FOCUS_RING}`}
+            >
+              Undo
+            </button>
+          </div>
+        )}
+
+        {selected ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[var(--dg-bg-surface,#0c0e13)] px-3 py-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <input
+                  value={selected.name}
+                  onChange={(e) => updateSelected({ name: e.target.value })}
+                  aria-label="File name"
+                  className={`min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 font-mono text-xs font-semibold text-[var(--dg-fg,#f1f5f9)] hover:border-white/[0.08] focus:border-white/[0.18] focus:bg-[var(--dg-bg-deep,#07080b)]/70 ${BASIC_FOCUS_RING}`}
+                />
+                <select
+                  aria-label="File folder"
+                  value={selected.folder}
+                  onChange={(e) =>
+                    updateSelected({ folder: e.target.value as LocalFileEntry['folder'] })
+                  }
+                  className={`rounded-md border border-white/[0.09] bg-[var(--dg-bg-deep,#07080b)] px-2 py-1 font-mono text-[10px] text-[var(--dg-fg-dim,#94a3b8)] ${BASIC_FOCUS_RING}`}
+                >
+                  <option value="Notes">Notes</option>
+                  <option value="Projects">Projects</option>
+                  <option value="Prompts">Prompts</option>
+                </select>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode((v) => !v)}
+                  aria-pressed={previewMode}
+                  title={previewMode ? 'Switch to Markdown editor' : 'Preview rendered Markdown'}
+                  className={`inline-flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.04] px-2 py-1 text-[11px] font-medium text-[var(--dg-fg-dim,#94a3b8)] transition hover:border-white/[0.18] hover:text-[var(--dg-fg,#f1f5f9)] ${BASIC_FOCUS_RING}`}
+                >
+                  {previewMode ? <Pencil className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                  <span>{previewMode ? 'Edit' : 'Preview'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={copySelectedContent}
+                  title="Copy file content"
+                  className={`inline-flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.04] px-2 py-1 text-[11px] text-[var(--dg-fg-dim,#94a3b8)] transition hover:border-white/[0.18] hover:text-[var(--dg-fg,#f1f5f9)] ${BASIC_FOCUS_RING}`}
+                >
+                  {copiedContent ? <Check className="h-3 w-3 text-[#34d399]" /> : <Copy className="h-3 w-3" />}
+                  <span>{copiedContent ? 'Copied' : 'Copy'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onGenerateFromText(
+                      `Build an interactive app from this file (${selected.name}): ${selected.content.slice(0, 320)}`,
+                    )
+                  }
+                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[#07080b] transition-[opacity,box-shadow,transform] duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-92 hover:shadow-[0_0_0_1px_rgba(255,255,255,0.22),0_4px_14px_rgba(0,0,0,0.35)] active:scale-[0.98] motion-reduce:transition-none ${BASIC_FOCUS_RING}`}
                   style={{ backgroundColor: accentHex }}
                 >
                   <Sparkles className="h-3 w-3" />
@@ -736,8 +1335,9 @@ function FilesBody({
                 {files.length > 1 && (
                   <button
                     type="button"
-                    onClick={() => setFiles((p) => p.filter((f) => f.id !== selected.id))}
-                    className="rounded-lg p-1 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+                    onClick={handleDeleteSelected}
+                    aria-label={`Delete ${selected.name}`}
+                    className={`rounded-lg p-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition hover:bg-rose-500/18 hover:text-rose-300 ${BASIC_FOCUS_RING}`}
                     title="Delete file"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -745,20 +1345,105 @@ function FilesBody({
                 )}
               </div>
             </div>
-            <textarea
-              value={selected.content}
-              onChange={(e) =>
-                setFiles((p) =>
-                  p.map((f) =>
-                    f.id === selected.id ? { ...f, content: e.target.value, updatedAt: 'Edited' } : f,
-                  ),
-                )
-              }
-              className="min-h-0 flex-1 resize-none bg-transparent p-3 font-mono text-xs leading-relaxed text-slate-200 focus:outline-none"
-            />
+
+            {previewMode ? (
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4 text-[13px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">
+                {selected.content.split('\n').map((rawLine, idx) => {
+                  const trimmed = rawLine.trim()
+                  if (!trimmed) return <div key={idx} className="h-2" />
+                  if (trimmed.startsWith('### ')) {
+                    return (
+                      <h3 key={idx} className="pt-2 text-sm font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                        {renderSafeInlineMarkdown(trimmed.slice(4))}
+                      </h3>
+                    )
+                  }
+                  if (trimmed.startsWith('## ')) {
+                    return (
+                      <h2 key={idx} className="pt-2 text-[15px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                        {renderSafeInlineMarkdown(trimmed.slice(3))}
+                      </h2>
+                    )
+                  }
+                  if (trimmed.startsWith('# ')) {
+                    return (
+                      <h1 key={idx} className="text-base font-semibold tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
+                        {renderSafeInlineMarkdown(trimmed.slice(2))}
+                      </h1>
+                    )
+                  }
+                  const cbMatch = trimmed.match(/^-\s+\[([ xX])\]\s+(.*)$/)
+                  if (cbMatch) {
+                    const checked = cbMatch[1].toLowerCase() === 'x'
+                    return (
+                      <label key={idx} className="flex cursor-pointer items-start gap-2 text-[12.5px]">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleMarkdownCheckbox(idx)}
+                          className="mt-1 h-3.5 w-3.5 accent-[#38bdf8]"
+                        />
+                        <span className={checked ? 'line-through opacity-60' : 'text-[var(--dg-fg,#f1f5f9)]'}>
+                          {renderSafeInlineMarkdown(cbMatch[2])}
+                        </span>
+                      </label>
+                    )
+                  }
+                  if (trimmed.startsWith('- ')) {
+                    return (
+                      <div key={idx} className="flex items-start gap-2 pl-1 text-[12.5px]">
+                        <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--dg-accent,#38bdf8)]" />
+                        <span>{renderSafeInlineMarkdown(trimmed.slice(2))}</span>
+                      </div>
+                    )
+                  }
+                  return <p key={idx}>{renderSafeInlineMarkdown(trimmed)}</p>
+                })}
+              </div>
+            ) : (
+              <textarea
+                value={selected.content}
+                onChange={(e) => updateSelected({ content: e.target.value })}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+                    e.preventDefault()
+                    const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    flashSaved(`Saved · ${stamp}`)
+                  }
+                }}
+                aria-label={`Edit ${selected.name}`}
+                placeholder="Start writing in Markdown…"
+                className="min-h-0 flex-1 resize-none bg-transparent p-4 font-mono text-xs leading-relaxed text-[var(--dg-fg,#f1f5f9)] placeholder:text-[#7b8ba1] focus:outline-none"
+              />
+            )}
+
+            {/* Instant Save Feedback & Document Metrics Footer */}
+            <div className="flex shrink-0 items-center justify-between border-t border-white/[0.06] bg-[var(--dg-bg-base,#090b10)] px-3 py-1.5 font-mono text-[10px] text-[#7b8ba1]">
+              <span className="inline-flex items-center gap-1.5 text-[#34d399]" data-files-save-status="true">
+                <Check className="h-3 w-3" />
+                <span>{saveLabel}</span>
+              </span>
+              <span className="tabular-nums">
+                {wordCount} word{wordCount === 1 ? '' : 's'} · {lineCount} line{lineCount === 1 ? '' : 's'} · {selected.folder}
+              </span>
+            </div>
           </>
         ) : (
-          <div className="flex flex-1 items-center justify-center text-slate-500">Select or create a file.</div>
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
+            <FileText className="h-7 w-7 text-[#7b8ba1]" />
+            <div className="text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">Select or create a file</div>
+            <p className="max-w-xs text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+              Capture Markdown notes, checklists, or app prompts locally with instant autosave.
+            </p>
+            <button
+              type="button"
+              onClick={createFile}
+              className={`mt-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-[#07080b] ${BASIC_FOCUS_RING}`}
+              style={{ backgroundColor: accentHex }}
+            >
+              + New Note
+            </button>
+          </div>
         )}
       </div>
     </div>
@@ -795,7 +1480,7 @@ function applyReduceMotionPref(enabled: boolean): void {
   }
 }
 
-function SettingsBody({
+function SettingsBodyImpl({
   accentHex,
   shellMode,
   density,
@@ -826,6 +1511,8 @@ function SettingsBody({
   )
   const [settingsNotice, setSettingsNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
   const [ctrlBusy, setCtrlBusy] = useState(false)
+  const [settingsCategory, setSettingsCategory] = useState<'all' | 'audio_display' | 'system_ai' | 'appearance' | 'care'>('all')
+  const [settingsQuery, setSettingsQuery] = useState('')
 
   const probeSystemCare = async (userInitiated = false) => {
     if (userInitiated) {
@@ -920,386 +1607,562 @@ function SettingsBody({
     }
   }
 
+  const qLower = settingsQuery.trim().toLowerCase()
+  const showSection = (cat: 'audio_display' | 'system_ai' | 'appearance' | 'care', keywords: string) => {
+    if (settingsCategory !== 'all' && settingsCategory !== cat) return false
+    if (qLower && !keywords.includes(qLower)) return false
+    return true
+  }
+
+  const showAudioDisplay = showSection(
+    'audio_display',
+    'volume mute mic brightness nightlight xr wifi wi-fi bluetooth dnd read-back audio display',
+  )
+  const showSystemAi = showSection(
+    'system_ai',
+    'os tier homeos aitheros uprizeos fairies model routing local only first hybrid fusion cloud byok shell mode hydra workspace zen power',
+  )
+  const showAppearance = showSection(
+    'appearance',
+    'swarm particle density geometry galaxy iris flock metropolis mercury resonance voice tts spoken reduce motion animations accessibility',
+  )
+  const showCare = showSection('care', 'system care calm mode security posture orphans connect host')
+  const hasVisibleSettings = showAudioDisplay || showSystemAi || showAppearance || showCare
+
   return (
-    <div className="space-y-4 overflow-y-auto p-4 text-xs text-slate-200" data-uprize-settings-body="true">
-      {settingsNotice && (
-        <div
-          data-uprize-settings-receipt="true"
-          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 font-mono text-[10.5px] ${
-            settingsNotice.tone === 'ok'
-              ? 'border-sky-400/40 bg-sky-500/12 text-sky-200'
-              : 'border-rose-400/40 bg-rose-500/12 text-rose-200'
-          }`}
-        >
-          <span className="truncate">{settingsNotice.text}</span>
-          {lastReceipt && lastReceipt.control_id !== 'os.undo' && (
+    <div
+      className="flex h-full flex-col bg-[var(--dg-bg-deep,#07080b)] text-xs text-[var(--dg-fg,#f1f5f9)]"
+      data-uprize-settings-body="true"
+    >
+      {/* Clean Filter & Search Toolbar */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[var(--dg-bg-surface,#0c0e13)] px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Settings categories">
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'audio_display', label: 'Audio & Display' },
+              { id: 'system_ai', label: 'System & AI' },
+              { id: 'appearance', label: 'Appearance' },
+              { id: 'care', label: 'System Care' },
+            ] as const
+          ).map((cat) => {
+            const active = settingsCategory === cat.id
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSettingsCategory(cat.id)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${BASIC_FOCUS_RING} ${
+                  active
+                    ? 'bg-white/[0.12] text-[var(--dg-fg,#f1f5f9)]'
+                    : 'text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/[0.05] hover:text-[var(--dg-fg,#f1f5f9)]'
+                }`}
+              >
+                {cat.label}
+              </button>
+            )
+          })}
+        </div>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-[#7b8ba1]" />
+          <input
+            value={settingsQuery}
+            onChange={(e) => setSettingsQuery(e.target.value)}
+            aria-label="Search settings"
+            placeholder="Filter settings…"
+            className={`w-40 rounded-lg border border-white/[0.09] bg-[var(--dg-bg-deep,#07080b)] py-1 pl-7 pr-6 text-[11px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[#7b8ba1] ${BASIC_FOCUS_RING}`}
+          />
+          {settingsQuery && (
             <button
               type="button"
-              disabled={ctrlBusy}
-              onClick={() => void runOsControl('os.undo')}
-              className="shrink-0 rounded-lg border border-white/15 bg-black/40 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-white/10"
+              onClick={() => setSettingsQuery('')}
+              aria-label="Clear settings filter"
+              className={`absolute right-1.5 top-1/2 -translate-y-1/2 text-[#7b8ba1] hover:text-[var(--dg-fg,#f1f5f9)] ${BASIC_FOCUS_RING}`}
             >
-              Undo
+              <X className="h-3 w-3" />
             </button>
           )}
         </div>
-      )}
+      </div>
 
-      {/* OS Control: Audio & Display with Live Read-Back */}
-      <div className="space-y-2.5 rounded-xl border border-white/[0.08] bg-black/40 p-3">
-        <div className="flex items-center justify-between">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-sky-300">
-            OS Audio &amp; Display Controls (Apply + Read-Back)
-          </span>
-          {lastReceipt && (
-            <span
-              className={`rounded-full border px-2 py-0.5 font-mono text-[9px] ${
-                lastReceipt.read_back_match
-                  ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
-                  : 'border-rose-400/40 bg-rose-500/15 text-rose-200'
-              }`}
-            >
-              {lastReceipt.read_back_match ? 'READ-BACK ✓' : 'READ-BACK MISMATCH'} · {lastReceipt.via}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        {settingsNotice && (
+          <div
+            role="status"
+            data-uprize-settings-receipt="true"
+            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] ${
+              settingsNotice.tone === 'ok'
+                ? 'border-[#34d399]/35 bg-[#34d399]/10 text-[#a7f3d0]'
+                : 'border-rose-400/40 bg-rose-500/12 text-rose-200'
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-1.5 truncate">
+              {settingsNotice.tone === 'ok' && <Check className="h-3.5 w-3.5 shrink-0 text-[#34d399]" />}
+              <span className="truncate font-mono text-[10.5px]">{settingsNotice.text}</span>
             </span>
-          )}
-        </div>
-
-        <div className="grid gap-2 sm:grid-cols-2">
-          <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-2.5">
-            <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
-              <span>Volume: {osState.audio_volume}%</span>
-              <div className="flex gap-1">
+            <div className="flex shrink-0 items-center gap-1">
+              {lastReceipt && lastReceipt.control_id !== 'os.undo' && (
                 <button
                   type="button"
                   disabled={ctrlBusy}
-                  onClick={() => void runOsControl('audio.volume.mute', { muted: !osState.audio_muted })}
-                  className="rounded border border-white/10 px-1.5 py-0.5 text-[9.5px] text-slate-200 hover:bg-white/10"
+                  onClick={() => void runOsControl('os.undo')}
+                  className={`rounded-md border border-white/15 bg-black/40 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-white/10 ${BASIC_FOCUS_RING}`}
                 >
-                  {osState.audio_muted ? 'Unmute' : 'Mute'}
+                  Undo
                 </button>
-                <button
-                  type="button"
-                  disabled={ctrlBusy}
-                  onClick={() => void runOsControl('audio.mic.mute', { muted: !osState.mic_muted })}
-                  className="rounded border border-white/10 px-1.5 py-0.5 text-[9.5px] text-slate-200 hover:bg-white/10"
-                >
-                  {osState.mic_muted ? 'Mic Off' : 'Mic On'}
-                </button>
-              </div>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={osState.audio_volume}
-              onChange={(e) => void runOsControl('audio.volume.set', { level: Number(e.target.value) })}
-              className="w-full accent-sky-400"
-            />
-          </div>
-
-          <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-2.5">
-            <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
-              <span>Brightness: {osState.display_brightness}%</span>
-              <div className="flex gap-1">
-                <button
-                  type="button"
-                  disabled={ctrlBusy}
-                  onClick={() => void runOsControl('display.nightlight.set', { enabled: !osState.nightlight })}
-                  className="rounded border border-white/10 px-1.5 py-0.5 text-[9.5px] text-slate-200 hover:bg-white/10"
-                >
-                  {osState.nightlight ? 'Night ON' : 'Night OFF'}
-                </button>
-                <button
-                  type="button"
-                  disabled={ctrlBusy}
-                  onClick={() => void runOsControl('display.xr.toggle', { enabled: !osState.xr_enabled })}
-                  className="rounded border border-white/10 px-1.5 py-0.5 text-[9.5px] text-sky-200 hover:bg-white/10"
-                >
-                  {osState.xr_enabled ? 'XR ON' : 'XR OFF'}
-                </button>
-              </div>
-            </div>
-            <input
-              type="range"
-              min={10}
-              max={100}
-              value={osState.display_brightness}
-              onChange={(e) => void runOsControl('display.brightness.set', { level: Number(e.target.value) })}
-              className="w-full accent-sky-400"
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
-          <button
-            type="button"
-            disabled={ctrlBusy}
-            onClick={() => void runOsControl('net.wifi.set', { enabled: !osState.wifi_enabled })}
-            className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 hover:bg-white/10"
-          >
-            Wi-Fi: {osState.wifi_enabled ? 'ON' : 'OFF'}
-          </button>
-          <button
-            type="button"
-            disabled={ctrlBusy}
-            onClick={() => void runOsControl('net.bluetooth.set', { enabled: !osState.bluetooth_enabled })}
-            className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 hover:bg-white/10"
-          >
-            Bluetooth: {osState.bluetooth_enabled ? 'ON' : 'OFF'}
-          </button>
-          <button
-            type="button"
-            disabled={ctrlBusy}
-            onClick={() => void runOsControl('power.dnd.set', { enabled: !osState.dnd_enabled })}
-            className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 hover:bg-white/10"
-          >
-            DND: {osState.dnd_enabled ? 'ON' : 'OFF'}
-          </button>
-          <button
-            type="button"
-            disabled={ctrlBusy}
-            onClick={() => void runOsControl('os.status')}
-            className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-sky-200 hover:bg-sky-500/20"
-          >
-            Read-Back Status
-          </button>
-        </div>
-      </div>
-
-      {/* OS Tier & Model Routing Mode */}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">OS Tier</div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {([
-              { id: 'hearth' as OsTierId, label: '✿ HomeOS' },
-              { id: 'aitheros' as OsTierId, label: '◈ AitherOS' },
-              { id: 'uprizeos' as OsTierId, label: '▲ UprizeOS' },
-              { id: 'fairies' as OsTierId, label: '✦ FAIRIES' },
-            ]).map((t) => (
+              )}
               <button
-                key={t.id}
                 type="button"
-                disabled={ctrlBusy}
-                onClick={() => void runOsControl('os.tier', { tier: t.id })}
-                className={`rounded-xl border px-2.5 py-1.5 text-left font-mono text-[10.5px] transition ${
-                  osState.os_tier === t.id
-                    ? 'border-sky-400/60 bg-sky-500/15 font-semibold text-white'
-                    : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
-                }`}
+                onClick={() => setSettingsNotice(null)}
+                aria-label="Dismiss notification"
+                className={`rounded-md p-0.5 text-[var(--dg-fg-dim,#94a3b8)] hover:text-white ${BASIC_FOCUS_RING}`}
               >
-                {t.label}
+                <X className="h-3 w-3" />
               </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
-            Model Routing Mode
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {([
-              { id: 'local_only', label: 'Local Only ($0)' },
-              { id: 'local_first', label: 'Local First' },
-              { id: 'hybrid_fusion', label: 'Hybrid Fusion' },
-              { id: 'cloud_primary', label: 'Cloud / BYOK' },
-            ]).map((rm) => (
-              <button
-                key={rm.id}
-                type="button"
-                disabled={ctrlBusy}
-                onClick={() => void runOsControl('model.routing_mode', { routing_mode: rm.id })}
-                className={`rounded-xl border px-2.5 py-1.5 text-left font-mono text-[10.5px] transition ${
-                  osState.routing_mode === rm.id
-                    ? 'border-sky-400/60 bg-sky-500/15 font-semibold text-white'
-                    : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
-                }`}
-              >
-                {rm.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div>
-        <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">Shell Mode</div>
-        <div className="grid grid-cols-4 gap-2">
-          {(['hydra', 'workspace', 'zen', 'power'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => onChangeShellMode(m)}
-              className={`rounded-xl border px-3 py-2 text-left transition ${
-                shellMode === m
-                  ? 'border-sky-400/60 bg-sky-500/15 font-semibold text-white'
-                  : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
-              }`}
-            >
-              {m === 'hydra' ? 'Hydra Desk' : m.charAt(0).toUpperCase() + m.slice(1)}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
-          Swarm Particle Density
-        </div>
-        <div className="grid grid-cols-3 gap-2">
-          {([
-            { v: 262144 as ParticleDensity, l: '262K · Light' },
-            { v: 524288 as ParticleDensity, l: '524K · Balanced' },
-            { v: 1048576 as ParticleDensity, l: '1M · Ultra' },
-          ]).map((opt) => (
-            <button
-              key={opt.v}
-              type="button"
-              onClick={() => onChangeDensity(opt.v)}
-              className={`rounded-xl border px-3 py-2 font-mono text-[11px] transition ${
-                density === opt.v
-                  ? 'border-sky-400/60 bg-sky-500/15 font-semibold text-white'
-                  : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
-              }`}
-            >
-              {opt.l}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-400">
-          Swarm Geometry
-        </div>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-          {AETHER_SCENES.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => onChangeScene(s.id)}
-              className={`rounded-xl border px-2.5 py-1.5 text-left text-[11px] transition ${
-                sceneId === s.id
-                  ? 'border-sky-400/60 bg-sky-500/15 text-white'
-                  : 'border-white/[0.08] bg-black/40 text-slate-400 hover:text-white'
-              }`}
-            >
-              {s.name}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-black/40 px-3 py-2.5">
-        <div>
-          <div className="font-medium text-white">Spoken Voice Feedback (TTS)</div>
-          <div className="font-mono text-[10px] text-slate-400">
-            Engine: {isBrowserVoiceSupported() ? 'Web Speech + AitherVoice fallback' : 'AitherVoice (/api/voice/*)'}
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            const nextTts = !ttsEnabled
-            onToggleTts()
-            void runOsControl('voice.tts.set', { enabled: nextTts }).then((res) => {
-              if (!res.ok || !res.read_back_match) {
-                onToggleTts()
-              }
-            })
-          }}
-          className="rounded-lg px-3 py-1 font-mono text-[10px] font-semibold"
-          style={{
-            backgroundColor: ttsEnabled ? `${accentHex}28` : 'rgba(255,255,255,0.08)',
-            color: ttsEnabled ? accentHex : '#94A3B8',
-          }}
-        >
-          {ttsEnabled ? 'ON' : 'OFF'}
-        </button>
-      </div>
-
-      <div className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-black/40 px-3 py-2.5">
-        <div>
-          <div className="font-medium text-white">Reduce Motion</div>
-          <div className="font-mono text-[10px] text-slate-400">
-            Suppress window transitions & sync with Hyprland animations on local host
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => void handleToggleReduceMotion()}
-          className="rounded-lg px-3 py-1 font-mono text-[10px] font-semibold"
-          style={{
-            backgroundColor: reduceMotion ? `${accentHex}28` : 'rgba(255,255,255,0.08)',
-            color: reduceMotion ? accentHex : '#94A3B8',
-          }}
-        >
-          {reduceMotion ? 'ON' : 'OFF'}
-        </button>
-      </div>
-
-      <div className="space-y-2 rounded-xl border border-white/[0.08] bg-black/40 p-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
-            <span className="font-medium text-white">System Care &amp; Calm Mode</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void probeSystemCare(true)}
-            className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.05] px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:bg-white/[0.1]"
-          >
-            <RefreshCw className={`h-2.5 w-2.5 ${careState === 'loading' ? 'animate-spin' : ''}`} />
-            {localOptIn ? 'Refresh' : 'Connect Host'}
-          </button>
-        </div>
-
-        {!localOptIn && careState === 'idle' && (
-          <div className="font-mono text-[10px] text-slate-400">
-            Static web preview — click Connect Host to probe local awnix Calm Mode, 3-state security posture, and orphan counts.
+            </div>
           </div>
         )}
 
-        {careState === 'offline' && (
-          <div className="font-mono text-[10px] text-amber-300/90">
-            Local console (:9443) unreachable from this browser context. On local AitherOS / UprizeOS desktops, ensure System Care (:9443) is running.
+        {!hasVisibleSettings && (
+          <div className="rounded-xl border border-dashed border-white/[0.12] bg-[var(--dg-bg-surface,#0c0e13)]/70 p-6 text-center">
+            <div className="text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">
+              No settings match &ldquo;{settingsQuery}&rdquo;
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsQuery('')
+                setSettingsCategory('all')
+              }}
+              className={`mt-2.5 rounded-lg border border-white/[0.12] bg-white/[0.06] px-3 py-1 text-[11px] font-medium text-[var(--dg-fg,#f1f5f9)] hover:bg-white/[0.12] ${BASIC_FOCUS_RING}`}
+            >
+              Show all settings
+            </button>
           </div>
         )}
 
-        {careState === 'online' && careSnap && (
-          <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-[10px]">
-            <button
-              type="button"
-              onClick={() => void handleToggleCalm()}
-              className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-2 text-left transition hover:border-sky-400/40"
-            >
-              <div className="text-[9px] uppercase text-slate-400">Calm Mode</div>
-              <div className={careSnap.calm?.enabled ? 'text-sky-300' : 'text-slate-400'}>
-                {careSnap.calm?.enabled ? (careSnap.calm?.active_calming ? 'ACTIVE' : 'READY') : 'PAUSED'}
-              </div>
-              <div className="truncate text-[9px] text-slate-500">
-                {careSnap.calm?.reason || (careSnap.calm?.daemon_running ? 'daemon live' : 'idle')}
-              </div>
-            </button>
-            <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-2">
-              <div className="text-[9px] uppercase text-slate-400">Security</div>
-              <div className="text-slate-100">
-                {careSnap.security?.counts?.enabled ?? 0}✓ · {careSnap.security?.counts?.disabled ?? 0}! · {careSnap.security?.counts?.unknown ?? 0}?
-              </div>
-              <div className="text-[9px] text-slate-500">honest 3-state</div>
+        {/* OS Control: Audio & Display with Live Read-Back */}
+        {showAudioDisplay && (
+          <div className="space-y-3 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-sky-300">
+                Audio &amp; Display Controls
+              </span>
+              {lastReceipt && (
+                <span
+                  className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
+                    lastReceipt.read_back_match
+                      ? 'border-[#34d399]/35 bg-[#34d399]/12 text-[#34d399]'
+                      : 'border-rose-400/40 bg-rose-500/15 text-rose-200'
+                  }`}
+                >
+                  {lastReceipt.read_back_match ? 'Verified' : 'Check state'} · {lastReceipt.via}
+                </span>
+              )}
             </div>
-            <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-2">
-              <div className="text-[9px] uppercase text-slate-400">Orphans</div>
-              <div className="text-slate-100">{careSnap.orphans?.orphan_count ?? 0} item(s)</div>
-              <div className="text-[9px] text-slate-500">{(careSnap.orphans?.total_mb ?? 0).toFixed(1)} MB</div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <div className="rounded-xl border border-white/[0.07] bg-[var(--dg-bg-deep,#07080b)]/65 p-3">
+                <div className="mb-1.5 flex items-center justify-between font-mono text-[10.5px]">
+                  <span className="tabular-nums text-[var(--dg-fg,#f1f5f9)]">Volume: {osState.audio_volume}%</span>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      disabled={ctrlBusy}
+                      onClick={() => void runOsControl('audio.volume.mute', { muted: !osState.audio_muted })}
+                      className={`rounded-md border border-white/10 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-white/10 ${BASIC_FOCUS_RING}`}
+                    >
+                      {osState.audio_muted ? 'Unmute' : 'Mute'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ctrlBusy}
+                      onClick={() => void runOsControl('audio.mic.mute', { muted: !osState.mic_muted })}
+                      className={`rounded-md border border-white/10 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-white/10 ${BASIC_FOCUS_RING}`}
+                    >
+                      {osState.mic_muted ? 'Mic Off' : 'Mic On'}
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  aria-label="System volume"
+                  min={0}
+                  max={100}
+                  value={osState.audio_volume}
+                  onChange={(e) => void runOsControl('audio.volume.set', { level: Number(e.target.value) })}
+                  className={`w-full accent-sky-400 ${BASIC_FOCUS_RING}`}
+                />
+              </div>
+
+              <div className="rounded-xl border border-white/[0.07] bg-[var(--dg-bg-deep,#07080b)]/65 p-3">
+                <div className="mb-1.5 flex items-center justify-between font-mono text-[10.5px]">
+                  <span className="tabular-nums text-[var(--dg-fg,#f1f5f9)]">Brightness: {osState.display_brightness}%</span>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      disabled={ctrlBusy}
+                      onClick={() => void runOsControl('display.nightlight.set', { enabled: !osState.nightlight })}
+                      className={`rounded-md border border-white/10 px-1.5 py-0.5 text-[10px] text-slate-200 hover:bg-white/10 ${BASIC_FOCUS_RING}`}
+                    >
+                      {osState.nightlight ? 'Night ON' : 'Night OFF'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ctrlBusy}
+                      onClick={() => void runOsControl('display.xr.toggle', { enabled: !osState.xr_enabled })}
+                      className={`rounded-md border border-white/10 px-1.5 py-0.5 text-[10px] text-sky-200 hover:bg-white/10 ${BASIC_FOCUS_RING}`}
+                    >
+                      {osState.xr_enabled ? 'XR ON' : 'XR OFF'}
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Display brightness"
+                  min={10}
+                  max={100}
+                  value={osState.display_brightness}
+                  onChange={(e) => void runOsControl('display.brightness.set', { level: Number(e.target.value) })}
+                  className={`w-full accent-sky-400 ${BASIC_FOCUS_RING}`}
+                />
+              </div>
             </div>
+
+            <div className="flex flex-wrap gap-1.5 font-mono text-[10.5px]">
+              <button
+                type="button"
+                disabled={ctrlBusy}
+                onClick={() => void runOsControl('net.wifi.set', { enabled: !osState.wifi_enabled })}
+                className={`rounded-lg border px-2.5 py-1 transition ${BASIC_FOCUS_RING} ${
+                  osState.wifi_enabled
+                    ? 'border-sky-400/35 bg-sky-500/12 text-sky-100'
+                    : 'border-white/10 bg-white/[0.04] text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/10'
+                }`}
+              >
+                Wi-Fi: {osState.wifi_enabled ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                disabled={ctrlBusy}
+                onClick={() => void runOsControl('net.bluetooth.set', { enabled: !osState.bluetooth_enabled })}
+                className={`rounded-lg border px-2.5 py-1 transition ${BASIC_FOCUS_RING} ${
+                  osState.bluetooth_enabled
+                    ? 'border-sky-400/35 bg-sky-500/12 text-sky-100'
+                    : 'border-white/10 bg-white/[0.04] text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/10'
+                }`}
+              >
+                Bluetooth: {osState.bluetooth_enabled ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                disabled={ctrlBusy}
+                onClick={() => void runOsControl('power.dnd.set', { enabled: !osState.dnd_enabled })}
+                className={`rounded-lg border px-2.5 py-1 transition ${BASIC_FOCUS_RING} ${
+                  osState.dnd_enabled
+                    ? 'border-[#f5a642]/45 bg-[#f5a642]/14 text-[#fde68a]'
+                    : 'border-white/10 bg-white/[0.04] text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/10'
+                }`}
+              >
+                DND: {osState.dnd_enabled ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
+                disabled={ctrlBusy}
+                onClick={() => void runOsControl('os.status')}
+                className={`rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-sky-200 transition hover:bg-sky-500/20 ${BASIC_FOCUS_RING}`}
+              >
+                Read-Back Status
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* OS Tier, Model Routing & Shell Mode */}
+        {showSystemAi && (
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--dg-fg-dim,#94a3b8)]">
+                  OS Tier
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      { id: 'hearth' as OsTierId, label: '✿ HomeOS' },
+                      { id: 'aitheros' as OsTierId, label: '◈ AitherOS' },
+                      { id: 'uprizeos' as OsTierId, label: '▲ UprizeOS' },
+                      { id: 'fairies' as OsTierId, label: '✦ FAIRIES' },
+                    ]
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      disabled={ctrlBusy}
+                      onClick={() => void runOsControl('os.tier', { tier: t.id })}
+                      className={`rounded-xl border px-2.5 py-2 text-left font-mono text-[10.5px] transition ${BASIC_FOCUS_RING} ${
+                        osState.os_tier === t.id
+                          ? 'border-sky-400/60 bg-sky-500/15 font-semibold text-white'
+                          : 'border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.16] hover:text-white'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--dg-fg-dim,#94a3b8)]">
+                  Model Routing Mode
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      { id: 'local_only', label: 'Local Only ($0)' },
+                      { id: 'local_first', label: 'Local First' },
+                      { id: 'hybrid_fusion', label: 'Hybrid Fusion' },
+                      { id: 'cloud_primary', label: 'Cloud / BYOK' },
+                    ]
+                  ).map((rm) => (
+                    <button
+                      key={rm.id}
+                      type="button"
+                      disabled={ctrlBusy}
+                      onClick={() => void runOsControl('model.routing_mode', { routing_mode: rm.id })}
+                      className={`rounded-xl border px-2.5 py-2 text-left font-mono text-[10.5px] transition ${BASIC_FOCUS_RING} ${
+                        osState.routing_mode === rm.id
+                          ? 'border-sky-400/60 bg-sky-500/15 font-semibold text-white'
+                          : 'border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.16] hover:text-white'
+                      }`}
+                    >
+                      {rm.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--dg-fg-dim,#94a3b8)]">
+                Shell Mode
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(['hydra', 'workspace', 'zen', 'power'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => onChangeShellMode(m)}
+                    className={`rounded-xl border px-3 py-2 text-left text-xs transition ${BASIC_FOCUS_RING} ${
+                      shellMode === m
+                        ? 'border-sky-400/60 bg-sky-500/15 font-semibold text-white'
+                        : 'border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.16] hover:text-white'
+                    }`}
+                  >
+                    {m === 'hydra' ? 'Hydra Desk' : m.charAt(0).toUpperCase() + m.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Appearance, Motion & Voice */}
+        {showAppearance && (
+          <div className="space-y-3.5">
+            <div>
+              <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--dg-fg-dim,#94a3b8)]">
+                Swarm Particle Density
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { v: 262144 as ParticleDensity, l: '262K · Light' },
+                    { v: 524288 as ParticleDensity, l: '524K · Balanced' },
+                    { v: 1048576 as ParticleDensity, l: '1M · Ultra' },
+                  ]
+                ).map((opt) => (
+                  <button
+                    key={opt.v}
+                    type="button"
+                    onClick={() => onChangeDensity(opt.v)}
+                    className={`rounded-xl border px-3 py-2 font-mono text-[11px] transition ${BASIC_FOCUS_RING} ${
+                      density === opt.v
+                        ? 'border-sky-400/60 bg-sky-500/15 font-semibold text-white'
+                        : 'border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.16] hover:text-white'
+                    }`}
+                  >
+                    {opt.l}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--dg-fg-dim,#94a3b8)]">
+                Swarm Geometry
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {AETHER_SCENES.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => onChangeScene(s.id)}
+                    className={`rounded-xl border px-2.5 py-2 text-left text-[11.5px] transition ${BASIC_FOCUS_RING} ${
+                      sceneId === s.id
+                        ? 'border-sky-400/60 bg-sky-500/15 font-medium text-white'
+                        : 'border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.16] hover:text-white'
+                    }`}
+                  >
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] px-3.5 py-3">
+              <div>
+                <div className="font-medium text-[var(--dg-fg,#f1f5f9)]">Spoken Voice Feedback (TTS)</div>
+                <div className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                  {isBrowserVoiceSupported() ? 'Browser speech with AitherVoice fallback' : 'AitherVoice speech engine'}
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={ttsEnabled}
+                aria-label="Toggle spoken voice feedback"
+                onClick={() => {
+                  const nextTts = !ttsEnabled
+                  onToggleTts()
+                  void runOsControl('voice.tts.set', { enabled: nextTts }).then((res) => {
+                    if (!res.ok || !res.read_back_match) {
+                      onToggleTts()
+                    }
+                  })
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-[background-color,border-color] duration-150 ${BASIC_FOCUS_RING}`}
+                style={{
+                  backgroundColor: ttsEnabled ? `${accentHex}38` : 'rgba(255,255,255,0.08)',
+                  borderColor: ttsEnabled ? `${accentHex}88` : 'rgba(255,255,255,0.14)',
+                }}
+              >
+                <span
+                  className={`inline-block h-4 w-4 rounded-full transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    ttsEnabled ? 'translate-x-5' : 'translate-x-1'
+                  }`}
+                  style={{ backgroundColor: ttsEnabled ? accentHex : '#94a3b8' }}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] px-3.5 py-3">
+              <div>
+                <div className="font-medium text-[var(--dg-fg,#f1f5f9)]">Reduce Motion</div>
+                <div className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                  Calm window transitions and sync with desktop motion preferences
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={reduceMotion}
+                aria-label="Toggle reduce motion"
+                onClick={() => void handleToggleReduceMotion()}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-[background-color,border-color] duration-150 ${BASIC_FOCUS_RING}`}
+                style={{
+                  backgroundColor: reduceMotion ? `${accentHex}38` : 'rgba(255,255,255,0.08)',
+                  borderColor: reduceMotion ? `${accentHex}88` : 'rgba(255,255,255,0.14)',
+                }}
+              >
+                <span
+                  className={`inline-block h-4 w-4 rounded-full transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    reduceMotion ? 'translate-x-5' : 'translate-x-1'
+                  }`}
+                  style={{ backgroundColor: reduceMotion ? accentHex : '#94a3b8' }}
+                />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* System Care & Calm Mode */}
+        {showCare && (
+          <div className="space-y-2.5 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
+                <span className="font-medium text-[var(--dg-fg,#f1f5f9)]">System Care &amp; Calm Mode</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void probeSystemCare(true)}
+                className={`inline-flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-[var(--dg-fg,#f1f5f9)] transition hover:bg-white/[0.10] ${BASIC_FOCUS_RING}`}
+              >
+                <RefreshCw className={`h-3 w-3 ${careState === 'loading' ? 'animate-spin' : ''}`} />
+                <span>{localOptIn ? 'Refresh' : 'Connect Host'}</span>
+              </button>
+            </div>
+
+            {!localOptIn && careState === 'idle' && (
+              <div className="text-[11px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">
+                Web preview mode — click Connect Host to inspect local Calm Mode, security posture, and cleanup status on an AitherOS desktop.
+              </div>
+            )}
+
+            {careState === 'offline' && (
+              <div className="text-[11px] leading-relaxed text-[#fde68a]">
+                Local System Care service is not reachable from this browser context. On local AitherOS / UprizeOS desktops, confirm System Care is running.
+              </div>
+            )}
+
+            {careState === 'online' && careSnap && (
+              <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => void handleToggleCalm()}
+                  className={`rounded-lg border border-white/[0.08] bg-white/[0.03] p-2.5 text-left transition hover:border-sky-400/40 ${BASIC_FOCUS_RING}`}
+                >
+                  <div className="text-[9.5px] uppercase text-[var(--dg-fg-dim,#94a3b8)]">Calm Mode</div>
+                  <div className={careSnap.calm?.enabled ? 'text-sky-300' : 'text-[var(--dg-fg-dim,#94a3b8)]'}>
+                    {careSnap.calm?.enabled ? (careSnap.calm?.active_calming ? 'ACTIVE' : 'READY') : 'PAUSED'}
+                  </div>
+                  <div className="truncate text-[9.5px] text-[#7b8ba1]">
+                    {careSnap.calm?.reason || (careSnap.calm?.daemon_running ? 'daemon live' : 'idle')}
+                  </div>
+                </button>
+                <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-2.5">
+                  <div className="text-[9.5px] uppercase text-[var(--dg-fg-dim,#94a3b8)]">Security</div>
+                  <div className="tabular-nums text-[var(--dg-fg,#f1f5f9)]">
+                    {careSnap.security?.counts?.enabled ?? 0}✓ · {careSnap.security?.counts?.disabled ?? 0}! · {careSnap.security?.counts?.unknown ?? 0}?
+                  </div>
+                  <div className="text-[9.5px] text-[#7b8ba1]">verified posture</div>
+                </div>
+                <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] p-2.5">
+                  <div className="text-[9.5px] uppercase text-[var(--dg-fg-dim,#94a3b8)]">Orphans</div>
+                  <div className="tabular-nums text-[var(--dg-fg,#f1f5f9)]">{careSnap.orphans?.orphan_count ?? 0} item(s)</div>
+                  <div className="tabular-nums text-[9.5px] text-[#7b8ba1]">{(careSnap.orphans?.total_mb ?? 0).toFixed(1)} MB</div>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
     </div>
   )
 }
+
+const MemoSettingsBody = memo(SettingsBodyImpl)
+
+function SettingsBody(props: React.ComponentProps<typeof SettingsBodyImpl>) {
+  return <MemoSettingsBody {...props} />
+}
+
+const MemoBrowserBody = memo(BrowserBody)
+const MemoTerminalBody = memo(TerminalBody)
+const MemoFilesBody = memo(FilesBody)
 
 function ZeroAuthyBody({
   accentHex,
@@ -1332,7 +2195,7 @@ function ZeroAuthyBody({
   const [provision, setProvision] = useState<{ ok?: boolean; config_dir?: string; files?: Array<{ path: string; kind?: string; status?: string }>; units?: string[]; next_steps?: string[]; dryRun: boolean } | null>(null)
   const [provBusy, setProvBusy] = useState(false)
   const [note, setNote] = useState('')
-  const pollRef = useRef<number | null>(null)
+  const pollRef = useRef<VisibilityIntervalHandle | null>(null)
 
   const probe = async (userInitiated = false) => {
     if (userInitiated) {
@@ -1387,7 +2250,8 @@ function ZeroAuthyBody({
     void probe(false)
     void refreshSession()
     return () => {
-      if (pollRef.current) window.clearInterval(pollRef.current)
+      pollRef.current?.stop()
+      pollRef.current = null
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1426,16 +2290,26 @@ function ZeroAuthyBody({
     if (!r.data.opened) window.open(r.data.authorize_url, '_blank', 'noopener,noreferrer')
     setNote('Complete sign-in in the ZeroAuthy window — this panel updates automatically.')
     const started = Date.now()
-    if (pollRef.current) window.clearInterval(pollRef.current)
-    pollRef.current = window.setInterval(async () => {
-      const s = await refreshSession()
-      if (s?.active || Date.now() - started > 180_000) {
-        if (pollRef.current) window.clearInterval(pollRef.current)
-        pollRef.current = null
-        setSigningIn(false)
-        setNote(s?.active ? 'Signed in with OIDC PKCE (S256) ✓' : 'Sign-in timed out — try again.')
-      }
-    }, 2500)
+    pollRef.current?.stop()
+    pollRef.current = scheduleVisibilityAwareInterval(
+      async () => {
+        const s = await refreshSession()
+        if (s?.active || Date.now() - started > 180_000) {
+          pollRef.current?.stop()
+          pollRef.current = null
+          setSigningIn(false)
+          setNote(s?.active ? 'Signed in with OIDC PKCE (S256) ✓' : 'Sign-in timed out — try again.')
+        }
+        return true
+      },
+      {
+        intervalMs: 2500,
+        hiddenMode: 'pause',
+        preventOverlap: true,
+        backoffOnError: true,
+        maxBackoffMs: 15_000,
+      },
+    )
   }
 
   const signOut = async () => {
@@ -2076,7 +2950,7 @@ function SalesCompelBody({
               setForm({ name: '', amount: '', stage: 'prospecting', account_name: '' })
               setDealModal('create')
             }}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#38BDF8] px-2.5 py-1 font-mono text-[10px] font-bold text-[#03101E] hover:brightness-110"
+            className={`inline-flex items-center gap-1 rounded-lg bg-[#38BDF8] px-2.5 py-1 font-mono text-[10px] font-bold text-[#03101E] transition-[opacity,box-shadow,transform] duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-92 hover:shadow-[0_0_0_1px_rgba(255,255,255,0.22),0_4px_14px_rgba(0,0,0,0.35)] active:scale-[0.98] motion-reduce:transition-none ${BASIC_FOCUS_RING}`}
           >
             <Plus className="h-3 w-3" />
             New Deal
@@ -3323,7 +4197,11 @@ function ProtonSuiteBody({
   )
 }
 
-export function BasicWindowFrame({
+const MemoZeroAuthyBody = memo(ZeroAuthyBody)
+const MemoSalesCompelBody = memo(SalesCompelBody)
+const MemoProtonSuiteBody = memo(ProtonSuiteBody)
+
+function BasicWindowFrameImpl({
   win,
   focused,
   accentHex,
@@ -3464,10 +4342,11 @@ export function BasicWindowFrame({
       onPointerDown={onFocus}
       style={{
         ...boxStyle,
+        contain: 'layout paint',
         willChange: dragging ? 'transform' : undefined,
-        background: 'color-mix(in srgb, var(--dg-bg-deep, #07080b) 88%, transparent)',
-        backdropFilter: 'blur(28px) saturate(150%)',
-        WebkitBackdropFilter: 'blur(28px) saturate(150%)',
+        background: 'color-mix(in srgb, var(--dg-bg-deep, #07080b) 92%, transparent)',
+        backdropFilter: 'blur(12px) saturate(140%)',
+        WebkitBackdropFilter: 'blur(12px) saturate(140%)',
         borderColor: focused
           ? 'var(--dg-glass-border, rgba(255, 255, 255, 0.10))'
           : 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.06))',
@@ -3475,7 +4354,7 @@ export function BasicWindowFrame({
           ? 'inset 0 1px 0 rgba(255,255,255,0.09), 0 32px 90px rgba(0,0,0,0.75)'
           : 'inset 0 1px 0 rgba(255,255,255,0.05), 0 18px 48px rgba(0,0,0,0.58)',
       }}
-      className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl border font-sans backdrop-blur-2xl"
+      className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-2xl border font-sans backdrop-blur-md transition-[border-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
     >
       {focused && (
         <span
@@ -3545,8 +4424,9 @@ export function BasicWindowFrame({
             <button
               type="button"
               onClick={onToggleNative}
+              aria-label={isCustomActive ? 'Switch back to native view' : 'Switch to AI-customized view'}
               title={isCustomActive ? 'Switch back to native view' : 'Switch to AI-customized view'}
-              className="rounded-md px-1.5 py-0.5 font-mono text-[10px] text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
+              className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] text-[var(--dg-fg-dim,#94a3b8)] transition hover:bg-white/[0.06] hover:text-white ${BASIC_FOCUS_RING}`}
             >
               {isCustomActive ? 'Native' : 'Custom'}
             </button>
@@ -3555,8 +4435,9 @@ export function BasicWindowFrame({
             <button
               type="button"
               onClick={onUndoCustom}
+              aria-label="Undo last prompt customization"
               title="Undo last prompt customization"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
+              className={`flex h-7 w-7 items-center justify-center rounded-md text-[var(--dg-fg-dim,#94a3b8)] transition hover:bg-white/[0.06] hover:text-white ${BASIC_FOCUS_RING}`}
             >
               <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.6} />
             </button>
@@ -3566,10 +4447,10 @@ export function BasicWindowFrame({
             onClick={() => setShowCustomBar((v) => !v)}
             title="Customize this app's UI with a prompt"
             aria-label="Customize app UI"
-            className={`flex h-7 w-7 items-center justify-center rounded-md transition ${
+            className={`flex h-7 w-7 items-center justify-center rounded-md transition ${BASIC_FOCUS_RING} ${
               showCustomBar || isCustomActive
                 ? 'bg-white/[0.08] text-[var(--dg-accent,#38bdf8)]'
-                : 'text-slate-400 hover:bg-white/[0.06] hover:text-white'
+                : 'text-[var(--dg-fg-dim,#94a3b8)] hover:bg-white/[0.06] hover:text-white'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -3577,24 +4458,27 @@ export function BasicWindowFrame({
           <button
             type="button"
             onClick={onMinimize}
+            aria-label={`Minimize ${win.title}`}
             title="Minimize"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
+            className={`flex h-7 w-7 items-center justify-center rounded-md text-[var(--dg-fg-dim,#94a3b8)] transition hover:bg-white/[0.06] hover:text-white ${BASIC_FOCUS_RING}`}
           >
             <Minus className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={onToggleMaximize}
+            aria-label={win.maximized ? `Restore ${win.title}` : `Maximize ${win.title}`}
             title={win.maximized ? 'Restore' : 'Maximize'}
-            className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/[0.06] hover:text-white"
+            className={`flex h-7 w-7 items-center justify-center rounded-md text-[var(--dg-fg-dim,#94a3b8)] transition hover:bg-white/[0.06] hover:text-white ${BASIC_FOCUS_RING}`}
           >
             {win.maximized ? <Minimize2 className="h-3.5 w-3.5" strokeWidth={1.6} /> : <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.6} />}
           </button>
           <button
             type="button"
             onClick={onClose}
+            aria-label={`Close ${win.title}`}
             title="Close (Alt+W)"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300"
+            className={`flex h-7 w-7 items-center justify-center rounded-md text-[var(--dg-fg-dim,#94a3b8)] transition hover:bg-rose-500/15 hover:text-rose-300 ${BASIC_FOCUS_RING}`}
           >
             <X className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
@@ -3625,9 +4509,9 @@ export function BasicWindowFrame({
         )}
         {win.customLoading && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#05080F]/75 backdrop-blur-sm">
-            <div className="flex items-center gap-2 rounded-xl border border-sky-400/35 bg-[#080D16]/95 px-3.5 py-2 font-mono text-xs text-sky-200 shadow-2xl">
+            <div className="flex items-center gap-2 rounded-xl border border-sky-400/35 bg-[var(--dg-bg-surface,#0c0e13)]/95 px-3.5 py-2 font-mono text-xs text-sky-200 shadow-2xl">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
-              <span>Customizing {win.title} live on GPU…</span>
+              <span>Customizing {win.title}…</span>
             </div>
           </div>
         )}
@@ -3678,13 +4562,20 @@ export function BasicWindowFrame({
             <input
               value={customPromptInput}
               onChange={(e) => setCustomPromptInput(e.target.value)}
-              placeholder={`Customize ${win.title} with a prompt (e.g. 'add a dark chart or filter')...`}
-              className="flex-1 rounded-lg border border-white/[0.09] bg-black/50 px-2.5 py-1 text-xs text-white placeholder:text-slate-500 focus:border-sky-400/45 focus:outline-none"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault()
+                  setShowCustomBar(false)
+                }
+              }}
+              aria-label={`Customize ${win.title} prompt`}
+              placeholder={`Customize ${win.title} with a prompt (e.g. 'add a dark chart or filter')…`}
+              className={`flex-1 rounded-lg border border-white/[0.09] bg-[var(--dg-bg-deep,#07080b)]/85 px-2.5 py-1 text-xs text-[var(--dg-fg,#f1f5f9)] placeholder:text-[#7b8ba1] ${BASIC_FOCUS_RING}`}
             />
             <button
               type="submit"
               disabled={win.customLoading}
-              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-[#07080b] transition-[opacity,box-shadow,transform] duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-92 hover:shadow-[0_0_0_1px_rgba(255,255,255,0.22),0_4px_14px_rgba(0,0,0,0.35)] active:scale-[0.98] disabled:opacity-50 motion-reduce:transition-none ${BASIC_FOCUS_RING}`}
               style={{ backgroundColor: accentHex }}
             >
               <span>Customize</span>
@@ -3763,6 +4654,12 @@ export function BasicWindowFrame({
   )
 }
 
+const MemoBasicWindowFrame = memo(BasicWindowFrameImpl)
+
+export function BasicWindowFrame(props: React.ComponentProps<typeof BasicWindowFrameImpl>) {
+  return <MemoBasicWindowFrame {...props} />
+}
+
 export function UprizeBasicWindowHost({
   windows,
   focusedId,
@@ -3812,7 +4709,7 @@ export function UprizeBasicWindowHost({
   return (
     <div
       aria-hidden={swept}
-      className={`pointer-events-none absolute inset-0 z-[22] transition-all duration-300 ${
+      className={`pointer-events-none absolute inset-0 z-[22] transition-[opacity,transform] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
         swept ? 'opacity-0 scale-[0.94] -translate-x-8 [&_*]:!pointer-events-none' : 'opacity-100'
       }`}
     >
@@ -3833,30 +4730,30 @@ export function UprizeBasicWindowHost({
           onToggleNative={() => onToggleNative(win.id)}
         >
           {win.id === 'browser' && (
-            <BrowserBody
+            <MemoBrowserBody
               accentHex={accentHex}
               initialUrl={win.initialUrl}
               onGenerateFromText={onGenerateFromText}
             />
           )}
           {win.id === 'terminal' && (
-            <TerminalBody
+            <MemoTerminalBody
               accentHex={accentHex}
               onRunCommand={onRunCommand}
               onGenerateFromText={onGenerateFromText}
             />
           )}
           {win.id === 'files' && (
-            <FilesBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
+            <MemoFilesBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
           )}
           {win.id === 'zeroauthy' && (
-            <ZeroAuthyBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
+            <MemoZeroAuthyBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
           )}
           {win.id === 'salescompel' && (
-            <SalesCompelBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} onOpenInBrowser={onOpenBasicWindow ? (u) => onOpenBasicWindow('browser', u) : undefined} onSpawnChildWindow={onSpawnChildWindow} />
+            <MemoSalesCompelBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} onOpenInBrowser={onOpenBasicWindow ? (u) => onOpenBasicWindow('browser', u) : undefined} onSpawnChildWindow={onSpawnChildWindow} />
           )}
           {win.id === 'proton' && (
-            <ProtonSuiteBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
+            <MemoProtonSuiteBody accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
           )}
           {win.id === 'workos' && (
             <EnterpriseWorkOsWindow accentHex={accentHex} onGenerateFromText={onGenerateFromText} />
@@ -3954,4 +4851,6 @@ export function UprizeBasicWindowHost({
   )
 }
 
-export default UprizeBasicWindowHost
+export const MemoUprizeBasicWindowHost = memo(UprizeBasicWindowHost)
+
+export default MemoUprizeBasicWindowHost

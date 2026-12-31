@@ -4,17 +4,23 @@
    AITHER TWO-TIER BRAIN & LOCAL INTELLIGENCE DRAWER (Apache-2.0)
 
    Unified 5-tab Local Intelligence Hub inside UprizeOS:
-     • Memory (Nexus + awm): [ 🔒 Personal | 🏢 Company | ✦ Both ] fused search,
-       provenance chips, and two-step fail-closed 428 -> confirm promotion
-     • Web Search (awfind): local AitherSearch (:8114) / unified web search
-     • Deep Research: async cited reports (`awresearch`) + 1-click "Save Report → Brain"
+     • Memory (AitherNexus + scoped agent memory): Personal | Company | Both
+       fused search, provenance chips, and fail-closed two-step promotion
+     • Web Search: local sovereign AitherSearch web retrieval
+     • Deep Research: async cited reports + 1-click "Save → Personal / Company"
        (Decision-Card gated for Company scope)
-     • Code Graph (awgraph): live local code knowledge graph query + stats
-     • Browse (Obscura): headless local page extraction via Obscura (:3000) / awbrowse
+     • Code Graph: live local code knowledge graph query + readable stats
+     • Browse: clean local headless page extraction via Obscura
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import {
+  prefersReducedMotion,
+  scheduleVisibilityAwareInterval,
+  type VisibilityIntervalHandle,
+} from '@/lib/perf-budget'
+import {
+  ArrowDown,
   BookOpen,
   Building2,
   CheckCircle2,
@@ -29,6 +35,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  WifiOff,
   X,
 } from 'lucide-react'
 import {
@@ -68,17 +75,38 @@ const DRAWER_TABS: readonly { id: BrainDrawerTab; label: string }[] = [
   { id: 'browse', label: 'Browse' },
 ]
 
-const SCOPE_PILLS: readonly { id: ScopeMode; label: string; icon: string }[] = [
-  { id: 'personal', label: 'Personal', icon: '🔒' },
-  { id: 'company', label: 'Company', icon: '🏢' },
-  { id: 'both', label: 'Both', icon: '✦' },
+const SCOPE_PILLS: readonly { id: ScopeMode; label: string }[] = [
+  { id: 'personal', label: 'Personal' },
+  { id: 'company', label: 'Company' },
+  { id: 'both', label: 'Both' },
 ]
+
+const TAB_SUGGESTIONS: Record<BrainDrawerTab, readonly string[]> = {
+  memory: ['architecture decisions', 'deployment checklist', 'team preferences'],
+  search: ['WebGPU spatial UI benchmarks', 'A2UI v0.9 specification', 'local LLM quantization'],
+  research: ['Compare local sovereign model routing strategies', 'Evaluate zero-trust mesh patterns'],
+  graph: ['SpatialCopilotDrawer', 'parseShellCommand', 'A2uiBlock'],
+  browse: ['https://aitherium.com'],
+}
 
 const SCOPE_STORAGE_KEY = 'uprizeos:brain-scope:v1'
 
 export function scopesForMode(mode: ScopeMode): BrainScope[] {
   if (mode === 'both') return ['personal', 'company']
   return [mode]
+}
+
+/** Converts arbitrary code-graph stats payloads into crisp human-readable metric pairs. */
+export function formatCodeGraphMetrics(stats: Record<string, unknown> | null): Array<{ label: string; value: string }> {
+  if (!stats || typeof stats !== 'object') return []
+  const out: Array<{ label: string; value: string }> = []
+  for (const [k, v] of Object.entries(stats)) {
+    if (k === 'ok' || k === 'source' || v === null || v === undefined || typeof v === 'object') continue
+    const label = k.replace(/[_-]+/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
+    out.push({ label, value: typeof v === 'number' ? v.toLocaleString() : String(v) })
+    if (out.length >= 6) break
+  }
+  return out
 }
 
 interface PendingPromotion {
@@ -100,7 +128,7 @@ export interface AitherBrainDrawerProps {
   onOpenInWorkspace?: (prompt: string) => void
 }
 
-export function AitherBrainDrawer({
+export const AitherBrainDrawer = memo(function AitherBrainDrawer({
   open,
   accentHex,
   initialTab = 'memory',
@@ -131,7 +159,13 @@ export function AitherBrainDrawer({
   const [pending, setPending] = useState<PendingPromotion | null>(null)
   const [promoting, setPromoting] = useState(false)
   const [withDecision, setWithDecision] = useState(true)
-  const pollRef = useRef<number | null>(null)
+  const [showJumpBottom, setShowJumpBottom] = useState(false)
+  const pollRef = useRef<VisibilityIntervalHandle | null>(null)
+  const drawerRef = useRef<HTMLElement | null>(null)
+  const queryRef = useRef<HTMLTextAreaElement | null>(null)
+  const browseRef = useRef<HTMLInputElement | null>(null)
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null)
+  const autoScrollRef = useRef(true)
   const [bridgeLive, setBridgeLive] = useState<boolean>(() => isPlatformBridgeAvailable())
   const bridge = bridgeLive
 
@@ -144,16 +178,17 @@ export function AitherBrainDrawer({
     setStatus(r.ok ? r.data : null)
     if (r.offline) {
       setBridgeLive(false)
-      setNotice({ tone: 'warn', text: r.error || LOCAL_HOST_REQUIRED })
+      setNotice(null)
     } else if (r.ok) {
       setBridgeLive(true)
+      setNotice(null)
     }
   }, [])
 
   useEffect(() => {
     if (!open) {
       if (pollRef.current) {
-        window.clearInterval(pollRef.current)
+        pollRef.current.stop()
         pollRef.current = null
       }
       return
@@ -166,14 +201,81 @@ export function AitherBrainDrawer({
     }
   }, [open, tab, bridge, graphStats, refreshStatus])
 
+  // Auto-focus active composer input cleanly when drawer opens or switches tabs
+  useEffect(() => {
+    if (!open) return
+    const timer = window.setTimeout(() => {
+      if (tab === 'browse') browseRef.current?.focus({ preventScroll: true })
+      else queryRef.current?.focus({ preventScroll: true })
+    }, 60)
+    return () => window.clearTimeout(timer)
+  }, [open, tab])
+
+  // Auto-grow multiline composer smoothly up to 108px
+  useEffect(() => {
+    const el = queryRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(108, Math.max(32, el.scrollHeight))}px`
+  }, [query, tab])
+
+  // Single-Esc dismissal (closes pending confirmation card first if open, else closes Brain Drawer)
+  useEffect(() => {
+    if (!open) return
+    const onEscapeCapture = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const target = e.target as HTMLElement | null
+      const insideDrawer = Boolean(target && drawerRef.current?.contains(target))
+      const tag = target?.tagName
+      const inExternalInput = !insideDrawer && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')
+      if (inExternalInput) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (pending) {
+        setPending(null)
+        return
+      }
+      if (insideDrawer && target && typeof target.blur === 'function') {
+        target.blur()
+      }
+      onOpenChange(false)
+    }
+    window.addEventListener('keydown', onEscapeCapture, true)
+    return () => window.removeEventListener('keydown', onEscapeCapture, true)
+  }, [open, pending, onOpenChange])
+
   useEffect(() => {
     return () => {
       if (pollRef.current) {
-        window.clearInterval(pollRef.current)
+        pollRef.current.stop()
         pollRef.current = null
       }
     }
   }, [])
+
+  // Smart auto-scroll for streaming Deep Research updates without fighting manual scroll
+  useEffect(() => {
+    if (tab !== 'research' || !researchJob) return
+    const el = bodyScrollRef.current
+    if (!el) return
+    if (autoScrollRef.current) {
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      })
+      setShowJumpBottom(false)
+    } else {
+      setShowJumpBottom(true)
+    }
+  }, [tab, researchJob?.report_md, researchJob?.summary, researchJob?.status])
+
+  const handleBodyScroll = () => {
+    const el = bodyScrollRef.current
+    if (!el) return
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight <= 48
+    autoScrollRef.current = near
+    if (near) setShowJumpBottom(false)
+  }
 
   const changeMode = (next: ScopeMode) => {
     setMode(next)
@@ -184,8 +286,8 @@ export function AitherBrainDrawer({
     }
   }
 
-  const runMemorySearch = async () => {
-    const q = query.trim()
+  const runMemorySearch = async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? query).trim()
     if (!q) return
     setBusy(true)
     setNotice(null)
@@ -194,46 +296,77 @@ export function AitherBrainDrawer({
     setSearched(true)
     setHits(Array.isArray(r.data?.results) ? r.data.results : [])
     setAwmItems(Array.isArray(a.data?.items) ? a.data.items : [])
-    if (!r.ok) setNotice({ tone: r.offline ? 'warn' : 'err', text: r.error || 'Memory search failed' })
+    if (!r.ok) {
+      setNotice({
+        tone: r.offline ? 'warn' : 'err',
+        text: r.offline
+          ? 'Local Aither Brain host is offline — reconnect your desktop host to search private memory.'
+          : r.error || 'Memory search could not complete.',
+      })
+    }
   }
 
-  const runWebSearch = async () => {
-    const q = query.trim()
+  const runWebSearch = async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? query).trim()
     if (!q) return
     setBusy(true)
     setNotice(null)
     const r = await searchWeb(q, 8)
     setBusy(false)
     setWebHits(Array.isArray(r.data?.results) ? r.data.results : [])
-    setWebSource(String(r.data?.source || 'aithersearch'))
-    if (!r.ok) setNotice({ tone: r.offline ? 'warn' : 'err', text: r.error || 'Web search unavailable' })
+    setWebSource(String(r.data?.source || 'AitherSearch'))
+    if (!r.ok) {
+      setNotice({
+        tone: r.offline ? 'warn' : 'err',
+        text: r.offline
+          ? 'Local AitherSearch is offline — start the local desktop host for keyless sovereign web search.'
+          : r.error || 'Web search unavailable right now.',
+      })
+    }
   }
 
-  const runDeepResearch = async () => {
-    const q = query.trim()
+  const runDeepResearch = async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? query).trim()
     if (!q) return
     setBusy(true)
     setNotice(null)
+    autoScrollRef.current = true
     const r = await startDeepResearch(q, researchDepth)
     setBusy(false)
     if (!r.ok) {
-      setNotice({ tone: r.offline ? 'warn' : 'err', text: r.error || 'Deep research start failed' })
+      setNotice({
+        tone: r.offline ? 'warn' : 'err',
+        text: r.offline
+          ? 'Deep Research requires the local AitherOS desktop host.'
+          : r.error || 'Could not start deep research report.',
+      })
       return
     }
     const jobId = String(r.data.job_id || r.data.id || '')
     setResearchJob({ ...r.data, job_id: jobId, question: q })
-    if (pollRef.current) window.clearInterval(pollRef.current)
+    if (pollRef.current) {
+      pollRef.current.stop()
+      pollRef.current = null
+    }
     if (jobId) {
-      pollRef.current = window.setInterval(async () => {
-        const st = await getDeepResearchStatus(jobId)
-        if (st.ok) {
+      pollRef.current = scheduleVisibilityAwareInterval(
+        async () => {
+          const st = await getDeepResearchStatus(jobId)
+          if (!st.ok) return false
           setResearchJob(st.data)
           if (st.data.status === 'completed' || st.data.status === 'failed') {
-            if (pollRef.current) window.clearInterval(pollRef.current)
+            pollRef.current?.stop()
             pollRef.current = null
           }
-        }
-      }, 2000)
+          return true
+        },
+        {
+          intervalMs: 2000,
+          hiddenMode: 'pause',
+          preventOverlap: true,
+          backoffOnError: true,
+        },
+      )
     }
   }
 
@@ -264,14 +397,14 @@ export function AitherBrainDrawer({
     }
     setNotice(
       r.ok
-        ? { tone: 'ok', text: `Saved report to ${scope === 'company' ? '🏢 Company' : '🔒 Personal'} Brain ✓` }
+        ? { tone: 'ok', text: `Saved report to ${scope === 'company' ? 'Company' : 'Personal'} Brain.` }
         : { tone: 'err', text: `Save failed: ${r.error || `HTTP ${r.status}`}` },
     )
     if (r.ok) void refreshStatus()
   }
 
-  const runGraphQuery = async () => {
-    const q = query.trim()
+  const runGraphQuery = async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? query).trim()
     if (!q) return
     setBusy(true)
     setNotice(null)
@@ -279,18 +412,40 @@ export function AitherBrainDrawer({
     setBusy(false)
     const rows = Array.isArray(r.data?.results) ? r.data.results : Array.isArray(r.data?.matches) ? r.data.matches : []
     setGraphHits(rows)
-    if (!r.ok) setNotice({ tone: r.offline ? 'warn' : 'err', text: r.error || 'Code graph query failed' })
+    if (!r.ok) {
+      setNotice({
+        tone: r.offline ? 'warn' : 'err',
+        text: r.offline
+          ? 'Code Graph requires the local AitherOS desktop host.'
+          : r.error || 'Code graph query failed.',
+      })
+    }
   }
 
-  const runBrowse = async () => {
-    const u = browseTarget.trim()
+  const runBrowse = async (overrideUrl?: string) => {
+    const u = (overrideUrl ?? browseTarget).trim()
     if (!u) return
     setBusy(true)
     setNotice(null)
     const r = await browseUrl(u, false)
     setBusy(false)
     if (r.ok) setBrowseResult(r.data)
-    else setNotice({ tone: r.offline ? 'warn' : 'err', text: r.error || 'Browse failed' })
+    else {
+      setNotice({
+        tone: r.offline ? 'warn' : 'err',
+        text: r.offline
+          ? 'Local headless Browse requires the AitherOS desktop host.'
+          : r.error || 'Could not extract page content.',
+      })
+    }
+  }
+
+  const runCurrentTabQuery = (override?: string) => {
+    if (tab === 'memory') void runMemorySearch(override)
+    else if (tab === 'search') void runWebSearch(override)
+    else if (tab === 'research') void runDeepResearch(override)
+    else if (tab === 'graph') void runGraphQuery(override)
+    else if (tab === 'browse') void runBrowse(override)
   }
 
   const beginPromote = async (hit: BrainHit) => {
@@ -333,7 +488,7 @@ export function AitherBrainDrawer({
           )
     setPromoting(false)
     if (r.ok) {
-      setNotice({ tone: 'ok', text: `Shared “${pending.title}” to the Company Brain ✓` })
+      setNotice({ tone: 'ok', text: `Shared “${pending.title}” to the Company Brain.` })
       if (pending.kind === 'memory') {
         setHits((prev) =>
           prev.map((h) => (String(h.memory_id || h.id) === pending.memoryId ? { ...h, scope: 'company', visibility: 'team' } : h)),
@@ -347,52 +502,93 @@ export function AitherBrainDrawer({
     if (via === 'token') setPending(null)
   }
 
-  if (!open) return null
-
   const counts = status?.counts || {}
+  const graphMetrics = formatCodeGraphMetrics(graphStats)
 
   return (
     <aside
+      ref={drawerRef}
       data-uprize-brain-drawer="true"
+      data-state={open ? 'open' : 'closed'}
       aria-label="Aither Two-Tier Brain and Local Intelligence"
-      className="pointer-events-auto fixed bottom-[calc(var(--awnix-bottom-inset,60px)+26px)] right-3 top-[calc(var(--awnix-top-inset,34px)+10px)] z-[58] flex w-[min(510px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-sky-400/25 bg-[#05080D]/95 text-white shadow-[0_24px_70px_rgba(0,0,0,0.7)] backdrop-blur-2xl"
+      aria-hidden={!open}
+      className={`fixed bottom-[calc(var(--awnix-bottom-inset,60px)+14px)] right-3 top-[calc(var(--awnix-top-inset,34px)+10px)] z-[58] flex w-[min(510px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-white/[0.10] bg-[#0c0e13]/95 text-[#f1f5f9] backdrop-blur-md transition-[transform,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        open
+          ? 'pointer-events-auto translate-x-0 opacity-100'
+          : 'pointer-events-none translate-x-[calc(100%+24px)] opacity-0'
+      }`}
+      style={{
+        visibility: open ? 'visible' : 'hidden',
+        contain: 'layout paint',
+        boxShadow: open
+          ? `inset 0 1px 0 rgba(255,255,255,0.08), 0 28px 72px rgba(0,0,0,0.74), 0 0 0 1px ${accentHex}20`
+          : undefined,
+      }}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
-        <div>
-          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-sky-300">
-            ▲ UprizeOS // Aither Intelligence
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#090b10]/96 px-4 py-3">
+        <div className="min-w-0">
+          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-300">
+            Aither Intelligence
           </div>
-          <div className="text-sm font-semibold">Brain · Search · Research · Graph · Browse</div>
+          <div className="truncate text-[13.5px] font-semibold tracking-[-0.015em] text-[#f1f5f9]">
+            Brain · Search · Research · Graph · Browse
+          </div>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           <span
-            className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${
-              status?.online ? 'border-sky-400/45 bg-sky-500/15 text-sky-200' : 'border-amber-400/40 bg-amber-500/10 text-amber-200'
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] ${
+              status?.online
+                ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                : 'border-amber-400/35 bg-amber-500/10 text-amber-200'
             }`}
           >
-            {status?.online ? 'NEXUS ONLINE' : 'NEXUS OFFLINE'}
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${status?.online ? 'bg-emerald-400' : 'bg-amber-400'}`}
+            />
+            {status?.online ? 'Connected' : 'Local Offline'}
           </span>
-          <button type="button" onClick={() => void refreshStatus()} className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10" title="Refresh">
+          <button
+            type="button"
+            onClick={() => void refreshStatus()}
+            aria-label="Refresh Brain connection status"
+            title="Refresh connection"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.09] bg-white/[0.03] text-[#94a3b8] transition-[background-color,color] duration-[140ms] hover:bg-white/[0.08] hover:text-[#f1f5f9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+          >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
-          <button type="button" onClick={() => onOpenChange(false)} className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10" title="Close (Esc)">
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            aria-label="Close Aither Brain Drawer (Esc)"
+            title="Close (Esc)"
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.09] bg-white/[0.03] text-[#94a3b8] transition-[background-color,color] duration-[140ms] hover:bg-white/[0.08] hover:text-[#f1f5f9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+          >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
       {/* 5-Tab Intelligence Switcher */}
-      <div className="flex gap-1 overflow-x-auto border-b border-white/[0.06] px-3 py-2">
+      <div
+        role="tablist"
+        aria-label="Aither Brain capabilities"
+        className="flex gap-1 overflow-x-auto border-b border-white/[0.07] bg-[#07080b]/70 px-3 py-2"
+      >
         {DRAWER_TABS.map((t) => (
           <button
             key={t.id}
             type="button"
+            role="tab"
+            aria-selected={tab === t.id}
             onClick={() => {
               setTab(t.id)
               setNotice(null)
             }}
-            className={`shrink-0 rounded-full px-2.5 py-1 font-mono text-[10.5px] transition ${
-              tab === t.id ? 'font-semibold text-slate-950' : 'border border-white/10 bg-white/[0.04] text-slate-300 hover:text-white'
+            className={`shrink-0 rounded-full px-3 py-1 font-mono text-[10.5px] transition-[background-color,border-color,color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+              tab === t.id
+                ? 'font-semibold text-slate-950'
+                : 'border border-white/[0.09] bg-white/[0.03] text-[#cbd5e1] hover:border-white/[0.18] hover:text-white'
             }`}
             style={tab === t.id ? { backgroundColor: accentHex } : undefined}
           >
@@ -402,9 +598,13 @@ export function AitherBrainDrawer({
       </div>
 
       {/* Input / Scope Header per tab */}
-      <div className="space-y-2 border-b border-white/[0.06] px-3 py-2.5">
+      <div className="space-y-2 border-b border-white/[0.07] bg-[#090b10]/70 px-3.5 py-2.5">
         {tab === 'memory' && (
-          <div role="radiogroup" aria-label="Brain scope" className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-black/40 p-1">
+          <div
+            role="radiogroup"
+            aria-label="Brain scope"
+            className="grid grid-cols-3 gap-1 rounded-xl border border-white/[0.09] bg-[#07080b]/85 p-1"
+          >
             {SCOPE_PILLS.map((p) => {
               const active = mode === p.id
               const n = p.id === 'both' ? (counts.personal || 0) + (counts.company || 0) : counts[p.id as BrainScope]
@@ -415,14 +615,20 @@ export function AitherBrainDrawer({
                   role="radio"
                   aria-checked={active}
                   onClick={() => changeMode(p.id)}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 font-mono text-[11px] transition ${
-                    active ? 'font-semibold text-slate-950' : 'text-slate-300 hover:bg-white/[0.06]'
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 font-mono text-[11px] tabular-nums transition-[background-color,color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                    active ? 'font-semibold text-slate-950' : 'text-[#cbd5e1] hover:bg-white/[0.06] hover:text-white'
                   }`}
                   style={active ? { backgroundColor: accentHex } : undefined}
                 >
-                  <span>{p.icon}</span>
+                  {p.id === 'personal' ? (
+                    <Lock className="h-3 w-3" />
+                  ) : p.id === 'company' ? (
+                    <Building2 className="h-3 w-3" />
+                  ) : (
+                    <Sparkles className="h-3 w-3" />
+                  )}
                   <span>{p.label}</span>
-                  {typeof n === 'number' && <span className={active ? 'opacity-70' : 'text-slate-500'}>{n}</span>}
+                  {typeof n === 'number' && <span className={active ? 'opacity-75' : 'text-[#7b8ba1]'}>{n}</span>}
                 </button>
               )
             })}
@@ -435,16 +641,31 @@ export function AitherBrainDrawer({
               e.preventDefault()
               void runBrowse()
             }}
-            className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 focus-within:border-sky-400/50"
+            className="flex items-center gap-2 rounded-xl border border-white/[0.10] bg-[#07080b] px-3 py-2 transition-[border-color,box-shadow] duration-[140ms] focus-within:border-sky-400/55 focus-within:ring-2 focus-within:ring-sky-400/15"
           >
-            <Globe className="h-3.5 w-3.5 text-slate-500" />
+            <Globe className="h-3.5 w-3.5 shrink-0 text-[#7b8ba1]" />
             <input
+              ref={browseRef}
               value={browseTarget}
               onChange={(e) => setBrowseTarget(e.target.value)}
-              placeholder="https://… (Obscura local headless browse)"
-              className="w-full bg-transparent font-mono text-[11px] text-white placeholder:text-slate-600 focus:outline-none"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  e.currentTarget.blur()
+                  onOpenChange(false)
+                }
+              }}
+              placeholder="https://… (Obscura local headless reader)"
+              aria-label="URL to extract with Obscura"
+              className="w-full bg-transparent font-mono text-[11.5px] text-[#f1f5f9] placeholder:text-[#7b8ba1] focus:outline-none"
             />
-            <button type="submit" disabled={!bridge || busy} className="text-slate-300 hover:text-white disabled:opacity-40">
+            <button
+              type="submit"
+              disabled={!bridge || busy}
+              aria-label="Extract webpage"
+              className="rounded-lg p-1 text-[#cbd5e1] transition-colors duration-[140ms] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 disabled:opacity-40"
+            >
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CornerDownLeft className="h-3.5 w-3.5" />}
             </button>
           </form>
@@ -452,66 +673,126 @@ export function AitherBrainDrawer({
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              if (tab === 'memory') void runMemorySearch()
-              else if (tab === 'search') void runWebSearch()
-              else if (tab === 'research') void runDeepResearch()
-              else if (tab === 'graph') void runGraphQuery()
+              runCurrentTabQuery()
             }}
-            className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#04070D] px-3 py-2 focus-within:border-sky-400/50"
+            className="flex items-end gap-2 rounded-xl border border-white/[0.10] bg-[#07080b] px-3 py-1.5 transition-[border-color,box-shadow] duration-[140ms] focus-within:border-sky-400/55 focus-within:ring-2 focus-within:ring-sky-400/15"
           >
-            <Search className="h-3.5 w-3.5 text-slate-500" />
-            <input
+            <Search className="mb-1.5 h-3.5 w-3.5 shrink-0 text-[#7b8ba1]" />
+            <textarea
+              ref={queryRef}
+              rows={1}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  e.currentTarget.blur()
+                  if (pending) setPending(null)
+                  else onOpenChange(false)
+                  return
+                }
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  runCurrentTabQuery()
+                }
+              }}
               placeholder={
                 tab === 'memory'
-                  ? 'Search Nexus + awm memory…'
+                  ? 'Search Aither personal & team memory…'
                   : tab === 'search'
-                    ? 'Search local AitherSearch (awfind :8114)…'
+                    ? 'Search the web via local AitherSearch…'
                     : tab === 'research'
-                      ? 'Ask a Deep Research question (awresearch)…'
-                      : 'Query symbols / files in awgraph…'
+                      ? 'Ask a Deep Research question…'
+                      : 'Query codebase symbols, files, or dependencies…'
               }
-              className="w-full bg-transparent font-mono text-[11px] text-white placeholder:text-slate-600 focus:outline-none"
+              aria-label="Aither Brain query composer"
+              className="max-h-[108px] min-h-[32px] w-full resize-none bg-transparent py-1 font-mono text-[11.5px] leading-snug text-[#f1f5f9] placeholder:text-[#7b8ba1] focus:outline-none"
             />
             {tab === 'research' && (
               <select
                 value={researchDepth}
                 onChange={(e) => setResearchDepth(e.target.value === 'deep' ? 'deep' : 'standard')}
-                className="rounded border border-white/10 bg-black/60 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+                aria-label="Research depth"
+                className="mb-0.5 shrink-0 rounded-[6px] border border-white/[0.10] bg-[#0c0e13] px-2 py-1 font-mono text-[10px] text-[#cbd5e1] focus:border-sky-400/55 focus:outline-none"
               >
                 <option value="standard">Standard</option>
                 <option value="deep">Deep</option>
               </select>
             )}
-            <button type="submit" disabled={!bridge || busy} className="text-slate-300 hover:text-white disabled:opacity-40" title="Run">
+            <button
+              type="submit"
+              disabled={!bridge || busy || !query.trim()}
+              aria-label="Run query"
+              title="Run (Enter)"
+              className="mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#cbd5e1] transition-colors duration-[140ms] hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 disabled:opacity-40"
+            >
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CornerDownLeft className="h-3.5 w-3.5" />}
             </button>
           </form>
         )}
 
-        {(tab === 'memory' || tab === 'research') && (
-          <div className="flex items-center justify-between font-mono text-[10px] text-slate-500">
-            <span className="inline-flex items-center gap-1">
-              {mode === 'personal' ? <Lock className="h-3 w-3" /> : <Building2 className="h-3 w-3" />}
-              {tab === 'research' ? 'Cited local research · save to Personal or Company Brain' : mode === 'personal' ? 'Private · stays on device' : 'Includes Company Brain'}
-            </span>
-            <label className="inline-flex cursor-pointer items-center gap-1">
-              <input type="checkbox" checked={withDecision} onChange={(e) => setWithDecision(e.target.checked)} className="accent-sky-500" />
-              Decision Card on share
-            </label>
-          </div>
-        )}
+        <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[#7b8ba1]">
+          {tab === 'memory' || tab === 'research' ? (
+            <>
+              <span className="inline-flex items-center gap-1">
+                {mode === 'personal' ? <Lock className="h-3 w-3" /> : <Building2 className="h-3 w-3" />}
+                {tab === 'research'
+                  ? 'Cited local research · save to Brain'
+                  : mode === 'personal'
+                    ? 'Private · stays on device'
+                    : 'Includes Company Brain'}
+              </span>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[#94a3b8]">
+                <input
+                  type="checkbox"
+                  checked={withDecision}
+                  onChange={(e) => setWithDecision(e.target.checked)}
+                  className="accent-sky-400"
+                />
+                Decision Card on share
+              </label>
+            </>
+          ) : (
+            <>
+              <span>Enter run · Shift+Enter newline</span>
+              <span>Esc close</span>
+            </>
+          )}
+        </div>
       </div>
+
+      {/* Friendly Offline Guidance Banner */}
+      {!bridge && (
+        <div
+          data-brain-offline-banner="true"
+          className="mx-3.5 mt-2.5 flex items-center justify-between gap-2.5 rounded-xl border border-amber-400/30 bg-amber-500/[0.08] px-3 py-2 text-[11px] text-amber-100"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span className="leading-snug">
+              Local intelligence hub offline. {LOCAL_HOST_REQUIRED}.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshStatus()}
+            className="shrink-0 rounded-lg border border-amber-400/35 bg-amber-500/20 px-2.5 py-1 font-mono text-[10px] font-semibold text-amber-50 transition-colors duration-[140ms] hover:bg-amber-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          >
+            Reconnect
+          </button>
+        </div>
+      )}
 
       {notice && (
         <div
-          className={`mx-3 mt-2 rounded-xl border px-3 py-1.5 font-mono text-[10.5px] ${
+          role="status"
+          className={`mx-3.5 mt-2 rounded-xl border px-3 py-2 font-mono text-[10.5px] ${
             notice.tone === 'ok'
-              ? 'border-sky-400/35 bg-sky-500/10 text-sky-200'
+              ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-100'
               : notice.tone === 'warn'
-                ? 'border-amber-400/35 bg-amber-500/10 text-amber-200'
-                : 'border-rose-400/35 bg-rose-500/10 text-rose-200'
+                ? 'border-amber-400/35 bg-amber-500/10 text-amber-100'
+                : 'border-rose-400/35 bg-rose-500/10 text-rose-100'
           }`}
         >
           {notice.text}
@@ -519,21 +800,25 @@ export function AitherBrainDrawer({
       )}
 
       {pending && (
-        <div className="mx-3 mt-2 rounded-2xl border border-amber-400/40 bg-amber-500/[0.07] p-3">
+        <div
+          role="dialog"
+          aria-label="Confirm sharing to Company Brain"
+          className="mx-3.5 mt-2 rounded-xl border border-amber-400/35 bg-amber-500/[0.08] p-3"
+        >
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-100">
             <ShieldCheck className="h-4 w-4 text-amber-300" />
             Share to Company Brain?
           </div>
-          <p className="mt-1 text-[11px] text-slate-300">
-            “{pending.title}” will become visible in <b>🏢 Company</b> scope.
+          <p className="mt-1 text-[11.5px] text-[#cbd5e1]">
+            “{pending.title}” will become visible in <b>Company</b> scope.
           </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
             {pending.token && (
               <button
                 type="button"
                 disabled={promoting}
                 onClick={() => void confirmPromote('token')}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-950"
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-950 transition-[opacity,transform] duration-[140ms] hover:opacity-95 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                 style={{ backgroundColor: accentHex }}
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
@@ -545,199 +830,371 @@ export function AitherBrainDrawer({
                 type="button"
                 disabled={promoting}
                 onClick={() => void confirmPromote('decision')}
-                className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 font-mono text-[11px] text-amber-100"
+                className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 font-mono text-[11px] text-amber-100 transition-colors duration-[140ms] hover:bg-amber-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
               >
                 Verify Decision Card
               </button>
             )}
-            <button type="button" onClick={() => setPending(null)} className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-[11px] text-slate-300">
+            <button
+              type="button"
+              onClick={() => setPending(null)}
+              className="rounded-lg border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 font-mono text-[11px] text-[#cbd5e1] transition-colors duration-[140ms] hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            >
               Cancel
             </button>
           </div>
         </div>
       )}
 
-      <div className="flex-1 space-y-2 overflow-y-auto p-3">
-        {tab === 'memory' && (
-          <>
-            {hits.map((hit, idx) => {
-              const scope = String(hit.scope || 'personal')
-              const isPersonal = scope === 'personal'
-              const memoryId = String(hit.memory_id || hit.id || '')
-              return (
-                <div key={`${memoryId || idx}:${scope}`} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 text-xs font-semibold text-white">{hit.title || hitText(hit).slice(0, 80) || memoryId}</div>
-                    <span className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9.5px] ${isPersonal ? 'border-sky-400/40 bg-sky-500/10 text-sky-200' : 'border-sky-400/45 bg-sky-500/15 text-sky-200'}`}>
-                      {isPersonal ? '🔒 PERSONAL' : '🏢 COMPANY'}
-                    </span>
-                  </div>
-                  {hitText(hit) && <p className="mt-1 line-clamp-3 text-[11px] text-slate-400">{hitText(hit)}</p>}
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {isPersonal && memoryId && (
-                      <button
-                        type="button"
-                        disabled={!bridge || promoting || pending !== null}
-                        onClick={() => void beginPromote(hit)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/10 px-2 py-1 font-mono text-[10px] text-sky-200 hover:bg-sky-500/20 disabled:opacity-40"
+      {/* Main Scrollable Content Area */}
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={bodyScrollRef}
+          onScroll={handleBodyScroll}
+          className="h-full space-y-2.5 overflow-y-auto overflow-x-hidden p-3.5"
+        >
+          {tab === 'memory' && (
+            <>
+              {hits.map((hit, idx) => {
+                const scope = String(hit.scope || 'personal')
+                const isPersonal = scope === 'personal'
+                const memoryId = String(hit.memory_id || hit.id || '')
+                return (
+                  <div
+                    key={`${memoryId || idx}:${scope}`}
+                    className="rounded-xl border border-white/[0.08] bg-[#090b10]/90 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 text-[12.5px] font-semibold text-[#f1f5f9]">
+                        {hit.title || hitText(hit).slice(0, 80) || memoryId}
+                      </div>
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[9.5px] uppercase ${
+                          isPersonal
+                            ? 'border-sky-400/35 bg-sky-500/10 text-sky-200'
+                            : 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+                        }`}
                       >
-                        <Building2 className="h-3 w-3" />
-                        Promote to Company Brain
-                      </button>
+                        {isPersonal ? <Lock className="h-2.5 w-2.5" /> : <Building2 className="h-2.5 w-2.5" />}
+                        {isPersonal ? 'Personal' : 'Company'}
+                      </span>
+                    </div>
+                    {hitText(hit) && (
+                      <p className="mt-1 line-clamp-3 text-[11.5px] leading-relaxed text-[#94a3b8]">{hitText(hit)}</p>
                     )}
-                    {onOpenInWorkspace && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenInWorkspace(`Use this ${scope} memory as context: ${hit.title || ''} — ${hitText(hit).slice(0, 400)}`)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10"
-                      >
-                        <Sparkles className="h-3 w-3" />
-                        Open in AI Workspace
-                      </button>
-                    )}
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {isPersonal && memoryId && (
+                        <button
+                          type="button"
+                          disabled={!bridge || promoting || pending !== null}
+                          onClick={() => void beginPromote(hit)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 font-mono text-[10px] text-sky-200 transition-colors duration-[140ms] hover:bg-sky-500/22 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 disabled:opacity-40"
+                        >
+                          <Building2 className="h-3 w-3" />
+                          Promote to Company Brain
+                        </button>
+                      )}
+                      {onOpenInWorkspace && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenInWorkspace(
+                              `Use this ${scope} memory as context: ${hit.title || ''} — ${hitText(hit).slice(0, 400)}`,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] text-[#e2e8f0] transition-colors duration-[140ms] hover:bg-white/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          Open in AI Workspace
+                        </button>
+                      )}
+                    </div>
                   </div>
+                )
+              })}
+              {awmItems.length > 0 && (
+                <div className="rounded-xl border border-sky-400/25 bg-sky-500/[0.05] p-3">
+                  <div className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-300">
+                    Scoped Agent Memory ({awmItems.length})
+                  </div>
+                  {awmItems.slice(0, 5).map((it, i) => (
+                    <div
+                      key={i}
+                      className="truncate border-t border-white/[0.06] py-1.5 font-mono text-[10.5px] text-[#cbd5e1]"
+                    >
+                      {String(it.key || it.id || 'item')}:{' '}
+                      {String(it.value || it.content || JSON.stringify(it)).slice(0, 110)}
+                    </div>
+                  ))}
                 </div>
-              )
-            })}
-            {awmItems.length > 0 && (
-              <div className="rounded-xl border border-sky-400/25 bg-sky-500/[0.04] p-2.5">
-                <div className="mb-1 font-mono text-[9.5px] uppercase tracking-wider text-sky-300">awm Scoped Agent Memory ({awmItems.length})</div>
-                {awmItems.slice(0, 5).map((it, i) => (
-                  <div key={i} className="truncate border-t border-white/[0.05] py-1 font-mono text-[10.5px] text-slate-300">
-                    {String(it.key || it.id || 'item')}: {String(it.value || it.content || JSON.stringify(it)).slice(0, 110)}
+              )}
+              {hits.length === 0 && awmItems.length === 0 && (
+                <div className="space-y-3 rounded-xl border border-dashed border-white/[0.10] bg-[#090b10]/55 p-5 text-center">
+                  <div className="text-[12px] text-[#94a3b8]">
+                    {searched
+                      ? 'No memories matched that query. Try a broader term or switch scope to Both.'
+                      : 'Search your private Personal Brain and shared Company Brain with provenance tracking.'}
                   </div>
-                ))}
-              </div>
-            )}
-            {hits.length === 0 && awmItems.length === 0 && (
-              <div className="rounded-xl border border-dashed border-white/10 p-5 text-center font-mono text-[11px] text-slate-500">
-                {!bridge ? LOCAL_HOST_REQUIRED : searched ? 'No memories matched.' : 'Search AitherNexus + awm scoped memory.'}
-              </div>
-            )}
-          </>
-        )}
-
-        {tab === 'search' && (
-          <>
-            {webSource && <div className="font-mono text-[10px] text-sky-300">Provider: {webSource} ({webHits.length} results)</div>}
-            {webHits.map((w, i) => (
-              <div key={i} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="text-xs font-semibold text-white">{w.title || w.url || 'Result'}</div>
-                  {w.url && /^https?:\/\//i.test(w.url) && (
-                    <a href={w.url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-sky-300 hover:text-sky-200">
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
+                  {bridge && (
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {TAB_SUGGESTIONS.memory.map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            setQuery(s)
+                            void runMemorySearch(s)
+                          }}
+                          className="rounded-[6px] border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 font-mono text-[10.5px] text-[#cbd5e1] transition-colors duration-[140ms] hover:border-white/[0.18] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
-                {w.snippet && <p className="mt-1 line-clamp-3 text-[11px] text-slate-400">{w.snippet}</p>}
-                <div className="mt-1.5 flex items-center gap-2 font-mono text-[9.5px] text-slate-500">
-                  {w.provider && <span className="rounded bg-white/[0.05] px-1.5 py-0.5">{w.provider}</span>}
-                  {w.url && <span className="truncate">{w.url}</span>}
-                </div>
-              </div>
-            ))}
-            {webHits.length === 0 && (
-              <div className="rounded-xl border border-dashed border-white/10 p-5 text-center font-mono text-[11px] text-slate-500">
-                Local keyless web search via AitherSearch (:8114) &amp; awfind.
-              </div>
-            )}
-          </>
-        )}
+              )}
+            </>
+          )}
 
-        {tab === 'research' && (
-          <div className="space-y-2.5">
-            {researchJob ? (
-              <div className="rounded-xl border border-sky-400/25 bg-sky-500/[0.04] p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-sky-200">
-                    <BookOpen className="h-3.5 w-3.5" />
-                    {researchJob.status?.toUpperCase() || 'RUNNING'}
-                  </span>
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      disabled={promoting}
-                      onClick={() => void saveReport('personal')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/10 px-2 py-1 font-mono text-[10px] text-sky-200 hover:bg-sky-500/20"
-                    >
-                      <Save className="h-3 w-3" />
-                      Save → Personal
-                    </button>
-                    <button
-                      type="button"
-                      disabled={promoting}
-                      onClick={() => void saveReport('company')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-1 font-mono text-[10px] text-sky-200 hover:bg-sky-500/25"
-                    >
-                      <Building2 className="h-3 w-3" />
-                      Save → Company
-                    </button>
+          {tab === 'search' && (
+            <>
+              {webSource && (
+                <div className="font-mono text-[10.5px] tabular-nums text-sky-300">
+                  Source: {webSource} · {webHits.length} result{webHits.length === 1 ? '' : 's'}
+                </div>
+              )}
+              {webHits.map((w, i) => (
+                <div
+                  key={i}
+                  className="rounded-xl border border-white/[0.08] bg-[#090b10]/90 p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 text-[12.5px] font-semibold text-[#f1f5f9]">
+                      {w.title || w.url || 'Result'}
+                    </div>
+                    {w.url && /^https?:\/\//i.test(w.url) && (
+                      <a
+                        href={w.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Open ${w.title || w.url}`}
+                        className="shrink-0 rounded-lg p-1 text-sky-300 transition-colors duration-[140ms] hover:bg-sky-500/15 hover:text-sky-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+                  {w.snippet && (
+                    <p className="mt-1 line-clamp-3 text-[11.5px] leading-relaxed text-[#94a3b8]">{w.snippet}</p>
+                  )}
+                  <div className="mt-1.5 flex items-center gap-2 font-mono text-[10px] text-[#7b8ba1]">
+                    {w.provider && (
+                      <span className="rounded-[6px] border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-[#cbd5e1]">
+                        {w.provider}
+                      </span>
+                    )}
+                    {w.url && <span className="truncate">{w.url}</span>}
                   </div>
                 </div>
-                <div className="mt-2 whitespace-pre-wrap font-mono text-[10.5px] leading-relaxed text-slate-200">
-                  {(researchJob.report_md || researchJob.summary || 'Synthesizing cited local research report…').slice(0, 2400)}
-                </div>
-                {researchJob.citations && researchJob.citations.length > 0 && (
-                  <div className="mt-2 border-t border-white/10 pt-2 font-mono text-[9.5px] text-slate-400">
-                    Citations: {researchJob.citations.slice(0, 5).map((c) => c.title || c.url).join(' · ')}
+              ))}
+              {webHits.length === 0 && (
+                <div className="space-y-3 rounded-xl border border-dashed border-white/[0.10] bg-[#090b10]/55 p-5 text-center">
+                  <div className="text-[12px] text-[#94a3b8]">
+                    Keyless sovereign web search powered by local AitherSearch.
                   </div>
-                )}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-white/10 p-5 text-center font-mono text-[11px] text-slate-500">
-                Start a cited Deep Research report via local awresearch / AitherSearch (:8114).
-              </div>
-            )}
-          </div>
-        )}
-
-        {tab === 'graph' && (
-          <div className="space-y-2">
-            {graphStats && (
-              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-[10.5px] text-slate-300">
-                <GitBranch className="h-3.5 w-3.5 text-sky-300" />
-                <span>awgraph index: {JSON.stringify(graphStats).slice(0, 140)}</span>
-              </div>
-            )}
-            {graphHits.map((g, i) => (
-              <div key={i} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-2.5 font-mono text-[10.5px]">
-                <div className="font-semibold text-sky-200">{String(g.symbol || g.name || g.id || 'node')}</div>
-                <div className="truncate text-slate-400">{String(g.path || g.file || g.summary || JSON.stringify(g)).slice(0, 140)}</div>
-              </div>
-            ))}
-            {graphHits.length === 0 && (
-              <div className="rounded-xl border border-dashed border-white/10 p-5 text-center font-mono text-[11px] text-slate-500">
-                Query local codebase symbols &amp; dependencies via awgraph.
-              </div>
-            )}
-          </div>
-        )}
-
-        {tab === 'browse' && (
-          <div className="space-y-2">
-            {browseResult ? (
-              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="truncate text-xs font-semibold text-white">{browseResult.title || browseResult.url}</div>
-                  <span className="rounded-full border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 font-mono text-[9.5px] text-sky-200">
-                    {browseResult.engine || 'obscura'}
-                  </span>
+                  {bridge && (
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {TAB_SUGGESTIONS.search.map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            setQuery(s)
+                            void runWebSearch(s)
+                          }}
+                          className="rounded-[6px] border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 font-mono text-[10.5px] text-[#cbd5e1] transition-colors duration-[140ms] hover:border-white/[0.18] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <div className="mt-2 max-h-[340px] overflow-y-auto whitespace-pre-wrap font-mono text-[10.5px] leading-relaxed text-slate-300">
-                  {(browseResult.text || '').slice(0, 3000) || '(no text extracted)'}
+              )}
+            </>
+          )}
+
+          {tab === 'research' && (
+            <div className="space-y-2.5">
+              {researchJob ? (
+                <div className="rounded-xl border border-sky-400/25 bg-[#090b10]/92 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold text-sky-200">
+                      {researchJob.status === 'running' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+                      ) : (
+                        <BookOpen className="h-3.5 w-3.5 text-sky-300" />
+                      )}
+                      {(researchJob.status || 'running').toUpperCase()}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        disabled={promoting}
+                        onClick={() => void saveReport('personal')}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 font-mono text-[10px] text-sky-200 transition-colors duration-[140ms] hover:bg-sky-500/22 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                      >
+                        <Save className="h-3 w-3" />
+                        Save → Personal
+                      </button>
+                      <button
+                        type="button"
+                        disabled={promoting}
+                        onClick={() => void saveReport('company')}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/12 px-2.5 py-1 font-mono text-[10px] text-emerald-200 transition-colors duration-[140ms] hover:bg-emerald-500/22 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
+                      >
+                        <Building2 className="h-3 w-3" />
+                        Save → Company
+                      </button>
+                    </div>
+                  </div>
+                  <div className="mt-2.5 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-[#e2e8f0]">
+                    {(researchJob.report_md || researchJob.summary || 'Synthesizing cited local research report…').slice(
+                      0,
+                      2400,
+                    )}
+                  </div>
+                  {researchJob.citations && researchJob.citations.length > 0 && (
+                    <div className="mt-2.5 border-t border-white/[0.08] pt-2 font-mono text-[10px] text-[#94a3b8]">
+                      Citations: {researchJob.citations.slice(0, 5).map((c) => c.title || c.url).join(' · ')}
+                    </div>
+                  )}
                 </div>
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-white/10 p-5 text-center font-mono text-[11px] text-slate-500">
-                Extract clean text &amp; links locally through Obscura (:3000) / awbrowse.
-              </div>
-            )}
-          </div>
+              ) : (
+                <div className="space-y-3 rounded-xl border border-dashed border-white/[0.10] bg-[#090b10]/55 p-5 text-center">
+                  <div className="text-[12px] text-[#94a3b8]">
+                    Run cited local Deep Research and save verified reports directly into Personal or Company Brain.
+                  </div>
+                  {bridge && (
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {TAB_SUGGESTIONS.research.map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            setQuery(s)
+                            void runDeepResearch(s)
+                          }}
+                          className="rounded-[6px] border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 text-[11px] text-[#cbd5e1] transition-colors duration-[140ms] hover:border-white/[0.18] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'graph' && (
+            <div className="space-y-2.5">
+              {graphMetrics.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.09] bg-[#090b10]/90 px-3 py-2.5">
+                  <GitBranch className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                  {graphMetrics.map((m) => (
+                    <span
+                      key={m.label}
+                      className="rounded-[6px] border border-white/[0.08] bg-[#07080b] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-[#cbd5e1]"
+                    >
+                      <span className="text-[#7b8ba1]">{m.label}:</span> {m.value}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {graphHits.map((g, i) => (
+                <div
+                  key={i}
+                  className="rounded-xl border border-white/[0.08] bg-[#090b10]/90 p-3 font-mono text-[11px]"
+                >
+                  <div className="font-semibold text-sky-200">{String(g.symbol || g.name || g.id || 'node')}</div>
+                  <div className="mt-0.5 truncate text-[#94a3b8]">
+                    {String(g.path || g.file || g.summary || JSON.stringify(g)).slice(0, 140)}
+                  </div>
+                </div>
+              ))}
+              {graphHits.length === 0 && (
+                <div className="space-y-3 rounded-xl border border-dashed border-white/[0.10] bg-[#090b10]/55 p-5 text-center">
+                  <div className="text-[12px] text-[#94a3b8]">
+                    Query local codebase symbols, callers, and dependency edges across your workspace.
+                  </div>
+                  {bridge && (
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {TAB_SUGGESTIONS.graph.map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            setQuery(s)
+                            void runGraphQuery(s)
+                          }}
+                          className="rounded-[6px] border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 font-mono text-[10.5px] text-[#cbd5e1] transition-colors duration-[140ms] hover:border-white/[0.18] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'browse' && (
+            <div className="space-y-2.5">
+              {browseResult ? (
+                <div className="rounded-xl border border-white/[0.09] bg-[#090b10]/92 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="truncate text-[12.5px] font-semibold text-[#f1f5f9]">
+                      {browseResult.title || browseResult.url}
+                    </div>
+                    <span className="shrink-0 rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9.5px] text-sky-200">
+                      {browseResult.engine || 'Obscura'}
+                    </span>
+                  </div>
+                  <div className="mt-2.5 max-h-[340px] overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-[#cbd5e1]">
+                    {(browseResult.text || '').slice(0, 3000) || '(no text extracted)'}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-white/[0.10] bg-[#090b10]/55 p-5 text-center text-[12px] text-[#94a3b8]">
+                  Extract clean readable text &amp; links locally through Obscura headless browse.
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {showJumpBottom && (
+          <button
+            type="button"
+            onClick={() => {
+              const el = bodyScrollRef.current
+              if (!el) return
+              autoScrollRef.current = true
+              setShowJumpBottom(false)
+              el.scrollTo({ top: el.scrollHeight, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+            }}
+            className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-sky-400/40 bg-[#0c0e13]/95 px-3 py-1 font-mono text-[10.5px] font-medium text-sky-200 shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-md transition-colors duration-[140ms] hover:bg-[#141824] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+          >
+            <ArrowDown className="h-3 w-3" />
+            <span>Jump to latest</span>
+          </button>
         )}
       </div>
     </aside>
   )
-}
+})
 
 export default AitherBrainDrawer

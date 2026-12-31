@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   Bot,
@@ -62,7 +62,18 @@ const SECONDARY_DOMAIN_TABS = [
 
 const DOMAIN_TABS = [...PRIMARY_DOMAIN_TABS, ...SECONDARY_DOMAIN_TABS] as const
 
-type DomainTabId = (typeof DOMAIN_TABS)[number]['id']
+export type DomainTabId = (typeof DOMAIN_TABS)[number]['id']
+
+const DOMAIN_LABEL_MAP: Record<Exclude<DomainTabId, 'all'>, string> = {
+  autopilot: 'Autopilot',
+  revenue: 'Revenue',
+  ops: 'Ops & IT',
+  people: 'People',
+  security: 'Security',
+  deploy: 'Deploy',
+  finance: 'Finance',
+  knowledge: 'Knowledge',
+}
 
 const SOVEREIGN_ROLES_CANONICAL = [
   { id: 'ai-governance', label: 'AI Governance', detail: 'Plane-2 policy · $0 sovereign route', plane: 'Plane 2' },
@@ -71,7 +82,7 @@ const SOVEREIGN_ROLES_CANONICAL = [
   { id: 'secure-secrets', label: 'Secure Secrets', detail: 'AitherSecrets vault · zero-copy', plane: 'Plane 2' },
 ] as const
 
-interface HydraHeadTile {
+export interface HydraHeadTile {
   id: string
   name: string
   subtitle: string
@@ -92,6 +103,19 @@ export const HYDRA_10_HEADS: readonly HydraHeadTile[] = [
   { id: 'datawell', name: 'DataWell', subtitle: 'SLO & Chronicle', domain: 'ops', action: { kind: 'occupy', tab: 'datawell' }, icon: Cpu },
   { id: 'zeroauthy', name: 'ZeroAuthy', subtitle: 'SSO, OIDC & SCIM', domain: 'security', action: { kind: 'basic', id: 'zeroauthy' }, icon: KeyRound },
 ]
+
+export function groupHydraHeadsByDomain(
+  heads: readonly HydraHeadTile[],
+  domain: DomainTabId,
+): { matched: readonly HydraHeadTile[]; others: readonly HydraHeadTile[] } {
+  if (domain === 'all') {
+    return { matched: heads, others: [] }
+  }
+  return {
+    matched: heads.filter((h) => h.domain === domain),
+    others: heads.filter((h) => h.domain !== domain),
+  }
+}
 
 export interface ChildWindowTarget {
   basicId?: BasicWindowId
@@ -126,7 +150,20 @@ type HudDrillSelection =
   | { kind: 'role'; id: string; label: string; detail: string; plane: string; status: string }
   | null
 
-export function UprizeBentoCommandCenter({
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dg-accent,#38bdf8)]/75'
+
+const BENTO_TRANSITION =
+  'transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:transform-none'
+
+const GLASS_CARD_STYLE = {
+  background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 92%, transparent)',
+  borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.09))',
+  boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 20px 56px rgba(0, 0, 0, 0.52)',
+  contain: 'layout paint',
+} as const
+
+function UprizeBentoCommandCenterImpl({
   org,
   userLabel,
   activeWindowTitle,
@@ -156,10 +193,30 @@ export function UprizeBentoCommandCenter({
   const [hudSmallAction, setHudSmallAction] = useState<{ mode: 'note'; notes: string[] } | null>(null)
   const [hudNoteDraft, setHudNoteDraft] = useState('')
   const [hudSubNotes, setHudSubNotes] = useState<Record<string, string[]>>({})
+  const moreMenuRef = useRef<HTMLDivElement | null>(null)
 
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds])
   const operatorLabel = userLabel || `operator@${org}`
   const primaryAppLabel = activeWindowTitle || 'Work · UprizeOS'
+
+  // Close the "More" domain dropdown on Escape or outside click
+  useEffect(() => {
+    if (!moreOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false)
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('pointerdown', onPointerDown)
+    }
+  }, [moreOpen])
 
   const refreshLiveState = useCallback(async () => {
     setLoading(true)
@@ -356,12 +413,10 @@ export function UprizeBentoCommandCenter({
     }
   }
 
-  const orderedHeads = useMemo(() => {
-    if (domain === 'all') return HYDRA_10_HEADS
-    const matched = HYDRA_10_HEADS.filter((h) => h.domain === domain)
-    const rest = HYDRA_10_HEADS.filter((h) => h.domain !== domain)
-    return [...matched, ...rest]
-  }, [domain])
+  const { matched: matchedHeads, others: otherHeads } = useMemo(
+    () => groupHydraHeadsByDomain(HYDRA_10_HEADS, domain),
+    [domain],
+  )
 
   const rolesList = useMemo(() => {
     const liveRoles = bundle?.roles || []
@@ -391,79 +446,166 @@ export function UprizeBentoCommandCenter({
     return { hydraTab: 'servidora', title: 'Servidora' }
   }
 
+  const saveVerificationNote = () => {
+    if (!hudDrill) return
+    const txt = hudNoteDraft.trim()
+    if (!txt) return
+    const key = `${hudDrill.kind}:${hudDrill.id}`
+    setHudSubNotes((prev) => ({ ...prev, [key]: [...(prev[key] || []), txt] }))
+    setHudSmallAction(null)
+  }
+
+  const renderHeadTile = (tile: HydraHeadTile, highlighted: boolean, dimmed = false) => {
+    const Icon = tile.icon
+    const count = headLiveMetric(tile.id)
+    const isPinned = pinnedSet.has(tile.id)
+    return (
+      <div
+        key={tile.id}
+        className={`group flex items-center justify-between gap-1 rounded-[12px] border px-2.5 py-2 ${BENTO_TRANSITION} hover:-translate-y-[1px] ${
+          highlighted
+            ? 'border-[#38bdf8]/50 bg-[#38bdf8]/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.10)]'
+            : dimmed
+              ? 'border-white/[0.06] bg-white/[0.02] opacity-75 hover:border-white/[0.16] hover:bg-white/[0.05] hover:opacity-100'
+              : 'border-white/[0.08] bg-white/[0.025] hover:border-white/[0.18] hover:bg-white/[0.055]'
+        }`}
+      >
+        <button
+          type="button"
+          data-hydra-tile={tile.id}
+          onClick={() => launchHead(tile)}
+          className={`flex min-w-0 flex-1 items-center gap-2 rounded-[6px] text-left ${FOCUS_RING}`}
+        >
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] border border-white/[0.08] bg-white/[0.03]">
+            <Icon className="h-3.5 w-3.5 text-[#38bdf8]" strokeWidth={1.6} />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1">
+              <span className="truncate text-[11px] font-medium text-[#f1f5f9]">{tile.name}</span>
+              {count ? (
+                <span className="rounded-[6px] bg-[#38bdf8]/16 px-1 font-mono text-[9px] tabular-nums text-[#38bdf8]">
+                  {count}
+                </span>
+              ) : null}
+            </div>
+            <div className="truncate font-mono text-[9px] text-[#7b8ba1]">{tile.subtitle}</div>
+          </div>
+        </button>
+        {onTogglePinItem && (
+          <button
+            type="button"
+            onClick={() => onTogglePinItem(tile.id)}
+            aria-label={isPinned ? `Unpin ${tile.name} from Adaptive Bar` : `Pin ${tile.name} to Adaptive Bar`}
+            aria-pressed={isPinned}
+            title={isPinned ? `Unpin ${tile.name} from Adaptive Bar` : `Pin ${tile.name} to Adaptive Bar`}
+            className={`rounded-[6px] p-1 ${BENTO_TRANSITION} ${FOCUS_RING} ${
+              isPinned
+                ? 'text-[#38bdf8] opacity-100'
+                : 'text-[#7b8ba1] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 hover:bg-white/[0.08] hover:text-[#f1f5f9]'
+            }`}
+          >
+            <Pin className="h-3 w-3" />
+          </button>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div
       data-uprize-bento-command="true"
       data-uprize-os-desktop="true"
-      className="pointer-events-none flex h-full w-full flex-col justify-between overflow-hidden bg-transparent text-[#E4E8F0]"
+      className="pointer-events-none flex h-full w-full flex-col justify-between overflow-hidden bg-transparent text-[#f1f5f9]"
     >
       {/* Clean Top OS Bar: User + Workspace + Primary Active App + Quiet Navigation */}
       <div
         data-uprize-user-topbar="true"
-        className="pointer-events-auto flex shrink-0 items-center justify-between gap-2 border-b border-[#1E2330]/90 bg-[#07080B]/90 px-3 py-1.5 backdrop-blur-xl"
+        style={{
+          background: 'color-mix(in srgb, var(--dg-bg-deep, #07080b) 92%, transparent)',
+          borderColor: 'var(--dg-glass-border-subtle, rgba(255, 255, 255, 0.06))',
+        }}
+        className="pointer-events-auto flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 backdrop-blur-md"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <div className="hidden items-center gap-1.5 rounded-lg border border-[#1E2330] bg-[#0C0E14] px-2 py-0.5 font-mono text-[10px] sm:inline-flex">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
-            <span className="max-w-[115px] truncate text-slate-300">{operatorLabel}</span>
-            <span className="text-slate-600">·</span>
-            <span className="text-[#38BDF8]">w/{org}</span>
+          <div className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-white/[0.09] bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] sm:inline-flex">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#34d399]" />
+            <span className="max-w-[115px] truncate text-slate-200">{operatorLabel}</span>
+            <span className="text-[#7b8ba1]">·</span>
+            <span className="text-[#38bdf8]">w/{org}</span>
           </div>
           <span
             data-uprize-primary-app="true"
-            className="max-w-[180px] truncate rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-2 py-0.5 text-[11px] font-semibold text-[#E4E8F0]"
+            className="max-w-[180px] shrink-0 truncate whitespace-nowrap rounded-[8px] border border-[#38bdf8]/35 bg-[#38bdf8]/12 px-2 py-0.5 text-[11px] font-semibold text-[#f1f5f9]"
           >
             {primaryAppLabel}
           </span>
-          <div className="hidden min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex">
+          <div
+            role="tablist"
+            aria-label="Business domains"
+            className="hidden min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex"
+          >
             {PRIMARY_DOMAIN_TABS.map((t) => {
               const active = domain === t.id
               return (
                 <button
                   key={t.id}
                   type="button"
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => {
                     setDomain(t.id)
                     setMoreOpen(false)
                   }}
-                  className={`shrink-0 whitespace-nowrap rounded-lg border px-2 py-0.5 text-[11px] font-medium transition ${
+                  className={`shrink-0 whitespace-nowrap rounded-[8px] border px-2 py-0.5 text-[11px] font-medium ${BENTO_TRANSITION} ${FOCUS_RING} ${
                     active
-                      ? 'border-[#38BDF8]/55 bg-[#38BDF8]/16 text-white'
-                      : 'border-transparent text-slate-400 hover:border-[#1E2330] hover:bg-[#11141B] hover:text-white'
+                      ? 'border-[#38bdf8]/50 bg-[#38bdf8]/16 text-[#f1f5f9] shadow-[inset_0_1px_0_rgba(255,255,255,0.10)]'
+                      : 'border-transparent text-[#94a3b8] hover:border-white/[0.09] hover:bg-white/[0.05] hover:text-[#f1f5f9]'
                   }`}
                 >
                   {t.label}
                 </button>
               )
             })}
-            <div className="relative shrink-0">
+            <div ref={moreMenuRef} className="relative shrink-0">
               <button
                 type="button"
                 aria-expanded={moreOpen}
+                aria-haspopup="menu"
                 onClick={() => setMoreOpen((v) => !v)}
-                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-0.5 text-[11px] font-medium transition ${
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] border px-2 py-0.5 text-[11px] font-medium ${BENTO_TRANSITION} ${FOCUS_RING} ${
                   SECONDARY_DOMAIN_TABS.some((s) => s.id === domain)
-                    ? 'border-[#38BDF8]/55 bg-[#38BDF8]/16 text-white'
-                    : 'border-transparent text-slate-400 hover:border-[#1E2330] hover:bg-[#11141B] hover:text-white'
+                    ? 'border-[#38bdf8]/50 bg-[#38bdf8]/16 text-[#f1f5f9]'
+                    : 'border-transparent text-[#94a3b8] hover:border-white/[0.09] hover:bg-white/[0.05] hover:text-[#f1f5f9]'
                 }`}
               >
                 <span>{SECONDARY_DOMAIN_TABS.find((s) => s.id === domain)?.label || 'More'}</span>
-                <ChevronDown className="h-3 w-3 opacity-80" />
+                <ChevronDown
+                  className={`h-3 w-3 opacity-80 transition-transform duration-[180ms] motion-reduce:transition-none ${
+                    moreOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
               {moreOpen && (
-                <div className="absolute left-0 top-full z-40 mt-1.5 w-36 rounded-xl border border-[#1E2330] bg-[#0C0E14] p-1 shadow-2xl">
+                <div
+                  role="menu"
+                  aria-label="More business domains"
+                  style={GLASS_CARD_STYLE}
+                  className="absolute left-0 top-full z-40 mt-1.5 w-36 rounded-[12px] border p-1 backdrop-blur-md"
+                >
                   {SECONDARY_DOMAIN_TABS.map((t) => (
                     <button
                       key={t.id}
                       type="button"
+                      role="menuitemradio"
+                      aria-checked={domain === t.id}
                       onClick={() => {
                         setDomain(t.id)
                         setMoreOpen(false)
                       }}
-                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
+                      className={`flex w-full items-center justify-between rounded-[8px] px-2.5 py-1.5 text-left text-[11px] font-medium ${BENTO_TRANSITION} ${FOCUS_RING} ${
                         domain === t.id
-                          ? 'bg-[#38BDF8]/18 text-[#38BDF8]'
-                          : 'text-slate-300 hover:bg-[#11141B] hover:text-white'
+                          ? 'bg-[#38bdf8]/18 text-[#38bdf8]'
+                          : 'text-slate-200 hover:bg-white/[0.06] hover:text-[#f1f5f9]'
                       }`}
                     >
                       <span>{t.label}</span>
@@ -483,7 +625,7 @@ export function UprizeBentoCommandCenter({
               data-adaptive-reenable="true"
               onClick={onToggleAdaptiveEnabled}
               title="Adaptive Action Bar is OFF — click to enable"
-              className="inline-flex items-center gap-1 rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-2 py-1 font-mono text-[10px] font-semibold text-[#38BDF8] transition hover:bg-[#38BDF8]/20"
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] border border-[#38bdf8]/35 bg-[#38bdf8]/10 px-2 py-1 font-mono text-[10px] font-semibold text-[#38bdf8] ${BENTO_TRANSITION} hover:bg-[#38bdf8]/20 ${FOCUS_RING}`}
             >
               <Sparkles className="h-3 w-3" />
               <span>Adaptive (Off)</span>
@@ -493,10 +635,10 @@ export function UprizeBentoCommandCenter({
             type="button"
             data-hydra-apps-toggle="true"
             onClick={onOpenHydraDrawer}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#1E2330] bg-[#11141B] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:border-[#38BDF8]/45 hover:text-white"
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-slate-200 ${BENTO_TRANSITION} hover:border-white/[0.18] hover:bg-white/[0.07] hover:text-[#f1f5f9] ${FOCUS_RING}`}
           >
             <span>☰ Apps</span>
-            <span className="rounded bg-[#38BDF8]/18 px-1 font-mono text-[9px] font-semibold text-[#38BDF8]">
+            <span className="rounded-[6px] bg-[#38bdf8]/18 px-1 font-mono text-[9px] font-semibold tabular-nums text-[#38bdf8]">
               10
             </span>
           </button>
@@ -506,9 +648,9 @@ export function UprizeBentoCommandCenter({
               onTrackAdaptive?.('server_manager')
               onOpenBasicWindow('server_manager')
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#1E2330] bg-[#11141B] px-2 py-1 text-[10.5px] font-medium text-slate-200 transition hover:border-[#38BDF8]/45 hover:text-white"
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] border border-white/[0.09] bg-white/[0.03] px-2 py-1 text-[10.5px] font-medium text-slate-200 ${BENTO_TRANSITION} hover:border-white/[0.18] hover:bg-white/[0.07] hover:text-[#f1f5f9] ${FOCUS_RING}`}
           >
-            <Server className="h-3 w-3 text-[#38BDF8]" />
+            <Server className="h-3 w-3 text-[#38bdf8]" />
             <span className="hidden sm:inline">Server</span>
           </button>
           <button
@@ -517,19 +659,19 @@ export function UprizeBentoCommandCenter({
               onTrackAdaptive?.('terminal')
               onOpenBasicWindow('terminal')
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#1E2330] bg-[#11141B] px-2 py-1 font-mono text-[10px] text-slate-200 transition hover:border-[#38BDF8]/45 hover:text-white"
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[8px] border border-white/[0.09] bg-white/[0.03] px-2 py-1 font-mono text-[10px] text-slate-200 ${BENTO_TRANSITION} hover:border-white/[0.18] hover:bg-white/[0.07] hover:text-[#f1f5f9] ${FOCUS_RING}`}
           >
-            <Terminal className="h-3 w-3 text-[#38BDF8]" />
+            <Terminal className="h-3 w-3 text-[#38bdf8]" />
             <span className="hidden sm:inline">Shell</span>
           </button>
         </div>
       </div>
 
-      {/* Middle Open Desktop Canvas (pb-16 clears the ONE Unified Adaptive Action Bar below) */}
+      {/* Middle Open Desktop Canvas (pb-16 clears the Unified Adaptive Action Bar below) */}
       <div className="relative flex min-h-0 flex-1 items-start justify-center overflow-y-auto px-3 py-3 pb-16 sm:px-5 sm:py-4 sm:pb-20">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-25"
+          className="pointer-events-none absolute inset-0 opacity-20"
           style={{
             backgroundImage:
               'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.16) 1px, transparent 0)',
@@ -540,9 +682,18 @@ export function UprizeBentoCommandCenter({
         {!hasActiveWindow && (
           <div className="pointer-events-auto relative z-10 w-full max-w-4xl space-y-3">
             {statusNote && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#38BDF8]/35 bg-[#0C0E14]/92 px-3 py-1.5 font-mono text-[11px] text-[#38BDF8] backdrop-blur-xl">
+              <div
+                role="status"
+                style={GLASS_CARD_STYLE}
+                className="flex items-center justify-between gap-2 rounded-[12px] border px-3 py-1.5 font-mono text-[11px] text-[#38bdf8] backdrop-blur-md"
+              >
                 <span>{statusNote}</span>
-                <button type="button" onClick={() => setStatusNote(null)} className="text-slate-400 hover:text-white">
+                <button
+                  type="button"
+                  aria-label="Dismiss status message"
+                  onClick={() => setStatusNote(null)}
+                  className={`rounded-[6px] p-0.5 text-[#94a3b8] hover:bg-white/[0.08] hover:text-[#f1f5f9] ${FOCUS_RING}`}
+                >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -550,25 +701,35 @@ export function UprizeBentoCommandCenter({
 
             {/* Calm High-Signal HUD Row: Morning Brief + Sovereign Stack */}
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-              <section className="flex flex-col justify-between rounded-2xl border border-[#1E2330] bg-[#0C0E14]/90 p-3.5 shadow-2xl backdrop-blur-xl lg:col-span-7">
+              <section
+                style={GLASS_CARD_STYLE}
+                className="flex flex-col justify-between rounded-[16px] border p-3.5 backdrop-blur-md lg:col-span-7"
+              >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#38BDF8]">
-                        <Bot className="h-4 w-4" />
+                      <span className="flex h-7 w-7 items-center justify-center rounded-[8px] border border-[#38bdf8]/35 bg-[#38bdf8]/12 text-[#38bdf8]">
+                        <Bot className="h-4 w-4" strokeWidth={1.6} />
                       </span>
                       <div>
-                        <h2 className="text-xs font-bold tracking-wide text-white">
+                        <h2 className="text-xs font-semibold tracking-[-0.015em] text-[#f1f5f9]">
                           Autonomous Ops · Morning Brief
                         </h2>
-                        <p className="font-mono text-[10px] text-slate-400">
-                          Click any item to drill deep · {bundle?.live ? 'Live Workspace' : loading ? 'Syncing…' : 'OS Ready'}
+                        <p className="flex items-center gap-1.5 font-mono text-[10px] text-[#94a3b8]">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              bundle?.live ? 'bg-[#34d399]' : loading ? 'bg-[#f5a642]' : 'bg-[#38bdf8]'
+                            }`}
+                          />
+                          <span>
+                            Click any item to drill deep · {bundle?.live ? 'Live Workspace' : loading ? 'Syncing…' : 'OS Ready'}
+                          </span>
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      <span className="rounded-full border border-[#1E2330] bg-[#11141B] px-2 py-0.5 font-mono text-[10px] text-slate-300">
+                      <span className="rounded-full border border-white/[0.09] bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] tabular-nums text-slate-200">
                         {pendingT1.length} T1 · {pendingT2.length} T2
                       </span>
                       {pendingT1.length > 0 && (
@@ -576,7 +737,7 @@ export function UprizeBentoCommandCenter({
                           type="button"
                           disabled={busyKey === 't1_all'}
                           onClick={() => void handleApproveAllT1()}
-                          className="rounded-lg bg-[#38BDF8] px-2 py-1 text-[10px] font-bold text-[#03101E] transition hover:brightness-110 disabled:opacity-50"
+                          className={`rounded-[8px] bg-[#38bdf8] px-2.5 py-1 text-[10px] font-bold text-[#03101e] ${BENTO_TRANSITION} hover:bg-sky-300 active:scale-[0.97] disabled:opacity-50 ${FOCUS_RING}`}
                         >
                           Approve T1
                         </button>
@@ -584,10 +745,11 @@ export function UprizeBentoCommandCenter({
                       <button
                         type="button"
                         onClick={() => void refreshLiveState()}
+                        aria-label="Refresh live brief"
                         title="Refresh live brief"
-                        className="rounded-lg border border-[#1E2330] bg-[#11141B] p-1 text-slate-300 hover:border-[#38BDF8]/45 hover:text-white"
+                        className={`rounded-[8px] border border-white/[0.09] bg-white/[0.03] p-1 text-[#94a3b8] ${BENTO_TRANSITION} hover:border-white/[0.18] hover:bg-white/[0.07] hover:text-[#f1f5f9] ${FOCUS_RING}`}
                       >
-                        <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+                        <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />
                       </button>
                       <button
                         type="button"
@@ -599,7 +761,7 @@ export function UprizeBentoCommandCenter({
                             onOpenA2aStudio('hydra')
                           }
                         }}
-                        className="rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-1 text-[10px] font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/22"
+                        className={`rounded-[8px] border border-[#38bdf8]/40 bg-[#38bdf8]/12 px-2 py-1 text-[10px] font-semibold text-[#38bdf8] ${BENTO_TRANSITION} hover:bg-[#38bdf8]/22 ${FOCUS_RING}`}
                       >
                         Open Window →
                       </button>
@@ -607,21 +769,21 @@ export function UprizeBentoCommandCenter({
                   </div>
 
                   <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <div className="rounded-xl border border-[#1E2330] bg-[#11141B]/75 p-2.5">
-                      <div className="flex items-center justify-between font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+                    <div className="rounded-[12px] border border-white/[0.07] bg-white/[0.025] p-2.5">
+                      <div className="flex items-center justify-between font-mono text-[9.5px] uppercase tracking-wider text-[#94a3b8]">
                         <span>T1 / T2 Queue</span>
-                        <span className="text-[#38BDF8]">
+                        <span className="tabular-nums text-[#38bdf8]">
                           {pendingT1.length + pendingT2.length === 0 ? 'Clear' : `${pendingT1.length + pendingT2.length} Open`}
                         </span>
                       </div>
                       {pendingT2.length === 0 && pendingT1.length === 0 ? (
-                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[10.5px] text-slate-400">
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[10.5px] text-[#94a3b8]">
                           <span>0 pending in w/{org}.</span>
                           <button
                             type="button"
                             disabled={busyKey === 'seed_ops'}
                             onClick={() => void handleSeedDemoOps()}
-                            className="shrink-0 rounded border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/22"
+                            className={`shrink-0 rounded-[6px] border border-[#38bdf8]/40 bg-[#38bdf8]/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-[#38bdf8] ${BENTO_TRANSITION} hover:bg-[#38bdf8]/22 ${FOCUS_RING}`}
                           >
                             {busyKey === 'seed_ops' ? 'Seeding…' : 'Seed Ops'}
                           </button>
@@ -633,7 +795,7 @@ export function UprizeBentoCommandCenter({
                             return (
                               <div
                                 key={c.id}
-                                className="rounded-lg border border-amber-400/30 bg-[#0C0E14] p-2"
+                                className="rounded-[8px] border border-[#f5a642]/35 bg-[#f5a642]/[0.06] p-2"
                               >
                                 <button
                                   type="button"
@@ -648,16 +810,16 @@ export function UprizeBentoCommandCenter({
                                       status: c.status,
                                     })
                                   }
-                                  className="block w-full truncate text-left text-[10.5px] font-semibold text-white hover:text-[#38BDF8]"
+                                  className={`block w-full truncate rounded-[6px] text-left text-[10.5px] font-semibold text-[#f1f5f9] hover:text-[#38bdf8] ${FOCUS_RING}`}
                                 >
                                   {c.title}
                                 </button>
-                                <div className="mt-1 flex items-center gap-1">
+                                <div className="mt-1.5 flex items-center gap-1">
                                   <button
                                     type="button"
                                     disabled={busyKey === `t2:${c.id}`}
                                     onClick={() => void handleDecideT2(c.id, 'approve', cardRef)}
-                                    className="inline-flex items-center gap-1 rounded bg-[#38BDF8] px-2 py-0.5 text-[9.5px] font-bold text-[#03101E]"
+                                    className={`inline-flex items-center gap-1 rounded-[6px] bg-[#38bdf8] px-2 py-0.5 text-[9.5px] font-bold text-[#03101e] ${BENTO_TRANSITION} hover:bg-sky-300 ${FOCUS_RING}`}
                                   >
                                     <Check className="h-2.5 w-2.5" />
                                     Approve
@@ -666,7 +828,7 @@ export function UprizeBentoCommandCenter({
                                     type="button"
                                     disabled={busyKey === `t2:${c.id}`}
                                     onClick={() => void handleDecideT2(c.id, 'reject', cardRef)}
-                                    className="rounded border border-[#1E2330] bg-[#11141B] px-2 py-0.5 text-[9.5px] text-slate-300"
+                                    className={`rounded-[6px] border border-white/[0.10] bg-white/[0.04] px-2 py-0.5 text-[9.5px] text-slate-200 ${BENTO_TRANSITION} hover:bg-white/[0.08] ${FOCUS_RING}`}
                                   >
                                     Reject
                                   </button>
@@ -688,23 +850,23 @@ export function UprizeBentoCommandCenter({
                                   status: c.status,
                                 })
                               }
-                              className="flex w-full items-center justify-between gap-2 rounded border border-[#1E2330] bg-[#0C0E14] px-2 py-1 text-left text-[10.5px] hover:border-[#38BDF8]/40"
+                              className={`flex w-full items-center justify-between gap-2 rounded-[8px] border border-white/[0.07] bg-white/[0.025] px-2 py-1 text-left text-[10.5px] ${BENTO_TRANSITION} hover:border-[#38bdf8]/40 hover:bg-white/[0.05] ${FOCUS_RING}`}
                             >
                               <span className="truncate text-slate-200">{c.title}</span>
-                              <span className="shrink-0 font-mono text-[9px] text-[#38BDF8]">T1</span>
+                              <span className="shrink-0 font-mono text-[9px] text-[#38bdf8]">T1</span>
                             </button>
                           ))}
                         </div>
                       )}
                     </div>
 
-                    <div className="rounded-xl border border-[#1E2330] bg-[#11141B]/75 p-2.5">
-                      <div className="flex items-center justify-between font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+                    <div className="rounded-[12px] border border-white/[0.07] bg-white/[0.025] p-2.5">
+                      <div className="flex items-center justify-between font-mono text-[9.5px] uppercase tracking-wider text-[#94a3b8]">
                         <span>T0 Autonomous Receipts</span>
-                        <span>{recentT0.length}</span>
+                        <span className="tabular-nums">{recentT0.length}</span>
                       </div>
                       {recentT0.length === 0 ? (
-                        <div className="mt-1.5 text-[10.5px] text-slate-400">
+                        <div className="mt-1.5 text-[10.5px] text-[#94a3b8]">
                           Reversible SHA-256 receipts appear as apps run.
                         </div>
                       ) : (
@@ -712,13 +874,16 @@ export function UprizeBentoCommandCenter({
                           {recentT0.slice(0, 2).map((r) => {
                             const rid = r.receipt_id || r.id
                             return (
-                              <div key={r.id} className="flex items-center justify-between gap-1.5 rounded border border-[#1E2330] bg-[#0C0E14] px-2 py-1 text-[10px]">
+                              <div
+                                key={r.id}
+                                className="flex items-center justify-between gap-1.5 rounded-[8px] border border-white/[0.07] bg-white/[0.025] px-2 py-1 text-[10px]"
+                              >
                                 <span className="truncate font-mono text-slate-200">{r.summary || r.action}</span>
                                 {r.reversible && !r.rolled_back && (
                                   <button
                                     type="button"
                                     onClick={() => void handleRollback(rid)}
-                                    className="inline-flex shrink-0 items-center gap-0.5 text-[9px] text-slate-400 hover:text-[#38BDF8]"
+                                    className={`inline-flex shrink-0 items-center gap-0.5 rounded-[6px] px-1 text-[9px] text-[#94a3b8] hover:text-[#38bdf8] ${FOCUS_RING}`}
                                   >
                                     <RotateCcw className="h-2.5 w-2.5" />
                                     Undo
@@ -734,19 +899,26 @@ export function UprizeBentoCommandCenter({
                 </div>
               </section>
 
-              <section className="flex flex-col justify-between rounded-2xl border border-[#1E2330] bg-[#0C0E14]/90 p-3.5 shadow-2xl backdrop-blur-xl lg:col-span-5">
+              <section
+                style={GLASS_CARD_STYLE}
+                className="flex flex-col justify-between rounded-[16px] border p-3.5 backdrop-blur-md lg:col-span-5"
+              >
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/12 text-[#38BDF8]">
-                        <ShieldCheck className="h-4 w-4" />
+                      <span className="flex h-7 w-7 items-center justify-center rounded-[8px] border border-[#34d399]/35 bg-[#34d399]/12 text-[#34d399]">
+                        <ShieldCheck className="h-4 w-4" strokeWidth={1.6} />
                       </span>
                       <div>
-                        <h2 className="text-xs font-bold tracking-wide text-white">Sovereign Roles · OS Host</h2>
-                        <p className="font-mono text-[10px] text-slate-400">Plane 1–3 Isolation · Click to drill</p>
+                        <h2 className="text-xs font-semibold tracking-[-0.015em] text-[#f1f5f9]">
+                          Sovereign Roles · OS Host
+                        </h2>
+                        <p className="font-mono text-[10px] text-[#94a3b8]">
+                          Plane 1–3 Isolation · Click to drill
+                        </p>
                       </div>
                     </div>
-                    <Lock className="h-3.5 w-3.5 text-[#38BDF8]" />
+                    <Lock className="h-3.5 w-3.5 text-[#38bdf8]" />
                   </div>
 
                   <div className="mt-2.5 grid grid-cols-2 gap-1.5">
@@ -764,25 +936,27 @@ export function UprizeBentoCommandCenter({
                             status: role.status,
                           })
                         }
-                        className="rounded-xl border border-[#1E2330] bg-[#11141B]/75 px-2.5 py-1.5 text-left transition hover:border-[#38BDF8]/45"
+                        className={`rounded-[12px] border border-white/[0.08] bg-white/[0.025] px-2.5 py-1.5 text-left ${BENTO_TRANSITION} hover:-translate-y-[1px] hover:border-white/[0.18] hover:bg-white/[0.06] ${FOCUS_RING}`}
                       >
-                        <div className="truncate text-[10.5px] font-semibold text-white">{role.label}</div>
-                        <div className="font-mono text-[9px] text-[#38BDF8]">{role.status}</div>
+                        <div className="truncate text-[10.5px] font-semibold text-[#f1f5f9]">
+                          {role.label}
+                        </div>
+                        <div className="font-mono text-[9px] text-[#34d399]">{role.status}</div>
                       </button>
                     ))}
                   </div>
                 </div>
 
-                <div className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-[#1E2330] pt-2.5">
+                <div className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-white/[0.07] pt-2.5">
                   <button
                     type="button"
                     onClick={() => {
                       onTrackAdaptive?.('terminal')
                       onOpenBasicWindow('terminal')
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#1E2330] bg-[#11141B] px-2 py-1 font-mono text-[10px] text-slate-200 hover:border-[#38BDF8]/45"
+                    className={`inline-flex items-center gap-1 rounded-[8px] border border-white/[0.09] bg-white/[0.03] px-2 py-1 font-mono text-[10px] text-slate-200 ${BENTO_TRANSITION} hover:border-white/[0.18] hover:bg-white/[0.07] hover:text-[#f1f5f9] ${FOCUS_RING}`}
                   >
-                    <Terminal className="h-3 w-3 text-[#38BDF8]" />
+                    <Terminal className="h-3 w-3 text-[#38bdf8]" />
                     <span>Terminal</span>
                   </button>
                   <button
@@ -791,17 +965,17 @@ export function UprizeBentoCommandCenter({
                       onTrackAdaptive?.('files')
                       onOpenBasicWindow('files')
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#1E2330] bg-[#11141B] px-2 py-1 text-[10px] text-slate-200 hover:border-[#38BDF8]/45"
+                    className={`inline-flex items-center gap-1 rounded-[8px] border border-white/[0.09] bg-white/[0.03] px-2 py-1 text-[10px] text-slate-200 ${BENTO_TRANSITION} hover:border-white/[0.18] hover:bg-white/[0.07] hover:text-[#f1f5f9] ${FOCUS_RING}`}
                   >
-                    <FolderOpen className="h-3 w-3 text-[#38BDF8]" />
+                    <FolderOpen className="h-3 w-3 text-[#38bdf8]" />
                     <span>Files</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenBasicWindow('browser')}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#1E2330] bg-[#11141B] px-2 py-1 text-[10px] text-slate-200 hover:border-[#38BDF8]/45"
+                    className={`inline-flex items-center gap-1 rounded-[8px] border border-white/[0.09] bg-white/[0.03] px-2 py-1 text-[10px] text-slate-200 ${BENTO_TRANSITION} hover:border-white/[0.18] hover:bg-white/[0.07] hover:text-[#f1f5f9] ${FOCUS_RING}`}
                   >
-                    <Globe2 className="h-3 w-3 text-[#38BDF8]" />
+                    <Globe2 className="h-3 w-3 text-[#38bdf8]" />
                     <span>Browser</span>
                   </button>
                   <button
@@ -810,15 +984,16 @@ export function UprizeBentoCommandCenter({
                       onTrackAdaptive?.('swarms')
                       onOpenSwarms()
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#1E2330] bg-[#11141B] px-2 py-1 text-[10px] text-slate-200 hover:border-[#38BDF8]/45"
+                    className={`inline-flex items-center gap-1 rounded-[8px] border border-white/[0.09] bg-white/[0.03] px-2 py-1 text-[10px] text-slate-200 ${BENTO_TRANSITION} hover:border-white/[0.18] hover:bg-white/[0.07] hover:text-[#f1f5f9] ${FOCUS_RING}`}
                   >
-                    <span>🐝 Swarms</span>
+                    <Layers className="h-3 w-3 text-[#a78bfa]" />
+                    <span>Swarms</span>
                   </button>
                   {onOpenCopilot && (
                     <button
                       type="button"
                       onClick={onOpenCopilot}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-1 text-[10px] font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/22"
+                      className={`inline-flex items-center gap-1 rounded-[8px] border border-[#38bdf8]/40 bg-[#38bdf8]/12 px-2 py-1 text-[10px] font-semibold text-[#38bdf8] ${BENTO_TRANSITION} hover:bg-[#38bdf8]/22 ${FOCUS_RING}`}
                     >
                       <Sparkles className="h-3 w-3" />
                       <span>Copilot</span>
@@ -830,7 +1005,7 @@ export function UprizeBentoCommandCenter({
                       onTrackAdaptive?.('ai_brief')
                       onRunAiPrompt(`Generate an executive operational brief for workspace ${org}`, 'finance')
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#38BDF8]/35 bg-[#38BDF8]/12 px-2 py-1 text-[10px] font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/22"
+                    className={`inline-flex items-center gap-1 rounded-[8px] border border-[#34d399]/40 bg-[#34d399]/12 px-2 py-1 text-[10px] font-semibold text-[#34d399] ${BENTO_TRANSITION} hover:bg-[#34d399]/22 ${FOCUS_RING}`}
                   >
                     <span>✦ AI Brief</span>
                   </button>
@@ -838,72 +1013,50 @@ export function UprizeBentoCommandCenter({
               </section>
             </div>
 
-            {/* Clean 10-Headed Hydra Window Launcher Grid (quiet, organized, 1-click Pin to Adaptive Bar) */}
-            <section className="rounded-2xl border border-[#1E2330] bg-[#0C0E14]/88 p-3 backdrop-blur-xl">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
-                  OccupySaaS 10-Headed Hydra · Click to launch window
+            {/* Clean 10-Headed Hydra Window Launcher Grid with Domain Grouping */}
+            <section
+              style={GLASS_CARD_STYLE}
+              className="rounded-[16px] border p-3.5 backdrop-blur-md"
+            >
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em] text-[#94a3b8]">
+                  <span>
+                    {domain === 'all'
+                      ? 'OccupySaaS 10-Headed Hydra · Click to launch window'
+                      : `${DOMAIN_LABEL_MAP[domain]} Focus`}
+                  </span>
+                  {domain !== 'all' && (
+                    <span className="rounded-full border border-[#38bdf8]/35 bg-[#38bdf8]/12 px-2 py-px text-[9px] tabular-nums text-[#38bdf8]">
+                      {matchedHeads.length} {matchedHeads.length === 1 ? 'head' : 'heads'}
+                    </span>
+                  )}
                 </div>
                 <button
                   type="button"
                   onClick={() => onOpenOccupyHead('suite')}
-                  className="font-mono text-[10px] text-[#38BDF8] hover:underline"
+                  className={`rounded-[6px] px-1.5 py-0.5 font-mono text-[10px] text-[#38bdf8] hover:bg-[#38bdf8]/12 ${FOCUS_RING}`}
                 >
                   Open Full Suite →
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
-                {orderedHeads.map((tile) => {
-                  const Icon = tile.icon
-                  const count = headLiveMetric(tile.id)
-                  const matchedDomain = domain !== 'all' && tile.domain === domain
-                  const isPinned = pinnedSet.has(tile.id)
-                  return (
-                    <div
-                      key={tile.id}
-                      className={`group flex items-center justify-between gap-1 rounded-xl border px-2.5 py-2 transition ${
-                        matchedDomain
-                          ? 'border-[#38BDF8]/55 bg-[#38BDF8]/12'
-                          : 'border-[#1E2330] bg-[#11141B]/75 hover:border-[#38BDF8]/45'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        data-hydra-tile={tile.id}
-                        onClick={() => launchHead(tile)}
-                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1">
-                            <span className="truncate text-[11px] font-medium text-[#E4E8F0]">{tile.name}</span>
-                            {count ? (
-                              <span className="rounded bg-[#38BDF8]/15 px-1 font-mono text-[9px] text-[#38BDF8]">
-                                {count}
-                              </span>
-                            ) : null}
-                          </div>
-                          <div className="truncate font-mono text-[9px] text-slate-500">{tile.subtitle}</div>
-                        </div>
-                      </button>
-                      {onTogglePinItem && (
-                        <button
-                          type="button"
-                          onClick={() => onTogglePinItem(tile.id)}
-                          title={isPinned ? `Unpin ${tile.name} from Adaptive Bar` : `Pin ${tile.name} to Adaptive Bar`}
-                          className={`rounded p-1 transition ${
-                            isPinned
-                              ? 'text-[#38BDF8] opacity-100'
-                              : 'text-slate-500 opacity-0 group-hover:opacity-100 hover:text-white'
-                          }`}
-                        >
-                          <Pin className="h-3 w-3" />
-                        </button>
-                      )}
-                    </div>
-                  )
-                })}
+
+              <div
+                data-bento-group="primary"
+                className="grid grid-cols-2 gap-1.5 sm:grid-cols-5"
+              >
+                {matchedHeads.map((tile) => renderHeadTile(tile, domain !== 'all', false))}
               </div>
+
+              {otherHeads.length > 0 && (
+                <div data-bento-group="other" className="mt-3 border-t border-white/[0.07] pt-2.5">
+                  <div className="mb-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-[#7b8ba1]">
+                    Other Workspace Heads
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                    {otherHeads.map((tile) => renderHeadTile(tile, false, true))}
+                  </div>
+                </div>
+              )}
             </section>
           </div>
         )}
@@ -988,14 +1141,14 @@ export function UprizeBentoCommandCenter({
                 <button
                   type="button"
                   onClick={() => void handleDecideT2(hudDrill.id, 'approve', hudDrill.approvalCardId)}
-                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 text-xs font-bold text-[#03101E]"
+                  className={`rounded-[8px] bg-[#38bdf8] px-3 py-1.5 text-xs font-bold text-[#03101e] ${BENTO_TRANSITION} hover:bg-sky-300 ${FOCUS_RING}`}
                 >
                   Approve Decision Card
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleDecideT2(hudDrill.id, 'reject', hudDrill.approvalCardId)}
-                  className="rounded-lg border border-[#1E2330] bg-[#11141B] px-3 py-1.5 text-xs text-slate-300 hover:text-white"
+                  className={`rounded-[8px] border border-white/[0.10] bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 ${BENTO_TRANSITION} hover:bg-white/[0.08] ${FOCUS_RING}`}
                 >
                   Reject
                 </button>
@@ -1017,27 +1170,27 @@ export function UprizeBentoCommandCenter({
                 rows={3}
                 value={hudNoteDraft}
                 onChange={(e) => setHudNoteDraft(e.target.value)}
-                placeholder="Enter verification note or handoff instruction…"
-                className="w-full rounded-lg border border-[#1E2330] bg-[#07080B] p-2.5 text-xs text-[#E4E8F0] outline-none focus:border-[#38BDF8]"
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                    e.preventDefault()
+                    saveVerificationNote()
+                  }
+                }}
+                placeholder="Enter verification note or handoff instruction… (Ctrl+Enter to save)"
+                className={`w-full rounded-[8px] border border-white/[0.10] bg-[#07080b] p-2.5 text-xs text-[#f1f5f9] placeholder:text-[#7b8ba1] focus:border-[#38bdf8]/55 ${FOCUS_RING}`}
               />
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setHudSmallAction(null)}
-                  className="rounded-lg border border-[#1E2330] bg-[#11141B] px-3 py-1.5 text-xs text-slate-300"
+                  className={`rounded-[8px] border border-white/[0.10] bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 hover:bg-white/[0.08] ${FOCUS_RING}`}
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    const txt = hudNoteDraft.trim()
-                    if (!txt) return
-                    const key = `${hudDrill.kind}:${hudDrill.id}`
-                    setHudSubNotes((prev) => ({ ...prev, [key]: [...(prev[key] || []), txt] }))
-                    setHudSmallAction(null)
-                  }}
-                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 text-xs font-bold text-[#03101E]"
+                  onClick={saveVerificationNote}
+                  className={`rounded-[8px] bg-[#38bdf8] px-3 py-1.5 text-xs font-bold text-[#03101e] hover:bg-sky-300 ${FOCUS_RING}`}
                 >
                   Save Note
                 </button>
@@ -1049,3 +1202,8 @@ export function UprizeBentoCommandCenter({
     </div>
   )
 }
+
+export const UprizeBentoCommandCenter = memo(UprizeBentoCommandCenterImpl)
+UprizeBentoCommandCenter.displayName = 'UprizeBentoCommandCenter'
+
+export default UprizeBentoCommandCenter

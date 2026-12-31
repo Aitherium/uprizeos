@@ -18,13 +18,16 @@
         (Dry-Run -> Apply), and 4 Sovereign Foundation Roles.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react'
 import {
   Activity,
   AlertTriangle,
   ArrowRight,
   Bot,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  Copy,
   Cpu,
   ExternalLink,
   GitBranch,
@@ -180,10 +183,39 @@ const HANDOFF_PRESET_CHAINS: readonly HandoffPresetChain[] = [
 
 const ORG_OPTIONS: readonly ('acme' | 'aitherium' | 'occupysaas')[] = ['acme', 'aitherium', 'occupysaas']
 
+const DG_CARD_STYLE: CSSProperties = {
+  backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 86%, transparent)',
+}
+
+const DG_INSET_STYLE: CSSProperties = {
+  backgroundColor: 'color-mix(in srgb, var(--dg-bg-base, #090b0f) 80%, transparent)',
+}
+
+const DG_MODAL_STYLE: CSSProperties = {
+  backgroundColor: 'var(--dg-bg-elevated, #12151d)',
+}
+
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dg-accent,#38bdf8)]/55 focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--dg-bg-deep,#07080b)]'
+
 function trustBadgeClass(tier: A2aTrustTier | string): string {
-  if (tier === 'T2') return 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+  if (tier === 'T2') return 'border-rose-400/45 bg-rose-500/15 text-rose-200'
   if (tier === 'T1') return 'border-amber-400/45 bg-amber-500/15 text-amber-200'
-  return 'border-sky-400/45 bg-sky-500/15 text-sky-200'
+  return 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200'
+}
+
+function validateJsonObjectText(raw: string): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { ok: true, value: {} }
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: 'Arguments payload must be a JSON object (e.g. {"limit": 10}).' }
+    }
+    return { ok: true, value: parsed as Record<string, unknown> }
+  } catch {
+    return { ok: false, error: 'Invalid JSON syntax — check quotes, commas, and closing braces.' }
+  }
 }
 
 export function A2aMcpStudioWindow({
@@ -245,6 +277,16 @@ export function A2aMcpStudioWindow({
   } | null>(null)
   const [t2ConfirmChecked, setT2ConfirmChecked] = useState(false)
   const [t2CardIdInput, setT2CardIdInput] = useState('')
+  const [t2FormError, setT2FormError] = useState<string | null>(null)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+
+  const handleCopyText = useCallback((key: string, text: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).catch(() => {})
+    }
+    setCopiedKey(key)
+    setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1800)
+  }, [])
 
   // Tab 3: Hydra Ops · Morning Brief
   const [brief, setBrief] = useState<HydraOpsBriefResponse>(() => getStaticHydraOpsBrief(initialOrg))
@@ -288,19 +330,19 @@ export function A2aMcpStudioWindow({
     [routedAgent, routedLimit, routedModule, routedQuery],
   )
 
+  const routedArgsValidation = useMemo(() => validateJsonObjectText(routedArgsJson), [routedArgsJson])
+
   const runRoutedMcpCall = useCallback(
     async (
       toolItem: McpRoutedToolItem,
       opts: { approved?: boolean; decisionCardId?: string } = {},
     ) => {
-      let parsedArgs: Record<string, unknown> = {}
-      try {
-        const raw = JSON.parse(routedArgsJson || '{}')
-        if (raw && typeof raw === 'object' && !Array.isArray(raw)) parsedArgs = raw as Record<string, unknown>
-      } catch {
-        setBanner({ kind: 'err', text: 'Invalid JSON arguments payload for routed MCP call.' })
+      const checkedArgs = validateJsonObjectText(routedArgsJson)
+      if (!checkedArgs.ok) {
+        setBanner({ kind: 'err', text: checkedArgs.error })
         return
       }
+      const parsedArgs = checkedArgs.value
       setBusy(`routed:call:${toolItem.name}`)
       try {
         if (isPlatformBridgeAvailable()) {
@@ -343,7 +385,7 @@ export function A2aMcpStudioWindow({
               ? `Write-Gated Decision Card ${preview.decision_card_id} staged (Static Preview) — click Approve & Replay to execute.`
               : preview.status === 'delegate_required'
                 ? `Out-of-envelope — delegate to @${preview.delegate_to}.`
-                : `Executed ${toolItem.name} (Static Preview · Connect awnix0 for live gateway execution).`,
+                : `Executed ${toolItem.name} (Static Preview · Connect local Aither bridge for live gateway execution).`,
         })
       } finally {
         setBusy(null)
@@ -390,7 +432,7 @@ export function A2aMcpStudioWindow({
       }
       setBanner({
         kind: 'info',
-        text: `${kind}/${id} (${action}) updated in Static Preview · Connect awnix0 for live adk execution.`,
+        text: `${kind}/${id} (${action}) updated in Static Preview · Connect local Aither bridge for live adk execution.`,
       })
     } finally {
       setBusy(null)
@@ -584,7 +626,7 @@ export function A2aMcpStudioWindow({
           kind: isLive ? 'ok' : 'info',
           text: isLive
             ? `Summoned live ${agent.handle} A2UI window (${spawnSpec.a2aTaskId || 'ready'}) · awdit recorded.`
-            : `Summoned ${agent.handle} interactive preview window (connect :47940 for live ledger).`,
+            : `Summoned ${agent.handle} interactive preview window (connect local Aither bridge for live ledger).`,
         })
       } finally {
         setBusy(null)
@@ -785,7 +827,7 @@ export function A2aMcpStudioWindow({
             ? res.ok
               ? `Executed ${pack}.${tool} · receipt ${data.receipt_id || data.audit_event_id || 'recorded'}.`
               : res.error || `Invocation failed for ${pack}.${tool}`
-            : `Interactive Static Preview for ${pack}.${tool} (${data.receipt_id}) — connect :47940 for live ledger write.`,
+            : `Interactive Static Preview for ${pack}.${tool} (${data.receipt_id}) — connect local Aither bridge for live ledger write.`,
         })
       } finally {
         setBusy(null)
@@ -933,7 +975,7 @@ export function A2aMcpStudioWindow({
         setBanner({
           kind: 'info',
           text: r.offline
-            ? `Refreshed 10-Headed Occupy Hydra + Morning Brief preview for '${org}' (connect :47940 for live SQLite seed).`
+            ? `Refreshed 10-Headed Occupy Hydra + Morning Brief preview for '${org}' (connect local Aither bridge for live SQLite seed).`
             : r.error || 'Seed failed.',
         })
       }
@@ -974,7 +1016,7 @@ export function A2aMcpStudioWindow({
         }))
         setBanner({
           kind: 'info',
-          text: `Preview approved ${pendingIds.length} T1 card(s) locally (connect :47940 for live awdit receipt).`,
+          text: `Preview approved ${pendingIds.length} T1 card(s) locally (connect local Aither bridge for live awdit receipt).`,
         })
       } else {
         setBanner({ kind: 'err', text: r.error || 'Failed to approve T1 batch.' })
@@ -1021,7 +1063,7 @@ export function A2aMcpStudioWindow({
         }))
         setBanner({
           kind: 'info',
-          text: `Preview ${decision} recorded for ${approvalId} (connect :47940 for live enforcement).`,
+          text: `Preview ${decision} recorded for ${approvalId} (connect local Aither bridge for live enforcement).`,
         })
       } else {
         setBanner({ kind: 'err', text: r.data?.detail || r.error || 'T2 decision rejected.' })
@@ -1055,7 +1097,7 @@ export function A2aMcpStudioWindow({
         }))
         setBanner({
           kind: 'info',
-          text: `Preview rollback marked for ${receiptId} (connect :47940 to revert live SQLite ledger).`,
+          text: `Preview rollback marked for ${receiptId} (connect local Aither bridge to revert live SQLite ledger).`,
         })
       } else {
         setBanner({ kind: 'err', text: r.error || 'Rollback failed.' })
@@ -1098,53 +1140,192 @@ export function A2aMcpStudioWindow({
   const pendingT1Count = (brief.t1_brief_cards || []).filter((c) => c.status === 'pending').length
   const pendingT2Count = (brief.t2_decision_cards || []).filter((c) => c.status === 'pending').length
 
+  const filteredShelfPacks = useMemo(() => {
+    const q = shelfQuery.trim().toLowerCase()
+    return (shelfCatalog.packs || []).filter(
+      (p) => !q || p.id.toLowerCase().includes(q) || (p.summary || '').toLowerCase().includes(q),
+    )
+  }, [shelfCatalog.packs, shelfQuery])
+
+  const filteredShelfSkills = useMemo(() => {
+    const q = shelfQuery.trim().toLowerCase()
+    return (shelfCatalog.skills || []).filter(
+      (s) => !q || s.id.toLowerCase().includes(q) || (s.description || '').toLowerCase().includes(q),
+    )
+  }, [shelfCatalog.skills, shelfQuery])
+
+  const filteredShelfBricks = useMemo(() => {
+    const q = shelfQuery.trim().toLowerCase()
+    return (shelfCatalog.bricks || []).filter(
+      (b) => !q || b.id.toLowerCase().includes(q) || (b.summary || '').toLowerCase().includes(q),
+    )
+  }, [shelfCatalog.bricks, shelfQuery])
+
+  // Keyboard smoothness: Esc closes T2 modal -> dismisses banner -> clears active search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (pendingT2Gate) {
+        e.preventDefault()
+        e.stopPropagation()
+        setPendingT2Gate(null)
+        setT2FormError(null)
+        return
+      }
+      if (banner) {
+        e.preventDefault()
+        e.stopPropagation()
+        setBanner(null)
+        return
+      }
+      if (tab === 'a2a' && agentSearch) {
+        e.preventDefault()
+        setAgentSearch('')
+      } else if (tab === 'mcp' && (mcpSearch || routedQuery)) {
+        e.preventDefault()
+        setMcpSearch('')
+        if (routedQuery) {
+          setRoutedQuery('')
+          void runRoutedMcpSearch({ q: '' })
+        }
+      } else if (tab === 'shelf' && shelfQuery) {
+        e.preventDefault()
+        setShelfQuery('')
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [agentSearch, banner, mcpSearch, pendingT2Gate, routedQuery, runRoutedMcpSearch, shelfQuery, tab])
+
+  const handleSubmitPendingT2 = (e: FormEvent) => {
+    e.preventDefault()
+    if (!pendingT2Gate) return
+    const cardId = t2CardIdInput.trim()
+    if (!cardId) {
+      setT2FormError('Enter a non-empty Decision Card ID to confirm this Hard T2 action.')
+      return
+    }
+    if (!t2ConfirmChecked) {
+      setT2FormError('Check the explicit Hard T2 confirmation box before executing.')
+      return
+    }
+    const gate = pendingT2Gate
+    setT2FormError(null)
+    setPendingT2Gate(null)
+    if (gate.kind === 'mcp' && gate.pack && gate.tool) {
+      void executeMcpTool(gate.pack, gate.tool, gate.arguments || {}, {
+        dryRun: false,
+        confirmT2: true,
+        approvalCardId: cardId,
+      })
+    } else if (gate.kind === 'playbook' && gate.playbookId) {
+      void handleRunPlaybook(gate.playbookId, {
+        dryRun: false,
+        confirmT2: true,
+        approvalCardId: cardId,
+      })
+    }
+  }
+
   return (
     <div
       data-a2a-mcp-studio="true"
-      className="relative flex h-full min-h-0 flex-col text-[var(--dg-fg,#f1f5f9)]"
+      className="relative flex h-full min-h-0 flex-col overflow-hidden text-[var(--dg-fg,#f1f5f9)]"
       style={{ backgroundColor: 'var(--dg-bg-deep, #07080b)' }}
     >
+      <style>{`
+        @keyframes a2a-progress-slide {
+          0% { transform: translateX(-100%); }
+          100% { transform: translateX(300%); }
+        }
+        @keyframes a2a-modal-enter {
+          0% { opacity: 0; transform: translateY(8px) scale(0.98); }
+          100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .a2a-progress-bar {
+          animation: a2a-progress-slide 1.25s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+        }
+        .a2a-modal-panel {
+          animation: a2a-modal-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .a2a-progress-bar, .a2a-modal-panel { animation: none !important; }
+        }
+        [data-reduce-motion="true"] .a2a-progress-bar,
+        [data-reduce-motion="true"] .a2a-modal-panel {
+          animation: none !important;
+        }
+      `}</style>
+
+      {/* Specular Obsidian DarkGlass top hairline */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-px bg-gradient-to-r from-transparent via-white/[0.14] to-transparent" />
+
+      {/* Non-jumping 2px top loading progress hairline */}
+      <div className="relative h-0.5 w-full shrink-0 overflow-hidden bg-transparent" aria-hidden="true">
+        {(loading || busy !== null) && (
+          <div
+            data-a2a-loading-bar="true"
+            className="a2a-progress-bar h-full w-1/3 rounded-full"
+            style={{ backgroundColor: accentHex || 'var(--dg-accent, #38bdf8)' }}
+          />
+        )}
+      </div>
+
       {/* ── Aitherium Engineering Dark Glass Header ── */}
       <div
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-5 py-3"
-        style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 82%, transparent)' }}
+        className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.08] px-5 py-3"
+        style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 86%, transparent)' }}
       >
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-[15px] font-medium tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
               A2A · MCP-to-UI · Occupy Hydra Studio
             </h2>
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-[var(--dg-muted,#64748b)]">
+            <span
+              title={bridgeOffline ? 'Running in interactive preview mode; connect local node for live execution' : 'Connected to live AitherOS local bridge'}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium ${
+                bridgeOffline
+                  ? 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+                  : 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+              }`}
+            >
               <span
-                className="inline-block h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: bridgeOffline ? 'var(--dg-warn, #f5a642)' : 'var(--dg-accent, #38bdf8)' }}
+                className={`inline-block h-1.5 w-1.5 rounded-full ${
+                  bridgeOffline ? 'bg-amber-400' : 'bg-emerald-400'
+                }`}
               />
-              <span>{bridgeOffline ? 'preview · connect awnix0' : 'live · :47940'}</span>
+              <span>{bridgeOffline ? 'Preview Mode · Connect Local Node' : 'Live · Bridge Connected'}</span>
             </span>
             <span
               data-agui-pulse-counter="true"
-              className="inline-flex items-center gap-1 font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#64748b)]"
+              className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] tabular-nums text-[var(--dg-fg-dim,#94a3b8)]"
             >
-              <Activity className="h-3.5 w-3.5" strokeWidth={1.6} />
+              <Activity className="h-3 w-3 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
               <span>AG-UI {aguiPulseCount}</span>
             </span>
           </div>
-          <p className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#64748b)]">
+          <p className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#7b8ba1)]">
             {agents.length} A2A Agents · {MASTER_CATALOG_COUNTS.mcp_modules} MCP Modules · {MASTER_CATALOG_COUNTS.mcp_tools.toLocaleString()} Tools (top-{MCP_MAX_ROUTED_SCHEMAS} routed) · {MASTER_CATALOG_COUNTS.packs} Packs · {MASTER_CATALOG_COUNTS.skills} Skills · {MASTER_CATALOG_COUNTS.bricks} Bricks
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
-          <div className="flex items-center rounded-md border border-white/[0.08] bg-black/35 p-0.5" role="group" aria-label="Organization switcher">
+          <div
+            className="flex items-center rounded-lg border border-white/[0.09] p-0.5"
+            style={DG_INSET_STYLE}
+            role="group"
+            aria-label="Organization switcher"
+          >
             {ORG_OPTIONS.map((o) => (
               <button
                 key={o}
                 type="button"
+                aria-pressed={org === o}
                 onClick={() => setOrg(o)}
-                className={`rounded px-2 py-0.5 text-[10.5px] transition-colors ${
+                className={`rounded-md px-2.5 py-1 text-[10.5px] transition-colors ${FOCUS_RING} ${
                   org === o
-                    ? 'bg-white/[0.08] font-medium text-[var(--dg-accent,#38bdf8)]'
-                    : 'text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg,#f1f5f9)]'
+                    ? 'bg-white/[0.1] font-medium text-[var(--dg-accent,#38bdf8)]'
+                    : 'text-[var(--dg-muted,#7b8ba1)] hover:text-[var(--dg-fg,#f1f5f9)]'
                 }`}
               >
                 {o}
@@ -1156,7 +1337,7 @@ export function A2aMcpStudioWindow({
             data-seed-hydra-demo="true"
             disabled={busy === 'seed'}
             onClick={() => void handleSeedDemo()}
-            className="flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-45"
+            className={`flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-white/[0.18] hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)] disabled:opacity-45 ${FOCUS_RING}`}
           >
             {busy === 'seed' ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.6} /> : <Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />}
             <span>Seed Hydra Demo</span>
@@ -1164,7 +1345,7 @@ export function A2aMcpStudioWindow({
           <button
             type="button"
             onClick={() => void refreshAll(org)}
-            className="flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.02] px-2.5 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)]"
+            className={`flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-white/[0.18] hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
           >
             {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.6} /> : <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} />}
             <span>Refresh</span>
@@ -1172,28 +1353,38 @@ export function A2aMcpStudioWindow({
         </div>
       </div>
 
-      {/* ── Feedback Line ── */}
+      {/* ── Feedback Toast Strip ── */}
       {banner && (
         <div
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] bg-white/[0.02] px-5 py-1.5 font-mono text-[10.5px]"
-          style={{
-            color:
-              banner.kind === 'err'
-                ? 'var(--dg-urgent, #fda4af)'
-                : banner.kind === 'ok'
-                  ? 'var(--dg-accent, #38bdf8)'
-                  : 'var(--dg-fg-dim, #94a3b8)',
-          }}
+          role={banner.kind === 'err' ? 'alert' : 'status'}
+          aria-live="polite"
+          className={`flex shrink-0 items-center justify-between gap-2 border-b px-5 py-2 font-mono text-[11px] ${
+            banner.kind === 'err'
+              ? 'border-rose-400/25 bg-rose-500/[0.09] text-rose-200'
+              : banner.kind === 'ok'
+                ? 'border-emerald-400/25 bg-emerald-500/[0.08] text-emerald-200'
+                : 'border-sky-400/20 bg-sky-500/[0.06] text-[var(--dg-fg-dim,#94a3b8)]'
+          }`}
         >
-          <span className="truncate">{banner.text}</span>
-          <button type="button" onClick={() => setBanner(null)} aria-label="Dismiss" className="text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg,#f1f5f9)]">
+          <span className="min-w-0 truncate">{banner.text}</span>
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            aria-label="Dismiss notification"
+            className={`shrink-0 rounded-md p-1 text-[var(--dg-muted,#7b8ba1)] transition-colors hover:bg-white/[0.08] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+          >
             <X className="h-3.5 w-3.5" strokeWidth={1.6} />
           </button>
         </div>
       )}
 
       {/* ── Underline Segmented Studio Tabs ── */}
-      <div className="flex shrink-0 flex-wrap items-center gap-6 border-b border-white/[0.07] px-5">
+      <div
+        role="tablist"
+        aria-label="A2A and MCP Studio sections"
+        className="flex shrink-0 flex-wrap items-center gap-5 border-b border-white/[0.08] px-5"
+        style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 64%, transparent)' }}
+      >
         {(
           [
             { id: 'a2a' as A2aStudioTab, label: `A2A Agents & Dynamic UIs (${agents.length})`, icon: Bot },
@@ -1208,12 +1399,14 @@ export function A2aMcpStudioWindow({
             <button
               key={t.id}
               type="button"
+              role="tab"
+              aria-selected={active}
               data-a2a-studio-tab={t.id}
               onClick={() => setTab(t.id)}
-              className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 py-2.5 text-[12px] font-medium transition-colors ${
+              className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 py-2.5 text-[12px] font-medium transition-colors ${FOCUS_RING} ${
                 active
                   ? 'border-[var(--dg-accent,#38bdf8)] text-[var(--dg-fg,#f1f5f9)]'
-                  : 'border-transparent text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg-dim,#94a3b8)]'
+                  : 'border-transparent text-[var(--dg-muted,#7b8ba1)] hover:text-[var(--dg-fg,#f1f5f9)]'
               }`}
             >
               <Icon className="h-3.5 w-3.5" strokeWidth={1.6} style={{ color: active ? 'var(--dg-accent, #38bdf8)' : undefined }} />
@@ -1222,11 +1415,11 @@ export function A2aMcpStudioWindow({
           )
         })}
         {onOpenWindow && (
-          <div className="ml-auto flex items-center">
+          <div className="ml-auto flex items-center py-1">
             <button
               type="button"
               onClick={() => onOpenWindow('occupysaas')}
-              className="flex items-center gap-1 font-mono text-[10.5px] text-[var(--dg-accent,#38bdf8)] hover:underline"
+              className={`flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[10.5px] text-[var(--dg-accent,#38bdf8)] transition-colors hover:bg-white/[0.05] hover:underline ${FOCUS_RING}`}
             >
               <Layers className="h-3.5 w-3.5" strokeWidth={1.6} />
               <span>10-Headed Hydra →</span>
@@ -1236,15 +1429,15 @@ export function A2aMcpStudioWindow({
       </div>
 
       {/* ── Tab Body ── */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-14">
         {/* ════════════════════════════════════════════════════════════════
-            TAB 1: A2A AGENTS & DYNAMIC UIs (14 Agent Cards + Handoff Studio)
+            TAB 1: A2A AGENTS & DYNAMIC UIs (Agent Cards + Handoff Studio)
            ════════════════════════════════════════════════════════════════ */}
         {tab === 'a2a' && (
           <div className="space-y-4" data-a2a-panel="a2a">
             {/* Filter & Category Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1 font-mono text-[10.5px]">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
                 {(
                   [
                     { id: 'all', label: `All (${agents.length})` },
@@ -1256,143 +1449,188 @@ export function A2aMcpStudioWindow({
                   <button
                     key={cat.id}
                     type="button"
+                    aria-pressed={agentCategory === cat.id}
                     onClick={() => setAgentCategory(cat.id)}
-                    className={`rounded-full border px-2.5 py-1 transition ${
+                    className={`rounded-full border px-2.5 py-1 transition-colors ${FOCUS_RING} ${
                       agentCategory === cat.id
-                        ? 'border-sky-400/55 bg-sky-500/20 font-semibold text-sky-100'
-                        : 'border-white/[0.09] bg-white/[0.03] text-slate-400 hover:text-white'
+                        ? 'border-sky-400/50 bg-sky-500/18 font-semibold text-sky-100'
+                        : 'border-white/[0.09] bg-white/[0.03] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.18] hover:text-[var(--dg-fg,#f1f5f9)]'
                     }`}
                   >
                     {cat.label}
                   </button>
                 ))}
               </div>
-              <div className="relative w-64">
-                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--dg-muted,#7b8ba1)]" strokeWidth={1.6} />
                 <input
+                  aria-label="Filter agents or MCP tools"
                   value={agentSearch}
                   onChange={(e) => setAgentSearch(e.target.value)}
                   placeholder="Filter agents or MCP tools…"
-                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 py-1.5 pl-8 pr-2.5 font-mono text-[11px] text-white outline-none focus:border-sky-400/50"
+                  className={`w-full rounded-lg border border-white/[0.11] py-1.5 pl-8 pr-7 font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] transition-colors ${FOCUS_RING}`}
+                  style={DG_INSET_STYLE}
                 />
+                {agentSearch && (
+                  <button
+                    type="button"
+                    aria-label="Clear agent filter"
+                    onClick={() => setAgentSearch('')}
+                    className="absolute right-2 top-1.5 rounded p-0.5 text-[var(--dg-muted,#7b8ba1)] hover:text-[var(--dg-fg,#f1f5f9)]"
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={1.6} />
+                  </button>
+                )}
               </div>
             </div>
 
-            {/* 14 A2A Agent Cards Grid */}
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {filteredAgents.map((agent) => (
-                <div
-                  key={agent.id}
-                  data-a2a-agent-card={agent.id}
-                  className="flex flex-col justify-between rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3.5 transition hover:border-white/[0.2]"
+            {/* A2A Agent Cards Grid */}
+            {filteredAgents.length === 0 ? (
+              <div
+                data-a2a-agents-empty="true"
+                className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/[0.12] px-6 py-10 text-center"
+                style={DG_CARD_STYLE}
+              >
+                <Bot className="h-7 w-7 text-[var(--dg-muted,#7b8ba1)]" strokeWidth={1.5} />
+                <p className="mt-2.5 text-sm font-medium text-[var(--dg-fg,#f1f5f9)]">No matching A2A agents</p>
+                <p className="mt-1 max-w-md text-xs text-[var(--dg-muted,#7b8ba1)]">
+                  No agent cards matched &ldquo;{agentSearch || agentCategory}&rdquo;. Clear filters to inspect all {agents.length} agents.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAgentSearch('')
+                    setAgentCategory('all')
+                  }}
+                  className={`mt-3 rounded-lg border border-sky-400/45 bg-sky-500/15 px-3 py-1.5 font-mono text-[11px] font-medium text-sky-100 transition-colors hover:bg-sky-500/25 ${FOCUS_RING}`}
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className="inline-block h-2 w-2 rounded-full"
-                            style={{ backgroundColor: agent.accent }}
-                          />
-                          <h3 className="truncate text-xs font-bold text-white">{agent.name}</h3>
+                  Reset Agent Filters
+                </button>
+              </div>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {filteredAgents.map((agent) => (
+                  <form
+                    key={agent.id}
+                    data-a2a-agent-card={agent.id}
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      void summonAgentUi(agent)
+                    }}
+                    className="flex flex-col justify-between rounded-2xl border border-white/[0.08] p-3.5 transition-colors hover:border-white/[0.18]"
+                    style={DG_CARD_STYLE}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className="inline-block h-2 w-2 rounded-full"
+                              style={{ backgroundColor: agent.accent }}
+                            />
+                            <h3 className="truncate text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">{agent.name}</h3>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                            <span style={{ color: agent.accent }}>{agent.handle}</span>
+                            <span className="text-[var(--dg-muted,#7b8ba1)]">·</span>
+                            <span className="text-[var(--dg-fg-dim,#94a3b8)]">{agent.role}</span>
+                          </div>
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                          <span style={{ color: agent.accent }}>{agent.handle}</span>
-                          <span className="text-slate-500">·</span>
-                          <span className="text-slate-300">{agent.role}</span>
-                        </div>
+                        <span
+                          className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] font-semibold uppercase ${trustBadgeClass(agent.trust_tier_floor)}`}
+                        >
+                          {agent.trust_tier_floor}
+                        </span>
                       </div>
-                      <span
-                        className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${trustBadgeClass(agent.trust_tier_floor)}`}
-                      >
-                        {agent.trust_tier_floor}
-                      </span>
+
+                      <p className="mt-2 text-[11.5px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">{agent.description}</p>
+
+                      {/* MCP Tool Badges */}
+                      <div className="mt-2.5 flex flex-wrap gap-1 font-mono text-[9.5px]">
+                        {agent.mcp_tools.map((toolFull) => {
+                          const dot = toolFull.indexOf('.')
+                          const p = dot > 0 ? toolFull.slice(0, dot) : 'hydra-ops'
+                          const t = dot > 0 ? toolFull.slice(dot + 1) : toolFull
+                          return (
+                            <button
+                              key={toolFull}
+                              type="button"
+                              onClick={() => {
+                                const match = allTools.find((x) => x.pack === p && x.tool === t)
+                                setTab('mcp')
+                                setMcpPackFilter(p)
+                                if (match) void projectToolSchema(match)
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-md border border-white/[0.08] px-1.5 py-0.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-white/25 hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                              style={DG_INSET_STYLE}
+                              title={`Open ${toolFull} in MCP-to-UI Studio`}
+                            >
+                              <Wrench className="h-3 w-3" strokeWidth={1.6} />
+                              <span>{toolFull}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      {/* Custom directive input (press Enter to summon) */}
+                      <input
+                        aria-label={`Custom directive for ${agent.name}`}
+                        value={agentPrompts[agent.id] ?? ''}
+                        onChange={(e) => setAgentPrompts((prev) => ({ ...prev, [agent.id]: e.target.value }))}
+                        placeholder={agent.suggested_prompts[0] || `Directive for ${agent.handle}…`}
+                        className={`mt-2.5 w-full rounded-lg border border-white/[0.09] px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] transition-colors ${FOCUS_RING}`}
+                        style={DG_INSET_STYLE}
+                      />
                     </div>
 
-                    <p className="mt-2 text-[11px] leading-relaxed text-slate-300">{agent.description}</p>
-
-                    {/* MCP Tool Badges */}
-                    <div className="mt-2 flex flex-wrap gap-1 font-mono text-[9.5px]">
-                      {agent.mcp_tools.map((toolFull) => {
-                        const dot = toolFull.indexOf('.')
-                        const p = dot > 0 ? toolFull.slice(0, dot) : 'hydra-ops'
-                        const t = dot > 0 ? toolFull.slice(dot + 1) : toolFull
-                        return (
-                          <button
-                            key={toolFull}
-                            type="button"
-                            onClick={() => {
-                              const match = allTools.find((x) => x.pack === p && x.tool === t)
-                              setTab('mcp')
-                              setMcpPackFilter(p)
-                              if (match) void projectToolSchema(match)
-                            }}
-                            className="inline-flex items-center gap-1 rounded border border-white/[0.08] bg-black/30 px-1.5 py-0.5 text-[var(--dg-fg-dim,#94a3b8)] transition hover:border-white/25 hover:text-[var(--dg-fg,#f1f5f9)]"
-                            title={`Open ${toolFull} in MCP-to-UI Studio`}
-                          >
-                            <Wrench className="h-3 w-3" strokeWidth={1.6} />
-                            <span>{toolFull}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-
-                    {/* Custom directive input */}
-                    <input
-                      value={agentPrompts[agent.id] ?? ''}
-                      onChange={(e) => setAgentPrompts((prev) => ({ ...prev, [agent.id]: e.target.value }))}
-                      placeholder={agent.suggested_prompts[0] || `Directive for ${agent.handle}…`}
-                      className="mt-2.5 w-full rounded-lg border border-white/[0.09] bg-black/45 px-2.5 py-1.5 font-mono text-[10.5px] text-white placeholder:text-slate-500 outline-none focus:border-sky-400/50"
-                    />
-                  </div>
-
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] pt-2.5 font-mono text-[10px]">
-                    <button
-                      type="button"
-                      data-summon-agent={agent.id}
-                      disabled={busy === `summon:${agent.id}`}
-                      onClick={() => void summonAgentUi(agent)}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
-                      style={{ backgroundColor: agent.accent }}
-                    >
-                      {busy === `summon:${agent.id}` ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-3 w-3" />
-                      )}
-                      <span>Summon Agent UI</span>
-                    </button>
-                    {agent.handoff_targets[0] && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] pt-2.5 font-mono text-[10px]">
                       <button
-                        type="button"
-                        onClick={() => {
-                          setHandoffFrom(agent.id)
-                          setHandoffTo(agent.handoff_targets[0])
-                          setHandoffPrompt(`Hand off context from ${agent.handle} to @${agent.handoff_targets[0]}`)
-                        }}
-                        className="rounded-lg border border-white/[0.12] bg-white/[0.04] px-2 py-1.5 text-slate-300 hover:border-sky-400/45 hover:text-sky-200"
-                        title={`Stage handoff to @${agent.handoff_targets[0]}`}
+                        type="submit"
+                        data-summon-agent={agent.id}
+                        disabled={busy === `summon:${agent.id}`}
+                        className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-slate-950 transition-[opacity,transform] hover:opacity-90 active:scale-[0.985] disabled:opacity-50 ${FOCUS_RING}`}
+                        style={{ backgroundColor: agent.accent }}
                       >
-                        → @{agent.handoff_targets[0].replace(/-agent$/, '')}
+                        {busy === `summon:${agent.id}` ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3 w-3" />
+                        )}
+                        <span>Summon Agent UI</span>
                       </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
+                      {agent.handoff_targets[0] && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHandoffFrom(agent.id)
+                            setHandoffTo(agent.handoff_targets[0])
+                            setHandoffPrompt(`Hand off context from ${agent.handle} to @${agent.handoff_targets[0]}`)
+                          }}
+                          className={`rounded-lg border border-white/[0.11] bg-white/[0.03] px-2 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-sky-400/45 hover:text-sky-200 ${FOCUS_RING}`}
+                          title={`Stage handoff to @${agent.handoff_targets[0]}`}
+                        >
+                          → @{agent.handoff_targets[0].replace(/-agent$/, '')}
+                        </button>
+                      )}
+                    </div>
+                  </form>
+                ))}
+              </div>
+            )}
 
             {/* A2A Handoff Studio + Live Task & Handoff Trace */}
             <div className="grid gap-4 lg:grid-cols-2">
               <section
                 data-a2a-handoff-studio="true"
-                className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+                className="space-y-3 rounded-2xl border border-white/[0.08] p-4"
+                style={DG_CARD_STYLE}
               >
                 <div>
-                  <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                    <GitBranch className="h-3.5 w-3.5 text-sky-400" />
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                    <GitBranch className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" />
                     <span>A2A Handoff Studio</span>
                   </h3>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                  <p className="mt-0.5 font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                     Dispatch a verified parent→child A2A handoff edge, emit A2A_HANDOFF on AG-UI, and spawn the target agent&apos;s dynamic UI window.
                   </p>
                 </div>
@@ -1410,68 +1648,82 @@ export function A2aMcpStudioWindow({
                         setHandoffPrompt(preset.prompt)
                         void executeHandoff(preset.from, preset.to, preset.prompt)
                       }}
-                      className="flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 text-sky-200 transition hover:bg-sky-500/22"
+                      className={`flex items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/12 px-2.5 py-1 text-sky-200 transition-colors hover:bg-sky-500/22 ${FOCUS_RING}`}
                     >
                       <Play className="h-2.5 w-2.5" />
                       <span>{preset.label}</span>
-                      <span className="rounded bg-black/40 px-1 text-[8.5px] text-slate-300">{preset.badge}</span>
+                      <span className="rounded bg-black/40 px-1 text-[8.5px] text-[var(--dg-fg-dim,#94a3b8)]">{preset.badge}</span>
                     </button>
                   ))}
                 </div>
 
-                <div className="grid gap-2 sm:grid-cols-[1fr_auto_1fr] items-center font-mono text-[11px]">
-                  <select
-                    aria-label="From agent"
-                    value={handoffFrom}
-                    onChange={(e) => setHandoffFrom(e.target.value)}
-                    className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-white"
-                  >
-                    {agents.map((a) => (
-                      <option key={a.id} value={a.id}>{a.handle} ({a.role.split('·')[0].trim()})</option>
-                    ))}
-                  </select>
-                  <ArrowRight className="mx-auto h-4 w-4 text-sky-400" />
-                  <select
-                    aria-label="To agent"
-                    value={handoffTo}
-                    onChange={(e) => setHandoffTo(e.target.value)}
-                    className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-white"
-                  >
-                    {agents.map((a) => (
-                      <option key={a.id} value={a.id}>{a.handle} ({a.role.split('·')[0].trim()})</option>
-                    ))}
-                  </select>
-                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void executeHandoff()
+                  }}
+                  className="space-y-2.5"
+                >
+                  <div className="grid items-center gap-2 font-mono text-[11px] sm:grid-cols-[1fr_auto_1fr]">
+                    <select
+                      aria-label="From agent"
+                      value={handoffFrom}
+                      onChange={(e) => setHandoffFrom(e.target.value)}
+                      className={`rounded-lg border border-white/[0.11] px-2.5 py-1.5 text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                      style={DG_INSET_STYLE}
+                    >
+                      {agents.map((a) => (
+                        <option key={a.id} value={a.id}>{a.handle} ({a.role.split('·')[0].trim()})</option>
+                      ))}
+                    </select>
+                    <ArrowRight className="mx-auto h-4 w-4 text-[var(--dg-accent,#38bdf8)]" />
+                    <select
+                      aria-label="To agent"
+                      value={handoffTo}
+                      onChange={(e) => setHandoffTo(e.target.value)}
+                      className={`rounded-lg border border-white/[0.11] px-2.5 py-1.5 text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                      style={DG_INSET_STYLE}
+                    >
+                      {agents.map((a) => (
+                        <option key={a.id} value={a.id}>{a.handle} ({a.role.split('·')[0].trim()})</option>
+                      ))}
+                    </select>
+                  </div>
 
-                <div className="flex gap-2 font-mono text-[11px]">
-                  <input
-                    value={handoffPrompt}
-                    onChange={(e) => setHandoffPrompt(e.target.value)}
-                    placeholder="Handoff directive & context envelope summary…"
-                    className="flex-1 rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-white outline-none focus:border-sky-400/50"
-                  />
-                  <button
-                    type="button"
-                    data-execute-handoff="true"
-                    disabled={busy === 'handoff'}
-                    onClick={() => void executeHandoff()}
-                    className="flex items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-45"
-                  >
-                    {busy === 'handoff' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                    <span>Execute Handoff</span>
-                  </button>
-                </div>
+                  <div className="flex flex-wrap gap-2 font-mono text-[11px]">
+                    <input
+                      aria-label="Handoff directive"
+                      value={handoffPrompt}
+                      onChange={(e) => setHandoffPrompt(e.target.value)}
+                      placeholder="Handoff directive & context envelope summary…"
+                      className={`min-w-[200px] flex-1 rounded-lg border border-white/[0.11] px-2.5 py-1.5 text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] ${FOCUS_RING}`}
+                      style={DG_INSET_STYLE}
+                    />
+                    <button
+                      type="submit"
+                      data-execute-handoff="true"
+                      disabled={busy === 'handoff'}
+                      className={`flex items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-100 transition-colors hover:bg-sky-500/30 disabled:opacity-45 ${FOCUS_RING}`}
+                    >
+                      {busy === 'handoff' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                      <span>Execute Handoff</span>
+                    </button>
+                  </div>
+                </form>
               </section>
 
               <section
                 data-a2a-trace="true"
-                className="space-y-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4 font-mono text-[10.5px]"
+                className="space-y-2.5 rounded-2xl border border-white/[0.08] p-4 font-mono text-[10.5px]"
+                style={DG_CARD_STYLE}
               >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-white">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">
                     Live A2A Task &amp; Handoff Trace ({tasks.length} tasks · {handoffEdges.length} edges)
                   </h3>
-                  <span className="text-[9.5px] text-slate-400">{recentEvents.length} AG-UI events</span>
+                  <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">
+                    {recentEvents.length} AG-UI events
+                  </span>
                 </div>
                 {handoffEdges.length > 0 && (
                   <div className="space-y-1">
@@ -1480,25 +1732,55 @@ export function A2aMcpStudioWindow({
                         <span className="text-sky-200">
                           @{e.from_agent} → @{e.to_agent}
                         </span>
-                        <span className="truncate pl-2 text-slate-300">{e.prompt || e.child_task_id}</span>
+                        <span className="truncate pl-2 text-[var(--dg-fg-dim,#94a3b8)]">{e.prompt || e.child_task_id}</span>
                       </div>
                     ))}
                   </div>
                 )}
                 {tasks.length === 0 ? (
-                  <p className="rounded-xl border border-white/[0.07] bg-black/40 p-3 text-slate-400">
-                    Click &ldquo;Summon Agent UI&rdquo; on any of the 14 A2A Agent Cards or trigger a preset chain to stream live A2A tasks and handoff edges here.
-                  </p>
+                  <div
+                    data-a2a-trace-empty="true"
+                    className="rounded-xl border border-dashed border-white/[0.11] p-4 text-center"
+                    style={DG_INSET_STYLE}
+                  >
+                    <p className="text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                      No A2A tasks streamed yet. Summon any agent card or run a preset handoff chain to populate live task &amp; edge telemetry.
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                      {agents[0] && (
+                        <button
+                          type="button"
+                          onClick={() => void summonAgentUi(agents[0])}
+                          className={`rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 text-[10px] font-semibold text-sky-100 transition-colors hover:bg-sky-500/25 ${FOCUS_RING}`}
+                        >
+                          Summon {agents[0].handle} UI
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const chain = HANDOFF_PRESET_CHAINS[0]
+                          setHandoffFrom(chain.from)
+                          setHandoffTo(chain.to)
+                          setHandoffPrompt(chain.prompt)
+                          void executeHandoff(chain.from, chain.to, chain.prompt)
+                        }}
+                        className={`rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 text-[10px] text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                      >
+                        Run Revenue Chain
+                      </button>
+                    </div>
+                  </div>
                 ) : (
                   <div className="max-h-48 space-y-1.5 overflow-y-auto">
                     {tasks.slice(0, 8).map((t) => (
-                      <div key={t.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/45 px-2.5 py-1.5">
+                      <div key={t.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] px-2.5 py-1.5" style={DG_INSET_STYLE}>
                         <div className="min-w-0">
-                          <span className="font-semibold text-sky-300">@{t.agent}</span>
+                          <span className="font-semibold text-[var(--dg-accent,#38bdf8)]">@{t.agent}</span>
                           {t.handoff_from && <span className="ml-1.5 text-sky-300">← @{t.handoff_from}</span>}
-                          <div className="truncate text-[10px] text-slate-300">{t.prompt}</div>
+                          <div className="truncate text-[10px] text-[var(--dg-fg-dim,#94a3b8)]">{t.prompt}</div>
                         </div>
-                        <span className="shrink-0 rounded bg-white/[0.07] px-1.5 py-0.5 text-[9px] uppercase text-slate-200">
+                        <span className="shrink-0 rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-[9px] uppercase text-emerald-200">
                           {t.status}
                         </span>
                       </div>
@@ -1515,30 +1797,30 @@ export function A2aMcpStudioWindow({
            ════════════════════════════════════════════════════════════════ */}
         {tab === 'mcp' && (
           <div className="space-y-4" data-a2a-panel="mcp">
-            {/* 6-Layer 2-Hop Routed MCP Gateway — Linear/Raycast Hairline Table */}
+            {/* 6-Layer 2-Hop Routed MCP Gateway — Obsidian DarkGlass Hairline Table */}
             <section
               data-routed-mcp-gateway="true"
-              className="overflow-hidden rounded-lg border border-white/[0.07]"
-              style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 72%, transparent)' }}
+              className="overflow-hidden rounded-2xl border border-white/[0.08]"
+              style={DG_CARD_STYLE}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-4 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <h3 className="text-[13px] font-medium tracking-[-0.01em] text-[var(--dg-fg,#f1f5f9)]">
+                    <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-[var(--dg-fg,#f1f5f9)]">
                       AitherMCPGateway · 2-Hop Routed Discovery
                     </h3>
-                    <span className="font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#64748b)]">
+                    <span className="font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#7b8ba1)]">
                       {routedResult.total_modules ?? MASTER_CATALOG_COUNTS.mcp_modules} Modules · {(routedResult.total_tools ?? MASTER_CATALOG_COUNTS.mcp_tools).toLocaleString()} Tools · --routed top {routedLimit}/{MCP_MAX_ROUTED_SCHEMAS} · {(routedResult.hygiene?.tool_reach_score ?? 97.4).toFixed(1)}% reach · {routedResult.hygiene?.decoy_quarantined_count ?? 4} quarantined
                     </span>
                   </div>
-                  <div className="mt-0.5 font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
+                  <div className="mt-0.5 font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                     {(routedResult.meta_tools || MCP_META_TOOLS).join(' · ')} · Read-Auto (≤4 hops) vs Write-Gated Decision Cards
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setTab('shelf')}
-                  className="font-mono text-[10.5px] text-[var(--dg-accent,#38bdf8)] hover:underline"
+                  className={`rounded-md px-2 py-1 font-mono text-[10.5px] text-[var(--dg-accent,#38bdf8)] transition-colors hover:bg-white/[0.05] hover:underline ${FOCUS_RING}`}
                 >
                   37 Packs · 112 Skills · 102 Bricks →
                 </button>
@@ -1550,15 +1832,17 @@ export function A2aMcpStudioWindow({
                   e.preventDefault()
                   void runRoutedMcpSearch()
                 }}
-                className="flex flex-wrap items-center gap-2 border-b border-white/[0.06] px-4 py-2.5 font-mono text-[11px]"
+                className="flex flex-wrap items-center gap-2 border-b border-white/[0.07] px-4 py-2.5 font-mono text-[11px]"
               >
                 <div className="relative min-w-[200px] flex-1">
-                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--dg-muted,#64748b)]" strokeWidth={1.6} />
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--dg-muted,#7b8ba1)]" strokeWidth={1.6} />
                   <input
+                    aria-label="Search routed MCP tools"
                     value={routedQuery}
                     onChange={(e) => setRoutedQuery(e.target.value)}
                     placeholder="aither_find_tools across 336 modules / 2,568 tools…"
-                    className="w-full rounded-md border border-white/[0.08] bg-black/30 py-1 pl-8 pr-2.5 text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#64748b)] outline-none focus:border-white/25"
+                    className={`w-full rounded-lg border border-white/[0.1] py-1.5 pl-8 pr-2.5 text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] ${FOCUS_RING}`}
+                    style={DG_INSET_STYLE}
                   />
                 </div>
                 <select
@@ -1568,7 +1852,8 @@ export function A2aMcpStudioWindow({
                     setRoutedAgent(e.target.value)
                     void runRoutedMcpSearch({ agent: e.target.value })
                   }}
-                  className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-white"
+                  className={`rounded-lg border border-white/[0.11] px-2.5 py-1.5 text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                  style={DG_INSET_STYLE}
                 >
                   <option value="">All Envelopes</option>
                   {Object.keys(AGENT_CAPABILITY_ENVELOPES).map((ag) => (
@@ -1584,7 +1869,8 @@ export function A2aMcpStudioWindow({
                     setRoutedModule(e.target.value)
                     void runRoutedMcpSearch({ module: e.target.value })
                   }}
-                  className="rounded-lg border border-white/[0.12] bg-black/50 px-2.5 py-1.5 text-white"
+                  className={`rounded-lg border border-white/[0.11] px-2.5 py-1.5 text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                  style={DG_INSET_STYLE}
                 >
                   <option value="">All 336 Modules</option>
                   {(routedResult.modules || []).map((m) => (
@@ -1601,7 +1887,8 @@ export function A2aMcpStudioWindow({
                     setRoutedLimit(n)
                     void runRoutedMcpSearch({ limit: n })
                   }}
-                  className="rounded-lg border border-white/[0.12] bg-black/50 px-2 py-1.5 text-white"
+                  className={`rounded-lg border border-white/[0.11] px-2 py-1.5 text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                  style={DG_INSET_STYLE}
                 >
                   {[5, 6, 7, 8].map((n) => (
                     <option key={n} value={n}>Top {n}</option>
@@ -1609,7 +1896,7 @@ export function A2aMcpStudioWindow({
                 </select>
                 <button
                   type="submit"
-                  className="rounded-lg bg-[#38BDF8] px-3 py-1.5 font-semibold text-[#07080B] hover:brightness-110"
+                  className={`rounded-lg bg-[var(--dg-accent,#38bdf8)] px-3 py-1.5 font-semibold text-[#07080B] transition-[opacity,transform] hover:opacity-90 active:scale-[0.985] ${FOCUS_RING}`}
                 >
                   Find Tools
                 </button>
@@ -1617,10 +1904,10 @@ export function A2aMcpStudioWindow({
 
               {/* Active Envelope Badge OR Out-of-Domain A2A Delegation Notice */}
               {routedResult.envelope && (
-                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
-                  <span className="text-slate-400">Envelope @{routedResult.envelope.agent}:</span>
+                <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.06] px-4 py-2 font-mono text-[9.5px]">
+                  <span className="text-[var(--dg-muted,#7b8ba1)]">Envelope @{routedResult.envelope.agent}:</span>
                   {routedResult.envelope.allowed_namespaces.map((ns) => (
-                    <span key={ns} className="rounded border border-[#38BDF8]/35 bg-[#38BDF8]/10 px-1.5 py-0.5 text-[#38BDF8]">
+                    <span key={ns} className="rounded-md border border-sky-400/35 bg-sky-500/12 px-1.5 py-0.5 text-sky-200">
                       {ns}
                     </span>
                   ))}
@@ -1629,7 +1916,7 @@ export function A2aMcpStudioWindow({
               {routedResult.delegate_to && (
                 <div
                   data-routed-delegate-banner="true"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F5A642]/45 bg-[#F5A642]/12 px-3 py-2 font-mono text-[10px] text-[#F5A642]"
+                  className="mx-4 mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-500/12 px-3 py-2 font-mono text-[10.5px] text-amber-200"
                 >
                   <span>{routedResult.delegation_reason || `Out-of-domain request — delegate via A2A to @${routedResult.delegate_to}.`}</span>
                   <button
@@ -1638,79 +1925,139 @@ export function A2aMcpStudioWindow({
                       setRoutedAgent(routedResult.delegate_to || '')
                       void runRoutedMcpSearch({ agent: routedResult.delegate_to || '' })
                     }}
-                    className="rounded-lg border border-[#F5A642]/60 bg-[#F5A642]/20 px-2.5 py-1 font-semibold text-white hover:bg-[#F5A642]/30"
+                    className={`rounded-lg border border-amber-400/55 bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-100 transition-colors hover:bg-amber-500/30 ${FOCUS_RING}`}
                   >
                     Switch to @{routedResult.delegate_to} Envelope
                   </button>
                 </div>
               )}
 
-              {/* Hairline Tool Rows (Linear / Raycast table density) */}
-              <div className="divide-y divide-white/[0.06]">
-                {(routedResult.tools || []).map((rt) => {
-                  const isWrite = rt.access === 'write' || rt.requires_approval
-                  return (
-                    <div
-                      key={rt.name}
-                      data-routed-mcp-tool={rt.name}
-                      className="group flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-white/[0.025]"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="font-mono text-[11.5px] font-medium text-[var(--dg-fg,#f1f5f9)]">
-                            {rt.name}
-                          </span>
-                          <span className="font-mono text-[10px] text-[var(--dg-muted,#64748b)]">
-                            {rt.module} · @{rt.owner_agent || 'aither'}
-                          </span>
+              {/* Hairline Tool Rows */}
+              {(routedResult.tools || []).length === 0 ? (
+                <div data-routed-tools-empty="true" className="px-4 py-8 text-center">
+                  <p className="text-xs font-medium text-[var(--dg-fg,#f1f5f9)]">No routed tools matched this query</p>
+                  <p className="mt-1 font-mono text-[10.5px] text-[var(--dg-muted,#7b8ba1)]">
+                    Broaden your search or clear module and agent envelope filters.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoutedQuery('')
+                      setRoutedModule('')
+                      setRoutedAgent('')
+                      void runRoutedMcpSearch({ q: '', module: '', agent: '' })
+                    }}
+                    className={`mt-3 rounded-lg border border-sky-400/45 bg-sky-500/15 px-3 py-1 font-mono text-[10.5px] font-medium text-sky-100 transition-colors hover:bg-sky-500/25 ${FOCUS_RING}`}
+                  >
+                    Reset Gateway Filters
+                  </button>
+                </div>
+              ) : (
+                <div className="divide-y divide-white/[0.06]">
+                  {(routedResult.tools || []).map((rt) => {
+                    const isWrite = rt.access === 'write' || rt.requires_approval
+                    return (
+                      <div
+                        key={rt.name}
+                        data-routed-mcp-tool={rt.name}
+                        className="group flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-white/[0.025]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="font-mono text-[11.5px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                              {rt.name}
+                            </span>
+                            <span className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
+                              {rt.module} · @{rt.owner_agent || 'aither'}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                            {rt.description}
+                          </p>
                         </div>
-                        <p className="mt-0.5 truncate text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
-                          {rt.description}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-3 font-mono text-[10.5px]">
-                        <span className="inline-flex items-center gap-1.5 text-[var(--dg-muted,#64748b)]">
+                        <div className="flex shrink-0 items-center gap-2.5 font-mono text-[10px]">
                           <span
-                            className="inline-block h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: isWrite ? 'var(--dg-warn, #f5a642)' : 'var(--dg-accent, #38bdf8)' }}
-                          />
-                          <span>{isWrite ? 'GATE' : 'READ'}</span>
-                        </span>
-                        <button
-                          type="button"
-                          disabled={busy === `routed:call:${rt.name}`}
-                          onClick={() => void runRoutedMcpCall(rt)}
-                          className="rounded px-2 py-0.5 text-[var(--dg-muted,#64748b)] transition-colors hover:bg-white/[0.06] group-hover:text-[var(--dg-accent,#38bdf8)]"
-                        >
-                          {isWrite ? 'Stage ↵' : 'Run ↵'}
-                        </button>
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 ${
+                              isWrite
+                                ? 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+                                : 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                            }`}
+                          >
+                            <span className={`inline-block h-1.5 w-1.5 rounded-full ${isWrite ? 'bg-amber-400' : 'bg-emerald-400'}`} />
+                            <span>{isWrite ? 'GATE' : 'READ'}</span>
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busy === `routed:call:${rt.name}` || !routedArgsValidation.ok}
+                            onClick={() => void runRoutedMcpCall(rt)}
+                            className={`rounded-md border border-transparent px-2 py-1 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-white/[0.12] hover:bg-white/[0.06] group-hover:text-[var(--dg-accent,#38bdf8)] disabled:opacity-45 ${FOCUS_RING}`}
+                          >
+                            {isWrite ? 'Stage ↵' : 'Run ↵'}
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  )
-                })}
-              </div>
+                    )
+                  })}
+                </div>
+              )}
 
-              {/* Args JSON + 3-Step LoRA Trace & Write-Gated Decision Card Replay */}
-              <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.06] px-4 py-2 font-mono text-[10.5px]">
-                <span className="text-[var(--dg-muted,#64748b)]">args JSON:</span>
-                <input
-                  value={routedArgsJson}
-                  onChange={(e) => setRoutedArgsJson(e.target.value)}
-                  className="min-w-[220px] flex-1 rounded-md border border-white/[0.08] bg-black/30 px-2.5 py-1 text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-white/25"
-                />
-              </div>
+              {/* Progressive Disclosure: Advanced JSON Arguments (tucked behind Details) */}
+              <details
+                data-a2a-mcp-args-details="true"
+                className="group border-t border-white/[0.07] px-4 py-2 font-mono text-[10.5px]"
+                style={DG_INSET_STYLE}
+              >
+                <summary className={`flex cursor-pointer list-none items-center justify-between gap-2 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <ChevronDown className="h-3.5 w-3.5 text-[var(--dg-muted,#7b8ba1)] transition-transform group-open:rotate-180" />
+                    <span>Details · Advanced Routed JSON Arguments</span>
+                  </span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[9.5px] ${
+                      routedArgsValidation.ok
+                        ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                        : 'border-rose-400/45 bg-rose-500/15 text-rose-200'
+                    }`}
+                  >
+                    {routedArgsValidation.ok ? 'Valid JSON' : 'Invalid JSON'}
+                  </span>
+                </summary>
+                <div className="mt-2 space-y-1.5 pb-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label htmlFor="a2a-routed-args-input" className="text-[var(--dg-muted,#7b8ba1)]">
+                      args JSON:
+                    </label>
+                    <input
+                      id="a2a-routed-args-input"
+                      value={routedArgsJson}
+                      onChange={(e) => setRoutedArgsJson(e.target.value)}
+                      aria-invalid={!routedArgsValidation.ok}
+                      className={`min-w-[220px] flex-1 rounded-lg border px-2.5 py-1 text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING} ${
+                        routedArgsValidation.ok ? 'border-white/[0.1]' : 'border-rose-400/55'
+                      }`}
+                      style={DG_CARD_STYLE}
+                    />
+                  </div>
+                  {!routedArgsValidation.ok && (
+                    <p role="alert" className="text-[10px] text-rose-300">
+                      {routedArgsValidation.error}
+                    </p>
+                  )}
+                </div>
+              </details>
 
               {routedInvokeRes && (
                 <div
                   data-routed-lora-trace="true"
-                  className="space-y-2 rounded-xl border border-white/10 bg-black/55 p-3 font-mono text-[10px]"
+                  className="mx-4 my-3 space-y-2 rounded-xl border border-white/[0.1] p-3 font-mono text-[10px]"
+                  style={DG_INSET_STYLE}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-white">
+                    <span className="font-semibold text-[var(--dg-fg,#f1f5f9)]">
                       3-Step LoRA Trace · {routedInvokeRes.tool} ({routedInvokeRes.status})
                     </span>
                     {routedInvokeRes.awtoll && (
-                      <span className="text-slate-400">
+                      <span className="text-[var(--dg-muted,#7b8ba1)]">
                         awtoll: {routedInvokeRes.awtoll.latency_ms ?? 0}ms · ~{routedInvokeRes.awtoll.est_tokens ?? 0} tok
                       </span>
                     )}
@@ -1719,14 +2066,15 @@ export function A2aMcpStudioWindow({
                     {(routedInvokeRes.lora_trace || []).map((st, idx) => (
                       <span
                         key={idx}
-                        className="rounded-lg border border-[#38BDF8]/30 bg-[#0C0E14] px-2 py-1 text-[9.5px] text-slate-200"
+                        className="rounded-lg border border-sky-400/30 px-2 py-1 text-[9.5px] text-[var(--dg-fg-dim,#94a3b8)]"
+                        style={DG_CARD_STYLE}
                       >
-                        <strong className="text-[#38BDF8]">{st.adapter}</strong> [{st.status}] {st.detail}
+                        <strong className="text-[var(--dg-accent,#38bdf8)]">{st.adapter}</strong> [{st.status}] {st.detail}
                       </span>
                     ))}
                   </div>
                   {routedInvokeRes.status === 'pending_approval' && routedInvokeRes.decision_card_id && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-2 text-rose-100">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-400/40 bg-rose-500/12 px-3 py-2 text-rose-100">
                       <span>
                         Decision Card <strong>{routedInvokeRes.decision_card_id}</strong> staged — approve to replay exact validated call.
                       </span>
@@ -1745,14 +2093,14 @@ export function A2aMcpStudioWindow({
                               decisionCardId: routedInvokeRes.decision_card_id || undefined,
                             })
                           }}
-                          className="rounded-lg border border-[#38BDF8]/60 bg-[#38BDF8]/20 px-2.5 py-1 font-bold text-white hover:bg-[#38BDF8]/30"
+                          className={`rounded-lg border border-emerald-400/55 bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-100 transition-colors hover:bg-emerald-500/30 ${FOCUS_RING}`}
                         >
                           Approve &amp; Replay
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleRejectRoutedDecision(routedInvokeRes.decision_card_id!)}
-                          className="rounded-lg border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-rose-100 hover:bg-rose-500/30"
+                          className={`rounded-lg border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-rose-100 transition-colors hover:bg-rose-500/30 ${FOCUS_RING}`}
                         >
                           Reject
                         </button>
@@ -1763,259 +2111,318 @@ export function A2aMcpStudioWindow({
               )}
             </section>
 
-            {/* Existing MCP-to-UI A2UI v0.9 Schema Projector (100% preserved) */}
+            {/* MCP-to-UI A2UI v0.9 Schema Projector */}
             <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-            {/* Left Rail: Filterable Pack & Tool Catalog */}
-            <aside className="flex flex-col gap-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-3">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-sky-300">
-                  MCP Tool Catalog ({filteredTools.length}/{allTools.length})
-                </span>
-                <span className="font-mono text-[9.5px] text-slate-400">{allPacks.length} packs</span>
-              </div>
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
-                <input
-                  value={mcpSearch}
-                  onChange={(e) => setMcpSearch(e.target.value)}
-                  placeholder="Search pack or tool…"
-                  className="w-full rounded-lg border border-white/[0.12] bg-black/50 py-1.5 pl-8 pr-2.5 font-mono text-[11px] text-white outline-none focus:border-sky-400/50"
-                />
-              </div>
+              {/* Left Rail: Filterable Pack & Tool Catalog */}
+              <aside
+                className="flex flex-col gap-2.5 rounded-2xl border border-white/[0.08] p-3.5"
+                style={DG_CARD_STYLE}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--dg-accent,#38bdf8)]">
+                    MCP Tool Catalog ({filteredTools.length}/{allTools.length})
+                  </span>
+                  <span className="font-mono text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">{allPacks.length} packs</span>
+                </div>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--dg-muted,#7b8ba1)]" strokeWidth={1.6} />
+                  <input
+                    aria-label="Search MCP catalog pack or tool"
+                    value={mcpSearch}
+                    onChange={(e) => setMcpSearch(e.target.value)}
+                    placeholder="Search pack or tool…"
+                    className={`w-full rounded-lg border border-white/[0.11] py-1.5 pl-8 pr-7 font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] ${FOCUS_RING}`}
+                    style={DG_INSET_STYLE}
+                  />
+                  {mcpSearch && (
+                    <button
+                      type="button"
+                      aria-label="Clear tool search"
+                      onClick={() => setMcpSearch('')}
+                      className="absolute right-2 top-1.5 rounded p-0.5 text-[var(--dg-muted,#7b8ba1)] hover:text-[var(--dg-fg,#f1f5f9)]"
+                    >
+                      <X className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    </button>
+                  )}
+                </div>
 
-              {/* Pack Filter Pills */}
-              <div className="flex flex-wrap gap-1 font-mono text-[9.5px]">
-                <button
-                  type="button"
-                  onClick={() => setMcpPackFilter('all')}
-                  className={`rounded-full border px-2 py-0.5 ${
-                    mcpPackFilter === 'all'
-                      ? 'border-sky-400/55 bg-sky-500/20 font-semibold text-sky-100'
-                      : 'border-white/[0.08] bg-black/35 text-slate-400 hover:text-white'
-                  }`}
-                >
-                  all
-                </button>
-                {allPacks.map((p) => (
+                {/* Pack Filter Pills */}
+                <div className="flex flex-wrap gap-1 font-mono text-[9.5px]">
                   <button
-                    key={p}
                     type="button"
-                    data-mcp-pack-filter={p}
-                    onClick={() => setMcpPackFilter(p)}
-                    className={`rounded-full border px-2 py-0.5 ${
-                      mcpPackFilter === p
-                        ? 'border-sky-400/55 bg-sky-500/20 font-semibold text-sky-100'
-                        : 'border-white/[0.08] bg-black/35 text-slate-400 hover:text-white'
+                    aria-pressed={mcpPackFilter === 'all'}
+                    onClick={() => setMcpPackFilter('all')}
+                    className={`rounded-full border px-2 py-0.5 transition-colors ${FOCUS_RING} ${
+                      mcpPackFilter === 'all'
+                        ? 'border-sky-400/50 bg-sky-500/18 font-semibold text-sky-100'
+                        : 'border-white/[0.08] bg-white/[0.02] text-[var(--dg-fg-dim,#94a3b8)] hover:text-[var(--dg-fg,#f1f5f9)]'
                     }`}
                   >
-                    {p}
+                    all
                   </button>
-                ))}
-              </div>
-
-              {/* Tool List */}
-              <div className="max-h-[430px] space-y-1.5 overflow-y-auto pr-0.5">
-                {filteredTools.map((t) => {
-                  const isSel = selectedTool.pack === t.pack && selectedTool.tool === t.tool
-                  return (
+                  {allPacks.map((p) => (
                     <button
-                      key={`${t.pack}.${t.tool}`}
+                      key={p}
                       type="button"
-                      data-mcp-tool-item={`${t.pack}.${t.tool}`}
-                      onClick={() => void projectToolSchema(t)}
-                      className={`w-full rounded-xl border p-2.5 text-left transition ${
-                        isSel
-                          ? 'border-sky-400/55 bg-sky-500/15'
-                          : 'border-white/[0.07] bg-black/40 hover:border-white/[0.18]'
+                      aria-pressed={mcpPackFilter === p}
+                      data-mcp-pack-filter={p}
+                      onClick={() => setMcpPackFilter(p)}
+                      className={`rounded-full border px-2 py-0.5 transition-colors ${FOCUS_RING} ${
+                        mcpPackFilter === p
+                          ? 'border-sky-400/50 bg-sky-500/18 font-semibold text-sky-100'
+                          : 'border-white/[0.08] bg-white/[0.02] text-[var(--dg-fg-dim,#94a3b8)] hover:text-[var(--dg-fg,#f1f5f9)]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1 font-mono text-[10px]">
-                        <span className="truncate font-bold text-white">
-                          {t.pack}.{t.tool}
-                        </span>
-                        <span className={`rounded-full border px-1.5 py-0.5 text-[8.5px] font-bold ${trustBadgeClass(t.trust_tier)}`}>
-                          {t.trust_tier}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 truncate text-[11px] font-medium text-slate-200">{t.title}</div>
-                      <div className="mt-0.5 line-clamp-2 text-[10px] text-slate-400">{t.description}</div>
+                      {p}
                     </button>
-                  )
-                })}
-              </div>
-
-              {/* Honest Local MCP Server Probes */}
-              {mcpCatalog.live_servers && (
-                <div className="border-t border-white/[0.07] pt-2 font-mono text-[9.5px]">
-                  <div className="mb-1 uppercase tracking-wider text-[var(--dg-muted,#64748b)]">Local MCP Daemons</div>
-                  <div className="flex flex-wrap gap-2">
-                    {Object.entries(mcpCatalog.live_servers).map(([name, info]) => (
-                      <span
-                        key={name}
-                        className="inline-flex items-center gap-1.5 text-[var(--dg-fg-dim,#94a3b8)]"
-                      >
-                        <span
-                          className="inline-block h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: info?.reachable ? 'var(--dg-accent, #38bdf8)' : 'var(--dg-muted, #64748b)' }}
-                        />
-                        {name}
-                      </span>
-                    ))}
-                  </div>
+                  ))}
                 </div>
-              )}
-            </aside>
 
-            {/* Right Workspace: Live Schema -> A2UI Form + Invocation + Result Surface */}
-            <div className="space-y-3">
-              <section className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4">
-                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-white/[0.07] pb-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-bold text-white">
-                        {selectedTool.title}
-                      </h3>
-                      <span className="rounded bg-white/[0.07] px-2 py-0.5 font-mono text-[10px] text-sky-300">
-                        {selectedTool.pack}.{selectedTool.tool}
-                      </span>
-                      <span className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-bold ${trustBadgeClass(selectedTool.trust_tier)}`}>
-                        {selectedTool.trust_tier}
-                      </span>
-                      <span className="rounded border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[9.5px] text-sky-200">
-                        {projectedVia}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-400">{selectedTool.description}</p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                    <button
-                      type="button"
-                      data-mcp-popout-window="true"
-                      onClick={() =>
-                        onSpawnAgentWindow?.({
-                          title: `MCP · ${selectedTool.title}`,
-                          subtitle: `${selectedTool.pack}.${selectedTool.tool} · ${projectedVia}`,
-                          prompt: `MCP Tool ${selectedTool.pack}.${selectedTool.tool}`,
-                          accent: '#38BDF8',
-                          agentId: selectedTool.agent_id || 'hydra',
-                          agentName: selectedTool.agent_id ? `@${selectedTool.agent_id}` : 'MCP-to-UI',
-                          surfaceId: projectedSurfaceId,
-                          a2uiSource: projectedSource,
-                          hotbar_actions: projectedHotbar,
-                          mcpBinding: { pack: selectedTool.pack, tool: selectedTool.tool },
-                          trustTier: selectedTool.trust_tier,
-                          handoffTargets: ['hydra-ops-agent', 'whisperwell-agent'],
-                        })
-                      }
-                      className="flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25"
+                {/* Tool List */}
+                <div className="max-h-[430px] space-y-1.5 overflow-y-auto pr-0.5">
+                  {filteredTools.length === 0 ? (
+                    <div
+                      data-mcp-catalog-empty="true"
+                      className="rounded-xl border border-dashed border-white/[0.11] p-4 text-center"
+                      style={DG_INSET_STYLE}
                     >
-                      <ExternalLink className="h-3 w-3" />
-                      <span>Pop Out as Dynamic Window</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-mcp-handoff-agent="true"
-                      onClick={() =>
-                        void executeHandoff(
-                          selectedTool.agent_id || 'hydra',
-                          'hydra-ops-agent',
-                          `Inspect and orchestrate ${selectedTool.pack}.${selectedTool.tool} for org ${org}`,
-                        )
-                      }
-                      className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/25"
-                    >
-                      <Send className="h-3 w-3" />
-                      <span>Hand Off to Agent</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Live Compiled A2UI v0.9 Form */}
-                <div className="mt-3" data-mcp-projected-surface="true">
-                  <A2uiBlock source={projectedSource} onEvent={handleMcpA2uiEvent} />
-                </div>
-
-                {/* F1–F10 Hotbar Actions */}
-                {projectedHotbar.length > 0 && (
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] pt-2.5 font-mono text-[10px]">
-                    <span className="text-slate-500">Hotbar:</span>
-                    {projectedHotbar.map((act, i) => (
+                      <p className="text-xs font-medium text-[var(--dg-fg,#f1f5f9)]">No matching tools</p>
                       <button
-                        key={act.id || i}
                         type="button"
-                        disabled={busy !== null}
-                        onClick={() =>
-                          void executeMcpTool(
-                            selectedTool.pack,
-                            selectedTool.tool,
-                            { org },
-                            { dryRun: act.actionName === 'mcp_dry_run' },
-                          )
-                        }
-                        className="rounded border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200 hover:bg-sky-500/22 disabled:opacity-45"
+                        onClick={() => {
+                          setMcpSearch('')
+                          setMcpPackFilter('all')
+                        }}
+                        className={`mt-2 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 font-mono text-[10px] font-medium text-sky-100 hover:bg-sky-500/25 ${FOCUS_RING}`}
                       >
-                        {act.key || `F${i + 1}`} · {act.label || act.actionName}
+                        Show All MCP Tools
                       </button>
-                    ))}
+                    </div>
+                  ) : (
+                    filteredTools.map((t) => {
+                      const isSel = selectedTool.pack === t.pack && selectedTool.tool === t.tool
+                      return (
+                        <button
+                          key={`${t.pack}.${t.tool}`}
+                          type="button"
+                          data-mcp-tool-item={`${t.pack}.${t.tool}`}
+                          onClick={() => void projectToolSchema(t)}
+                          className={`w-full rounded-xl border p-2.5 text-left transition-colors ${FOCUS_RING} ${
+                            isSel
+                              ? 'border-sky-400/50 bg-sky-500/14'
+                              : 'border-white/[0.07] hover:border-white/[0.18]'
+                          }`}
+                          style={isSel ? undefined : DG_INSET_STYLE}
+                        >
+                          <div className="flex items-center justify-between gap-1 font-mono text-[10px]">
+                            <span className="truncate font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                              {t.pack}.{t.tool}
+                            </span>
+                            <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[8.5px] font-semibold ${trustBadgeClass(t.trust_tier)}`}>
+                              {t.trust_tier}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 truncate text-[11px] font-medium text-[var(--dg-fg,#f1f5f9)]">{t.title}</div>
+                          <div className="mt-0.5 line-clamp-2 text-[10px] text-[var(--dg-muted,#7b8ba1)]">{t.description}</div>
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+
+                {/* Honest Local MCP Server Probes */}
+                {mcpCatalog.live_servers && (
+                  <div className="border-t border-white/[0.07] pt-2.5 font-mono text-[9.5px]">
+                    <div className="mb-1.5 uppercase tracking-wider text-[var(--dg-muted,#7b8ba1)]">Local MCP Daemons</div>
+                    <div className="flex flex-wrap gap-2">
+                      {Object.entries(mcpCatalog.live_servers).map(([name, info]) => (
+                        <span
+                          key={name}
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 ${
+                            info?.reachable
+                              ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200'
+                              : 'border-white/[0.08] bg-white/[0.02] text-[var(--dg-muted,#7b8ba1)]'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-1.5 w-1.5 rounded-full ${
+                              info?.reachable ? 'bg-emerald-400' : 'bg-slate-500'
+                            }`}
+                          />
+                          {name}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 )}
-              </section>
+              </aside>
 
-              {/* Live Result A2UI Surface + awdit Receipt */}
-              {lastInvoke && (
-                <section
-                  data-mcp-invoke-result="true"
-                  className="space-y-2.5 rounded-2xl border border-sky-400/35 bg-[#08101A] p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px]">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-sky-400" />
-                      <span className="font-bold text-white">
-                        Invocation Receipt · {lastInvoke.pack}.{lastInvoke.tool}
-                      </span>
+              {/* Right Workspace: Live Schema -> A2UI Form + Invocation + Result Surface */}
+              <div className="min-w-0 space-y-3">
+                <section className="rounded-2xl border border-white/[0.08] p-4" style={DG_CARD_STYLE}>
+                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-white/[0.07] pb-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                          {selectedTool.title}
+                        </h3>
+                        <span className="rounded-md bg-white/[0.07] px-2 py-0.5 font-mono text-[10px] text-[var(--dg-accent,#38bdf8)]">
+                          {selectedTool.pack}.{selectedTool.tool}
+                        </span>
+                        <span className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold ${trustBadgeClass(selectedTool.trust_tier)}`}>
+                          {selectedTool.trust_tier}
+                        </span>
+                        <span className="rounded-full border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-[var(--dg-fg-dim,#94a3b8)]">
+                          {projectedVia}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-[var(--dg-muted,#7b8ba1)]">{selectedTool.description}</p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[9.5px]">
-                      {lastInvoke.receipt_id && (
-                        <span className="rounded bg-sky-500/15 px-2 py-0.5 text-sky-200">
-                          receipt: {lastInvoke.receipt_id}
-                        </span>
-                      )}
-                      {lastInvoke.audit_event_id && (
-                        <span className="rounded bg-sky-500/15 px-2 py-0.5 text-sky-200">
-                          awdit: {lastInvoke.audit_event_id}
-                        </span>
-                      )}
+
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                      <button
+                        type="button"
+                        data-mcp-popout-window="true"
+                        onClick={() =>
+                          onSpawnAgentWindow?.({
+                            title: `MCP · ${selectedTool.title}`,
+                            subtitle: `${selectedTool.pack}.${selectedTool.tool} · ${projectedVia}`,
+                            prompt: `MCP Tool ${selectedTool.pack}.${selectedTool.tool}`,
+                            accent: '#38BDF8',
+                            agentId: selectedTool.agent_id || 'hydra',
+                            agentName: selectedTool.agent_id ? `@${selectedTool.agent_id}` : 'MCP-to-UI',
+                            surfaceId: projectedSurfaceId,
+                            a2uiSource: projectedSource,
+                            hotbar_actions: projectedHotbar,
+                            mcpBinding: { pack: selectedTool.pack, tool: selectedTool.tool },
+                            trustTier: selectedTool.trust_tier,
+                            handoffTargets: ['hydra-ops-agent', 'whisperwell-agent'],
+                          })
+                        }
+                        className={`flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-200 transition-colors hover:bg-sky-500/25 ${FOCUS_RING}`}
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>Pop Out as Dynamic Window</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-mcp-handoff-agent="true"
+                        onClick={() =>
+                          void executeHandoff(
+                            selectedTool.agent_id || 'hydra',
+                            'hydra-ops-agent',
+                            `Inspect and orchestrate ${selectedTool.pack}.${selectedTool.tool} for org ${org}`,
+                          )
+                        }
+                        className={`flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 font-semibold text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-sky-400/40 hover:text-sky-200 ${FOCUS_RING}`}
+                      >
+                        <Send className="h-3 w-3" />
+                        <span>Hand Off to Agent</span>
+                      </button>
                     </div>
                   </div>
-                  {lastInvoke.result_a2uiSource && (
-                    <A2uiBlock source={lastInvoke.result_a2uiSource} onEvent={handleMcpA2uiEvent} />
-                  )}
-                  {Array.isArray(lastInvoke.suggested_handoffs) && lastInvoke.suggested_handoffs.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1 font-mono text-[10px]">
-                      <span className="text-slate-400">Suggested A2A Handoffs:</span>
-                      {lastInvoke.suggested_handoffs.map((h) => (
+
+                  {/* Live Compiled A2UI v0.9 Form */}
+                  <div className="mt-3" data-mcp-projected-surface="true">
+                    <A2uiBlock source={projectedSource} onEvent={handleMcpA2uiEvent} />
+                  </div>
+
+                  {/* F1–F10 Hotbar Actions */}
+                  {projectedHotbar.length > 0 && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] pt-2.5 font-mono text-[10px]">
+                      <span className="text-[var(--dg-muted,#7b8ba1)]">Hotbar:</span>
+                      {projectedHotbar.map((act, i) => (
                         <button
-                          key={`${h.agent}_${h.label}`}
+                          key={act.id || i}
                           type="button"
-                          onClick={() => void executeHandoff(selectedTool.agent_id || 'hydra', h.agent, h.prompt)}
-                          className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2.5 py-0.5 text-sky-200 hover:bg-sky-500/22"
+                          disabled={busy !== null}
+                          onClick={() =>
+                            void executeMcpTool(
+                              selectedTool.pack,
+                              selectedTool.tool,
+                              { org },
+                              { dryRun: act.actionName === 'mcp_dry_run' },
+                            )
+                          }
+                          className={`rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200 transition-colors hover:bg-sky-500/22 disabled:opacity-45 ${FOCUS_RING}`}
                         >
-                          → @{h.agent} · {h.label}
+                          {act.key || `F${i + 1}`} · {act.label || act.actionName}
                         </button>
                       ))}
                     </div>
                   )}
-                  <details className="font-mono text-[10px] text-slate-400">
-                    <summary className="cursor-pointer hover:text-slate-200">Inspect raw JSON payload</summary>
-                    <pre className="mt-1.5 max-h-40 overflow-auto rounded-lg border border-white/[0.08] bg-black/55 p-2.5 text-[10px] text-slate-300">
-                      {JSON.stringify(lastInvoke.result ?? lastInvoke, null, 2)}
-                    </pre>
-                  </details>
                 </section>
-              )}
+
+                {/* Live Result A2UI Surface + awdit Receipt */}
+                {lastInvoke && (
+                  <section
+                    data-mcp-invoke-result="true"
+                    className="space-y-2.5 rounded-2xl border border-emerald-400/30 p-4"
+                    style={DG_CARD_STYLE}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px]">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                        <span className="font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                          Invocation Receipt · {lastInvoke.pack}.{lastInvoke.tool}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[9.5px]">
+                        {lastInvoke.receipt_id && (
+                          <span className="rounded-full border border-emerald-400/30 bg-emerald-500/12 px-2 py-0.5 text-emerald-200">
+                            receipt: {lastInvoke.receipt_id}
+                          </span>
+                        )}
+                        {lastInvoke.audit_event_id && (
+                          <span className="rounded-full border border-sky-400/30 bg-sky-500/12 px-2 py-0.5 text-sky-200">
+                            awdit: {lastInvoke.audit_event_id}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {lastInvoke.result_a2uiSource && (
+                      <A2uiBlock source={lastInvoke.result_a2uiSource} onEvent={handleMcpA2uiEvent} />
+                    )}
+                    {Array.isArray(lastInvoke.suggested_handoffs) && lastInvoke.suggested_handoffs.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 font-mono text-[10px]">
+                        <span className="text-[var(--dg-muted,#7b8ba1)]">Suggested A2A Handoffs:</span>
+                        {lastInvoke.suggested_handoffs.map((h) => (
+                          <button
+                            key={`${h.agent}_${h.label}`}
+                            type="button"
+                            onClick={() => void executeHandoff(selectedTool.agent_id || 'hydra', h.agent, h.prompt)}
+                            className={`rounded-full border border-sky-400/35 bg-sky-500/12 px-2.5 py-0.5 text-sky-200 transition-colors hover:bg-sky-500/22 ${FOCUS_RING}`}
+                          >
+                            → @{h.agent} · {h.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <details data-a2a-invoke-json-details="true" className="group font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
+                      <summary className={`inline-flex cursor-pointer list-none items-center gap-1.5 hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}>
+                        <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                        <span>Details · Inspect raw JSON payload</span>
+                      </summary>
+                      <div className="mt-2 space-y-1.5">
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText('invoke-json', JSON.stringify(lastInvoke.result ?? lastInvoke, null, 2))}
+                            className={`inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-[9.5px] text-[var(--dg-fg-dim,#94a3b8)] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                          >
+                            {copiedKey === 'invoke-json' ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                            <span>{copiedKey === 'invoke-json' ? 'Copied' : 'Copy JSON'}</span>
+                          </button>
+                        </div>
+                        <pre className="max-h-40 overflow-auto rounded-lg border border-white/[0.08] p-2.5 text-[10px] text-[var(--dg-fg-dim,#94a3b8)]" style={DG_INSET_STYLE}>
+                          {JSON.stringify(lastInvoke.result ?? lastInvoke, null, 2)}
+                        </pre>
+                      </div>
+                    </details>
+                  </section>
+                )}
+              </div>
             </div>
-          </div>
           </div>
         )}
 
@@ -2024,8 +2431,8 @@ export function A2aMcpStudioWindow({
            ════════════════════════════════════════════════════════════════ */}
         {tab === 'shelf' && (
           <div className="space-y-4" data-a2a-panel="shelf">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-2">
-              <div className="flex flex-wrap items-center gap-5 font-mono text-[11px]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-2">
+              <div role="tablist" aria-label="Platform shelf categories" className="flex flex-wrap items-center gap-5 font-mono text-[11px]">
                 {(
                   [
                     { id: 'packs' as const, label: `37 awpack Packs (${(shelfCatalog.packs || []).length})` },
@@ -2036,53 +2443,88 @@ export function A2aMcpStudioWindow({
                   <button
                     key={item.id}
                     type="button"
+                    role="tab"
+                    aria-selected={shelfKind === item.id}
                     data-shelf-kind={item.id}
                     onClick={() => setShelfKind(item.id)}
-                    className={`border-b-2 pb-1 transition-colors ${
+                    className={`-mb-2.5 border-b-2 pb-2 transition-colors ${FOCUS_RING} ${
                       shelfKind === item.id
                         ? 'border-[var(--dg-accent,#38bdf8)] font-medium text-[var(--dg-fg,#f1f5f9)]'
-                        : 'border-transparent text-[var(--dg-muted,#64748b)] hover:text-[var(--dg-fg-dim,#94a3b8)]'
+                        : 'border-transparent text-[var(--dg-muted,#7b8ba1)] hover:text-[var(--dg-fg,#f1f5f9)]'
                     }`}
                   >
                     {item.label}
                   </button>
                 ))}
               </div>
-              <div className="relative w-60">
-                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--dg-muted,#64748b)]" strokeWidth={1.6} />
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--dg-muted,#7b8ba1)]" strokeWidth={1.6} />
                 <input
+                  aria-label={`Filter ${shelfKind}`}
                   value={shelfQuery}
                   onChange={(e) => setShelfQuery(e.target.value)}
                   placeholder={`Filter ${shelfKind}…`}
-                  className="w-full rounded-md border border-white/[0.08] bg-black/30 py-1 pl-8 pr-2.5 font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)] outline-none focus:border-white/25"
+                  className={`w-full rounded-lg border border-white/[0.11] py-1.5 pl-8 pr-7 font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] ${FOCUS_RING}`}
+                  style={DG_INSET_STYLE}
                 />
+                {shelfQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear shelf search"
+                    onClick={() => setShelfQuery('')}
+                    className="absolute right-2 top-1.5 rounded p-0.5 text-[var(--dg-muted,#7b8ba1)] hover:text-[var(--dg-fg,#f1f5f9)]"
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={1.6} />
+                  </button>
+                )}
               </div>
             </div>
 
             {shelfKind === 'packs' && (
-              <section
-                className="overflow-hidden rounded-lg border border-white/[0.07]"
-                style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 72%, transparent)' }}
-              >
-                <div className="grid divide-y divide-white/[0.06] md:grid-cols-2 md:divide-x">
-                  {(shelfCatalog.packs || [])
-                    .filter(
-                      (p) =>
-                        !shelfQuery.trim() ||
-                        p.id.toLowerCase().includes(shelfQuery.trim().toLowerCase()) ||
-                        (p.summary || '').toLowerCase().includes(shelfQuery.trim().toLowerCase()),
-                    )
-                    .map((p) => (
+              filteredShelfPacks.length === 0 ? (
+                <div
+                  data-shelf-empty="true"
+                  className="rounded-2xl border border-dashed border-white/[0.12] px-6 py-10 text-center"
+                  style={DG_CARD_STYLE}
+                >
+                  <p className="text-sm font-medium text-[var(--dg-fg,#f1f5f9)]">No matching awpack packs</p>
+                  <p className="mt-1 font-mono text-[11px] text-[var(--dg-muted,#7b8ba1)]">
+                    No packs matched &ldquo;{shelfQuery}&rdquo;.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShelfQuery('')}
+                    className={`mt-3 rounded-lg border border-sky-400/45 bg-sky-500/15 px-3 py-1.5 font-mono text-[11px] font-medium text-sky-100 hover:bg-sky-500/25 ${FOCUS_RING}`}
+                  >
+                    Clear Search Filter
+                  </button>
+                </div>
+              ) : (
+                <section
+                  className="overflow-hidden rounded-2xl border border-white/[0.08]"
+                  style={DG_CARD_STYLE}
+                >
+                  <div className="grid divide-y divide-white/[0.06] md:grid-cols-2 md:divide-x">
+                    {filteredShelfPacks.map((p) => (
                       <div
                         key={p.id}
                         data-shelf-pack={p.id}
-                        className="group flex items-start justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-white/[0.025]"
+                        className="group flex items-start justify-between gap-3 px-4 py-3 transition-colors hover:bg-white/[0.025]"
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 font-mono text-[11px]">
-                            <span className="font-medium text-[var(--dg-fg,#f1f5f9)]">{p.id}</span>
-                            <span className="text-[10px] text-[var(--dg-muted,#64748b)]">
+                          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                            <span className="font-semibold text-[var(--dg-fg,#f1f5f9)]">{p.id}</span>
+                            <span className="text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                               v{p.version} · {p.tool_count ?? 0} tools · {p.license}
+                            </span>
+                            <span
+                              className={`rounded-full border px-1.5 py-0.5 text-[8.5px] uppercase ${
+                                p.enabled
+                                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
+                                  : 'border-white/[0.08] bg-white/[0.03] text-[var(--dg-muted,#7b8ba1)]'
+                              }`}
+                            >
+                              {p.enabled ? 'Enabled' : 'Disabled'}
                             </span>
                           </div>
                           <p className="mt-0.5 line-clamp-1 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">{p.summary}</p>
@@ -2091,75 +2533,96 @@ export function A2aMcpStudioWindow({
                           type="button"
                           disabled={busy === `shelf:packs:${p.id}`}
                           onClick={() => void handleShelfAction('packs', p.id, p.enabled ? 'disable' : 'enable')}
-                          className="shrink-0 font-mono text-[10.5px] transition-colors hover:underline"
+                          className={`shrink-0 rounded-md px-2 py-1 font-mono text-[10.5px] transition-colors hover:bg-white/[0.05] hover:underline disabled:opacity-45 ${FOCUS_RING}`}
                           style={{ color: p.enabled ? 'var(--dg-warn, #f5a642)' : 'var(--dg-accent, #38bdf8)' }}
                         >
                           {p.enabled ? 'Disable' : 'Enable'}
                         </button>
                       </div>
                     ))}
-                </div>
-              </section>
+                  </div>
+                </section>
+              )
             )}
 
             {shelfKind === 'skills' && (
-              <section
-                className="overflow-hidden rounded-lg border border-white/[0.07]"
-                style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 72%, transparent)' }}
-              >
-                <div className="grid divide-y divide-white/[0.06] md:grid-cols-2 md:divide-x">
-                  {(shelfCatalog.skills || [])
-                    .filter(
-                      (s) =>
-                        !shelfQuery.trim() ||
-                        s.id.toLowerCase().includes(shelfQuery.trim().toLowerCase()) ||
-                        (s.description || '').toLowerCase().includes(shelfQuery.trim().toLowerCase()),
-                    )
-                    .map((s) => (
-                      <div key={s.id} data-shelf-skill={s.id} className="px-3.5 py-2.5">
+              filteredShelfSkills.length === 0 ? (
+                <div
+                  data-shelf-empty="true"
+                  className="rounded-2xl border border-dashed border-white/[0.12] px-6 py-10 text-center"
+                  style={DG_CARD_STYLE}
+                >
+                  <p className="text-sm font-medium text-[var(--dg-fg,#f1f5f9)]">No matching awskills</p>
+                  <button
+                    type="button"
+                    onClick={() => setShelfQuery('')}
+                    className={`mt-3 rounded-lg border border-sky-400/45 bg-sky-500/15 px-3 py-1.5 font-mono text-[11px] font-medium text-sky-100 hover:bg-sky-500/25 ${FOCUS_RING}`}
+                  >
+                    Clear Search Filter
+                  </button>
+                </div>
+              ) : (
+                <section
+                  className="overflow-hidden rounded-2xl border border-white/[0.08]"
+                  style={DG_CARD_STYLE}
+                >
+                  <div className="grid divide-y divide-white/[0.06] md:grid-cols-2 md:divide-x">
+                    {filteredShelfSkills.map((s) => (
+                      <div key={s.id} data-shelf-skill={s.id} className="px-4 py-3 transition-colors hover:bg-white/[0.02]">
                         <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
-                          <span className="font-medium text-[var(--dg-accent,#38bdf8)]">{s.id}</span>
-                          <span className="text-[9.5px] text-[var(--dg-muted,#64748b)]">awskill</span>
+                          <span className="font-semibold text-[var(--dg-accent,#38bdf8)]">{s.id}</span>
+                          <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[9px] text-[var(--dg-muted,#7b8ba1)]">awskill</span>
                         </div>
                         <p className="mt-0.5 line-clamp-1 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">{s.description}</p>
                       </div>
                     ))}
-                </div>
-              </section>
+                  </div>
+                </section>
+              )
             )}
 
             {shelfKind === 'bricks' && (
-              <section
-                className="overflow-hidden rounded-lg border border-white/[0.07]"
-                style={{ backgroundColor: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 72%, transparent)' }}
-              >
-                <div className="grid divide-y divide-white/[0.06] md:grid-cols-2 md:divide-x">
-                  {(shelfCatalog.bricks || [])
-                    .filter(
-                      (b) =>
-                        !shelfQuery.trim() ||
-                        b.id.toLowerCase().includes(shelfQuery.trim().toLowerCase()) ||
-                        (b.summary || '').toLowerCase().includes(shelfQuery.trim().toLowerCase()),
-                    )
-                    .map((b) => (
-                      <div key={b.id} data-shelf-brick={b.id} className="px-3.5 py-2.5">
+              filteredShelfBricks.length === 0 ? (
+                <div
+                  data-shelf-empty="true"
+                  className="rounded-2xl border border-dashed border-white/[0.12] px-6 py-10 text-center"
+                  style={DG_CARD_STYLE}
+                >
+                  <p className="text-sm font-medium text-[var(--dg-fg,#f1f5f9)]">No matching aw* bricks</p>
+                  <button
+                    type="button"
+                    onClick={() => setShelfQuery('')}
+                    className={`mt-3 rounded-lg border border-sky-400/45 bg-sky-500/15 px-3 py-1.5 font-mono text-[11px] font-medium text-sky-100 hover:bg-sky-500/25 ${FOCUS_RING}`}
+                  >
+                    Clear Search Filter
+                  </button>
+                </div>
+              ) : (
+                <section
+                  className="overflow-hidden rounded-2xl border border-white/[0.08]"
+                  style={DG_CARD_STYLE}
+                >
+                  <div className="grid divide-y divide-white/[0.06] md:grid-cols-2 md:divide-x">
+                    {filteredShelfBricks.map((b) => (
+                      <div key={b.id} data-shelf-brick={b.id} className="px-4 py-3 transition-colors hover:bg-white/[0.02]">
                         <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
-                          <span className="font-medium text-[var(--dg-fg,#f1f5f9)]">{b.id}</span>
-                          <span className="text-[9.5px] text-[var(--dg-muted,#64748b)]">
+                          <span className="font-semibold text-[var(--dg-fg,#f1f5f9)]">{b.id}</span>
+                          <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[9px] text-[var(--dg-muted,#7b8ba1)]">
                             {b.layer || 'brick'} · {b.status || 'public'}
                           </span>
                         </div>
                         <p className="mt-0.5 line-clamp-1 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">{b.summary}</p>
                       </div>
                     ))}
-                </div>
-              </section>
+                  </div>
+                </section>
+              )
             )}
           </div>
         )}
 
         {/* ════════════════════════════════════════════════════════════════
-            TAB 3: HYDRA OPS · 60-SECOND MORNING BRIEF (T0/T1/T2 + 5 PLAYBOOKS)
+            TAB 3: HYDRA OPS · 60-SECOND MORNING BRIEF (T0/T1/T2 + PLAYBOOKS)
            ════════════════════════════════════════════════════════════════ */}
         {tab === 'hydra' && (
           <div className="space-y-4" data-a2a-panel="hydra">
@@ -2168,15 +2631,16 @@ export function A2aMcpStudioWindow({
               {/* T1 Morning Brief Batch */}
               <section
                 data-hydra-t1-batch="true"
-                className="space-y-3 rounded-2xl border border-amber-400/25 bg-[#090F1B] p-4"
+                className="space-y-3 rounded-2xl border border-amber-400/25 p-4"
+                style={DG_CARD_STYLE}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">
                       <Sparkles className="h-3.5 w-3.5 text-amber-300" />
                       <span>T1 Pending Batch · 60-Second Morning Brief ({pendingT1Count})</span>
                     </h3>
-                    <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                    <p className="mt-0.5 font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                       High-confidence autonomous proposals queued for 1-click morning batch approval.
                     </p>
                   </div>
@@ -2185,7 +2649,7 @@ export function A2aMcpStudioWindow({
                     data-hydra-approve-all-t1="true"
                     disabled={pendingT1Count === 0 || busy === 't1_all'}
                     onClick={() => void handleApproveAllT1()}
-                    className="flex items-center gap-1.5 rounded-xl border border-sky-400/50 bg-sky-500/20 px-3 py-1.5 font-mono text-[10.5px] font-bold text-sky-100 hover:bg-sky-500/30 disabled:opacity-40"
+                    className={`flex items-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-500/18 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-emerald-100 transition-colors hover:bg-emerald-500/28 disabled:opacity-40 ${FOCUS_RING}`}
                   >
                     {busy === 't1_all' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
                     <span>1-Click Approve All ({pendingT1Count})</span>
@@ -2193,123 +2657,165 @@ export function A2aMcpStudioWindow({
                 </div>
 
                 <div className="space-y-2">
-                  {(brief.t1_brief_cards || []).map((card) => (
-                    <div
-                      key={card.id}
-                      className="rounded-xl border border-white/[0.08] bg-black/45 p-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
-                            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-bold text-amber-200">T1</span>
-                            <span className="text-sky-300">{card.hydra_head}</span>
-                            {card.confidence && <span className="text-sky-300">{card.confidence}% conf</span>}
-                          </div>
-                          <div className="mt-1 text-xs font-semibold text-white">{card.title}</div>
-                          <p className="mt-0.5 text-[11px] text-slate-400">{card.summary}</p>
-                        </div>
-                        <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[9px] uppercase ${
-                            card.status === 'approved'
-                              ? 'bg-sky-500/20 text-sky-200'
-                              : 'bg-amber-500/15 text-amber-200'
-                          }`}
-                        >
-                          {card.status}
-                        </span>
-                      </div>
+                  {(brief.t1_brief_cards || []).length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-white/[0.1] p-4 text-center" style={DG_INSET_STYLE}>
+                      <p className="font-mono text-[11px] text-[var(--dg-muted,#7b8ba1)]">No T1 proposals queued.</p>
+                      <button
+                        type="button"
+                        onClick={() => void handleSeedDemo()}
+                        className={`mt-2 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 font-mono text-[10px] text-sky-100 hover:bg-sky-500/25 ${FOCUS_RING}`}
+                      >
+                        Seed Hydra Demo
+                      </button>
                     </div>
-                  ))}
+                  ) : (
+                    (brief.t1_brief_cards || []).map((card) => (
+                      <div
+                        key={card.id}
+                        className="rounded-xl border border-white/[0.08] p-3"
+                        style={DG_INSET_STYLE}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
+                              <span className="rounded-md border border-amber-400/35 bg-amber-500/15 px-1.5 py-0.5 font-semibold text-amber-200">T1</span>
+                              <span className="text-[var(--dg-accent,#38bdf8)]">{card.hydra_head}</span>
+                              {card.confidence && <span className="text-emerald-300">{card.confidence}% conf</span>}
+                            </div>
+                            <div className="mt-1 text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">{card.title}</div>
+                            <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">{card.summary}</p>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase ${
+                              card.status === 'approved'
+                                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                                : 'border-amber-400/35 bg-amber-500/15 text-amber-200'
+                            }`}
+                          >
+                            {card.status}
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </section>
 
               {/* T2 Fail-Closed Decision Cards */}
               <section
                 data-hydra-t2-cards="true"
-                className="space-y-3 rounded-2xl border border-rose-400/30 bg-[#090F1B] p-4"
+                className="space-y-3 rounded-2xl border border-rose-400/30 p-4"
+                style={DG_CARD_STYLE}
               >
                 <div>
-                  <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">
                     <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
                     <span>T2 Fail-Closed Decision Cards ({pendingT2Count})</span>
                   </h3>
-                  <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                  <p className="mt-0.5 font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                     Hard safety floors — never auto-approved. Explicit Decision Card ID required for approval.
                   </p>
                 </div>
 
                 <div className="space-y-2.5">
-                  {(brief.t2_decision_cards || []).map((card) => {
-                    const cardVal = t2DecisionCardIds[card.id] ?? card.approval_card_id
-                    return (
-                      <div
-                        key={card.id}
-                        data-hydra-t2-card={card.id}
-                        className="rounded-xl border border-rose-400/25 bg-black/50 p-3 space-y-2"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
-                              <span className="rounded bg-rose-500/25 px-1.5 py-0.5 font-bold text-rose-200">HARD T2</span>
-                              <span className="text-rose-300">{card.approval_card_id}</span>
-                              <span className="text-slate-400">· {card.hydra_head}</span>
+                  {(brief.t2_decision_cards || []).length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-white/[0.1] p-4 text-center" style={DG_INSET_STYLE}>
+                      <p className="font-mono text-[11px] text-[var(--dg-muted,#7b8ba1)]">No Hard T2 cards awaiting sign-off.</p>
+                    </div>
+                  ) : (
+                    (brief.t2_decision_cards || []).map((card) => {
+                      const cardVal = t2DecisionCardIds[card.id] ?? card.approval_card_id
+                      return (
+                        <div
+                          key={card.id}
+                          data-hydra-t2-card={card.id}
+                          className="space-y-2 rounded-xl border border-rose-400/25 p-3"
+                          style={DG_INSET_STYLE}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px]">
+                                <span className="rounded-md border border-rose-400/40 bg-rose-500/20 px-1.5 py-0.5 font-semibold text-rose-200">HARD T2</span>
+                                <span className="text-rose-300">{card.approval_card_id}</span>
+                                <span className="text-[var(--dg-muted,#7b8ba1)]">· {card.hydra_head}</span>
+                              </div>
+                              <div className="mt-1 text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">{card.title}</div>
+                              <p className="mt-0.5 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">{card.summary}</p>
+                              <p className="mt-1 font-mono text-[9.5px] text-rose-300/90">{card.risk_reason}</p>
                             </div>
-                            <div className="mt-1 text-xs font-semibold text-white">{card.title}</div>
-                            <p className="mt-0.5 text-[11px] text-slate-300">{card.summary}</p>
-                            <p className="mt-1 font-mono text-[9.5px] text-rose-300/90">{card.risk_reason}</p>
+                            <span
+                              className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase ${
+                                card.status === 'approved'
+                                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                                  : card.status === 'rejected'
+                                    ? 'border-rose-400/40 bg-rose-500/15 text-rose-200'
+                                    : 'border-amber-400/35 bg-amber-500/15 text-amber-200'
+                              }`}
+                            >
+                              {card.status}
+                            </span>
                           </div>
-                          <span className="shrink-0 rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[9px] uppercase text-slate-200">
-                            {card.status}
-                          </span>
-                        </div>
 
-                        {card.status === 'pending' && (
-                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                            <input
-                              aria-label={`Decision Card ID for ${card.id}`}
-                              value={cardVal}
-                              onChange={(e) =>
-                                setT2DecisionCardIds((prev) => ({ ...prev, [card.id]: e.target.value }))
-                              }
-                              placeholder="DC-2026-..."
-                              className="w-40 rounded-lg border border-rose-400/35 bg-[#060911] px-2 py-1 text-white outline-none"
-                            />
-                            <button
-                              type="button"
-                              disabled={busy === `t2:${card.id}` || !cardVal.trim()}
-                              onClick={() => void handleDecideT2(card.id, 'approve', card.approval_card_id)}
-                              className="rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 hover:bg-sky-500/30 disabled:opacity-40"
+                          {card.status === 'pending' && (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault()
+                                void handleDecideT2(card.id, 'approve', card.approval_card_id)
+                              }}
+                              className="space-y-1 font-mono text-[10px]"
                             >
-                              Approve T2
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy === `t2:${card.id}`}
-                              onClick={() => void handleDecideT2(card.id, 'reject', card.approval_card_id)}
-                              className="rounded-lg border border-rose-400/45 bg-rose-500/15 px-2.5 py-1 font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-40"
-                            >
-                              Reject
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <input
+                                  aria-label={`Decision Card ID for ${card.id}`}
+                                  value={cardVal}
+                                  onChange={(e) =>
+                                    setT2DecisionCardIds((prev) => ({ ...prev, [card.id]: e.target.value }))
+                                  }
+                                  placeholder="DC-2026-..."
+                                  className={`w-44 rounded-lg border border-rose-400/35 px-2.5 py-1 text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] ${FOCUS_RING}`}
+                                  style={DG_CARD_STYLE}
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={busy === `t2:${card.id}` || !cardVal.trim()}
+                                  className={`rounded-lg border border-emerald-400/45 bg-emerald-500/18 px-2.5 py-1 font-semibold text-emerald-100 transition-colors hover:bg-emerald-500/28 disabled:opacity-40 ${FOCUS_RING}`}
+                                >
+                                  Approve T2
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy === `t2:${card.id}`}
+                                  onClick={() => void handleDecideT2(card.id, 'reject', card.approval_card_id)}
+                                  className={`rounded-lg border border-rose-400/45 bg-rose-500/15 px-2.5 py-1 font-semibold text-rose-200 transition-colors hover:bg-rose-500/25 disabled:opacity-40 ${FOCUS_RING}`}
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                              {!cardVal.trim() && (
+                                <p className="text-[9.5px] text-rose-300">Decision Card ID is required to enable approval.</p>
+                              )}
+                            </form>
+                          )}
+                        </div>
+                      )
+                    })
+                  )}
                 </div>
               </section>
             </div>
 
-            {/* 5 Cross-App Playbooks (Dry-Run Preview -> Apply) */}
+            {/* Cross-App Playbooks (Dry-Run Preview -> Apply) */}
             <section
               data-hydra-playbooks="true"
-              className="space-y-3 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+              className="space-y-3 rounded-2xl border border-white/[0.08] p-4"
+              style={DG_CARD_STYLE}
             >
               <div>
-                <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                  <Cpu className="h-3.5 w-3.5 text-sky-400" />
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                  <Cpu className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" />
                   <span>{(brief.playbooks || []).length} Cross-App Occupy Hydra Playbooks</span>
                 </h3>
-                <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                <p className="mt-0.5 font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                   Dry-run preview first, then apply with SHA-256 awdit receipt. Hard T2 playbooks enforce fail-closed Decision Card sign-off.
                 </p>
               </div>
@@ -2319,19 +2825,20 @@ export function A2aMcpStudioWindow({
                   <div
                     key={pb.id}
                     data-hydra-playbook-card={pb.id}
-                    className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-black/45 p-3"
+                    className="flex flex-col justify-between rounded-xl border border-white/[0.08] p-3"
+                    style={DG_INSET_STYLE}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-white">{pb.name}</span>
-                        <span className={`rounded-full border px-2 py-0.5 font-mono text-[9px] font-bold ${trustBadgeClass(pb.trust_tier)}`}>
+                        <span className="text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">{pb.name}</span>
+                        <span className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] font-semibold ${trustBadgeClass(pb.trust_tier)}`}>
                           {pb.hard_t2 ? 'HARD T2' : pb.trust_tier}
                         </span>
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-300">{pb.description}</p>
-                      <div className="mt-2 flex flex-wrap gap-1 font-mono text-[9px] text-slate-400">
+                      <p className="mt-1 text-[11px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">{pb.description}</p>
+                      <div className="mt-2 flex flex-wrap gap-1 font-mono text-[9px]">
                         {pb.heads.map((h) => (
-                          <span key={h} className="rounded bg-white/[0.06] px-1.5 py-0.5 text-sky-200">
+                          <span key={h} className="rounded-md border border-white/[0.07] bg-white/[0.04] px-1.5 py-0.5 text-sky-200">
                             {h}
                           </span>
                         ))}
@@ -2344,7 +2851,7 @@ export function A2aMcpStudioWindow({
                         data-playbook-dryrun={pb.id}
                         disabled={busy === `pb:${pb.id}`}
                         onClick={() => void handleRunPlaybook(pb.id, { dryRun: true })}
-                        className="flex-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                        className={`flex-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 font-semibold text-sky-200 transition-colors hover:bg-sky-500/25 disabled:opacity-45 ${FOCUS_RING}`}
                       >
                         Dry-Run Preview
                       </button>
@@ -2353,10 +2860,10 @@ export function A2aMcpStudioWindow({
                         data-playbook-apply={pb.id}
                         disabled={busy === `pb:${pb.id}`}
                         onClick={() => void handleRunPlaybook(pb.id, { dryRun: false })}
-                        className={`flex-1 rounded-lg border px-2.5 py-1.5 font-semibold disabled:opacity-45 ${
+                        className={`flex-1 rounded-lg border px-2.5 py-1.5 font-semibold transition-colors disabled:opacity-45 ${FOCUS_RING} ${
                           pb.hard_t2
                             ? 'border-rose-400/50 bg-rose-500/20 text-rose-100 hover:bg-rose-500/30'
-                            : 'border-sky-400/50 bg-sky-500/20 text-sky-100 hover:bg-sky-500/30'
+                            : 'border-emerald-400/45 bg-emerald-500/18 text-emerald-100 hover:bg-emerald-500/28'
                         }`}
                       >
                         {pb.hard_t2 ? 'Gate & Apply' : 'Apply'}
@@ -2369,12 +2876,13 @@ export function A2aMcpStudioWindow({
               {playbookResult && (
                 <div
                   data-hydra-playbook-result="true"
-                  className="rounded-xl border border-sky-400/30 bg-[#07111A] p-3 font-mono text-[10.5px]"
+                  className="rounded-xl border border-emerald-400/30 p-3 font-mono text-[10.5px]"
+                  style={DG_INSET_STYLE}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-sky-200">{playbookResult.summary}</span>
+                    <span className="font-semibold text-emerald-200">{playbookResult.summary}</span>
                     {playbookResult.receipt_id && (
-                      <span className="rounded bg-sky-500/15 px-2 py-0.5 text-[9.5px] text-sky-300">
+                      <span className="rounded-full border border-emerald-400/30 bg-emerald-500/12 px-2 py-0.5 text-[9.5px] text-emerald-200">
                         {playbookResult.receipt_id}
                       </span>
                     )}
@@ -2382,11 +2890,12 @@ export function A2aMcpStudioWindow({
                   {Array.isArray(playbookResult.steps) && playbookResult.steps.length > 0 && (
                     <div className="mt-2 space-y-1">
                       {playbookResult.steps.map((st, idx) => (
-                        <div key={idx} className="flex items-center justify-between gap-2 rounded bg-black/45 px-2.5 py-1 text-[10px]">
+                        <div key={idx} className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] px-2.5 py-1 text-[10px]" style={DG_CARD_STYLE}>
                           <span>
-                            <span className="text-sky-300">[{st.head}]</span> {st.action}
+                            <span className="text-[var(--dg-accent,#38bdf8)]">[{st.head}]</span>{' '}
+                            <span className="text-[var(--dg-fg-dim,#94a3b8)]">{st.action}</span>
                           </span>
-                          <span className="shrink-0 uppercase text-sky-300">{st.status}</span>
+                          <span className="shrink-0 uppercase text-emerald-300">{st.status}</span>
                         </div>
                       ))}
                     </div>
@@ -2399,28 +2908,30 @@ export function A2aMcpStudioWindow({
             <div className="grid gap-4 lg:grid-cols-2">
               <section
                 data-hydra-t0-receipts="true"
-                className="space-y-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+                className="space-y-2.5 rounded-2xl border border-white/[0.08] p-4"
+                style={DG_CARD_STYLE}
               >
-                <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                  <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
                   <span>T0 Silent Autonomous Receipts &amp; 1-Click Rollback</span>
                 </h3>
                 <div className="space-y-2 font-mono text-[10.5px]">
                   {(brief.t0_receipts || []).map((rc) => (
                     <div
                       key={rc.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-black/45 p-2.5"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] p-2.5"
+                      style={DG_INSET_STYLE}
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-[9.5px]">
-                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-bold text-sky-200">T0</span>
-                          <span className="font-semibold text-white">{rc.action}</span>
-                          {rc.sha256 && <span className="text-slate-500">sha256:{rc.sha256.slice(0, 12)}…</span>}
+                        <div className="flex flex-wrap items-center gap-1.5 text-[9.5px]">
+                          <span className="rounded-md border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-200">T0</span>
+                          <span className="font-semibold text-[var(--dg-fg,#f1f5f9)]">{rc.action}</span>
+                          {rc.sha256 && <span className="text-[var(--dg-muted,#7b8ba1)]">sha256:{rc.sha256.slice(0, 12)}…</span>}
                         </div>
-                        <div className="mt-0.5 text-[10.5px] text-slate-300">{rc.summary}</div>
+                        <div className="mt-0.5 text-[10.5px] text-[var(--dg-fg-dim,#94a3b8)]">{rc.summary}</div>
                       </div>
                       {rc.rolled_back ? (
-                        <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] uppercase text-amber-200">
+                        <span className="rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[9px] uppercase text-amber-200">
                           Rolled Back
                         </span>
                       ) : (
@@ -2428,7 +2939,7 @@ export function A2aMcpStudioWindow({
                           type="button"
                           disabled={busy === `rb:${rc.id}`}
                           onClick={() => void handleRollbackReceipt(rc.receipt_id || rc.id)}
-                          className="flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/12 px-2.5 py-1 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/22"
+                          className={`flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/12 px-2.5 py-1 text-[10px] font-semibold text-amber-200 transition-colors hover:bg-amber-500/22 disabled:opacity-45 ${FOCUS_RING}`}
                         >
                           <RotateCcw className="h-3 w-3" />
                           <span>Rollback</span>
@@ -2441,30 +2952,31 @@ export function A2aMcpStudioWindow({
 
               <section
                 data-hydra-earned-autonomy="true"
-                className="space-y-2.5 rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+                className="space-y-2.5 rounded-2xl border border-white/[0.08] p-4"
+                style={DG_CARD_STYLE}
               >
-                <h3 className="flex items-center gap-1.5 text-xs font-bold text-white">
-                  <Shield className="h-3.5 w-3.5 text-sky-400" />
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                  <Shield className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" />
                   <span>Earned Autonomy Progress (30 Approved Runs → T0 Eligibility)</span>
                 </h3>
                 <div className="space-y-2.5 font-mono text-[10.5px]">
                   {(brief.earned_autonomy || []).map((ea) => {
                     const pct = Math.min(100, Math.round((ea.runs / Math.max(1, ea.target_runs)) * 100))
                     return (
-                      <div key={ea.workflow} className="rounded-xl border border-white/[0.07] bg-black/40 p-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-white">{ea.label}</span>
+                      <div key={ea.workflow} className="rounded-xl border border-white/[0.08] p-2.5" style={DG_INSET_STYLE}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-[var(--dg-fg,#f1f5f9)]">{ea.label}</span>
                           <div className="flex items-center gap-1.5 text-[9.5px]">
-                            <span className="text-slate-300">{ea.runs}/{ea.target_runs} runs</span>
-                            <span className="text-sky-300">{ea.approval_pct}% ok</span>
-                            <span className={`rounded-full border px-1.5 py-0.5 text-[8.5px] font-bold ${trustBadgeClass(ea.current_tier)}`}>
+                            <span className="text-[var(--dg-fg-dim,#94a3b8)]">{ea.runs}/{ea.target_runs} runs</span>
+                            <span className="text-emerald-300">{ea.approval_pct}% ok</span>
+                            <span className={`rounded-full border px-1.5 py-0.5 text-[8.5px] font-semibold ${trustBadgeClass(ea.current_tier)}`}>
                               {ea.current_tier}
                             </span>
                           </div>
                         </div>
                         <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                           <div
-                            className="h-full rounded-full transition-all"
+                            className="h-full rounded-full transition-[width] duration-300"
                             style={{
                               width: `${pct}%`,
                               backgroundColor: ea.current_tier === 'T2' ? '#F43F5E' : accentHex,
@@ -2482,27 +2994,28 @@ export function A2aMcpStudioWindow({
             {Array.isArray(brief.sovereign_roles) && brief.sovereign_roles.length > 0 && (
               <section
                 data-sovereign-foundation-roles="true"
-                className="rounded-2xl border border-white/[0.09] bg-[#090F1B] p-4"
+                className="rounded-2xl border border-white/[0.08] p-4"
+                style={DG_CARD_STYLE}
               >
-                <div className="mb-2.5 flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-white">4 UprizeOS Sovereign Foundation Roles</h3>
-                  <span className="font-mono text-[9.5px] text-slate-400">Shared with Server Manager &amp; openaw.org</span>
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">4 UprizeOS Sovereign Foundation Roles</h3>
+                  <span className="font-mono text-[9.5px] text-[var(--dg-muted,#7b8ba1)]">Shared with Server Manager &amp; openaw.org</span>
                 </div>
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                   {brief.sovereign_roles.map((role) => (
-                    <div key={role.id} className="rounded-xl border border-white/[0.08] bg-black/45 p-2.5">
+                    <div key={role.id} className="rounded-xl border border-white/[0.08] p-2.5" style={DG_INSET_STYLE}>
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-[11px] font-bold text-white">{role.name}</span>
+                        <span className="text-[11px] font-semibold text-[var(--dg-fg,#f1f5f9)]">{role.name}</span>
                         {role.plane2_isolated && (
-                          <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[8.5px] font-bold text-rose-200">
+                          <span className="rounded-md border border-rose-400/35 bg-rose-500/18 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-rose-200">
                             PLANE-2
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-[10px] text-slate-400">{role.summary}</p>
+                      <p className="mt-1 text-[10.5px] text-[var(--dg-muted,#7b8ba1)]">{role.summary}</p>
                       <div className="mt-1.5 flex flex-wrap gap-1 font-mono text-[8.5px] text-sky-300">
                         {role.aw_bricks.map((b) => (
-                          <span key={b} className="rounded bg-sky-500/12 px-1 py-0.5">{b}</span>
+                          <span key={b} className="rounded bg-sky-500/12 px-1.5 py-0.5">{b}</span>
                         ))}
                       </div>
                     </div>
@@ -2518,25 +3031,43 @@ export function A2aMcpStudioWindow({
       {pendingT2Gate && (
         <div
           data-t2-approval-modal="true"
-          className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="t2-gate-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setPendingT2Gate(null)
+              setT2FormError(null)
+            }
+          }}
+          className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
         >
-          <div className="w-full max-w-md space-y-3 rounded-2xl border border-rose-400/50 bg-[#0B0F1A] p-4 shadow-2xl">
+          <form
+            onSubmit={handleSubmitPendingT2}
+            className="a2a-modal-panel relative w-full max-w-md space-y-3 rounded-2xl border border-rose-400/45 p-5 shadow-2xl"
+            style={DG_MODAL_STYLE}
+          >
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-px rounded-t-2xl bg-gradient-to-r from-transparent via-rose-300/35 to-transparent" />
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-5 w-5 text-rose-400" />
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="h-5 w-5 shrink-0 text-rose-400" />
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-rose-200">
+                  <h3 id="t2-gate-modal-title" className="text-xs font-semibold uppercase tracking-wide text-rose-200">
                     Fail-Closed T2 Decision Card Gate
                   </h3>
-                  <p className="font-mono text-[10px] text-slate-400">
+                  <p className="font-mono text-[10px] text-[var(--dg-muted,#7b8ba1)]">
                     HTTP 403 approval_required · Explicit operator confirmation required
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setPendingT2Gate(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                aria-label="Close T2 approval dialog"
+                onClick={() => {
+                  setPendingT2Gate(null)
+                  setT2FormError(null)
+                }}
+                className={`rounded-lg p-1 text-[var(--dg-muted,#7b8ba1)] transition-colors hover:bg-white/10 hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -2546,61 +3077,62 @@ export function A2aMcpStudioWindow({
               {pendingT2Gate.reason}
             </p>
 
-            <label className="block space-y-1 font-mono text-[10.5px] text-slate-300">
+            <label className="block space-y-1 font-mono text-[10.5px] text-[var(--dg-fg-dim,#94a3b8)]">
               <span>Decision Card ID (required)</span>
               <input
                 value={t2CardIdInput}
-                onChange={(e) => setT2CardIdInput(e.target.value)}
+                onChange={(e) => {
+                  setT2CardIdInput(e.target.value)
+                  if (t2FormError) setT2FormError(null)
+                }}
                 placeholder={pendingT2Gate.suggestedCardId}
-                className="w-full rounded-lg border border-white/[0.15] bg-black/55 px-2.5 py-1.5 text-white outline-none focus:border-rose-400"
+                className={`w-full rounded-lg border border-white/[0.15] px-2.5 py-1.5 text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] ${FOCUS_RING}`}
+                style={DG_INSET_STYLE}
               />
             </label>
 
-            <label className="flex cursor-pointer items-center gap-2 font-mono text-[10.5px] text-slate-200">
+            <label className="flex cursor-pointer items-start gap-2 font-mono text-[10.5px] text-[var(--dg-fg-dim,#94a3b8)]">
               <input
                 type="checkbox"
                 checked={t2ConfirmChecked}
-                onChange={(e) => setT2ConfirmChecked(e.target.checked)}
+                onChange={(e) => {
+                  setT2ConfirmChecked(e.target.checked)
+                  if (t2FormError) setT2FormError(null)
+                }}
+                className="mt-0.5 rounded border-white/25"
               />
-              <span>I explicitly confirm this Hard T2 action (`confirm_t2: true`) and awdit receipt.</span>
+              <span>
+                I explicitly confirm this Hard T2 action (<code className="rounded bg-white/[0.08] px-1 py-0.5 text-rose-200">confirm_t2: true</code>) and awdit receipt.
+              </span>
             </label>
+
+            {t2FormError && (
+              <p role="alert" className="rounded-lg border border-rose-400/35 bg-rose-500/12 px-2.5 py-1.5 font-mono text-[10px] text-rose-200">
+                {t2FormError}
+              </p>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-1 font-mono text-[10.5px]">
               <button
                 type="button"
-                onClick={() => setPendingT2Gate(null)}
-                className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-slate-300 hover:bg-white/[0.06]"
+                onClick={() => {
+                  setPendingT2Gate(null)
+                  setT2FormError(null)
+                }}
+                className={`rounded-lg border border-white/[0.12] px-3 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:bg-white/[0.06] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
               >
-                Cancel
+                Cancel (Esc)
               </button>
               <button
-                type="button"
+                type="submit"
                 data-t2-confirm-submit="true"
                 disabled={!t2ConfirmChecked || !t2CardIdInput.trim()}
-                onClick={() => {
-                  const gate = pendingT2Gate
-                  const cardId = t2CardIdInput.trim()
-                  setPendingT2Gate(null)
-                  if (gate.kind === 'mcp' && gate.pack && gate.tool) {
-                    void executeMcpTool(gate.pack, gate.tool, gate.arguments || {}, {
-                      dryRun: false,
-                      confirmT2: true,
-                      approvalCardId: cardId,
-                    })
-                  } else if (gate.kind === 'playbook' && gate.playbookId) {
-                    void handleRunPlaybook(gate.playbookId, {
-                      dryRun: false,
-                      confirmT2: true,
-                      approvalCardId: cardId,
-                    })
-                  }
-                }}
-                className="rounded-lg border border-rose-400/60 bg-rose-500/25 px-3 py-1.5 font-bold text-rose-100 hover:bg-rose-500/35 disabled:opacity-40"
+                className={`rounded-lg border border-rose-400/60 bg-rose-500/25 px-3 py-1.5 font-semibold text-rose-100 transition-colors hover:bg-rose-500/35 disabled:opacity-40 ${FOCUS_RING}`}
               >
                 Confirm &amp; Execute T2
               </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
     </div>

@@ -13,7 +13,8 @@
      • Exports live actions from the focused window straight into `F1–F10`!
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
+import { scheduleVisibilityAwareInterval } from '@/lib/perf-budget'
 import {
   ArrowRight,
   Bot,
@@ -110,22 +111,7 @@ export interface DynamicAiWindowHostProps {
   onOpenInBrowser?: (url: string) => void
 }
 
-function DynamicWindowCard({
-  win,
-  focused,
-  onFocus,
-  onMove,
-  onResize,
-  onToggleMaximize,
-  onMinimize,
-  onClose,
-  onUndo,
-  onRetry,
-  onAction,
-  onFollowUp,
-  onHandoff,
-  onOpenInBrowser,
-}: {
+interface DynamicWindowCardProps {
   win: DynamicAiWindow
   focused: boolean
   onFocus: () => void
@@ -140,44 +126,95 @@ function DynamicWindowCard({
   onFollowUp: (text: string) => void
   onHandoff?: (toAgent: string) => void
   onOpenInBrowser?: (url: string) => void
-}) {
-  const [followUp, setFollowUp] = useState('')
-  const [dragging, setDragging] = useState(false)
-  const [resizing, setResizing] = useState(false)
-  const [elapsedSec, setElapsedSec] = useState(0)
-  const [handoffOpen, setHandoffOpen] = useState(false)
-  const iframeRef = useRef<HTMLIFrameElement | null>(null)
-  const sectionRef = useRef<HTMLElement | null>(null)
-  const dragRef = useRef<{
-    pointerId: number
-    startX: number
-    startY: number
-    origX: number
-    origY: number
-    lastX: number
-    lastY: number
-  } | null>(null)
-  const resizeRef = useRef<{
-    pointerId: number
-    sx: number
-    sy: number
-    ow: number
-    oh: number
-    lw: number
-    lh: number
-  } | null>(null)
+}
 
-  useEffect(() => {
-    if (!win.loading) {
-      setElapsedSec(0)
-      return
-    }
-    const t0 = Date.now()
-    const id = window.setInterval(() => {
-      setElapsedSec(Math.round(((Date.now() - t0) / 1000) * 10) / 10)
-    }, 200)
-    return () => window.clearInterval(id)
-  }, [win.loading])
+type DynamicWindowCardCallbacks = Omit<DynamicWindowCardProps, 'win' | 'focused'>
+
+const MemoDynamicWindowCard = memo(
+  function DynamicWindowCardInner({
+    win,
+    focused,
+    callbacksRef,
+  }: {
+    win: DynamicAiWindow
+    focused: boolean
+    callbacksRef: React.MutableRefObject<DynamicWindowCardCallbacks>
+  }) {
+    const onFocus = () => callbacksRef.current.onFocus()
+    const onMove = (x: number, y: number) => callbacksRef.current.onMove(x, y)
+    const onResize = (w: number, h: number) => callbacksRef.current.onResize(w, h)
+    const onToggleMaximize = () => callbacksRef.current.onToggleMaximize()
+    const onMinimize = () => callbacksRef.current.onMinimize()
+    const onClose = () => callbacksRef.current.onClose()
+    const onUndo = () => callbacksRef.current.onUndo()
+    const onRetry = () => callbacksRef.current.onRetry()
+    const onAction = (msg: ActionMessage | ErrorMessage) => callbacksRef.current.onAction(msg)
+    const onFollowUp = (text: string) => callbacksRef.current.onFollowUp(text)
+    const onHandoff = callbacksRef.current.onHandoff
+      ? (toAgent: string) => callbacksRef.current.onHandoff?.(toAgent)
+      : undefined
+    const onOpenInBrowser = callbacksRef.current.onOpenInBrowser
+      ? (url: string) => callbacksRef.current.onOpenInBrowser?.(url)
+      : undefined
+    const [followUp, setFollowUp] = useState('')
+    const [dragging, setDragging] = useState(false)
+    const [resizing, setResizing] = useState(false)
+    const [elapsedSec, setElapsedSec] = useState(0)
+    const [handoffOpen, setHandoffOpen] = useState(false)
+    const iframeRef = useRef<HTMLIFrameElement | null>(null)
+    const sectionRef = useRef<HTMLElement | null>(null)
+    const handoffRef = useRef<HTMLDivElement | null>(null)
+    const dragRef = useRef<{
+      pointerId: number
+      startX: number
+      startY: number
+      origX: number
+      origY: number
+      lastX: number
+      lastY: number
+    } | null>(null)
+    const resizeRef = useRef<{
+      pointerId: number
+      sx: number
+      sy: number
+      ow: number
+      oh: number
+      lw: number
+      lh: number
+    } | null>(null)
+
+    useEffect(() => {
+      if (!handoffOpen) return
+      const onKey = (ev: KeyboardEvent) => {
+        if (ev.key === 'Escape') setHandoffOpen(false)
+      }
+      const onDown = (ev: PointerEvent) => {
+        if (handoffRef.current && !handoffRef.current.contains(ev.target as Node)) {
+          setHandoffOpen(false)
+        }
+      }
+      window.addEventListener('keydown', onKey)
+      window.addEventListener('pointerdown', onDown)
+      return () => {
+        window.removeEventListener('keydown', onKey)
+        window.removeEventListener('pointerdown', onDown)
+      }
+    }, [handoffOpen])
+
+    useEffect(() => {
+      if (!win.loading) {
+        setElapsedSec(0)
+        return
+      }
+      const t0 = Date.now()
+      const handle = scheduleVisibilityAwareInterval(
+        () => {
+          setElapsedSec(Math.round(((Date.now() - t0) / 1000) * 10) / 10)
+        },
+        { intervalMs: 250, hiddenMode: 'pause', preventOverlap: true },
+      )
+      return () => handle.stop()
+    }, [win.loading])
 
   const versionNum = (win.history?.length ?? 0) + 1
 
@@ -281,17 +318,19 @@ function DynamicWindowCard({
       ref={sectionRef}
       data-uprize-window={win.id}
       data-touch-drag={UPRIZE_TOUCH_DRAG_V2_MARKER}
+      aria-label={win.title}
       onPointerDown={onFocus}
       style={{
         ...boxStyle,
+        contain: 'layout paint',
         willChange: dragging ? 'transform' : undefined,
-        borderColor: focused ? `${win.accent}66` : 'rgba(255,255,255,0.11)',
+        borderColor: focused ? `${win.accent}52` : 'rgba(255,255,255,0.09)',
         boxShadow: focused
-          ? `0 24px 64px rgba(0,0,0,0.72), 0 0 0 1px ${win.accent}28`
-          : '0 14px 36px rgba(0,0,0,0.55)',
+          ? `inset 0 1px 0 rgba(255,255,255,0.09), 0 28px 72px rgba(0,0,0,0.74), 0 0 0 1px ${win.accent}24`
+          : 'inset 0 1px 0 rgba(255,255,255,0.05), 0 16px 40px rgba(0,0,0,0.56)',
       }}
-      className={`pointer-events-auto absolute flex flex-col overflow-hidden rounded-2xl border bg-[#070B12]/94 backdrop-blur-2xl ${
-        dragging ? '' : 'transition-shadow'
+      className={`pointer-events-auto absolute flex flex-col overflow-hidden rounded-2xl border bg-[#0c0e13]/94 backdrop-blur-md ${
+        dragging ? '' : 'transition-[box-shadow,border-color] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
       }`}
     >
       {/* Window Titlebar (Draggable — touch-action: none + GPU translate3d) */}
@@ -304,15 +343,15 @@ function DynamicWindowCard({
         onLostPointerCapture={finishDrag}
         onDoubleClick={onToggleMaximize}
         style={{ touchAction: 'none' }}
-        className="flex h-10 shrink-0 cursor-grab select-none touch-none items-center justify-between border-b border-white/[0.08] bg-[#0A0F1A]/95 px-3 active:cursor-grabbing"
+        className="flex h-10 shrink-0 cursor-grab select-none touch-none items-center justify-between border-b border-white/[0.08] bg-[#090b10]/96 px-3 active:cursor-grabbing"
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pr-2">
           <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: win.accent }} />
-          <span className="truncate text-xs font-semibold text-white">{win.title}</span>
+          <span className="truncate text-[12.5px] font-semibold tracking-[-0.01em] text-[#f1f5f9]">{win.title}</span>
           {win.agentId && (
             <span
               data-dynamic-agent-pill={win.agentId}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-sky-200"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-sky-200"
               title={win.agentName || `@${win.agentId}`}
             >
               <Bot className="h-2.5 w-2.5" />
@@ -322,12 +361,12 @@ function DynamicWindowCard({
           {win.trustTier && (
             <span
               data-dynamic-trust-tier={win.trustTier}
-              className={`shrink-0 rounded-full border px-1.5 py-0.5 font-mono text-[8.5px] font-bold uppercase ${
+              className={`shrink-0 rounded-full border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase ${
                 win.trustTier === 'T2'
-                  ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+                  ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
                   : win.trustTier === 'T1'
-                    ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
-                    : 'border-sky-400/45 bg-sky-500/15 text-sky-200'
+                    ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                    : 'border-sky-400/40 bg-sky-500/12 text-sky-200'
               }`}
             >
               {win.trustTier}
@@ -336,7 +375,7 @@ function DynamicWindowCard({
           {win.mcpBinding && (
             <span
               data-dynamic-mcp-badge={`${win.mcpBinding.pack}.${win.mcpBinding.tool}`}
-              className="hidden shrink-0 items-center gap-1 rounded-full border border-sky-400/35 bg-sky-500/12 px-1.5 py-0.5 font-mono text-[9px] text-sky-200 md:inline-flex"
+              className="hidden shrink-0 items-center gap-1 rounded-full border border-white/[0.10] bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-sky-200 md:inline-flex"
             >
               <Wrench className="h-2.5 w-2.5" />
               <span>
@@ -345,10 +384,10 @@ function DynamicWindowCard({
             </span>
           )}
           <span
-            className="hidden rounded-full border px-1.5 py-0.5 font-mono text-[9px] uppercase sm:inline"
+            className="hidden shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9.5px] uppercase tabular-nums sm:inline"
             style={{
-              borderColor: `${win.accent}44`,
-              backgroundColor: `${win.accent}14`,
+              borderColor: `${win.accent}38`,
+              backgroundColor: `${win.accent}12`,
               color: win.accent,
             }}
           >
@@ -364,26 +403,29 @@ function DynamicWindowCard({
 
         <div className="flex shrink-0 items-center gap-1">
           {(win.agentId || (win.handoffTargets && win.handoffTargets.length > 0)) && (
-            <div className="relative">
+            <div ref={handoffRef} className="relative">
               <button
                 type="button"
                 data-dynamic-handoff-trigger={win.id}
+                aria-expanded={handoffOpen}
+                aria-haspopup="menu"
                 onClick={(e) => {
                   e.stopPropagation()
                   setHandoffOpen((v) => !v)
                 }}
                 title="Hand off this dynamic workspace to another A2A agent"
-                className="flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-sky-200 transition hover:bg-sky-500/25"
+                className="flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/14 px-2 py-1 font-mono text-[10px] font-semibold text-sky-100 transition-[background-color,border-color,transform] duration-[140ms] hover:border-sky-400/55 hover:bg-sky-500/24 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
               >
                 <span>Hand Off</span>
                 <ArrowRight className="h-2.5 w-2.5" />
               </button>
               {handoffOpen && (
                 <div
+                  role="menu"
                   data-dynamic-handoff-menu={win.id}
-                  className="absolute right-0 top-[28px] z-30 w-48 rounded-xl border border-white/[0.14] bg-[#080D18]/98 p-1 shadow-2xl backdrop-blur-xl"
+                  className="absolute right-0 top-[30px] z-30 w-52 rounded-xl border border-white/[0.11] bg-[#0c0e13]/98 p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_20px_52px_rgba(0,0,0,0.75)] backdrop-blur-md"
                 >
-                  <div className="px-2 py-1 font-mono text-[9px] uppercase tracking-wider text-slate-400">
+                  <div className="px-2 py-1 font-mono text-[9.5px] uppercase tracking-wider text-[#94a3b8]">
                     A2A Handoff Target
                   </div>
                   {(win.handoffTargets && win.handoffTargets.length > 0
@@ -393,6 +435,7 @@ function DynamicWindowCard({
                     <button
                       key={target}
                       type="button"
+                      role="menuitem"
                       data-dynamic-handoff-target={target}
                       onClick={(e) => {
                         e.stopPropagation()
@@ -415,7 +458,7 @@ function DynamicWindowCard({
                           })
                         }
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left font-mono text-[10px] text-sky-100 hover:bg-sky-500/20"
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left font-mono text-[10.5px] text-sky-100 transition-colors duration-[140ms] hover:bg-sky-500/18 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                     >
                       <span>@{target}</span>
                       <ArrowRight className="h-2.5 w-2.5 text-sky-400" />
@@ -426,7 +469,7 @@ function DynamicWindowCard({
             </div>
           )}
           {win.loading && (
-            <span className="mr-1 inline-flex items-center gap-1 font-mono text-[10px] text-sky-300">
+            <span className="mr-1 inline-flex items-center gap-1 rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] tabular-nums text-sky-200">
               <Loader2 className="h-3 w-3 animate-spin text-sky-400" />
               <span>{elapsedSec.toFixed(1)}s</span>
             </span>
@@ -435,8 +478,9 @@ function DynamicWindowCard({
             <button
               type="button"
               onClick={onUndo}
+              aria-label={`Undo to version ${versionNum - 1}`}
               title={`Undo to v${versionNum - 1}`}
-              className="rounded-lg p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[#94a3b8] transition-[background-color,color] duration-[140ms] hover:bg-white/[0.07] hover:text-[#f1f5f9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
@@ -445,8 +489,9 @@ function DynamicWindowCard({
             <button
               type="button"
               onClick={() => { if (win.mcpUiUrl) { if (onOpenInBrowser) onOpenInBrowser(win.mcpUiUrl); else onFollowUp(`Summarize and interact with ${win.mcpUiUrl}`) } }}
+              aria-label="Open in OS Browser"
               title="Open in OS Browser"
-              className="rounded-lg p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[#94a3b8] transition-[background-color,color] duration-[140ms] hover:bg-white/[0.07] hover:text-[#f1f5f9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               <ExternalLink className="h-3.5 w-3.5" />
             </button>
@@ -454,24 +499,27 @@ function DynamicWindowCard({
           <button
             type="button"
             onClick={onMinimize}
+            aria-label="Minimize window"
             title="Minimize"
-            className="rounded-lg p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-[#94a3b8] transition-[background-color,color] duration-[140ms] hover:bg-white/[0.07] hover:text-[#f1f5f9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={onToggleMaximize}
+            aria-label={win.maximized ? 'Restore window' : 'Maximize window'}
             title={win.maximized ? 'Restore' : 'Maximize'}
-            className="rounded-lg p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-[#94a3b8] transition-[background-color,color] duration-[140ms] hover:bg-white/[0.07] hover:text-[#f1f5f9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
           >
             {win.maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close window"
             title="Close (Alt+W)"
-            className="rounded-lg p-1 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-[#94a3b8] transition-[background-color,color] duration-[140ms] hover:bg-rose-500/20 hover:text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -480,8 +528,8 @@ function DynamicWindowCard({
 
       {/* Body: Live AI HTML5 App OR A2UI v0.9 Renderer OR MCP-to-UI Sandboxed Frame */}
       <div
-        className={`relative ${
-          win.htmlSource ? 'min-h-0 flex-1 overflow-hidden p-0' : 'min-h-0 flex-1 overflow-y-auto p-3'
+        className={`relative min-w-0 ${
+          win.htmlSource ? 'min-h-0 flex-1 overflow-hidden p-0' : 'min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-3.5'
         } ${dragging || resizing ? 'pointer-events-none select-none' : ''}`}
       >
         {win.mcpUiUrl ? (
@@ -489,7 +537,7 @@ function DynamicWindowCard({
             src={win.mcpUiUrl}
             title={win.title}
             sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
-            className="h-full min-h-[320px] w-full rounded-xl border border-white/[0.08] bg-black"
+            className="h-full min-h-[320px] w-full rounded-xl border border-white/[0.08] bg-[#07080b]"
           />
         ) : win.htmlSource ? (
           <iframe
@@ -497,7 +545,7 @@ function DynamicWindowCard({
             srcDoc={win.htmlSource}
             title={win.title}
             sandbox="allow-scripts allow-forms"
-            className="h-full min-h-[380px] w-full border-0 bg-[#070B12]"
+            className="h-full min-h-[380px] w-full border-0 bg-[#07080b]"
           />
         ) : win.a2uiSource ? (
           <A2uiBlock
@@ -505,42 +553,58 @@ function DynamicWindowCard({
             onEvent={(_text, msg) => onAction(msg)}
           />
         ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-2 font-mono text-xs text-slate-300">
+          <div className="flex h-full flex-col items-center justify-center gap-2.5 px-4 text-center font-mono text-xs text-[#cbd5e1]">
             <Loader2 className="h-5 w-5 animate-spin text-sky-400" />
-            <span>Synthesizing live interactive UI on GPU… {elapsedSec > 0 ? `${elapsedSec.toFixed(1)}s` : ''}</span>
-            <span className="max-w-[380px] truncate text-[10px] text-slate-500">{win.prompt}</span>
+            <span className="tabular-nums">
+              Synthesizing live interactive interface… {elapsedSec > 0 ? `${elapsedSec.toFixed(1)}s` : ''}
+            </span>
+            <span className="max-w-[380px] truncate text-[11px] text-[#7b8ba1]">{win.prompt}</span>
           </div>
         )}
         {win.loading && (win.htmlSource || win.a2uiSource) && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#05080F]/70 backdrop-blur-sm">
-            <div className="flex items-center gap-2 rounded-xl border border-sky-400/35 bg-[#080D16]/95 px-3.5 py-2 font-mono text-xs text-sky-200 shadow-2xl">
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#07080b]/72 backdrop-blur-sm">
+            <div className="flex items-center gap-2.5 rounded-xl border border-sky-400/35 bg-[#0c0e13]/96 px-4 py-2.5 font-mono text-xs tabular-nums text-sky-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_18px_48px_rgba(0,0,0,0.7)]">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
-              <span>Evolving UI live… {elapsedSec.toFixed(1)}s</span>
+              <span>Refining interface… {elapsedSec.toFixed(1)}s</span>
             </div>
           </div>
         )}
       </div>
 
       {win.receiptId && (
-        <div className="flex items-center justify-between border-t border-white/[0.06] bg-sky-500/[0.06] px-3 py-1 font-mono text-[9.5px] text-sky-300">
+        <div className="flex items-center justify-between gap-2 border-t border-white/[0.07] bg-sky-500/[0.05] px-3.5 py-1.5 font-mono text-[10px] tabular-nums text-sky-200/90">
           <span className="truncate">
-            awdit receipt: {win.receiptId}
+            receipt: {win.receiptId}
             {win.a2aTaskId ? ` · task: ${win.a2aTaskId}` : ''}
           </span>
-          {win.lastEvent && <span className="truncate pl-2 text-slate-400">{win.lastEvent}</span>}
+          {win.lastEvent && <span className="truncate pl-2 text-[#94a3b8]">{win.lastEvent}</span>}
         </div>
       )}
 
       {win.error && (
-        <div className="flex items-center justify-between border-t border-rose-400/25 bg-rose-500/10 px-3 py-1 font-mono text-[10px] text-rose-200">
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 border-t border-rose-400/25 bg-rose-500/[0.09] px-3.5 py-1.5 font-mono text-[10.5px] text-rose-100"
+        >
           <span className="truncate">{win.error}</span>
-          <button
-            type="button"
-            onClick={onRetry}
-            className="ml-2 rounded bg-rose-500/20 px-2 py-0.5 text-rose-100 hover:bg-rose-500/30"
-          >
-            Retry
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {(win.history?.length ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={onUndo}
+                className="rounded-lg border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[#f1f5f9] transition-colors duration-[140ms] hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              >
+                Undo
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onRetry}
+              className="rounded-lg border border-rose-400/35 bg-rose-500/20 px-2.5 py-0.5 text-rose-50 transition-colors duration-[140ms] hover:bg-rose-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+            >
+              Retry
+            </button>
+          </div>
         </div>
       )}
 
@@ -548,16 +612,16 @@ function DynamicWindowCard({
       {!win.mcpUiUrl && (
         <div
           data-evolve-marker={UPRIZE_DYNAMIC_EVOLVE_V3_MARKER}
-          className="shrink-0 border-t border-white/[0.07] bg-black/50 px-2.5 py-1.5"
+          className="shrink-0 border-t border-white/[0.08] bg-[#090b10]/94 px-3 py-2"
         >
-          <div className="mb-1.5 flex items-center gap-1 overflow-x-auto">
+          <div className="mb-1.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
             {QUICK_EVOLVE_CHIPS.map((chip) => (
               <button
                 key={chip}
                 type="button"
                 disabled={win.loading}
                 onClick={() => onFollowUp(chip)}
-                className="shrink-0 rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[9.5px] text-slate-300 transition hover:border-white/25 hover:text-white disabled:opacity-40"
+                className="shrink-0 rounded-[6px] border border-white/[0.09] bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] text-[#cbd5e1] transition-[border-color,background-color,color,transform] duration-[140ms] hover:border-white/[0.18] hover:bg-white/[0.07] hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 disabled:opacity-40"
               >
                 {chip}
               </button>
@@ -576,13 +640,20 @@ function DynamicWindowCard({
             <input
               value={followUp}
               onChange={(e) => setFollowUp(e.target.value)}
-              placeholder="Customize this app with a prompt (e.g. 'add a chart' or 'make it kanban')..."
-              className="flex-1 rounded-lg border border-white/[0.08] bg-black/50 px-2.5 py-1 text-xs text-white placeholder:text-slate-500 focus:border-white/25 focus:outline-none"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  if (followUp) setFollowUp('')
+                  else (e.currentTarget as HTMLInputElement).blur()
+                }
+              }}
+              placeholder="Refine this interface (e.g. 'add a chart' or 'make it kanban')…"
+              aria-label="Refine dynamic interface"
+              className="min-w-0 flex-1 rounded-lg border border-white/[0.09] bg-[#07080b]/90 px-2.5 py-1.5 text-xs text-[#f1f5f9] placeholder:text-[#7b8ba1] transition-[border-color,box-shadow] duration-[140ms] focus:border-sky-400/55 focus:outline-none focus:ring-2 focus:ring-sky-400/15"
             />
             <button
               type="submit"
-              disabled={win.loading}
-              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+              disabled={win.loading || !followUp.trim()}
+              className="flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-slate-950 transition-[opacity,transform] duration-[140ms] hover:opacity-95 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 disabled:opacity-45"
               style={{ backgroundColor: win.accent }}
             >
               <span>Evolve</span>
@@ -659,6 +730,15 @@ function DynamicWindowCard({
       )}
     </section>
   )
+  },
+  (prev, next) => prev.win === next.win && prev.focused === next.focused,
+)
+
+function DynamicWindowCard(props: DynamicWindowCardProps) {
+  const { win, focused, ...callbacks } = props
+  const callbacksRef = useRef<DynamicWindowCardCallbacks>(callbacks)
+  callbacksRef.current = callbacks
+  return <MemoDynamicWindowCard win={win} focused={focused} callbacksRef={callbacksRef} />
 }
 
 export function DynamicAiWindowHost({
@@ -684,8 +764,8 @@ export function DynamicAiWindowHost({
   return (
     <div
       aria-hidden={swept}
-      className={`pointer-events-none absolute inset-0 z-[24] transition-all duration-300 ${
-        swept ? 'opacity-0 scale-[0.94] -translate-x-8 [&_*]:!pointer-events-none' : 'opacity-100'
+      className={`pointer-events-none absolute inset-0 z-[24] transition-[transform,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        swept ? 'opacity-0 scale-[0.96] -translate-x-6 [&_*]:!pointer-events-none' : 'opacity-100 scale-100 translate-x-0'
       }`}
     >
       {visible.map((win) => (
@@ -711,4 +791,6 @@ export function DynamicAiWindowHost({
   )
 }
 
-export default DynamicAiWindowHost
+export const MemoDynamicAiWindowHost = memo(DynamicAiWindowHost)
+
+export default MemoDynamicAiWindowHost

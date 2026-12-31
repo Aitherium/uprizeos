@@ -29,6 +29,24 @@ export interface XrHostStatus {
   }
 }
 
+export interface XrTargetSummary {
+  reachable: boolean
+  mode: 'paired' | 'loopback' | 'standalone'
+  label: string
+  base?: string
+}
+
+let lastImuSentAt = 0
+let imuInFlight = false
+const IMU_MIN_INTERVAL_MS = 65
+
+function makeTimeoutSignal(ms: number): AbortSignal | undefined {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(ms)
+  }
+  return undefined
+}
+
 export function resolveXrTarget(explicitBase?: string, explicitToken?: string): { base: string; token: string } | null {
   if (typeof window === 'undefined') return null
   const cfg = loadXrOpticsConfig()
@@ -50,6 +68,39 @@ export function resolveXrTarget(explicitBase?: string, explicitToken?: string): 
   return null
 }
 
+/** Human-readable summary of the active XR host transport without exposing tokens. */
+export function describeXrTarget(explicitBase?: string, explicitToken?: string): XrTargetSummary {
+  if (typeof window === 'undefined') {
+    return { reachable: false, mode: 'standalone', label: 'Standalone XR Mode' }
+  }
+  const cfg = loadXrOpticsConfig()
+  const rawBase = (explicitBase ?? cfg.remoteHostUrl ?? '').trim().replace(/\/+$/, '')
+  if (rawBase) {
+    try {
+      const u = new URL(rawBase)
+      if (isPrivateXrHost(u.hostname)) {
+        return {
+          reachable: true,
+          mode: 'paired',
+          label: `Paired XR Host (${u.hostname})`,
+          base: `${u.protocol}//${u.host}`,
+        }
+      }
+    } catch {
+      /* fall through */
+    }
+  }
+  if (isLoopbackHostname()) {
+    return {
+      reachable: true,
+      mode: 'loopback',
+      label: 'Local Aither XR Host',
+      base: LOOPBACK_XR_BASE,
+    }
+  }
+  return { reachable: false, mode: 'standalone', label: 'Standalone XR Mode' }
+}
+
 export function canReachLocalXrHub(): boolean {
   return resolveXrTarget() !== null
 }
@@ -67,9 +118,11 @@ export async function fetchLocalXrStatus(explicitBase?: string, explicitToken?: 
     const res = await fetch(`${target.base}/api/xr/status`, {
       cache: 'no-store',
       headers: target.token ? { 'X-Aither-XR-Token': target.token } : undefined,
-      signal: AbortSignal.timeout(1800),
+      signal: makeTimeoutSignal(1800),
     })
     if (!res.ok) return null
+    const ctype = (res.headers.get('content-type') || '').toLowerCase()
+    if (ctype && !ctype.includes('json')) return null
     return (await res.json()) as XrHostStatus
   } catch {
     return null
@@ -88,7 +141,7 @@ export async function setLocalXrDisplayMode(
       headers: xrHeaders(target.token),
       body: JSON.stringify({ mode: resolved }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(2200),
+      signal: makeTimeoutSignal(2200),
     })
     return res.ok
   } catch {
@@ -108,7 +161,7 @@ export async function sendLocalXrGesture(
       headers: xrHeaders(target.token),
       body: JSON.stringify({ action, ...(extra ?? {}) }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(1600),
+      signal: makeTimeoutSignal(1600),
     })
     return res.ok
   } catch {
@@ -128,7 +181,7 @@ export async function sendLocalXrRune(
       headers: xrHeaders(target.token),
       body: JSON.stringify({ points, execute: opts?.execute ?? true, ...(opts ?? {}) }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(1800),
+      signal: makeTimeoutSignal(1800),
     })
     if (!res.ok) return { ok: false }
     return (await res.json()) as { ok: boolean; matched?: boolean; name?: string; score?: number }
@@ -148,7 +201,7 @@ export async function sendLocalXrStratagem(
       headers: xrHeaders(target.token),
       body: JSON.stringify({ execute: true, ...payload }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(1600),
+      signal: makeTimeoutSignal(1600),
     })
     return res.ok
   } catch {
@@ -165,7 +218,7 @@ export async function sendLocalXrMacro(id: string): Promise<boolean> {
       headers: xrHeaders(target.token),
       body: JSON.stringify({ id }),
       cache: 'no-store',
-      signal: AbortSignal.timeout(2200),
+      signal: makeTimeoutSignal(2200),
     })
     return res.ok
   } catch {
@@ -176,16 +229,24 @@ export async function sendLocalXrMacro(id: string): Promise<boolean> {
 export async function sendLocalXrImu(payload: { yaw?: number; pitch?: number; roll?: number; recenter?: boolean }): Promise<boolean> {
   const target = resolveXrTarget()
   if (!target) return false
+  const now = Date.now()
+  if (!payload.recenter && (imuInFlight || now - lastImuSentAt < IMU_MIN_INTERVAL_MS)) {
+    return false
+  }
+  lastImuSentAt = now
+  imuInFlight = true
   try {
     const res = await fetch(`${target.base}/api/xr/imu`, {
       method: 'POST',
       headers: xrHeaders(target.token),
       body: JSON.stringify(payload),
       cache: 'no-store',
-      signal: AbortSignal.timeout(1200),
+      signal: makeTimeoutSignal(1200),
     })
     return res.ok
   } catch {
     return false
+  } finally {
+    imuInFlight = false
   }
 }

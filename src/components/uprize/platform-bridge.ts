@@ -22,21 +22,28 @@
      POST /api/enterprise/salescompel/import · POST …/seed
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { isLoopbackHostname } from '@/lib/local-node-optin'
+import { isLoopbackHostname } from '../../lib/local-node-optin'
 import {
   getUnifiedQuotaSnapshot,
   recordSwarmTelemetry,
   type UnifiedQuotaSnapshot,
-} from '@/lib/quota-telemetry'
+} from '../../lib/quota-telemetry'
 import {
   collectEdgeTelemetry,
+  resetEdgeTelemetryCache,
   runEdgeTriage,
   type EdgeTriageRequest,
   type EdgeTriageResult,
   type SwarmEngineTarget,
   type TelemetrySummaryResponse,
-} from '@/lib/edge-triage'
-import type { AitherContextEnvelopeV1, OsTierId } from '@/lib/context-envelope'
+} from '../../lib/edge-triage'
+import type { AitherContextEnvelopeV1, OsTierId } from '../../lib/context-envelope'
+import {
+  CoalescedAsyncCache,
+  scheduleVisibilityAwareInterval,
+  type VisibilityIntervalHandle,
+  type VisibilityIntervalOptions,
+} from '../../lib/perf-budget'
 
 export interface PlatformResult<T> {
   ok: boolean
@@ -267,37 +274,176 @@ export function isPlatformBridgeAvailable(): boolean {
   return isLoopbackHostname() && port === '47940'
 }
 
+let platformCacheEpoch = 0
+const platformGetCacheByFetch = new WeakMap<
+  typeof fetch,
+  { epoch: number; cache: CoalescedAsyncCache<PlatformResult<unknown>> }
+>()
+const edgeTelemetryCacheByFetch = new WeakMap<
+  typeof fetch,
+  { epoch: number; cache: CoalescedAsyncCache<TelemetrySummaryResponse> }
+>()
+
+function getPlatformGetCache(fx: typeof fetch): CoalescedAsyncCache<PlatformResult<unknown>> {
+  const existing = platformGetCacheByFetch.get(fx)
+  if (existing && existing.epoch === platformCacheEpoch) {
+    return existing.cache
+  }
+  const cache = new CoalescedAsyncCache<PlatformResult<unknown>>({
+    maxEntries: 128,
+    defaultTtlMs: 2000,
+    offlineBaseCooldownMs: 5000,
+    offlineMaxCooldownMs: 45_000,
+  })
+  platformGetCacheByFetch.set(fx, { epoch: platformCacheEpoch, cache })
+  return cache
+}
+
+function getEdgeTelemetryCache(fx: typeof fetch): CoalescedAsyncCache<TelemetrySummaryResponse> {
+  const existing = edgeTelemetryCacheByFetch.get(fx)
+  if (existing && existing.epoch === platformCacheEpoch) {
+    return existing.cache
+  }
+  const cache = new CoalescedAsyncCache<TelemetrySummaryResponse>({
+    maxEntries: 8,
+    defaultTtlMs: 8000,
+    offlineBaseCooldownMs: 8000,
+    offlineMaxCooldownMs: 60_000,
+  })
+  edgeTelemetryCacheByFetch.set(fx, { epoch: platformCacheEpoch, cache })
+  return cache
+}
+
+/** Clear all in-flight/TTL/offline-backoff caches in platform-bridge (also resets edge telemetry cache). */
+export function resetPlatformBridgeCaches(): void {
+  platformCacheEpoch++
+  resetEdgeTelemetryCache()
+}
+
+/** Visibility-aware polling helper for platform surfaces (auto-pauses on hidden tabs, backs off offline). */
+export function startPlatformPoller(
+  task: () => boolean | void | Promise<boolean | void>,
+  opts: VisibilityIntervalOptions,
+): VisibilityIntervalHandle {
+  return scheduleVisibilityAwareInterval(task, opts)
+}
+
+function getBridgeOriginTag(): string {
+  if (typeof window === 'undefined') return 'ssr'
+  const loc = window.location
+  return `${String(loc?.protocol || '')}//${String(loc?.hostname || '')}:${String(loc?.port || '')}`
+}
+
+function resolvePlatformGetTtlMs(path: string): number {
+  const basePath = path.split('?')[0] || path
+  if (
+    basePath === '/api/platform-pulse' ||
+    basePath.startsWith('/api/beadspace/') ||
+    basePath === '/api/agents/graph' ||
+    basePath === '/api/a2a/events' ||
+    basePath === '/api/a2a/tasks' ||
+    basePath === '/api/activity-rings' ||
+    basePath.startsWith('/api/research/status/')
+  ) {
+    return 2500
+  }
+  if (
+    basePath === '/api/backends' ||
+    basePath === '/api/posture' ||
+    basePath === '/api/extensions' ||
+    basePath === '/api/brain/status' ||
+    basePath === '/api/enterprise/status' ||
+    basePath === '/api/apps/catalog' ||
+    basePath === '/api/packs-skills' ||
+    basePath === '/api/platform/summary' ||
+    basePath === '/api/software-factory' ||
+    basePath.startsWith('/api/server/') ||
+    basePath.startsWith('/api/workos/') ||
+    basePath.startsWith('/api/hydra/ops/') ||
+    basePath === '/api/mcp-ui/catalog' ||
+    basePath === '/api/a2a/agents' ||
+    basePath.startsWith('/api/proton/')
+  ) {
+    return 4000
+  }
+  return 1500
+}
+
+function mutationInvalidationPrefix(path: string): string {
+  const clean = (path.split('?')[0] || path).replace(/\/+$/, '')
+  const segs = clean.split('/').filter(Boolean)
+  // e.g. /api/enterprise/salescompel/deals/123 -> /api/enterprise/salescompel
+  if (segs.length >= 3 && (segs[1] === 'enterprise' || segs[1] === 'hydra' || segs[1] === 'apps')) {
+    return `/${segs.slice(0, 3).join('/')}`
+  }
+  if (segs.length >= 2) {
+    return `/${segs.slice(0, 2).join('/')}`
+  }
+  return clean || '/api'
+}
+
 export async function platformFetch<T = Record<string, unknown>>(
   path: string,
-  opts: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; timeoutMs?: number } = {},
+  opts: {
+    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+    body?: unknown
+    timeoutMs?: number
+    cacheTtlMs?: number
+    bypassCache?: boolean
+    dedupe?: boolean
+  } = {},
 ): Promise<PlatformResult<T>> {
   if (!isPlatformBridgeAvailable()) {
     return { ok: false, status: 0, offline: true, data: {} as T, error: LOCAL_HOST_REQUIRED }
   }
   const method = opts.method || (opts.body !== undefined ? 'POST' : 'GET')
-  try {
-    const res = await fetch(path, {
-      method,
-      headers: opts.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-      cache: 'no-store',
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 6000),
-    })
-    const ctype = (res.headers.get('content-type') || '').toLowerCase()
-    if (res.status === 404 && !ctype.includes('application/json')) {
-      return { ok: false, status: 404, offline: true, data: {} as T, error: LOCAL_HOST_REQUIRED }
+  const fx = fetch
+
+  const runRequest = async (): Promise<PlatformResult<T>> => {
+    try {
+      const res = await fx(path, {
+        method,
+        headers: opts.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 6000),
+      })
+      const ctype = (res.headers.get('content-type') || '').toLowerCase()
+      if (res.status === 404 && !ctype.includes('application/json')) {
+        return { ok: false, status: 404, offline: true, data: {} as T, error: LOCAL_HOST_REQUIRED }
+      }
+      const data = (await res.json().catch(() => ({}))) as T & { ok?: boolean; error?: string; detail?: string }
+      const ok = res.ok && data?.ok !== false
+      return {
+        ok,
+        status: res.status,
+        data,
+        error: ok ? undefined : String(data?.detail || data?.error || `HTTP ${res.status}`),
+      }
+    } catch {
+      return { ok: false, status: 0, offline: true, data: {} as T, error: 'Local desktop bridge unreachable' }
     }
-    const data = (await res.json().catch(() => ({}))) as T & { ok?: boolean; error?: string; detail?: string }
-    const ok = res.ok && data?.ok !== false
-    return {
-      ok,
-      status: res.status,
-      data,
-      error: ok ? undefined : String(data?.detail || data?.error || `HTTP ${res.status}`),
-    }
-  } catch {
-    return { ok: false, status: 0, offline: true, data: {} as T, error: 'Local desktop bridge unreachable' }
   }
+
+  if (method === 'GET' && opts.dedupe !== false) {
+    const cache = getPlatformGetCache(fx)
+    const originTag = getBridgeOriginTag()
+    const forceQuery = /(?:^|[?&])(?:force|probe)=1(?:&|$)/.test(path)
+    const ttlMs = opts.cacheTtlMs ?? resolvePlatformGetTtlMs(path)
+    const key = `${originTag}|GET|${path}`
+    return (await cache.run(key, runRequest as () => Promise<PlatformResult<unknown>>, {
+      ttlMs,
+      force: Boolean(opts.bypassCache || forceQuery),
+      isOffline: (r) => Boolean(r.offline),
+      shouldCache: (r) => r.ok && !r.offline,
+    })) as PlatformResult<T>
+  }
+
+  const result = await runRequest()
+  // Invalidate cached GET reads under the mutated API namespace
+  const prefix = mutationInvalidationPrefix(path)
+  getPlatformGetCache(fx).invalidateWhere((k) => k.includes(`|GET|${prefix}`))
+  return result
 }
 
 const enc = encodeURIComponent
@@ -1350,10 +1496,18 @@ export const deleteCustomBackend = (backendId: string) =>
     timeoutMs: 6000,
   })
 
+const moneyFormatterCache = new Map<string, Intl.NumberFormat>()
+
 export function formatMoney(amount: number | undefined, currency = 'USD'): string {
   const n = Number(amount || 0)
   try {
-    return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 }).format(n)
+    let fmt = moneyFormatterCache.get(currency)
+    if (!fmt) {
+      fmt = new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 0 })
+      if (moneyFormatterCache.size >= 16) moneyFormatterCache.clear()
+      moneyFormatterCache.set(currency, fmt)
+    }
+    return fmt.format(n)
   } catch {
     return `$${Math.round(n).toLocaleString()}`
   }
@@ -2229,10 +2383,14 @@ export const removeWorkOsRadarBlocklistEntry = (payload: {
 
 // ── F8.1–F8.3: Quotas, Cloudflare Edge Workers & Microagent Swarms ──
 
-export async function getQuotaUsage(): Promise<UnifiedQuotaSnapshot> {
+export async function getQuotaUsage(opts?: { force?: boolean }): Promise<UnifiedQuotaSnapshot> {
   const local = getUnifiedQuotaSnapshot()
   if (isPlatformBridgeAvailable()) {
-    const r = await platformFetch<BackendsSnapshot>('/api/backends', { timeoutMs: 3000 })
+    const r = await platformFetch<BackendsSnapshot>('/api/backends', {
+      timeoutMs: 3000,
+      cacheTtlMs: 3000,
+      bypassCache: opts?.force,
+    })
     if (r.ok && r.data?.usage_summary?.totals) {
       const t = r.data.usage_summary.totals
       return {
@@ -2295,23 +2453,44 @@ function isStaticExportBuild(): boolean {
   )
 }
 
-export async function getEdgeWorkerTelemetry(): Promise<TelemetrySummaryResponse> {
-  if (!isStaticExportBuild()) {
-    try {
-      const res = await fetch('/api/uprize/telemetry', {
-        method: 'GET',
-        cache: 'no-store',
-        signal: AbortSignal.timeout(4000),
-      })
-      const ctype = res.headers.get('content-type') || ''
-      if (res.ok && ctype.includes('application/json')) {
-        return (await res.json()) as TelemetrySummaryResponse
+export async function getEdgeWorkerTelemetry(opts?: {
+  force?: boolean
+  ttlMs?: number
+}): Promise<TelemetrySummaryResponse> {
+  const fx = fetch
+  const cache = getEdgeTelemetryCache(fx)
+  const staticMode = isStaticExportBuild()
+  const key = `${getBridgeOriginTag()}|edge-telemetry|${staticMode ? 'static' : 'live'}`
+  return cache.run(
+    key,
+    async () => {
+      if (!staticMode) {
+        try {
+          const res = await fx('/api/uprize/telemetry', {
+            method: 'GET',
+            cache: 'no-store',
+            signal: AbortSignal.timeout(4000),
+          })
+          const ctype = res.headers.get('content-type') || ''
+          if (res.ok && ctype.includes('application/json')) {
+            return (await res.json()) as TelemetrySummaryResponse
+          }
+        } catch {
+          /* fall back to direct CORS-safe probe */
+        }
       }
-    } catch {
-      /* fall back to direct CORS-safe probe */
-    }
-  }
-  return collectEdgeTelemetry()
+      return collectEdgeTelemetry({ fetchImpl: fx, force: opts?.force, ttlMs: opts?.ttlMs })
+    },
+    {
+      force: opts?.force,
+      ttlMs: opts?.ttlMs ?? 8000,
+      isOffline: (tel) =>
+        Array.isArray(tel.edge_workers) &&
+        tel.edge_workers.length > 0 &&
+        tel.edge_workers.every((w) => !w.online) &&
+        !tel.quota?.available,
+    },
+  )
 }
 
 export async function dispatchSwarmTriage(payload: {
@@ -5688,34 +5867,60 @@ export function resolveAgentOwnerForTool(toolOrNs: string): string | null {
   return null
 }
 
+const ALL_STATIC_NATIVE_APPS: readonly NativeAppCatalogItem[] = [
+  ...FLAGSHIP_10_NATIVE_APPS,
+  ...STATIC_NATIVE_DESKTOP_APPS,
+]
+
+const DECOY_TOOLS_QUARANTINE_SET = new Set<string>(DECOY_TOOLS_QUARANTINE)
+const CURATED_NON_DECOY_MCP_TOOLS: readonly McpRoutedToolItem[] = CURATED_ROUTED_MCP_TOOLS.filter(
+  (t) => !DECOY_TOOLS_QUARANTINE_SET.has(t.name),
+)
+const STATIC_FORGE_DIVISIONS: readonly ForgeDivisionSummary[] = FORGE_DIVISIONS_ORDER.map((divId) => {
+  const members = FORGE_62_PERSONAS.filter((p) => p.division === divId).map((p) => p.id)
+  return { id: divId, count: members.length, agents: members }
+})
+
 export function getStaticNativeAppsCatalog(
   opts: { tier?: PlatformTierId | string; q?: string; kind?: string } = {},
 ): NativeAppsCatalogResponse {
-  const all = [...FLAGSHIP_10_NATIVE_APPS, ...STATIC_NATIVE_DESKTOP_APPS]
   const q = (opts.q || '').trim().toLowerCase()
   const tier = (opts.tier || '').trim().toLowerCase()
   const kind = (opts.kind || '').trim().toLowerCase()
-  const filtered = all.filter((app) => {
-    if (tier && !app.tiers.includes(tier as PlatformTierId)) return false
-    if (kind && app.kind !== kind) return false
-    if (!q) return true
-    return (
-      app.id.toLowerCase().includes(q) ||
-      app.name.toLowerCase().includes(q) ||
-      (app.subtitle || '').toLowerCase().includes(q) ||
-      (app.category || '').toLowerCase().includes(q)
-    )
-  })
+  let nativeCount = 0
+  let flagshipCount = 0
+  let serviceCount = 0
+  let runningCount = 0
+  const filtered: NativeAppCatalogItem[] = []
+  for (let i = 0; i < ALL_STATIC_NATIVE_APPS.length; i++) {
+    const app = ALL_STATIC_NATIVE_APPS[i]
+    if (tier && !app.tiers.includes(tier as PlatformTierId)) continue
+    if (kind && app.kind !== kind) continue
+    if (
+      q &&
+      !app.id.toLowerCase().includes(q) &&
+      !app.name.toLowerCase().includes(q) &&
+      !(app.subtitle || '').toLowerCase().includes(q) &&
+      !(app.category || '').toLowerCase().includes(q)
+    ) {
+      continue
+    }
+    filtered.push(app)
+    if (app.kind === 'native') nativeCount++
+    else if (app.kind === 'flagship') flagshipCount++
+    else if (app.kind === 'service') serviceCount++
+    if (app.running) runningCount++
+  }
   return {
     ok: true,
     ts: new Date().toISOString(),
     apps: filtered,
     counts: {
       total: filtered.length,
-      native: filtered.filter((a) => a.kind === 'native').length,
-      flagship: filtered.filter((a) => a.kind === 'flagship').length,
-      service: filtered.filter((a) => a.kind === 'service').length,
-      running: filtered.filter((a) => a.running).length,
+      native: nativeCount,
+      flagship: flagshipCount,
+      service: serviceCount,
+      running: runningCount,
     },
   }
 }
@@ -5804,8 +6009,7 @@ export function getStaticMcpToolsSearch(opts: McpToolsSearchOptions = {}): McpTo
   const limit = Math.min(MCP_MAX_ROUTED_SCHEMAS, Math.max(1, Number(opts.limit || 6)))
   const envelope = agent ? AGENT_CAPABILITY_ENVELOPES[agent] || null : null
 
-  const decoySet = new Set(DECOY_TOOLS_QUARANTINE)
-  const candidates = CURATED_ROUTED_MCP_TOOLS.filter((t) => !decoySet.has(t.name))
+  const candidates = CURATED_NON_DECOY_MCP_TOOLS
 
   // Check if query/module targets an out-of-domain namespace for the active agent envelope
   let delegateTo: string | null = null
@@ -6017,10 +6221,7 @@ export function getStaticPacksSkillsCatalog(
         })
       : []
 
-  const divisions: ForgeDivisionSummary[] = FORGE_DIVISIONS_ORDER.map((divId) => {
-    const members = FORGE_62_PERSONAS.filter((p) => p.division === divId).map((p) => p.id)
-    return { id: divId, count: members.length, agents: members }
-  })
+  const divisions: ForgeDivisionSummary[] = STATIC_FORGE_DIVISIONS.map((d) => ({ ...d }))
 
   return {
     ok: true,

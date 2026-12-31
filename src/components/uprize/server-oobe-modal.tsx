@@ -46,8 +46,21 @@ import {
   normalizeOrgSlug,
   SERVER_STATIC_PREVIEW_BANNER,
 } from './static-client-fallback'
+import {
+  getFirstUnansweredStepIndex,
+  hydrateOnboardingStateFromBridge,
+  recordServerOobeConfigured,
+  syncOnboardingStateToBridge,
+} from '../../lib/onboarding-sync'
 
 export type ServerOobeStep = 1 | 2 | 3 | 4
+
+const SERVER_OOBE_STEP_IDS = [
+  'server_org_domain',
+  'server_local_admin',
+  'server_blueprint',
+  'server_uplink',
+] as const
 
 export interface ServerOobeModalProps {
   open: boolean
@@ -118,6 +131,30 @@ export function ServerOobeModal({
   }, [initialStep, open])
 
   useEffect(() => {
+    if (!open) return
+    let alive = true
+    void hydrateOnboardingStateFromBridge('uprizeos').then((synced) => {
+      if (!alive) return
+      if (synced.server_configured) {
+        setCompleted(true)
+      }
+      if (synced.server_domain) {
+        const hydratedDomain = synced.server_domain
+        setInternalDomain((cur) => (!cur || cur === 'acme.internal' ? hydratedDomain : cur))
+      }
+      if (initialStep === 1 && !synced.server_configured && synced.completed_steps.length > 0) {
+        const idx = getFirstUnansweredStepIndex(SERVER_OOBE_STEP_IDS, synced)
+        if (idx > 0 && idx < SERVER_OOBE_STEP_IDS.length) {
+          setStep((idx + 1) as ServerOobeStep)
+        }
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [initialStep, open])
+
+  useEffect(() => {
     if (!open || !bridgeAvailable) {
       setBridgeOffline(!bridgeAvailable)
       return
@@ -126,6 +163,14 @@ export function ServerOobeModal({
       if (res.ok && res.data?.oobe) {
         const o = res.data.oobe
         setBridgeOffline(false)
+        if (o.completed) {
+          setCompleted(true)
+          void recordServerOobeConfigured({
+            internalDomain: o.internal_domain,
+            completedSteps: SERVER_OOBE_STEP_IDS,
+            preferredTier: 'uprizeos',
+          })
+        }
         if (o.org_name) setOrgName(o.org_name)
         if (o.org_slug) setOrgSlug(normalizeOrgSlug(o.org_slug))
         if (o.internal_domain) setInternalDomain(o.internal_domain)
@@ -262,6 +307,11 @@ export function ServerOobeModal({
     setSaving(false)
     if (res.ok && res.data?.ok) {
       setCompleted(true)
+      void recordServerOobeConfigured({
+        internalDomain: payload.internal_domain,
+        completedSteps: SERVER_OOBE_STEP_IDS,
+        preferredTier: 'uprizeos',
+      })
       setFeedback({
         kind: 'ok',
         text: `UprizeOS Business Server configured for ${payload.internal_domain}${
@@ -284,6 +334,18 @@ export function ServerOobeModal({
       return
     }
     if (step < 4) {
+      const doneId = SERVER_OOBE_STEP_IDS[step - 1]
+      if (doneId) {
+        void syncOnboardingStateToBridge(
+          {
+            completed_steps: [doneId],
+            preferred_tier: 'uprizeos',
+            ...(step === 1 && internalDomain ? { server_domain: internalDomain } : {}),
+            source: 'server-oobe',
+          },
+          'uprizeos',
+        )
+      }
       setFeedback(null)
       setStep((s) => Math.min(4, s + 1) as ServerOobeStep)
     } else if (!bridgeOffline && !saving) {
@@ -299,7 +361,7 @@ export function ServerOobeModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="server-oobe-title"
-      className="pointer-events-auto fixed inset-0 z-[75] flex items-center justify-center bg-[#020409]/80 p-3 backdrop-blur-xl sm:p-6"
+      className="pointer-events-auto fixed inset-0 z-[75] flex items-center justify-center bg-[#020409]/80 p-3 backdrop-blur-md sm:p-6"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}

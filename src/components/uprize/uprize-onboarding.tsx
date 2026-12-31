@@ -31,14 +31,21 @@ import {
   X,
 } from 'lucide-react'
 import { buildClientBootstrapScript, isStaticOnlyHost } from './static-client-fallback'
+import {
+  getFirstUnansweredStepIndex,
+  hydrateOnboardingStateFromBridge,
+  isAnyOnboardingDone,
+  readLocalOnboardingState,
+  resetLocalOnboardingState,
+  syncOnboardingStateToBridge,
+  writeLocalOnboardingState,
+} from '../../lib/onboarding-sync'
 
 export type OnboardingTab = 'demo' | 'tour' | 'download' | 'occupysaas' | 'urbot' | 'controls'
 export type OnboardingOsTier = 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
 type TargetOs = 'linux' | 'macos' | 'windows' | 'docker'
 type DevTrack = 'core' | 'zeroauthy' | 'salescompel' | 'agents'
 
-const PROGRESS_KEY = 'uprizeos:onboarding-progress:v1'
-const COMPLETED_KEY = 'uprizeos:onboarding-completed:v1'
 const PROFILE_KEY = 'uprizeos:occupysaas-dev-profile:v1'
 
 const FOCUS_RING =
@@ -52,29 +59,22 @@ interface DevProfile {
 
 export function isOnboardingCompleted(): boolean {
   if (typeof window === 'undefined') return false
-  try {
-    return window.localStorage.getItem(COMPLETED_KEY) === '1'
-  } catch {
-    return false
-  }
+  return isAnyOnboardingDone(readLocalOnboardingState())
 }
 
-export function markOnboardingCompleted(): void {
+export function markOnboardingCompleted(preferredTier?: OnboardingOsTier): void {
   if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(COMPLETED_KEY, '1')
-  } catch {
-    /* ignore */
-  }
+  writeLocalOnboardingState({
+    completed_at: new Date().toISOString(),
+    skipped: false,
+    ...(preferredTier ? { preferred_tier: preferredTier } : {}),
+    source: 'uprize-onboarding',
+  })
 }
 
 export function resetOnboardingCompleted(): void {
   if (typeof window === 'undefined') return
-  try {
-    window.localStorage.removeItem(COMPLETED_KEY)
-  } catch {
-    /* ignore */
-  }
+  resetLocalOnboardingState()
 }
 
 /** MSEC-002 safe download-then-execute install commands (never pipes curl|sh or irm|iex). */
@@ -189,22 +189,38 @@ function UprizeOnboardingModalImpl({
     connected: false,
   })
 
+  const tierStepIds = useMemo<readonly string[]>(() => {
+    if (activeOsTier === 'hearth') return ['step_home_ask', 'step_home_notes', 'step_home_flow']
+    if (activeOsTier === 'aitheros') return ['step_ai_app', 'step_basics', 'step_voice_radial']
+    if (activeOsTier === 'fairies') return ['step_fairies_swarm', 'step_spatial', 'step_fairies_shell']
+    return ['step_biz_brief', 'step_biz_server', 'step_biz_voice']
+  }, [activeOsTier])
+
   useEffect(() => {
     setTab(allowedTabs.includes(initialTab) ? initialTab : allowedTabs[0])
     if (open) {
-      setStepIdx(0)
-      setCompletedIntro(isOnboardingCompleted())
+      let alive = true
+      const local = readLocalOnboardingState(activeOsTier)
+      setCompletedSteps(local.completed_steps)
+      setCompletedIntro(isAnyOnboardingDone(local))
+      setStepIdx(getFirstUnansweredStepIndex(tierStepIds, local))
+      void hydrateOnboardingStateFromBridge(activeOsTier).then((synced) => {
+        if (!alive) return
+        setCompletedSteps(synced.completed_steps)
+        setCompletedIntro(isAnyOnboardingDone(synced))
+        setStepIdx(getFirstUnansweredStepIndex(tierStepIds, synced))
+      })
+      return () => {
+        alive = false
+      }
     }
-  }, [allowedTabs, initialTab, open])
+  }, [activeOsTier, allowedTabs, initialTab, open, tierStepIds])
 
   useEffect(() => {
     setTargetOs(detectClientOs())
     try {
-      const rawSteps = window.localStorage.getItem(PROGRESS_KEY)
-      if (rawSteps) {
-        const parsed = JSON.parse(rawSteps)
-        if (Array.isArray(parsed)) setCompletedSteps(parsed)
-      }
+      const local = readLocalOnboardingState(activeOsTier)
+      if (local.completed_steps.length > 0) setCompletedSteps(local.completed_steps)
       const rawProf = window.localStorage.getItem(PROFILE_KEY)
       if (rawProf) {
         const parsed = JSON.parse(rawProf) as Partial<DevProfile>
@@ -214,17 +230,33 @@ function UprizeOnboardingModalImpl({
           connected: Boolean(parsed.connected),
         })
       }
-      setCompletedIntro(isOnboardingCompleted())
+      setCompletedIntro(isAnyOnboardingDone(local))
     } catch {
       /* ignore */
     }
-  }, [])
+  }, [activeOsTier])
 
-  const finishAndClose = useCallback(() => {
-    markOnboardingCompleted()
-    setCompletedIntro(true)
-    onClose()
-  }, [onClose])
+  const finishAndClose = useCallback(
+    (skipped = false, extraSteps: readonly string[] = []) => {
+      const nowIso = new Date().toISOString()
+      const mergedSteps = skipped
+        ? [...completedSteps, ...extraSteps]
+        : [...completedSteps, ...extraSteps, ...tierStepIds]
+      void syncOnboardingStateToBridge(
+        {
+          preferred_tier: activeOsTier,
+          completed_steps: mergedSteps,
+          completed_at: skipped ? (completedIntro ? nowIso : null) : nowIso,
+          skipped: Boolean(skipped && !completedIntro),
+          source: 'uprize-onboarding',
+        },
+        activeOsTier,
+      )
+      setCompletedIntro(true)
+      onClose()
+    },
+    [activeOsTier, completedIntro, completedSteps, onClose, tierStepIds],
+  )
 
   // Keyboard support: Escape closes cleanly, Left/Right arrows glide through the 3 steps on Tour tab
   useEffect(() => {
@@ -236,7 +268,7 @@ function UprizeOnboardingModalImpl({
         (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       if (e.key === 'Escape') {
         e.preventDefault()
-        finishAndClose()
+        finishAndClose(true)
         return
       }
       if (inEditable || tab !== 'tour') return
@@ -254,13 +286,15 @@ function UprizeOnboardingModalImpl({
 
   const markStep = (id: string) => {
     setCompletedSteps((prev) => {
-      if (prev.includes(id)) return prev
-      const next = [...prev, id]
-      try {
-        window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(next))
-      } catch {
-        /* ignore */
-      }
+      const next = prev.includes(id) ? prev : [...prev, id]
+      void syncOnboardingStateToBridge(
+        {
+          completed_steps: next,
+          preferred_tier: activeOsTier,
+          source: 'uprize-onboarding',
+        },
+        activeOsTier,
+      )
       return next
     })
   }
@@ -387,7 +421,7 @@ function UprizeOnboardingModalImpl({
             icon: Sparkles,
             onTry: () => {
               markStep('step_home_ask')
-              finishAndClose()
+              finishAndClose(stepIdx < introSteps.length - 1, ['step_home_ask'])
               onTryGenerateApp('Summarize today top technology releases with live web citations', 'research')
             },
           },
@@ -405,7 +439,7 @@ function UprizeOnboardingModalImpl({
             icon: Terminal,
             onTry: () => {
               markStep('step_home_notes')
-              finishAndClose()
+              finishAndClose(stepIdx < introSteps.length - 1, ['step_home_notes'])
               onTryOpenTerminal()
             },
           },
@@ -423,7 +457,7 @@ function UprizeOnboardingModalImpl({
             icon: Compass,
             onTry: () => {
               markStep('step_home_flow')
-              finishAndClose()
+              finishAndClose(stepIdx < introSteps.length - 1, ['step_home_flow'])
               onTryOpenRadial()
             },
           },
@@ -444,7 +478,7 @@ function UprizeOnboardingModalImpl({
               icon: Sparkles,
               onTry: () => {
                 markStep('step_ai_app')
-                finishAndClose()
+                finishAndClose(stepIdx < introSteps.length - 1, ['step_ai_app'])
                 onTryGenerateApp('Build a developer benchmark & live release tracker workspace', 'create')
               },
             },
@@ -462,7 +496,7 @@ function UprizeOnboardingModalImpl({
               icon: Terminal,
               onTry: () => {
                 markStep('step_basics')
-                finishAndClose()
+                finishAndClose(stepIdx < introSteps.length - 1, ['step_basics'])
                 onTryOpenTerminal()
               },
             },
@@ -480,7 +514,7 @@ function UprizeOnboardingModalImpl({
               icon: Compass,
               onTry: () => {
                 markStep('step_voice_radial')
-                finishAndClose()
+                finishAndClose(stepIdx < introSteps.length - 1, ['step_voice_radial'])
                 onTryOpenRadial()
               },
             },
@@ -501,7 +535,7 @@ function UprizeOnboardingModalImpl({
                 icon: Bot,
                 onTry: () => {
                   markStep('step_fairies_swarm')
-                  finishAndClose()
+                  finishAndClose(stepIdx < introSteps.length - 1, ['step_fairies_swarm'])
                   onTryOpenAgents()
                 },
               },
@@ -519,7 +553,7 @@ function UprizeOnboardingModalImpl({
                 icon: Globe2,
                 onTry: () => {
                   markStep('step_spatial')
-                  finishAndClose()
+                  finishAndClose(stepIdx < introSteps.length - 1, ['step_spatial'])
                   onTryOpenEarth()
                 },
               },
@@ -537,7 +571,7 @@ function UprizeOnboardingModalImpl({
                 icon: Terminal,
                 onTry: () => {
                   markStep('step_fairies_shell')
-                  finishAndClose()
+                  finishAndClose(stepIdx < introSteps.length - 1, ['step_fairies_shell'])
                   onTryOpenTerminal()
                 },
               },
@@ -557,7 +591,7 @@ function UprizeOnboardingModalImpl({
                 icon: Sparkles,
                 onTry: () => {
                   markStep('step_biz_brief')
-                  finishAndClose()
+                  finishAndClose(stepIdx < introSteps.length - 1, ['step_biz_brief'])
                   onTryGenerateApp('Generate an executive operations brief across all 10 Hydra business apps', 'finance')
                 },
               },
@@ -575,7 +609,7 @@ function UprizeOnboardingModalImpl({
                 icon: Server,
                 onTry: () => {
                   markStep('step_biz_server')
-                  finishAndClose()
+                  finishAndClose(stepIdx < introSteps.length - 1, ['step_biz_server'])
                   if (onTryOpenServerManager) onTryOpenServerManager()
                   else onTryOpenCrm?.()
                 },
@@ -594,7 +628,7 @@ function UprizeOnboardingModalImpl({
                 icon: Compass,
                 onTry: () => {
                   markStep('step_biz_voice')
-                  finishAndClose()
+                  finishAndClose(stepIdx < introSteps.length - 1, ['step_biz_voice'])
                   onTryOpenRadial()
                 },
               },
@@ -624,7 +658,7 @@ function UprizeOnboardingModalImpl({
       data-onboarding-step={tab === 'tour' ? String(stepIdx + 1) : undefined}
       className="pointer-events-auto fixed inset-0 z-[70] flex items-center justify-center bg-[#020409]/86 p-3 backdrop-blur-md sm:p-6"
       onClick={(e) => {
-        if (e.target === e.currentTarget) finishAndClose()
+        if (e.target === e.currentTarget) finishAndClose(tab === 'tour' && stepIdx < introSteps.length - 1)
       }}
     >
       <div
@@ -676,7 +710,7 @@ function UprizeOnboardingModalImpl({
           </div>
           <button
             type="button"
-            onClick={finishAndClose}
+            onClick={() => finishAndClose(tab === 'tour' && stepIdx < introSteps.length - 1)}
             aria-label="Close onboarding"
             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-white/[0.03] text-[var(--dg-fg-dim,#94a3b8)] transition hover:border-white/[0.18] hover:bg-white/[0.08] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
           >
@@ -1174,7 +1208,7 @@ function UprizeOnboardingModalImpl({
         <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-white/[0.07] bg-[var(--dg-bg-surface,#0c0e13)]/90 px-4 py-3 sm:px-5">
           <button
             type="button"
-            onClick={finishAndClose}
+            onClick={() => finishAndClose(tab === 'tour' && stepIdx < 2)}
             data-onboarding-skip="true"
             className={`rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--dg-fg-dim,#94a3b8)] transition hover:bg-white/[0.05] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
           >
@@ -1218,7 +1252,10 @@ function UprizeOnboardingModalImpl({
               stepIdx < introSteps.length - 1 ? (
                 <button
                   type="button"
-                  onClick={() => setStepIdx((cur) => Math.min(introSteps.length - 1, cur + 1))}
+                  onClick={() => {
+                    markStep(currentStep.id)
+                    setStepIdx((cur) => Math.min(introSteps.length - 1, cur + 1))
+                  }}
                   data-onboarding-continue="true"
                   className={`inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-[#07080b] transition-[opacity,box-shadow,transform] duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-92 hover:shadow-[0_0_0_1px_rgba(255,255,255,0.22),0_4px_14px_rgba(0,0,0,0.35)] active:scale-[0.98] motion-reduce:transition-none ${FOCUS_RING}`}
                   style={{ backgroundColor: effectiveAccent }}
@@ -1229,7 +1266,7 @@ function UprizeOnboardingModalImpl({
               ) : (
                 <button
                   type="button"
-                  onClick={finishAndClose}
+                  onClick={() => finishAndClose(false)}
                   data-onboarding-finish="true"
                   className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold text-[#07080b] transition-[opacity,box-shadow,transform] duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-92 hover:shadow-[0_0_0_1px_rgba(255,255,255,0.22),0_4px_14px_rgba(0,0,0,0.35)] active:scale-[0.98] motion-reduce:transition-none ${FOCUS_RING}`}
                   style={{ backgroundColor: effectiveAccent }}
@@ -1241,7 +1278,7 @@ function UprizeOnboardingModalImpl({
             ) : (
               <button
                 type="button"
-                onClick={finishAndClose}
+                onClick={() => finishAndClose(false)}
                 className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold text-[#07080b] transition-[opacity,box-shadow,transform] duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-92 hover:shadow-[0_0_0_1px_rgba(255,255,255,0.22),0_4px_14px_rgba(0,0,0,0.35)] active:scale-[0.98] motion-reduce:transition-none ${FOCUS_RING}`}
                 style={{ backgroundColor: effectiveAccent }}
               >

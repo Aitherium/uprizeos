@@ -6405,6 +6405,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         {workspace !== 2 && shellMode === 'zen' && !hasActiveWindow && !fieldOnly && !rolodexOpen && (
           <div className="pointer-events-auto absolute inset-0 z-[9]">
             <HomeOsOpenAwSurface
+              tier={activeOsTier}
               zenMode
               onExitZen={() => setShellMode(activeOsTier === 'uprizeos' ? 'hydra' : 'workspace')}
               onOpenFiles={() => openBasicWindow('files')}
@@ -7440,6 +7441,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           focusedId={focusedBasicWindow?.id ?? null}
           swept={staged}
           accentHex={effectiveAccentHex}
+          activeTier={activeOsTier}
           shellMode={shellMode}
           density={density}
           sceneId={sceneId}
@@ -7895,6 +7897,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       <SpatialCopilotDrawer
         open={copilotOpen}
         accentHex={effectiveAccentHex}
+        tier={activeOsTier}
         voiceListening={voiceListening}
         hideEdgeHandle={isEmbedded || activeOsTier === 'hearth' || workspace === 2 || (workspace === 4 && activeOsTier === 'fairies')}
         dynamicWindows={aiWindows}
@@ -8026,6 +8029,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       {brainOpen && (
       <AitherBrainDrawer
         open={brainOpen}
+        tier={activeOsTier}
         initialTab={brainTab}
         accentHex={effectiveAccentHex}
         onOpenChange={(next) => toggleBrain(next)}

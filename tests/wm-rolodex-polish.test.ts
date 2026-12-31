@@ -432,3 +432,28 @@ test('Wave 1A performance contracts: code-splitting, throttled GPU/telemetry/AG-
     'Never apply contain: paint on stage pill because its upward theme popover overflows it',
   )
 })
+
+test('Wave 3B root-shell tier propagation passes activeOsTier explicitly to HomeOsOpenAwSurface, UprizeBasicWindowHost, SpatialCopilotDrawer, and AitherBrainDrawer', () => {
+  const appSrc = readSrc('src/components/os/apps/uprize-os-app.tsx')
+
+  assert.match(
+    appSrc,
+    /<HomeOsOpenAwSurface[\s\S]{0,220}tier=\{activeOsTier\}/,
+    'HomeOsOpenAwSurface must receive explicit tier={activeOsTier}',
+  )
+  assert.match(
+    appSrc,
+    /<UprizeBasicWindowHost[\s\S]{0,260}activeTier=\{activeOsTier\}/,
+    'UprizeBasicWindowHost must receive explicit activeTier={activeOsTier}',
+  )
+  assert.match(
+    appSrc,
+    /<SpatialCopilotDrawer[\s\S]{0,220}tier=\{activeOsTier\}/,
+    'SpatialCopilotDrawer must receive explicit tier={activeOsTier}',
+  )
+  assert.match(
+    appSrc,
+    /<AitherBrainDrawer[\s\S]{0,220}tier=\{activeOsTier\}/,
+    'AitherBrainDrawer must receive explicit tier={activeOsTier}',
+  )
+})

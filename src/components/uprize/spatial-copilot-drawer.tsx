@@ -16,9 +16,24 @@ import {
   scheduleVisibilityAwareInterval,
 } from '@/lib/perf-budget'
 import {
+  A30_SPECIALISTS,
+  OPENCOPILOT_LANES,
+  askAitherSearchOrA30,
+  dispatchOpenCopilotTask,
+  getA30SpecialistMeta,
+  getTierCapabilities,
+  inferA30Specialist,
+  type A30SpecialistId,
+  type OpenCopilotLaneId,
+  type SovereignOsTierId,
+  type TrinityCitation,
+} from '@/lib/sovereign-trinity'
+import {
   Activity,
   AppWindow,
   ArrowDown,
+  Code2,
+  Compass,
   CornerDownLeft,
   ExternalLink,
   Loader2,
@@ -40,12 +55,101 @@ import { requestUprizeGenerateUi } from './static-client-fallback'
 
 const COPILOT_PIN_KEY = 'uprizeos:copilot-pinned:v2'
 
+export type CopilotEngineMode = 'aither_local' | 'opencopilot' | 'a30'
+
+export const COPILOT_ENGINE_OPTIONS: readonly {
+  id: CopilotEngineMode
+  label: string
+  hint: string
+}[] = [
+  { id: 'aither_local', label: 'Aither Local', hint: 'Synthesize local A2UI & desktop interfaces' },
+  { id: 'opencopilot', label: 'openCopilot', hint: 'Fusion & BYOK coding and PR verification' },
+  { id: 'a30', label: 'a30.sh A2A', hint: 'Local AitherSearch + 5-specialist cited answers' },
+] as const
+
+/** Returns the progressive tier-filtered engine list for SpatialCopilotDrawer. */
+export function getCopilotEnginesForTier(
+  tier?: string | null,
+): Array<{ id: CopilotEngineMode; label: string; hint: string }> {
+  const caps = getTierCapabilities(tier, 'uprizeos')
+  const list: Array<{ id: CopilotEngineMode; label: string; hint: string }> = [
+    { id: 'aither_local', label: 'Aither Local', hint: 'Synthesize local A2UI & desktop interfaces' },
+  ]
+  if (caps.openCopilot) {
+    list.push({
+      id: 'opencopilot',
+      label: 'openCopilot',
+      hint: 'Fusion & BYOK coding and PR verification lanes',
+    })
+  }
+  if (caps.a30Specialists) {
+    list.push({
+      id: 'a30',
+      label: 'a30.sh A2A',
+      hint: 'Local AitherSearch + 5-specialist business & research answers',
+    })
+  } else if (caps.aitherSearch) {
+    list.push({
+      id: 'a30',
+      label: 'AitherSearch',
+      hint: 'Calm local-first cited web search answers',
+    })
+  }
+  return list
+}
+
 const STARTER_PROMPTS = [
   'Quarterly budget & runway planner',
   'Interactive sprint Kanban board',
   'Daily focus checklist with timer',
   'Team metrics & KPI scorecard',
 ] as const
+
+const OPENCOPILOT_STARTER_PROMPTS = [
+  'Verify PR diff & security hygiene',
+  'Audit TypeScript types & render performance',
+  'Draft edge-case unit tests for this change',
+  'Summarize module boundaries & call graph',
+] as const
+
+const A30_STARTER_PROMPTS = [
+  'Compare local workstation vs cloud GPU TCO',
+  'Summarize SOC2 Type II controls for local AI',
+  'What shipped in open-weights AI models this week?',
+  'Draft a concise RFC template for an A2A bridge',
+] as const
+
+const AITHERSEARCH_STARTER_PROMPTS = [
+  'Summarize key open-source AI releases this week',
+  'Compare quiet mini-PC hardware for home servers',
+  'Best privacy-preserving local note workflows',
+  'Explain how Wayland fractional scaling works',
+] as const
+
+function readDocumentOsTier(): string | undefined {
+  if (typeof document === 'undefined') return undefined
+  const raw = document.documentElement?.dataset?.osTier || document.documentElement?.getAttribute?.('data-os-tier')
+  return raw && raw.trim() ? raw.trim() : undefined
+}
+
+export function getCopilotEnginePlaceholder(
+  engine: CopilotEngineMode,
+  lane: OpenCopilotLaneId = 'sovereign',
+  specialist: A30SpecialistId = 'auto',
+): string {
+  if (engine === 'opencopilot') {
+    const laneMeta = OPENCOPILOT_LANES.find((l) => l.id === lane) || OPENCOPILOT_LANES[0]
+    return `Ask openCopilot (${laneMeta.label}) to code, refactor, or verify a PR…`
+  }
+  if (engine === 'a30') {
+    if (specialist !== 'auto') {
+      const meta = getA30SpecialistMeta(specialist)
+      return `Ask ${meta.name} (${meta.role}) via AitherSearch & a30.sh…`
+    }
+    return 'Ask local AitherSearch or an a30.sh specialist (Plutus, Themis, Lyra, Hera, Vera)…'
+  }
+  return 'Ask Aither or describe an app to synthesize…'
+}
 
 interface CopilotGeneratedPayload {
   prompt: string
@@ -72,6 +176,10 @@ interface CopilotMessage {
   subtitle?: string
   accent?: string
   engine?: 'local-html' | 'local-llm' | 'a2ui-compiler'
+  trinityEngine?: CopilotEngineMode
+  routeLabel?: string
+  specialistName?: string
+  citations?: readonly TrinityCitation[]
   actions?: Array<{ id: string; label: string; actionName: string; hint: string }>
   prompt?: string
   verb?: string
@@ -80,8 +188,13 @@ interface CopilotMessage {
 export interface SpatialCopilotDrawerProps {
   open: boolean
   accentHex: string
+  tier?: SovereignOsTierId | string
+  osPreset?: string
   voiceListening?: boolean
   hideEdgeHandle?: boolean
+  initialEngine?: CopilotEngineMode
+  initialOpenCopilotLane?: OpenCopilotLaneId
+  initialA30Specialist?: A30SpecialistId
   dynamicWindows?: readonly DynamicAiWindow[]
   onOpenChange: (open: boolean) => void
   onPulse?: () => void
@@ -102,14 +215,23 @@ export function isScrollNearBottom(
   return scrollHeight - scrollTop - clientHeight <= thresholdPx
 }
 
-/** Contextual follow-up chips tailored to the current conversation state. */
-export function getSuggestedFollowUps(lastMessage?: {
-  role?: string
-  verb?: string
-  prompt?: string
-  title?: string
-  hasUi?: boolean
-}): readonly string[] {
+/** Contextual follow-up chips tailored to the current conversation state and engine. */
+export function getSuggestedFollowUps(
+  lastMessage?: {
+    role?: string
+    verb?: string
+    prompt?: string
+    title?: string
+    hasUi?: boolean
+  },
+  engine: CopilotEngineMode = 'aither_local',
+): readonly string[] {
+  if (engine === 'opencopilot') {
+    return OPENCOPILOT_STARTER_PROMPTS
+  }
+  if (engine === 'a30') {
+    return A30_STARTER_PROMPTS
+  }
   if (!lastMessage || !lastMessage.hasUi) {
     return STARTER_PROMPTS
   }
@@ -151,11 +273,13 @@ const CopilotMessageCard = memo(function CopilotMessageCard({
   busy,
   onPopToWindow,
   onRetryPrompt,
+  onEscalateA30,
 }: {
   m: CopilotMessage
   busy: boolean
   onPopToWindow?: SpatialCopilotDrawerProps['onPopToWindow']
   onRetryPrompt: (prompt: string) => void
+  onEscalateA30?: (prompt: string) => void
 }) {
   return (
     <div
@@ -168,9 +292,16 @@ const CopilotMessageCard = memo(function CopilotMessageCard({
       }`}
     >
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#94a3b8]">
-          {m.role === 'user' ? 'You' : 'Aither Copilot'}
-        </span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate font-mono text-[10px] font-semibold uppercase tracking-wider text-[#94a3b8]">
+            {m.role === 'user' ? 'You' : m.routeLabel || 'Aither Copilot'}
+          </span>
+          {m.specialistName && (
+            <span className="shrink-0 rounded-full border border-violet-400/35 bg-violet-500/12 px-1.5 py-0.5 font-mono text-[9px] text-violet-200">
+              {m.specialistName}
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-1.5">
           {m.createdAt && (
             <span className="font-mono text-[10px] tabular-nums text-[#7b8ba1]">
@@ -204,6 +335,42 @@ const CopilotMessageCard = memo(function CopilotMessageCard({
 
       <div className="whitespace-pre-wrap break-words text-[12.5px] leading-relaxed">{m.text}</div>
 
+      {m.citations && m.citations.length > 0 && (
+        <div
+          data-copilot-citations="true"
+          className="mt-2.5 space-y-1.5 border-t border-white/[0.07] pt-2"
+        >
+          <div className="font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[#94a3b8]">
+            Cited Sources ({m.citations.length})
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {m.citations.slice(0, 5).map((cit, idx) => {
+              const safeHref = cit.url && /^https?:\/\//i.test(cit.url) ? cit.url : ''
+              const label = cit.title || cit.source || `Source ${idx + 1}`
+              return safeHref ? (
+                <a
+                  key={`${safeHref}:${idx}`}
+                  href={safeHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex max-w-full items-center gap-1 rounded-[6px] border border-white/[0.10] bg-[#07080b]/90 px-2 py-0.5 font-mono text-[10px] text-sky-200 transition-colors duration-[140ms] hover:border-sky-400/45 hover:bg-sky-500/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                >
+                  <span className="truncate">{label.slice(0, 42)}</span>
+                  <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                </a>
+              ) : (
+                <span
+                  key={`${label}:${idx}`}
+                  className="inline-flex max-w-full items-center rounded-[6px] border border-white/[0.08] bg-[#07080b]/80 px-2 py-0.5 font-mono text-[10px] text-[#cbd5e1]"
+                >
+                  <span className="truncate">{label.slice(0, 42)}</span>
+                </span>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {m.isError && m.failedPrompt && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <button
@@ -215,6 +382,17 @@ const CopilotMessageCard = memo(function CopilotMessageCard({
             <RotateCcw className="h-3 w-3" />
             <span>Retry</span>
           </button>
+          {onEscalateA30 && m.trinityEngine !== 'a30' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onEscalateA30(m.failedPrompt!)}
+              className="inline-flex items-center gap-1 rounded-lg border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 font-mono text-[10.5px] text-violet-100 transition-colors duration-[140ms] hover:bg-violet-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 disabled:opacity-45"
+            >
+              <Compass className="h-3 w-3" />
+              <span>Ask a30.sh</span>
+            </button>
+          )}
           {onPopToWindow && (
             <button
               type="button"
@@ -256,8 +434,13 @@ const CopilotMessageCard = memo(function CopilotMessageCard({
 export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
   open,
   accentHex,
+  tier,
+  osPreset,
   voiceListening = false,
   hideEdgeHandle = false,
+  initialEngine = 'aither_local',
+  initialOpenCopilotLane = 'sovereign',
+  initialA30Specialist = 'auto',
   dynamicWindows = [],
   onOpenChange,
   onPulse,
@@ -266,11 +449,37 @@ export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
   onMountMcpUi,
   onFocusDynamicWindow,
 }: SpatialCopilotDrawerProps) {
+  const explicitTier = tier ?? osPreset
+  const [docOsTier, setDocOsTier] = useState<string | undefined>(() =>
+    explicitTier ? undefined : readDocumentOsTier(),
+  )
+  useEffect(() => {
+    if (explicitTier || typeof document === 'undefined') return
+    const sync = () => setDocOsTier(readDocumentOsTier())
+    sync()
+    if (typeof MutationObserver === 'undefined') return
+    const obs = new MutationObserver(sync)
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-os-tier'] })
+    return () => obs.disconnect()
+  }, [explicitTier])
+  const tierCaps = useMemo(
+    () => getTierCapabilities(explicitTier ?? docOsTier, 'uprizeos'),
+    [explicitTier, docOsTier],
+  )
+  const engineOptions = useMemo(() => getCopilotEnginesForTier(tierCaps.id), [tierCaps.id])
   const [mounted, setMounted] = useState(false)
   const [selfEmbedded, setSelfEmbedded] = useState(false)
   const [pinned, setPinned] = useState(false)
   const [wide, setWide] = useState(false)
   const [tab, setTab] = useState<'chat' | 'apps' | 'activity'>('chat')
+  const [engine, setEngine] = useState<CopilotEngineMode>(() => {
+    if (initialEngine === 'opencopilot' && !tierCaps.openCopilot) return 'aither_local'
+    return initialEngine
+  })
+  const [copilotLane, setCopilotLane] = useState<OpenCopilotLaneId>(initialOpenCopilotLane)
+  const [a30Specialist, setA30Specialist] = useState<A30SpecialistId>(initialA30Specialist)
+  const effectiveEngine: CopilotEngineMode =
+    engine === 'opencopilot' && !tierCaps.openCopilot ? 'aither_local' : engine
   const [input, setInput] = useState('')
   const [mcpUrl, setMcpUrl] = useState('')
   const [mcpError, setMcpError] = useState('')
@@ -437,17 +646,95 @@ export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
   }
 
   const sendPrompt = useCallback(
-    async (raw: string) => {
+    async (raw: string, overrideEngine?: CopilotEngineMode) => {
       const q = raw.trim()
       if (!q || busy) return
+      const activeEngine = overrideEngine ?? effectiveEngine
+      if (activeEngine === 'opencopilot' && !tierCaps.openCopilot) {
+        return
+      }
+      if (overrideEngine && overrideEngine !== engine) {
+        setEngine(overrideEngine)
+      }
       setInput('')
       setBusy(true)
       autoScrollRef.current = true
       setShowJumpLatest(false)
       onPulse?.()
       const now = Date.now()
+      const runId = `cop_${now.toString(36)}`
       setMessages((prev) => [...prev, { id: `u_${now}`, role: 'user', text: q, createdAt: now }])
       try {
+        if (activeEngine === 'opencopilot') {
+          agUiBus.emit({
+            type: 'RUN_STARTED',
+            runId,
+            agentId: 'opencopilot',
+            label: `openCopilot (${copilotLane})`,
+          })
+          const res = await dispatchOpenCopilotTask(q, { lane: copilotLane, tier: tierCaps.id })
+          if (!res.ok) {
+            throw new Error(res.error || 'openCopilot could not complete this request')
+          }
+          agUiBus.emit({
+            type: 'RUN_FINISHED',
+            runId,
+            agentId: 'opencopilot',
+            label: res.routeLabel,
+          })
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `a_${Date.now()}`,
+              role: 'assistant',
+              createdAt: Date.now(),
+              text: res.answer,
+              prompt: q,
+              trinityEngine: 'opencopilot',
+              routeLabel: res.routeLabel,
+              citations: res.citations,
+            },
+          ])
+          return
+        }
+
+        if (activeEngine === 'a30') {
+          const requestedSpec: A30SpecialistId = tierCaps.a30Specialists ? a30Specialist : 'auto'
+          const targetSpec = requestedSpec === 'auto' ? inferA30Specialist(q) : requestedSpec
+          const specMeta = getA30SpecialistMeta(targetSpec)
+          agUiBus.emit({
+            type: 'RUN_STARTED',
+            runId,
+            agentId: tierCaps.a30Specialists ? `a30-${targetSpec}` : 'aithersearch',
+            label: tierCaps.a30Specialists ? `a30.sh · ${specMeta.name}` : 'AitherSearch',
+          })
+          const res = await askAitherSearchOrA30(q, { specialist: requestedSpec, tier: tierCaps.id })
+          if (!res.ok) {
+            throw new Error(res.error || `AitherSearch could not complete this query`)
+          }
+          agUiBus.emit({
+            type: 'RUN_FINISHED',
+            runId,
+            agentId: tierCaps.a30Specialists ? `a30-${res.specialist || targetSpec}` : 'aithersearch',
+            label: tierCaps.a30Specialists ? res.routeLabel : 'AitherSearch',
+          })
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `a_${Date.now()}`,
+              role: 'assistant',
+              createdAt: Date.now(),
+              text: res.answer,
+              prompt: q,
+              trinityEngine: 'a30',
+              routeLabel: tierCaps.a30Specialists ? res.routeLabel : 'AitherSearch',
+              specialistName: tierCaps.a30Specialists ? res.specialistName || specMeta.name : undefined,
+              citations: res.citations,
+            },
+          ])
+          return
+        }
+
         const data = await requestUprizeGenerateUi({ prompt: q })
         if (!data.ok || (!data.htmlSource && !data.a2uiSource)) {
           throw new Error('Could not generate UI')
@@ -463,6 +750,8 @@ export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
             subtitle: data.subtitle,
             accent: data.accent,
             engine: data.engine,
+            trinityEngine: 'aither_local',
+            routeLabel: 'Aither Local',
             verb: data.verb,
             prompt: q,
             htmlSource: data.htmlSource || undefined,
@@ -479,6 +768,7 @@ export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
             createdAt: Date.now(),
             isError: true,
             failedPrompt: q,
+            trinityEngine: activeEngine,
             text: formatCopilotError(err),
           },
         ])
@@ -486,12 +776,19 @@ export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
         setBusy(false)
       }
     },
-    [busy, onPulse],
+    [a30Specialist, busy, copilotLane, effectiveEngine, engine, onPulse, tierCaps.a30Specialists, tierCaps.openCopilot],
   )
 
   const retryPrompt = useCallback(
     (prompt: string) => {
       void sendPrompt(prompt)
+    },
+    [sendPrompt],
+  )
+
+  const escalateToA30 = useCallback(
+    (prompt: string) => {
+      void sendPrompt(prompt, 'a30')
     },
     [sendPrompt],
   )
@@ -504,21 +801,23 @@ export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
     return undefined
   }, [messages])
 
-  const followUpChips = useMemo(
-    () =>
-      getSuggestedFollowUps(
-        lastAssistantWithUi
-          ? {
-              role: lastAssistantWithUi.role,
-              verb: lastAssistantWithUi.verb,
-              prompt: lastAssistantWithUi.prompt,
-              title: lastAssistantWithUi.title,
-              hasUi: true,
-            }
-          : undefined,
-      ),
-    [lastAssistantWithUi],
-  )
+  const followUpChips = useMemo(() => {
+    if (effectiveEngine === 'a30' && !tierCaps.a30Specialists) {
+      return AITHERSEARCH_STARTER_PROMPTS
+    }
+    return getSuggestedFollowUps(
+      lastAssistantWithUi
+        ? {
+            role: lastAssistantWithUi.role,
+            verb: lastAssistantWithUi.verb,
+            prompt: lastAssistantWithUi.prompt,
+            title: lastAssistantWithUi.title,
+            hasUi: true,
+          }
+        : undefined,
+      effectiveEngine,
+    )
+  }, [effectiveEngine, lastAssistantWithUi, tierCaps.a30Specialists])
 
   return (
     <>
@@ -547,6 +846,7 @@ export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
       <aside
         ref={drawerRef}
         data-uprize-copilot-drawer="true"
+        data-copilot-tier={tierCaps.id}
         data-state={open ? 'open' : 'closed'}
         aria-label="Aither Copilot"
         aria-hidden={!open}
@@ -668,6 +968,123 @@ export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
         {/* Body: Assistant Chat */}
         {tab === 'chat' && (
           <>
+            {/* Engine Switcher (tier-progressive: HomeOS -> AitherOS -> UprizeOS -> Fairies) */}
+            <div
+              data-copilot-engine-switcher="true"
+              className="shrink-0 space-y-1.5 border-b border-white/[0.07] bg-[#090b10]/85 px-3 py-2"
+            >
+              <div
+                role="radiogroup"
+                aria-label="Copilot engine"
+                className={`grid gap-1 rounded-xl border border-white/[0.09] bg-[#07080b]/90 p-0.5 font-mono text-[10px] ${
+                  engineOptions.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
+                }`}
+              >
+                {engineOptions.map((opt) => {
+                  const active = effectiveEngine === opt.id
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      data-copilot-engine={opt.id}
+                      title={opt.hint}
+                      onClick={() => setEngine(opt.id)}
+                      className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 transition-[background-color,color,border-color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                        active
+                          ? 'bg-[#141824] font-semibold text-[#f1f5f9] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                          : 'text-[#94a3b8] hover:bg-white/[0.04] hover:text-[#f1f5f9]'
+                      }`}
+                    >
+                      {opt.id === 'aither_local' ? (
+                        <Sparkles className="h-3 w-3 shrink-0" style={{ color: active ? accentHex : undefined }} />
+                      ) : opt.id === 'opencopilot' ? (
+                        <Code2 className="h-3 w-3 shrink-0" style={{ color: active ? '#38bdf8' : undefined }} />
+                      ) : (
+                        <Compass className="h-3 w-3 shrink-0" style={{ color: active ? '#a78bfa' : undefined }} />
+                      )}
+                      <span className="truncate">{opt.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {effectiveEngine === 'opencopilot' && tierCaps.openCopilot && (
+                <div
+                  data-copilot-lane-picker="true"
+                  className="flex items-center gap-1 overflow-x-auto pb-0.5 font-mono text-[9.5px]"
+                >
+                  {OPENCOPILOT_LANES.map((ln) => {
+                    const active = copilotLane === ln.id
+                    return (
+                      <button
+                        key={ln.id}
+                        type="button"
+                        aria-pressed={active}
+                        data-copilot-lane={ln.id}
+                        title={`${ln.summary} (${ln.costHint})`}
+                        onClick={() => setCopilotLane(ln.id)}
+                        className={`shrink-0 rounded-[6px] border px-2 py-0.5 transition-[background-color,border-color,color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                          active
+                            ? 'border-sky-400/50 bg-sky-500/18 font-semibold text-sky-100'
+                            : 'border-white/[0.08] bg-white/[0.02] text-[#94a3b8] hover:border-white/[0.16] hover:text-[#f1f5f9]'
+                        }`}
+                      >
+                        {ln.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+
+              {effectiveEngine === 'a30' && tierCaps.a30Specialists && (
+                <div
+                  data-copilot-specialist-picker="true"
+                  className="flex items-center gap-1 overflow-x-auto pb-0.5 font-mono text-[9.5px]"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={a30Specialist === 'auto'}
+                    data-copilot-specialist="auto"
+                    title="Auto-select best specialist from your question"
+                    onClick={() => setA30Specialist('auto')}
+                    className={`shrink-0 rounded-[6px] border px-2 py-0.5 transition-[background-color,border-color,color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                      a30Specialist === 'auto'
+                        ? 'border-violet-400/50 bg-violet-500/18 font-semibold text-violet-100'
+                        : 'border-white/[0.08] bg-white/[0.02] text-[#94a3b8] hover:border-white/[0.16] hover:text-[#f1f5f9]'
+                    }`}
+                  >
+                    Auto
+                  </button>
+                  {A30_SPECIALISTS.map((sp) => {
+                    const active = a30Specialist === sp.id
+                    return (
+                      <button
+                        key={sp.id}
+                        type="button"
+                        aria-pressed={active}
+                        data-copilot-specialist={sp.id}
+                        title={`${sp.name} · ${sp.role} — ${sp.hint}`}
+                        onClick={() => setA30Specialist(sp.id)}
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-[6px] border px-2 py-0.5 transition-[background-color,border-color,color] duration-[140ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                          active
+                            ? 'border-violet-400/50 bg-violet-500/18 font-semibold text-violet-100'
+                            : 'border-white/[0.08] bg-white/[0.02] text-[#94a3b8] hover:border-white/[0.16] hover:text-[#f1f5f9]'
+                        }`}
+                      >
+                        <span
+                          className="inline-block h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: sp.accent }}
+                        />
+                        <span>{sp.name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
             <div className="relative min-h-0 flex-1">
               <div
                 ref={scrollRef}
@@ -682,6 +1099,7 @@ export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
                     busy={busy}
                     onPopToWindow={onPopToWindow}
                     onRetryPrompt={retryPrompt}
+                    onEscalateA30={tierCaps.a30Specialists ? escalateToA30 : undefined}
                   />
                 ))}
 
@@ -708,7 +1126,15 @@ export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
                           style={{ backgroundColor: accentHex, animationDelay: '320ms' }}
                         />
                       </span>
-                      <span className="text-[12px] text-[#e2e8f0]">Synthesizing interface…</span>
+                      <span className="text-[12px] text-[#e2e8f0]">
+                        {effectiveEngine === 'opencopilot'
+                          ? 'Running openCopilot lane…'
+                          : effectiveEngine === 'a30'
+                            ? tierCaps.a30Specialists
+                              ? 'Querying AitherSearch & a30.sh…'
+                              : 'Searching with AitherSearch…'
+                            : 'Synthesizing interface…'}
+                      </span>
                     </div>
                     <span className="font-mono text-[10.5px] tabular-nums text-[#94a3b8]">
                       {busySec.toFixed(1)}s
@@ -822,7 +1248,11 @@ export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
                       void sendPrompt(input)
                     }
                   }}
-                  placeholder="Ask Aither or describe an app to synthesize…"
+                  placeholder={
+                    effectiveEngine === 'a30' && !tierCaps.a30Specialists
+                      ? 'Search the web with calm local AitherSearch…'
+                      : getCopilotEnginePlaceholder(effectiveEngine, copilotLane, a30Specialist)
+                  }
                   aria-label="Aither Copilot message composer"
                   className="max-h-[120px] min-h-[34px] flex-1 resize-none bg-transparent px-2 py-1.5 text-[12.5px] leading-snug text-[#f1f5f9] placeholder:text-[#7b8ba1] focus:outline-none"
                 />

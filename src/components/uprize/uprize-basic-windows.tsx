@@ -63,6 +63,19 @@ import {
 } from '@/lib/os-control'
 import type { OsTierId } from '@/lib/context-envelope'
 import { scheduleVisibilityAwareInterval, type VisibilityIntervalHandle } from '@/lib/perf-budget'
+import {
+  A30_SPECIALISTS,
+  askAitherSearchOrA30,
+  getOpenAwQuickLaunchApps,
+  getTierCapabilities,
+  isBasicWindowAllowedInTier,
+  normalizeSovereignTier,
+  readDocumentSovereignTierOrNull,
+  useResolvedSovereignTier,
+  type A30SpecialistId,
+  type SovereignOsTierId,
+  type TrinityAnswerResult,
+} from '@/lib/sovereign-trinity'
 import { isBrowserVoiceSupported } from './voice-command-engine'
 import { invokeNativeSpatial, isNativeSpatialDesktop } from './native-bridge'
 import { resolveBasicAppUrl } from './uprize-basics'
@@ -211,6 +224,8 @@ export interface BasicWindowHostProps {
   focusedId: BasicWindowId | null
   swept: boolean
   accentHex: string
+  /** Optional active OS tier for strict 4-tier progressive capability gating ('hearth' | 'aitheros' | 'uprizeos' | 'fairies'). */
+  activeTier?: SovereignOsTierId | string
   shellMode: UprizeShellMode
   density: ParticleDensity
   sceneId: AetherSceneId
@@ -303,12 +318,16 @@ function hostnameLabel(rawUrl: string): string {
 function BrowserBody({
   accentHex,
   initialUrl,
+  tier,
   onGenerateFromText,
 }: {
   accentHex: string
   initialUrl?: string
+  tier?: SovereignOsTierId | string
   onGenerateFromText: (prompt: string) => void
 }) {
+  const resolvedTier = useResolvedSovereignTier(tier, 'uprizeos')
+  const tierCaps = getTierCapabilities(resolvedTier)
   const defaultUrl = initialUrl || 'https://en.wikipedia.org/wiki/Operating_system'
   const [urlInput, setUrlInput] = useState(defaultUrl)
   const [history, setHistory] = useState<string[]>([defaultUrl])
@@ -322,6 +341,12 @@ function BrowserBody({
   const [obscuraNote, setObscuraNote] = useState('')
   const [bridgeLive, setBridgeLive] = useState<boolean>(() => isPlatformBridgeAvailable())
   const bridge = bridgeLive
+  const [viewMode, setViewMode] = useState<'web' | 'search' | 'apps'>('web')
+  const [a30Specialist, setA30Specialist] = useState<A30SpecialistId>('auto')
+  const [a30Query, setA30Query] = useState('')
+  const [a30Busy, setA30Busy] = useState(false)
+  const [a30Result, setA30Result] = useState<TrinityAnswerResult | null>(null)
+  const quickApps = useMemo(() => getOpenAwQuickLaunchApps(resolvedTier, 8), [resolvedTier])
 
   useEffect(() => {
     if (initialUrl && initialUrl !== activeUrl) {
@@ -402,14 +427,31 @@ function BrowserBody({
     )
   }
 
+  const runTrinitySearch = async (rawQ: string, specialistOverride?: A30SpecialistId) => {
+    const cleaned = rawQ.replace(/^\?\s*/, '').trim()
+    if (!cleaned) return
+    const spec = tierCaps.a30Specialists ? (specialistOverride ?? a30Specialist) : 'auto'
+    if (specialistOverride && tierCaps.a30Specialists) setA30Specialist(specialistOverride)
+    setA30Query(cleaned)
+    setViewMode('search')
+    setA30Busy(true)
+    try {
+      const res = await askAitherSearchOrA30(cleaned, { specialist: spec, tier: resolvedTier })
+      setA30Result(res)
+    } finally {
+      setA30Busy(false)
+    }
+  }
+
   const navigate = (raw: string) => {
     const trimmed = raw.trim()
     if (!trimmed) return
-    const target = /^https?:\/\//i.test(trimmed)
-      ? trimmed
-      : trimmed.includes('.') && !trimmed.includes(' ')
-        ? `https://${trimmed}`
-        : `https://duckduckgo.com/?q=${encodeURIComponent(trimmed)}`
+    if (trimmed.startsWith('?') || (!/^https?:\/\//i.test(trimmed) && (!trimmed.includes('.') || trimmed.includes(' ')))) {
+      void runTrinitySearch(trimmed)
+      return
+    }
+    const target = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+    setViewMode('web')
     setUrlInput(target)
     if (target === activeUrl) {
       setReloadNonce((n) => n + 1)
@@ -441,7 +483,11 @@ function BrowserBody({
   }
 
   return (
-    <div className="flex h-full flex-col bg-[var(--dg-bg-deep,#07080b)]" data-uprize-browser-body="true">
+    <div
+      className="flex h-full flex-col bg-[var(--dg-bg-deep,#07080b)]"
+      data-uprize-browser-body="true"
+      data-browser-tier={tierCaps.id}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -576,8 +622,40 @@ function BrowserBody({
       )}
 
       <div className="flex items-center gap-1.5 overflow-x-auto border-b border-white/[0.06] bg-[var(--dg-bg-base,#090b10)] px-2.5 py-1.5">
+        <div
+          className="mr-1 inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-0.5"
+          role="tablist"
+          aria-label="Browser view mode"
+        >
+          {(
+            [
+              { id: 'web', label: 'Web' },
+              { id: 'search', label: tierCaps.a30Specialists ? 'a30.sh Search' : 'AitherSearch' },
+              { id: 'apps', label: 'openAW Apps' },
+            ] as const
+          ).map((modeTab) => {
+            const active = viewMode === modeTab.id
+            return (
+              <button
+                key={modeTab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-browser-trinity-tab={modeTab.id}
+                onClick={() => setViewMode(modeTab.id)}
+                className={`whitespace-nowrap rounded-md px-2 py-0.5 text-[10.5px] font-medium transition ${BASIC_FOCUS_RING} ${
+                  active
+                    ? 'bg-white/[0.12] text-[var(--dg-fg,#f1f5f9)]'
+                    : 'text-[var(--dg-fg-dim,#94a3b8)] hover:text-[var(--dg-fg,#f1f5f9)]'
+                }`}
+              >
+                {modeTab.label}
+              </button>
+            )
+          })}
+        </div>
         {allBookmarks.map((b) => {
-          const isActive = b.url === activeUrl
+          const isActive = viewMode === 'web' && b.url === activeUrl
           return (
             <div
               key={`${b.label}_${b.url}`}
@@ -607,29 +685,242 @@ function BrowserBody({
             </div>
           )
         })}
-        <span className="ml-auto hidden shrink-0 font-mono text-[10px] text-[#7b8ba1] md:inline">
-          Site blocked? Try AI Remix or Open Tab
+        <span className="ml-auto hidden shrink-0 font-mono text-[10px] text-[#7b8ba1] lg:inline">
+          {tierCaps.a30Specialists
+            ? 'Type ? question for a30.sh cited answers'
+            : 'Type ? question for AitherSearch cited answers'}
         </span>
       </div>
 
       {/* Subtle Loading Hairline */}
       <div className="relative h-0.5 w-full shrink-0 overflow-hidden bg-transparent">
-        {frameLoading && (
+        {(frameLoading && viewMode === 'web') || a30Busy ? (
           <div
             className="h-full w-2/3 animate-pulse rounded-full"
             style={{ backgroundColor: accentHex }}
           />
-        )}
+        ) : null}
       </div>
 
-      <iframe
-        key={`${activeUrl}_${reloadNonce}`}
-        src={activeUrl}
-        title="UprizeOS Browser"
-        onLoad={() => setFrameLoading(false)}
-        sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
-        className="min-h-0 w-full flex-1 border-0 bg-white"
-      />
+      {viewMode === 'search' ? (
+        <div
+          className="min-h-0 flex-1 space-y-4 overflow-y-auto bg-[var(--dg-bg-deep,#07080b)] p-4 text-xs text-[var(--dg-fg,#f1f5f9)]"
+          data-browser-a30-panel="true"
+        >
+          <div className="mx-auto max-w-3xl space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold tracking-[-0.02em]">
+                  {tierCaps.a30Specialists
+                    ? 'AitherSearch · a30.sh 5-Specialist Answers'
+                    : 'AitherSearch · Cited Answers'}
+                </div>
+                <p className="text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                  Cited answers inline — click any source to load directly inside this Browser window
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewMode('web')}
+                className={`rounded-lg border border-white/[0.10] bg-white/[0.04] px-2.5 py-1 text-[11px] text-[var(--dg-fg-dim,#94a3b8)] hover:text-white ${BASIC_FOCUS_RING}`}
+              >
+                Back to Web
+              </button>
+            </div>
+
+            {tierCaps.a30Specialists && (
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="Select a30.sh specialist"
+                data-browser-a30-specialists="true"
+              >
+                <button
+                  type="button"
+                  aria-pressed={a30Specialist === 'auto'}
+                  onClick={() => setA30Specialist('auto')}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${BASIC_FOCUS_RING} ${
+                    a30Specialist === 'auto'
+                      ? 'border-white/[0.22] bg-white/[0.10] text-white'
+                      : 'border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] text-[var(--dg-fg-dim,#94a3b8)] hover:text-white'
+                  }`}
+                >
+                  Auto
+                </button>
+                {A30_SPECIALISTS.map((sp) => (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    aria-pressed={a30Specialist === sp.id}
+                    onClick={() => setA30Specialist(sp.id)}
+                    title={`${sp.name} — ${sp.domain}`}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${BASIC_FOCUS_RING} ${
+                      a30Specialist === sp.id
+                        ? 'border-white/[0.22] bg-white/[0.10] text-white'
+                        : 'border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] text-[var(--dg-fg-dim,#94a3b8)] hover:text-white'
+                    }`}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: sp.accent }} />
+                    <span>{sp.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                void runTrinitySearch(a30Query)
+              }}
+              className="flex items-center gap-2"
+            >
+              <input
+                value={a30Query}
+                onChange={(e) => setA30Query(e.target.value)}
+                aria-label={tierCaps.a30Specialists ? 'Ask AitherSearch or a30.sh specialist' : 'Ask AitherSearch'}
+                placeholder="Ask a question for cited answers…"
+                className={`flex-1 rounded-xl border border-white/[0.10] bg-[var(--dg-bg-surface,#0c0e13)] px-3.5 py-2 text-xs text-[var(--dg-fg,#f1f5f9)] placeholder:text-[#7b8ba1] ${BASIC_FOCUS_RING}`}
+              />
+              <button
+                type="submit"
+                disabled={a30Busy || !a30Query.trim()}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-[#07080b] disabled:opacity-45 ${BASIC_FOCUS_RING}`}
+                style={{ backgroundColor: accentHex }}
+              >
+                {a30Busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                <span>{a30Busy ? 'Searching…' : 'Ask'}</span>
+              </button>
+            </form>
+
+            {a30Busy && (
+              <div className="space-y-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
+                <div className="h-3 w-3/4 animate-pulse rounded bg-white/[0.08]" />
+                <div className="h-3 w-1/2 animate-pulse rounded bg-white/[0.05]" />
+              </div>
+            )}
+
+            {a30Result && !a30Busy && (
+              <div className="space-y-3">
+                {a30Result.error && !a30Result.ok && (
+                  <div className="rounded-xl border border-[#f5a642]/30 bg-[#f5a642]/[0.08] px-3.5 py-2.5 text-xs text-[#fde68a]">
+                    {a30Result.error}
+                  </div>
+                )}
+                {a30Result.answer && (
+                  <article className="rounded-xl border border-white/[0.09] bg-[var(--dg-bg-surface,#0c0e13)] p-4">
+                    <div className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-[#a78bfa]">
+                      {a30Result.routeLabel}
+                    </div>
+                    <div className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--dg-fg,#f1f5f9)]">
+                      {a30Result.answer}
+                    </div>
+                  </article>
+                )}
+                {a30Result.citations.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--dg-fg-dim,#94a3b8)]">
+                      Citations ({a30Result.citations.length})
+                    </div>
+                    {a30Result.citations.map((c, idx) => (
+                      <div
+                        key={`${c.url}_${idx}`}
+                        className="flex items-start justify-between gap-2 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">{c.title}</div>
+                          {c.source && <div className="font-mono text-[10px] text-sky-300">{c.source}</div>}
+                          {c.snippet && <p className="mt-1 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">{c.snippet}</p>}
+                        </div>
+                        {c.url && (
+                          <button
+                            type="button"
+                            onClick={() => navigate(c.url)}
+                            className={`shrink-0 rounded-lg border border-white/[0.10] bg-white/[0.05] px-2.5 py-1 text-[11px] text-[var(--dg-fg,#f1f5f9)] hover:border-sky-400/45 ${BASIC_FOCUS_RING}`}
+                          >
+                            Open
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : viewMode === 'apps' ? (
+        <div
+          className="min-h-0 flex-1 overflow-y-auto bg-[var(--dg-bg-deep,#07080b)] p-4 text-xs text-[var(--dg-fg,#f1f5f9)]"
+          data-browser-openaw-apps="true"
+        >
+          <div className="mx-auto max-w-3xl space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-sm font-semibold tracking-[-0.02em]">
+                  openAW Workspace &amp; Sovereign Apps
+                </div>
+                <p className="text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                  Launch directly inside this in-OS Browser without external tab bounce
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('https://www.openaw.org/store')}
+                className={`rounded-lg border border-[#f5a642]/40 bg-[#f5a642]/12 px-2.5 py-1 text-[11px] font-medium text-[#fde68a] hover:bg-[#f5a642]/20 ${BASIC_FOCUS_RING}`}
+              >
+                Open Full Store
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {tierCaps.openCopilot && (
+                <button
+                  type="button"
+                  data-browser-opencopilot-card="true"
+                  onClick={() => navigate('https://opencopilot.dev')}
+                  className={`flex items-start gap-2.5 rounded-xl border border-sky-400/30 bg-sky-500/[0.08] p-3 text-left transition hover:border-sky-400/55 hover:bg-sky-500/[0.14] ${BASIC_FOCUS_RING}`}
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-sky-400/35 bg-sky-500/15 font-mono text-[10.5px] font-semibold text-sky-300">
+                    OC
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">openCopilot.dev</div>
+                    <div className="mt-0.5 line-clamp-2 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                      Sovereign Fusion &amp; BYOK coding, diff review, and PR verification lanes
+                    </div>
+                  </div>
+                </button>
+              )}
+              {quickApps.map((app) => (
+                <button
+                  key={app.slug}
+                  type="button"
+                  onClick={() => navigate(app.launchUrl)}
+                  className={`flex items-start gap-2.5 rounded-xl border border-white/[0.08] bg-[var(--dg-bg-surface,#0c0e13)] p-3 text-left transition hover:border-sky-400/45 hover:bg-[var(--dg-bg-elevated,#141824)] ${BASIC_FOCUS_RING}`}
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.10] bg-white/[0.05] font-mono text-[10.5px] font-semibold text-[#f5a642]">
+                    {app.icon}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">{app.name}</div>
+                    <div className="mt-0.5 line-clamp-2 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
+                      {app.tagline}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <iframe
+          key={`${activeUrl}_${reloadNonce}`}
+          src={activeUrl}
+          title="UprizeOS Browser"
+          onLoad={() => setFrameLoading(false)}
+          sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+          className="min-h-0 w-full flex-1 border-0 bg-white"
+        />
+      )}
     </div>
   )
 }
@@ -4665,6 +4956,7 @@ export function UprizeBasicWindowHost({
   focusedId,
   swept,
   accentHex,
+  activeTier,
   shellMode,
   density,
   sceneId,
@@ -4703,12 +4995,22 @@ export function UprizeBasicWindowHost({
   onSummonAgentUi,
   onOpenMcpTool,
 }: BasicWindowHostProps) {
-  const visible = windows.filter((w) => !w.minimized)
+  const docTier = readDocumentSovereignTierOrNull()
+  const effectiveHostTier = activeTier ? normalizeSovereignTier(activeTier) : docTier
+  const visible = windows.filter((w) => {
+    if (w.minimized) return false
+    const enforcingTier = activeTier ?? w.ownerTier ?? docTier
+    if (enforcingTier) {
+      return isBasicWindowAllowedInTier(w.id, enforcingTier)
+    }
+    return true
+  })
   if (visible.length === 0) return null
 
   return (
     <div
       aria-hidden={swept}
+      data-uprize-host-tier={effectiveHostTier ?? undefined}
       className={`pointer-events-none absolute inset-0 z-[22] transition-[opacity,transform] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
         swept ? 'opacity-0 scale-[0.94] -translate-x-8 [&_*]:!pointer-events-none' : 'opacity-100'
       }`}
@@ -4733,6 +5035,7 @@ export function UprizeBasicWindowHost({
             <MemoBrowserBody
               accentHex={accentHex}
               initialUrl={win.initialUrl}
+              tier={activeTier ?? win.ownerTier ?? docTier ?? undefined}
               onGenerateFromText={onGenerateFromText}
             />
           )}
@@ -4776,6 +5079,7 @@ export function UprizeBasicWindowHost({
           {win.id === 'a2a_studio' && (
             <A2aMcpStudioWindow
               accentHex={accentHex}
+              tier={activeTier ?? win.ownerTier ?? docTier ?? 'uprizeos'}
               launchCommand={a2aLaunchCommand}
               onSpawnAgentWindow={onSpawnAgentWindow}
               onOpenWindow={
@@ -4801,6 +5105,7 @@ export function UprizeBasicWindowHost({
           )}
           {win.id === 'openaw' && (
             <HomeOsOpenAwSurface
+              tier={activeTier ?? win.ownerTier ?? docTier ?? undefined}
               onOpenFiles={onOpenBasicWindow ? () => onOpenBasicWindow('files') : undefined}
               onOpenBrowser={onOpenBasicWindow ? (u) => onOpenBasicWindow('browser', u) : undefined}
             />

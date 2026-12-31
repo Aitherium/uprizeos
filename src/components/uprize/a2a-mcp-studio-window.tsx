@@ -27,6 +27,8 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Code2,
+  Compass,
   Copy,
   Cpu,
   ExternalLink,
@@ -46,7 +48,20 @@ import {
   X,
 } from 'lucide-react'
 import { A2uiBlock } from '../a2ui/a2ui-block'
-import type { ActionMessage, ErrorMessage } from '@/lib/a2ui/protocol'
+import { BASIC_CATALOG_ID, type ActionMessage, type ErrorMessage } from '@/lib/a2ui/protocol'
+import {
+  A30_SPECIALISTS,
+  OPENCOPILOT_LANES,
+  askAitherSearchOrA30,
+  dispatchOpenCopilotTask,
+  getA30SpecialistMeta,
+  getTierCapabilities,
+  inferA30Specialist,
+  type A30SpecialistId,
+  type OpenCopilotLaneId,
+  type SovereignOsTierId,
+  type TrinityAnswerResult,
+} from '@/lib/sovereign-trinity'
 import { agUiBus } from './ag-ui-bus'
 import { fetchOpenawHydraBundle, openawFetch } from './openaw-cloud-bridge'
 import {
@@ -122,11 +137,45 @@ export interface A2aMcpStudioLaunchCommand {
 
 export interface A2aMcpStudioWindowProps {
   accentHex?: string
+  tier?: SovereignOsTierId | string
+  osPreset?: string
   initialTab?: A2aStudioTab
   initialOrg?: 'acme' | 'aitherium' | 'occupysaas'
   launchCommand?: A2aMcpStudioLaunchCommand | null
   onSpawnAgentWindow?: (spec: A2aSpawnWindowSpec) => void
   onOpenWindow?: (id: 'occupysaas' | 'server_manager' | 'workos' | 'zeroauthy' | 'salescompel') => void
+}
+
+/** Builds a schema-valid A2UI v0.9 surface for spawning an openCopilot or a30.sh Studio card onto the desktop. */
+export function buildTrinityStudioA2ui(opts: {
+  surfaceId: string
+  title: string
+  routeLabel: string
+  answer: string
+  citations?: readonly { title: string; url: string }[]
+}): string {
+  const safeBody = (opts.answer || 'Ready for sovereign execution.').slice(0, 1200)
+  const citeLines = (opts.citations || [])
+    .slice(0, 4)
+    .map((c) => `• ${c.title}${c.url ? ` (${c.url})` : ''}`)
+    .join('\n')
+  const components: Array<Record<string, unknown>> = [
+    {
+      id: 'root',
+      component: 'Column',
+      children: citeLines ? ['hdr', 'sub', 'body', 'cites'] : ['hdr', 'sub', 'body'],
+    },
+    { id: 'hdr', component: 'Text', variant: 'h2', text: opts.title },
+    { id: 'sub', component: 'Text', variant: 'caption', text: opts.routeLabel },
+    { id: 'body', component: 'Text', variant: 'body', text: safeBody },
+  ]
+  if (citeLines) {
+    components.push({ id: 'cites', component: 'Text', variant: 'caption', text: citeLines })
+  }
+  return JSON.stringify([
+    { version: 'v0.9', createSurface: { surfaceId: opts.surfaceId, catalogId: BASIC_CATALOG_ID } },
+    { version: 'v0.9', updateComponents: { surfaceId: opts.surfaceId, components } },
+  ])
 }
 
 interface HandoffPresetChain {
@@ -220,21 +269,63 @@ function validateJsonObjectText(raw: string): { ok: true; value: Record<string, 
 
 export function A2aMcpStudioWindow({
   accentHex = '#38BDF8',
+  tier,
+  osPreset,
   initialTab = 'a2a',
   initialOrg = 'aitherium',
   launchCommand,
   onSpawnAgentWindow,
   onOpenWindow,
 }: A2aMcpStudioWindowProps) {
+  const explicitTier = tier ?? osPreset
+  const [docOsTier, setDocOsTier] = useState<string | undefined>(() => {
+    if (explicitTier || typeof document === 'undefined') return undefined
+    return document.documentElement?.dataset?.osTier || document.documentElement?.getAttribute?.('data-os-tier') || undefined
+  })
+  useEffect(() => {
+    if (explicitTier || typeof document === 'undefined') return
+    const sync = () =>
+      setDocOsTier(
+        document.documentElement?.dataset?.osTier ||
+          document.documentElement?.getAttribute?.('data-os-tier') ||
+          undefined,
+      )
+    sync()
+    if (typeof MutationObserver === 'undefined') return
+    const obs = new MutationObserver(sync)
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-os-tier'] })
+    return () => obs.disconnect()
+  }, [explicitTier])
+  const tierCaps = useMemo(
+    () => getTierCapabilities(explicitTier ?? docOsTier, 'uprizeos'),
+    [explicitTier, docOsTier],
+  )
   const bridgeAvailable = isPlatformBridgeAvailable()
 
-  const [tab, setTab] = useState<A2aStudioTab>(initialTab)
+  const [tab, setTab] = useState<A2aStudioTab>(() => {
+    if (initialTab === 'hydra' && !tierCaps.hydraBusiness) return 'a2a'
+    if ((initialTab === 'mcp' || initialTab === 'shelf') && !tierCaps.openCopilot) return 'a2a'
+    return initialTab
+  })
+  const effectiveTab: A2aStudioTab =
+    (tab === 'hydra' && !tierCaps.hydraBusiness) ||
+    ((tab === 'mcp' || tab === 'shelf') && !tierCaps.openCopilot)
+      ? 'a2a'
+      : tab
   const [org, setOrg] = useState<'acme' | 'aitherium' | 'occupysaas'>(initialOrg)
   const [bridgeOffline, setBridgeOffline] = useState(!bridgeAvailable)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err' | 'info'; text: string } | null>(null)
   const [aguiPulseCount, setAguiPulseCount] = useState(() => agUiBus.recent(40).length)
+
+  // Native Sovereign Trinity Studio cards (openCopilot & a30.sh 5-Specialist A2A)
+  const [ocLane, setOcLane] = useState<OpenCopilotLaneId>('sovereign')
+  const [ocPrompt, setOcPrompt] = useState('')
+  const [ocResult, setOcResult] = useState<TrinityAnswerResult | null>(null)
+  const [a30Spec, setA30Spec] = useState<A30SpecialistId>('auto')
+  const [a30Prompt, setA30Prompt] = useState('')
+  const [a30Result, setA30Result] = useState<TrinityAnswerResult | null>(null)
 
   // Tab 1: A2A Agents & Handoffs
   const [agents, setAgents] = useState<A2aAgentCard[]>(() => getStaticA2aAgents(initialOrg).agents || [])
@@ -440,10 +531,106 @@ export function A2aMcpStudioWindow({
   }
 
   useEffect(() => {
-    return agUiBus.subscribe(() => {
-      setAguiPulseCount((c) => c + 1)
-    })
+    return agUiBus.subscribeBatched(
+      (batch) => {
+        setAguiPulseCount((c) => c + batch.length)
+      },
+      { skipWhenHidden: true },
+    )
   }, [])
+
+  const runStudioOpenCopilot = useCallback(async () => {
+    if (!tierCaps.openCopilot) return
+    const q = ocPrompt.trim() || 'Verify PR diff hygiene, TypeScript strictness, and unit test coverage'
+    const runId = `oc_${Date.now().toString(36)}`
+    setBusy('trinity:opencopilot')
+    agUiBus.emit({
+      type: 'RUN_STARTED',
+      runId,
+      agentId: 'opencopilot',
+      label: `openCopilot (${ocLane})`,
+    })
+    try {
+      const res = await dispatchOpenCopilotTask(q, { lane: ocLane, workspaceSlug: org, tier: tierCaps.id })
+      setOcResult(res)
+      agUiBus.emit({
+        type: 'RUN_FINISHED',
+        runId,
+        agentId: 'opencopilot',
+        label: res.routeLabel,
+      })
+      setBanner({
+        kind: res.ok ? 'ok' : 'info',
+        text: res.ok
+          ? `${res.routeLabel} completed (${res.citations.length} reference${res.citations.length === 1 ? '' : 's'}).`
+          : res.error || 'openCopilot returned an offline preview.',
+      })
+    } finally {
+      setBusy(null)
+    }
+  }, [ocLane, ocPrompt, org, tierCaps.id, tierCaps.openCopilot])
+
+  const runStudioA30 = useCallback(async () => {
+    if (!tierCaps.a30Specialists) return
+    const q = a30Prompt.trim() || 'Summarize key architecture & market trade-offs with primary citations'
+    const resolvedSpec = a30Spec === 'auto' ? inferA30Specialist(q) : a30Spec
+    const specMeta = getA30SpecialistMeta(resolvedSpec)
+    const runId = `a30_${Date.now().toString(36)}`
+    setBusy('trinity:a30')
+    agUiBus.emit({
+      type: 'A2A_HANDOFF',
+      runId,
+      agentId: `a30-${resolvedSpec}`,
+      label: `a30.sh → ${specMeta.name} (${specMeta.role})`,
+      detail: q.slice(0, 120),
+    })
+    try {
+      const res = await askAitherSearchOrA30(q, { specialist: a30Spec, tier: tierCaps.id })
+      setA30Result(res)
+      agUiBus.emit({
+        type: 'RUN_FINISHED',
+        runId,
+        agentId: `a30-${res.specialist || resolvedSpec}`,
+        label: res.routeLabel,
+      })
+      setBanner({
+        kind: res.ok ? 'ok' : 'info',
+        text: res.ok
+          ? `${res.routeLabel} answered with ${res.citations.length} cited source${res.citations.length === 1 ? '' : 's'}.`
+          : res.error || `a30.sh (${specMeta.name}) unavailable right now.`,
+      })
+    } finally {
+      setBusy(null)
+    }
+  }, [a30Prompt, a30Spec, tierCaps.a30Specialists, tierCaps.id])
+
+  const spawnTrinityResultWindow = useCallback(
+    (kind: 'opencopilot' | 'a30', result: TrinityAnswerResult) => {
+      if (!onSpawnAgentWindow) return
+      const isOc = kind === 'opencopilot'
+      const title = isOc ? 'openCopilot · Verification Workspace' : `a30.sh · ${result.specialistName || 'Specialist'}`
+      const surfaceId = `trinity_${kind}_${Date.now().toString(36)}`
+      const a2uiSource = buildTrinityStudioA2ui({
+        surfaceId,
+        title,
+        routeLabel: result.routeLabel,
+        answer: result.answer,
+        citations: result.citations,
+      })
+      onSpawnAgentWindow({
+        title,
+        subtitle: result.routeLabel,
+        prompt: isOc ? ocPrompt || 'openCopilot task' : a30Prompt || 'a30.sh query',
+        accent: isOc ? '#38BDF8' : '#A78BFA',
+        agentId: isOc ? 'opencopilot' : `a30-${result.specialist || 'lyra'}`,
+        agentName: isOc ? 'openCopilot' : result.specialistName || 'a30.sh',
+        surfaceId,
+        a2uiSource,
+        trustTier: 'T1',
+      })
+    },
+    [a30Prompt, ocPrompt, onSpawnAgentWindow],
+  )
 
   const projectToolSchema = useCallback(
     async (toolDef: McpUiToolDef, activeOrg = org) => {
@@ -936,7 +1123,15 @@ export function A2aMcpStudioWindow({
         ? launchCommand.org
         : null
     if (nextOrg) setOrg(nextOrg)
-    if (launchCommand.tab) setTab(launchCommand.tab)
+    if (launchCommand.tab) {
+      const reqTab = launchCommand.tab
+      const allowedTab: A2aStudioTab =
+        (reqTab === 'hydra' && !tierCaps.hydraBusiness) ||
+        ((reqTab === 'mcp' || reqTab === 'shelf') && !tierCaps.openCopilot)
+          ? 'a2a'
+          : reqTab
+      setTab(allowedTab)
+    }
     if (launchCommand.summonAgentId) {
       const target =
         agents.find((a) => a.id === launchCommand.summonAgentId) ||
@@ -945,7 +1140,7 @@ export function A2aMcpStudioWindow({
         void summonAgentUi(target, launchCommand.summonPrompt)
       }
     }
-    if (launchCommand.mcpPack && launchCommand.mcpTool) {
+    if (launchCommand.mcpPack && launchCommand.mcpTool && tierCaps.openCopilot) {
       const allTools = mcpCatalog.tools || getStaticMcpUiCatalog(nextOrg || org).tools || []
       const match =
         allTools.find((t) => t.pack === launchCommand.mcpPack && t.tool === launchCommand.mcpTool) ||
@@ -956,7 +1151,7 @@ export function A2aMcpStudioWindow({
         void projectToolSchema(match, nextOrg || org)
       }
     }
-    if (launchCommand.playbookId) {
+    if (launchCommand.playbookId && tierCaps.hydraBusiness) {
       setTab('hydra')
       void handleRunPlaybook(launchCommand.playbookId, { dryRun: true })
     }
@@ -1178,24 +1373,24 @@ export function A2aMcpStudioWindow({
         setBanner(null)
         return
       }
-      if (tab === 'a2a' && agentSearch) {
+      if (effectiveTab === 'a2a' && agentSearch) {
         e.preventDefault()
         setAgentSearch('')
-      } else if (tab === 'mcp' && (mcpSearch || routedQuery)) {
+      } else if (effectiveTab === 'mcp' && (mcpSearch || routedQuery)) {
         e.preventDefault()
         setMcpSearch('')
         if (routedQuery) {
           setRoutedQuery('')
           void runRoutedMcpSearch({ q: '' })
         }
-      } else if (tab === 'shelf' && shelfQuery) {
+      } else if (effectiveTab === 'shelf' && shelfQuery) {
         e.preventDefault()
         setShelfQuery('')
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [agentSearch, banner, mcpSearch, pendingT2Gate, routedQuery, runRoutedMcpSearch, shelfQuery, tab])
+  }, [agentSearch, banner, effectiveTab, mcpSearch, pendingT2Gate, routedQuery, runRoutedMcpSearch, shelfQuery])
 
   const handleSubmitPendingT2 = (e: FormEvent) => {
     e.preventDefault()
@@ -1230,8 +1425,9 @@ export function A2aMcpStudioWindow({
   return (
     <div
       data-a2a-mcp-studio="true"
+      data-a2a-tier={tierCaps.id}
       className="relative flex h-full min-h-0 flex-col overflow-hidden text-[var(--dg-fg,#f1f5f9)]"
-      style={{ backgroundColor: 'var(--dg-bg-deep, #07080b)' }}
+      style={{ backgroundColor: 'var(--dg-bg-deep, #07080b)', contain: 'layout paint' }}
     >
       <style>{`
         @keyframes a2a-progress-slide {
@@ -1303,6 +1499,15 @@ export function A2aMcpStudioWindow({
               <Activity className="h-3 w-3 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
               <span>AG-UI {aguiPulseCount}</span>
             </span>
+            {tierCaps.allUnlocked && (
+              <span
+                data-fairies-all-unlocked="true"
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 font-mono text-[10px] text-emerald-200"
+              >
+                <Sparkles className="h-3 w-3" strokeWidth={1.6} />
+                <span>Fairies · All Unlocked</span>
+              </span>
+            )}
           </div>
           <p className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[var(--dg-muted,#7b8ba1)]">
             {agents.length} A2A Agents · {MASTER_CATALOG_COUNTS.mcp_modules} MCP Modules · {MASTER_CATALOG_COUNTS.mcp_tools.toLocaleString()} Tools (top-{MCP_MAX_ROUTED_SCHEMAS} routed) · {MASTER_CATALOG_COUNTS.packs} Packs · {MASTER_CATALOG_COUNTS.skills} Skills · {MASTER_CATALOG_COUNTS.bricks} Bricks
@@ -1387,14 +1592,16 @@ export function A2aMcpStudioWindow({
       >
         {(
           [
-            { id: 'a2a' as A2aStudioTab, label: `A2A Agents & Dynamic UIs (${agents.length})`, icon: Bot },
-            { id: 'mcp' as A2aStudioTab, label: `MCP-to-UI Studio (${MASTER_CATALOG_COUNTS.mcp_tools.toLocaleString()} Routed)`, icon: Wrench },
-            { id: 'hydra' as A2aStudioTab, label: `Hydra Ops · Morning Brief (${pendingT1Count} T1 · ${pendingT2Count} T2)`, icon: ShieldCheck },
-            { id: 'shelf' as A2aStudioTab, label: `37 Packs · 112 Skills · 102 Bricks`, icon: Layers },
+            { id: 'a2a' as A2aStudioTab, label: `A2A Agents & Dynamic UIs (${agents.length})`, icon: Bot, visible: true },
+            { id: 'mcp' as A2aStudioTab, label: `MCP-to-UI Studio (${MASTER_CATALOG_COUNTS.mcp_tools.toLocaleString()} Routed)`, icon: Wrench, visible: tierCaps.openCopilot },
+            { id: 'hydra' as A2aStudioTab, label: `Hydra Ops · Morning Brief (${pendingT1Count} T1 · ${pendingT2Count} T2)`, icon: ShieldCheck, visible: tierCaps.hydraBusiness },
+            { id: 'shelf' as A2aStudioTab, label: `37 Packs · 112 Skills · 102 Bricks`, icon: Layers, visible: tierCaps.openCopilot },
           ] as const
-        ).map((t) => {
+        )
+          .filter((t) => t.visible)
+          .map((t) => {
           const Icon = t.icon
-          const active = tab === t.id
+          const active = effectiveTab === t.id
           return (
             <button
               key={t.id}
@@ -1414,7 +1621,7 @@ export function A2aMcpStudioWindow({
             </button>
           )
         })}
-        {onOpenWindow && (
+        {onOpenWindow && tierCaps.hydraBusiness && (
           <div className="ml-auto flex items-center py-1">
             <button
               type="button"
@@ -1433,8 +1640,244 @@ export function A2aMcpStudioWindow({
         {/* ════════════════════════════════════════════════════════════════
             TAB 1: A2A AGENTS & DYNAMIC UIs (Agent Cards + Handoff Studio)
            ════════════════════════════════════════════════════════════════ */}
-        {tab === 'a2a' && (
+        {effectiveTab === 'a2a' && (
           <div className="space-y-4" data-a2a-panel="a2a">
+            {/* Native Sovereign Trinity Engines Deck (tier-progressive: openCopilot in AitherOS+, a30.sh in UprizeOS+) */}
+            {tierCaps.openCopilot || tierCaps.a30Specialists ? (
+              <div
+                data-trinity-studio-deck="true"
+                className={`grid gap-3 ${tierCaps.openCopilot && tierCaps.a30Specialists ? 'lg:grid-cols-2' : 'grid-cols-1'}`}
+              >
+                {tierCaps.openCopilot && (
+                  <form
+                    data-trinity-studio-card="opencopilot"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      void runStudioOpenCopilot()
+                    }}
+                    className="flex flex-col justify-between rounded-2xl border border-sky-400/25 p-4 transition-colors hover:border-sky-400/45"
+                    style={DG_CARD_STYLE}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <Code2 className="h-3.5 w-3.5 text-sky-300" strokeWidth={1.7} />
+                            <h3 className="text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">openCopilot</h3>
+                            <span className="font-mono text-[10px] text-sky-300">opencopilot.dev</span>
+                          </div>
+                          <p className="mt-1 text-[11.5px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">
+                            Sovereign Fusion &amp; BYOK coding, architecture review, and fail-closed PR verification lanes.
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-sky-200">
+                          Fusion · BYOK
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-1 font-mono text-[9.5px]">
+                        {OPENCOPILOT_LANES.map((ln) => {
+                          const active = ocLane === ln.id
+                          return (
+                            <button
+                              key={ln.id}
+                              type="button"
+                              aria-pressed={active}
+                              data-studio-oc-lane={ln.id}
+                              title={`${ln.summary} (${ln.costHint})`}
+                              onClick={() => setOcLane(ln.id)}
+                              className={`rounded-[6px] border px-2 py-0.5 transition-colors ${FOCUS_RING} ${
+                                active
+                                  ? 'border-sky-400/55 bg-sky-500/20 font-semibold text-sky-100'
+                                  : 'border-white/[0.08] bg-white/[0.02] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/20 hover:text-[var(--dg-fg,#f1f5f9)]'
+                              }`}
+                            >
+                              {ln.label}
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      <input
+                        aria-label="Directive for openCopilot"
+                        value={ocPrompt}
+                        onChange={(e) => setOcPrompt(e.target.value)}
+                        placeholder="Verify PR diff hygiene, audit types, or plan a refactor…"
+                        className={`mt-2.5 w-full rounded-lg border border-white/[0.10] px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] ${FOCUS_RING}`}
+                        style={DG_INSET_STYLE}
+                      />
+
+                      {ocResult && (
+                        <div
+                          data-studio-oc-result="true"
+                          className="mt-2.5 rounded-xl border border-white/[0.08] bg-[#07080b]/90 p-2.5 text-[11px] text-[#e2e8f0]"
+                        >
+                          <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] text-sky-300">
+                            <span>{ocResult.routeLabel}</span>
+                            {onSpawnAgentWindow && ocResult.ok && (
+                              <button
+                                type="button"
+                                onClick={() => spawnTrinityResultWindow('opencopilot', ocResult)}
+                                className="inline-flex items-center gap-1 rounded-[6px] border border-sky-400/35 bg-sky-500/12 px-1.5 py-0.5 text-sky-100 hover:bg-sky-500/22"
+                              >
+                                <ExternalLink className="h-2.5 w-2.5" />
+                                <span>Pop Window</span>
+                              </button>
+                            )}
+                          </div>
+                          <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-[#cbd5e1]">
+                            {ocResult.ok ? ocResult.answer : ocResult.error}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-3 flex items-center gap-1.5 border-t border-white/[0.07] pt-2.5 font-mono text-[10px]">
+                      <button
+                        type="submit"
+                        data-run-studio-opencopilot="true"
+                        disabled={busy === 'trinity:opencopilot'}
+                        className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#38bdf8] px-2.5 py-1.5 font-semibold text-slate-950 transition-[opacity,transform] hover:opacity-90 active:scale-[0.985] disabled:opacity-50 ${FOCUS_RING}`}
+                      >
+                        {busy === 'trinity:opencopilot' ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Play className="h-3 w-3" />
+                        )}
+                        <span>Run openCopilot</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {tierCaps.a30Specialists && (
+                  <form
+                    data-trinity-studio-card="a30"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      void runStudioA30()
+                    }}
+                    className="flex flex-col justify-between rounded-2xl border border-violet-400/25 p-4 transition-colors hover:border-violet-400/45"
+                    style={DG_CARD_STYLE}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <Compass className="h-3.5 w-3.5 text-violet-300" strokeWidth={1.7} />
+                            <h3 className="text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">a30.sh · AitherSearch</h3>
+                            <span className="font-mono text-[10px] text-violet-300">5-Specialist A2A</span>
+                          </div>
+                          <p className="mt-1 text-[11.5px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">
+                            Local-first AitherSearch cited answers with seamless escalation to Plutus, Themis, Lyra, Hera &amp; Vera.
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded-full border border-violet-400/35 bg-violet-500/12 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-violet-200">
+                          Cited A2A
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-1 font-mono text-[9.5px]">
+                        <button
+                          type="button"
+                          aria-pressed={a30Spec === 'auto'}
+                          data-studio-a30-spec="auto"
+                          onClick={() => setA30Spec('auto')}
+                          className={`rounded-[6px] border px-2 py-0.5 transition-colors ${FOCUS_RING} ${
+                            a30Spec === 'auto'
+                              ? 'border-violet-400/55 bg-violet-500/20 font-semibold text-violet-100'
+                              : 'border-white/[0.08] bg-white/[0.02] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/20 hover:text-[var(--dg-fg,#f1f5f9)]'
+                          }`}
+                        >
+                          Auto
+                        </button>
+                        {A30_SPECIALISTS.map((sp) => {
+                          const active = a30Spec === sp.id
+                          return (
+                            <button
+                              key={sp.id}
+                              type="button"
+                              aria-pressed={active}
+                              data-studio-a30-spec={sp.id}
+                              title={`${sp.name} · ${sp.role} — ${sp.hint}`}
+                              onClick={() => setA30Spec(sp.id)}
+                              className={`inline-flex items-center gap-1 rounded-[6px] border px-2 py-0.5 transition-colors ${FOCUS_RING} ${
+                                active
+                                  ? 'border-violet-400/55 bg-violet-500/20 font-semibold text-violet-100'
+                                  : 'border-white/[0.08] bg-white/[0.02] text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/20 hover:text-[var(--dg-fg,#f1f5f9)]'
+                              }`}
+                            >
+                              <span
+                                className="inline-block h-1.5 w-1.5 rounded-full"
+                                style={{ backgroundColor: sp.accent }}
+                              />
+                              <span>{sp.name}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      <input
+                        aria-label="Question for a30.sh specialists"
+                        value={a30Prompt}
+                        onChange={(e) => setA30Prompt(e.target.value)}
+                        placeholder="Ask AitherSearch or Plutus, Themis, Lyra, Hera, Vera…"
+                        className={`mt-2.5 w-full rounded-lg border border-white/[0.10] px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--dg-fg,#f1f5f9)] placeholder:text-[var(--dg-muted,#7b8ba1)] ${FOCUS_RING}`}
+                        style={DG_INSET_STYLE}
+                      />
+
+                      {a30Result && (
+                        <div
+                          data-studio-a30-result="true"
+                          className="mt-2.5 rounded-xl border border-white/[0.08] bg-[#07080b]/90 p-2.5 text-[11px] text-[#e2e8f0]"
+                        >
+                          <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] text-violet-300">
+                            <span>{a30Result.routeLabel}</span>
+                            {onSpawnAgentWindow && a30Result.ok && (
+                              <button
+                                type="button"
+                                onClick={() => spawnTrinityResultWindow('a30', a30Result)}
+                                className="inline-flex items-center gap-1 rounded-[6px] border border-violet-400/35 bg-violet-500/12 px-1.5 py-0.5 text-violet-100 hover:bg-violet-500/22"
+                              >
+                                <ExternalLink className="h-2.5 w-2.5" />
+                                <span>Pop Window</span>
+                              </button>
+                            )}
+                          </div>
+                          <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-[#cbd5e1]">
+                            {a30Result.ok ? a30Result.answer : a30Result.error}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-3 flex items-center gap-1.5 border-t border-white/[0.07] pt-2.5 font-mono text-[10px]">
+                      <button
+                        type="submit"
+                        data-run-studio-a30="true"
+                        disabled={busy === 'trinity:a30'}
+                        className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#a78bfa] px-2.5 py-1.5 font-semibold text-slate-950 transition-[opacity,transform] hover:opacity-90 active:scale-[0.985] disabled:opacity-50 ${FOCUS_RING}`}
+                      >
+                        {busy === 'trinity:a30' ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Compass className="h-3 w-3" />
+                        )}
+                        <span>Ask a30.sh Specialist</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            ) : (
+              <div
+                data-trinity-homeos-notice="true"
+                className="rounded-2xl border border-amber-400/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-100"
+              >
+                HomeOS keeps your space calm with Hearth (openAW) and local AitherSearch. Developer coding lanes and Hydra Business A2A engines unlock in AitherOS and UprizeOS.
+              </div>
+            )}
+
             {/* Filter & Category Controls */}
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
@@ -1795,7 +2238,7 @@ export function A2aMcpStudioWindow({
         {/* ════════════════════════════════════════════════════════════════
             TAB 2: MCP-TO-UI STUDIO (2-Hop Routed 2,568-Tool Gateway + A2UI v0.9)
            ════════════════════════════════════════════════════════════════ */}
-        {tab === 'mcp' && (
+        {effectiveTab === 'mcp' && tierCaps.openCopilot && (
           <div className="space-y-4" data-a2a-panel="mcp">
             {/* 6-Layer 2-Hop Routed MCP Gateway — Obsidian DarkGlass Hairline Table */}
             <section
@@ -2429,7 +2872,7 @@ export function A2aMcpStudioWindow({
         {/* ════════════════════════════════════════════════════════════════
             TAB 4: PLATFORM SHELF (37 awpack Packs · 112 awskills · 102 aw* Bricks)
            ════════════════════════════════════════════════════════════════ */}
-        {tab === 'shelf' && (
+        {effectiveTab === 'shelf' && tierCaps.openCopilot && (
           <div className="space-y-4" data-a2a-panel="shelf">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-2">
               <div role="tablist" aria-label="Platform shelf categories" className="flex flex-wrap items-center gap-5 font-mono text-[11px]">
@@ -2624,7 +3067,7 @@ export function A2aMcpStudioWindow({
         {/* ════════════════════════════════════════════════════════════════
             TAB 3: HYDRA OPS · 60-SECOND MORNING BRIEF (T0/T1/T2 + PLAYBOOKS)
            ════════════════════════════════════════════════════════════════ */}
-        {tab === 'hydra' && (
+        {effectiveTab === 'hydra' && tierCaps.hydraBusiness && (
           <div className="space-y-4" data-a2a-panel="hydra">
             {/* Top Row: T1 Pending Batch + T2 Fail-Closed Decision Cards */}
             <div className="grid gap-4 lg:grid-cols-2">

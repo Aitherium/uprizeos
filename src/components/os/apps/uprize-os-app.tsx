@@ -476,7 +476,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [rolodexDeck, setRolodexDeck] = useState<SpatialRolodexDeckFilter>('favorites')
   const [copilotOpen, setCopilotOpen] = useState(false)
   const [extensionsOpen, setExtensionsOpen] = useState(false)
-  const [extensionsTab, setExtensionsTab] = useState<StoreTab>('packs')
+  const [extensionsTab, setExtensionsTab] = useState<StoreTab>('apps')
   const [backendSnap, setBackendSnap] = useState<BackendsSnapshot | null>(null)
   const [brainOpen, setBrainOpen] = useState(false)
   const [brainTab, setBrainTab] = useState<BrainDrawerTab>('memory')
@@ -7102,6 +7102,41 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         activeOsTier={activeOsTier}
         onOpenChange={(next) => toggleExtensions(next)}
         onBackendChanged={(snap) => setBackendSnap(snap)}
+        onLaunchEcosystemApp={(app) => {
+          toggleExtensions(false)
+          const sl = app.slug.toLowerCase()
+          if (sl === 'salescompel') openBasicWindow('salescompel')
+          else if (sl === 'zeroauthy') openBasicWindow('zeroauthy')
+          else if (sl === 'gidora' || sl === 'servidora' || sl === 'sophidora' || sl === 'whisperwell' || sl === 'serenehr' || sl === 'greetwell' || sl === 'datawell' || sl === 'signxline') {
+            setOccupySaasLaunchCmd({ nonce: Date.now(), tab: sl as OccupySaasTab, org: hydraOrg })
+            openBasicWindow('occupysaas')
+          } else if (sl === 'hydra-ops') {
+            setA2aLaunchCmd({ nonce: Date.now(), tab: 'hydra', org: hydraOrg })
+            openBasicWindow('a2a_studio')
+          } else if (sl === 'awsh') openBasicWindow('terminal')
+          else if (sl === 'aither-strata' || sl === 'aitherone') openBasicWindow('files')
+          else if (sl === 'aither-mail') openBasicWindow('proton')
+          else if (sl === 'uprize-roles') openBasicWindow('server_manager')
+          else if (sl === 'aitherbrowser') openBasicWindow('browser')
+          else openBasicWindow('browser', app.launchUrl)
+        }}
+        onPinToRolodex={(app) => {
+          const sl = app.slug.toLowerCase()
+          const nativeTarget =
+            sl === 'salescompel' || sl === 'zeroauthy' || sl === 'files' || sl === 'terminal' || sl === 'browser'
+              ? sl
+              : null
+          addRolodexItem({
+            title: app.name,
+            subtitle: app.tagline,
+            kind: nativeTarget ? 'app' : 'url',
+            target: nativeTarget || app.launchUrl,
+            deck: app.category === 'OccupySaaS' || app.category === 'Operations' ? 'Ops' : app.category === 'Creative' ? 'Create' : 'Custom',
+            favorite: true,
+            openMode: nativeTarget ? 'window' : 'tab',
+          })
+          pushDispatch('APPS', `Pinned ${app.name} to Rolodex`)
+        }}
         onSummonPersona={(personaId, prompt, flagshipApp) => {
           toggleExtensions(false)
           if (flagshipApp && isPlatformBridgeAvailable()) {
@@ -7486,6 +7521,27 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             </button>
             <button
               type="button"
+              data-uprize-store-pill="true"
+              aria-pressed={extensionsOpen && extensionsTab === 'apps'}
+              onClick={() => {
+                if (extensionsOpen && extensionsTab === 'apps') {
+                  toggleExtensions(false)
+                } else {
+                  setExtensionsTab('apps')
+                  toggleExtensions(true)
+                }
+              }}
+              title="Apps & Store — Find, Install & Pin all 30+ Aitherium, OccupySaaS & OpenAW apps"
+              className={`rounded-full px-2.5 py-1 font-medium transition ${
+                extensionsOpen && extensionsTab === 'apps'
+                  ? 'border border-amber-400/50 bg-amber-500/20 font-semibold text-amber-200'
+                  : 'border border-amber-400/25 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+              }`}
+            >
+              ⊞ Store
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setA2aLaunchCmd({ nonce: Date.now(), tab: 'hydra', org: hydraOrg })
                 openBasicWindow('a2a_studio')
@@ -7554,6 +7610,27 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               }`}
             >
               ☰ Apps
+            </button>
+            <button
+              type="button"
+              data-fairies-store-pill="true"
+              aria-pressed={extensionsOpen && extensionsTab === 'apps'}
+              onClick={() => {
+                if (extensionsOpen && extensionsTab === 'apps') {
+                  toggleExtensions(false)
+                } else {
+                  setExtensionsTab('apps')
+                  toggleExtensions(true)
+                }
+              }}
+              title="Apps & Store — Find, Install & Pin all 30+ Aitherium, OccupySaaS & OpenAW apps"
+              className={`rounded-full px-2.5 py-1 font-medium transition ${
+                extensionsOpen && extensionsTab === 'apps'
+                  ? 'border border-amber-400/50 bg-amber-500/20 font-semibold text-amber-200'
+                  : 'border border-amber-400/25 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+              }`}
+            >
+              ⊞ Store
             </button>
             <button
               type="button"
@@ -7794,6 +7871,11 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 onOpenConnectWorkspace={() => {
                   setHydraRailOpen(false)
                   openConnectWorkspace('aither_stack')
+                }}
+                onOpenAppStore={() => {
+                  setHydraRailOpen(false)
+                  setExtensionsTab('apps')
+                  toggleExtensions(true)
                 }}
                 onOpenA2aStudio={(tab) => {
                   setHydraRailOpen(false)

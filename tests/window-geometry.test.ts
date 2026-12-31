@@ -115,6 +115,24 @@ test('All 4 OS tiers source contracts: zero ghost 38px band, zero 212px Hearth b
   assert.doesNotMatch(hearthCss, /--wm-bottom,\s*212px/)
   assert.match(hearthCss, /body\.is-embedded\.hide-prompt \.in-os-wm/)
   assert.match(hearthCss, /body\.is-embedded \.in-os-topbar/)
+  // CRITICAL REGRESSION GUARD: hide-prompt must NEVER hide .hearth-footer (which hosts HomeOS & AitherOS Glass App Docks!)
+  assert.doesNotMatch(hearthCss, /body\.is-embedded\.hide-prompt \.hearth-footer\s*,/)
+  assert.match(hearthCss, /body\.is-embedded\.hide-prompt \.hearth-footer\s*\{\s*display:\s*flex !important;/)
+  assert.match(hearthCss, /body\.is-embedded\.hide-prompt \.hearth-footer-row/)
+
+  // Unified Ecosystem Apps & Store must be reachable across HomeOS, AitherOS, UprizeOS & FAIRIES
+  const hearthHtml = fs.readFileSync(path.join(ROOT, 'public/hearth/index.html'), 'utf8')
+  assert.match(hearthHtml, /data-open-apps-store="1"/)
+  assert.match(hearthHtml, /id="homeos-dock-pinned"/)
+  assert.match(hearthHtml, /id="aitheros-dock-pinned"/)
+  assert.match(hearthJs, /OPENAW_ECOSYSTEM_APPS/)
+  assert.match(hearthJs, /"apps-store":/)
+  assert.match(hearthJs, /renderPinnedDockApps/)
+  const extDrawer = fs.readFileSync(path.join(ROOT, 'src/components/uprize/extension-store-drawer.tsx'), 'utf8')
+  assert.match(extDrawer, /data-uprize-apps-store="true"/)
+  assert.match(extDrawer, /fetchEcosystemAppsCatalog/)
+  assert.match(uprizeSrc, /data-uprize-store-pill="true"/)
+  assert.match(uprizeSrc, /data-fairies-store-pill="true"/)
 
   // Hearth AI bridge must relay real openAW answers + sources + Agent Mode and NEVER return subtitle stubs
   const hweSrc = fs.readFileSync(path.join(ROOT, 'src/components/uprize/hearth-web-embed.tsx'), 'utf8')

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Aither Hearth — Living Seed Desktop</title>
-  <link rel="stylesheet" href="./hearth.css?v=20261230wm3" />
+  <link rel="stylesheet" href="./hearth.css?v=20261230wm4" />
 </head>
 <body data-scene="seed" data-shell="hearth">
   <canvas id="hearth-canvas" aria-hidden="true"></canvas>
@@ -33,6 +33,7 @@
           <button type="button" class="home-verb-btn" data-home-verb="locate" aria-pressed="false">Locate</button>
           <button type="button" class="home-verb-btn" data-home-verb="social" aria-pressed="false">Social</button>
           <button type="button" class="home-verb-btn" data-home-verb="finance" aria-pressed="false">Finance</button>
+          <button type="button" class="home-verb-btn" data-open-apps-store="1" title="Find, add &amp; install Aitherium, OccupySaaS &amp; OpenAW apps">⊞ Apps</button>
         </nav>
         <!-- AitherOS (Tier 2) single-row OpenCopilot & Dev Platform quick-launch bar -->
         <div id="aitheros-operator-bar" class="tier-quick-bar" data-tier-scope="aitheros-only" role="region" aria-label="AitherOS Dev & Platform Quick Launch">
@@ -45,6 +46,7 @@
           <button type="button" class="tier-quick-chip" data-op-app="repos">⎇ Repos &amp; PRs</button>
           <button type="button" class="tier-quick-chip" data-op-app="aitherbench">◎ AitherBench</button>
           <button type="button" class="tier-quick-chip" data-op-app="dev-docs">▤ Dev Docs</button>
+          <button type="button" class="tier-quick-chip" data-op-app="apps-store" title="Find, add &amp; install all Aitherium, OccupySaaS &amp; OpenAW apps">⊞ Apps</button>
           <button type="button" class="tier-quick-chip tier-quick-connect" data-op-app="connect-workspace" title="Connect Coding Agents, Remote MCPs, Local mcp.json &amp; External A2A/ACP Agents">+ Connect</button>
         </div>
       </div>
@@ -319,6 +321,12 @@
               <span class="dock-tooltip">Settings</span>
               <span class="dock-running-dot" aria-hidden="true"></span>
             </button>
+            <button type="button" class="homeos-dock-item homeos-dock-apps-btn" data-open-apps-store="1" title="Apps &amp; Store — Find, Install &amp; Pin" aria-label="Apps &amp; Store">
+              <svg class="dock-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><path d="M17 13.8v6.4M13.8 17h6.4"/></svg>
+              <span class="dock-tooltip">Apps &amp; Store</span>
+              <span class="dock-running-dot" aria-hidden="true"></span>
+            </button>
+            <div id="homeos-dock-pinned" class="homeos-dock-pinned" aria-label="Pinned HomeOS Apps" hidden></div>
             <span class="homeos-dock-sep" aria-hidden="true"></span>
             <button type="button" id="btn-dock-spotlight" class="homeos-dock-item homeos-dock-search" title="Spotlight Search (Ctrl/Cmd+K)" aria-label="Spotlight Search">
               <svg class="dock-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.8"/><path d="M20 20l-3.6-3.6"/></svg>
@@ -370,6 +378,12 @@
               <span class="dock-tooltip">Settings</span>
               <span class="dock-running-dot" aria-hidden="true"></span>
             </button>
+            <button type="button" class="homeos-dock-item homeos-dock-apps-btn" data-op-app="apps-store" title="Apps &amp; Store — Find, Install &amp; Pin" aria-label="Apps &amp; Store">
+              <svg class="dock-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><path d="M17 13.8v6.4M13.8 17h6.4"/></svg>
+              <span class="dock-tooltip">Apps &amp; Store</span>
+              <span class="dock-running-dot" aria-hidden="true"></span>
+            </button>
+            <div id="aitheros-dock-pinned" class="homeos-dock-pinned" aria-label="Pinned AitherOS Apps" hidden></div>
             <span class="homeos-dock-sep" aria-hidden="true"></span>
             <button type="button" id="btn-aitheros-dock-spotlight" class="homeos-dock-item homeos-dock-search" title="Spotlight Search (Ctrl/Cmd+K)" aria-label="Spotlight Search">
               <svg class="dock-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.8"/><path d="M20 20l-3.6-3.6"/></svg>
@@ -750,6 +764,6 @@
 
   <div id="hearth-toast" class="hearth-toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="./hearth.js?v=20261230wm3" defer></script>
+  <script src="./hearth.js?v=20261230wm4" defer></script>
 </body>
 </html>

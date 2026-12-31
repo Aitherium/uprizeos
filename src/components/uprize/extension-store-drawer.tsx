@@ -70,12 +70,20 @@ import {
 } from './platform-bridge'
 import type { UnifiedQuotaSnapshot } from '@/lib/quota-telemetry'
 import type { TelemetrySummaryResponse } from '@/lib/edge-triage'
+import {
+  addLocalCustomApp,
+  CANONICAL_ECOSYSTEM_APPS,
+  fetchEcosystemAppsCatalog,
+  installEcosystemApp,
+  type EcosystemAppItem,
+} from '@/lib/ecosystem-apps'
 
 export const EXTENSION_STORE_DRAWER_MARKER = 'uprize-extension-store-drawer-v2'
 
-export type StoreTab = Exclude<ExtensionKind, 'all'> | 'bricks' | 'personas' | 'models' | 'backends'
+export type StoreTab = 'apps' | Exclude<ExtensionKind, 'all'> | 'bricks' | 'personas' | 'models' | 'backends'
 
 const TABS: readonly { id: StoreTab; label: string; icon: typeof Package }[] = [
+  { id: 'apps', label: 'Apps', icon: ShoppingBag },
   { id: 'packs', label: 'Packs', icon: Package },
   { id: 'skills', label: 'Skills', icon: Wand2 },
   { id: 'bricks', label: 'Bricks', icon: Boxes },
@@ -111,6 +119,8 @@ export interface ExtensionStoreDrawerProps {
   initialTab?: StoreTab
   onBackendChanged?: (snap: BackendsSnapshot) => void
   onSummonPersona?: (personaId: string, prompt: string, flagshipApp?: string | null) => void
+  onLaunchEcosystemApp?: (app: EcosystemAppItem) => void
+  onPinToRolodex?: (app: EcosystemAppItem) => void
 }
 
 function statusTone(status?: string): string {
@@ -140,9 +150,11 @@ export function ExtensionStoreDrawer({
   accentHex,
   activeOsTier,
   onOpenChange,
-  initialTab = 'packs',
+  initialTab = 'apps',
   onBackendChanged,
   onSummonPersona,
+  onLaunchEcosystemApp,
+  onPinToRolodex,
 }: ExtensionStoreDrawerProps) {
   const [tab, setTab] = useState<StoreTab>(initialTab)
   const [query, setQuery] = useState('')
@@ -170,6 +182,15 @@ export function ExtensionStoreDrawer({
   const [customUrl, setCustomUrl] = useState('')
   const [customModel, setCustomModel] = useState('')
   const [customKey, setCustomKey] = useState('')
+  const [ecoApps, setEcoApps] = useState<EcosystemAppItem[]>(() => [...CANONICAL_ECOSYSTEM_APPS])
+  const [ecoLive, setEcoLive] = useState(false)
+  const [ecoWorkspaceSlug, setEcoWorkspaceSlug] = useState('')
+  const [ecoCat, setEcoCat] = useState('All')
+  const [showAddEcoApp, setShowAddEcoApp] = useState(false)
+  const [newAppName, setNewAppName] = useState('')
+  const [newAppUrl, setNewAppUrl] = useState('')
+  const [newAppCat, setNewAppCat] = useState('Custom')
+  const [newAppTagline, setNewAppTagline] = useState('')
   const [bridgeLive, setBridgeLive] = useState<boolean>(() => isPlatformBridgeAvailable())
   const bridge = bridgeLive
 
@@ -182,7 +203,13 @@ export function ExtensionStoreDrawer({
   const refresh = useCallback(async (probeAll = false) => {
     if (!open) return
     setLoading(true)
-    if (tab === 'models') {
+    if (tab === 'apps') {
+      const cat = await fetchEcosystemAppsCatalog()
+      setEcoApps(cat.apps)
+      setEcoLive(cat.live)
+      setEcoWorkspaceSlug(cat.workspaceSlug)
+      setNotice(null)
+    } else if (tab === 'models') {
       const r = await getPosturePlan()
       setPlan(r.data && Object.keys(r.data).length > 0 ? r.data : null)
       if (!r.ok && r.offline) setNotice({ tone: 'warn', text: r.error || LOCAL_HOST_REQUIRED })
@@ -242,17 +269,27 @@ export function ExtensionStoreDrawer({
       }
     } else {
       const r = await listExtensions(tab, query.trim())
-      setItems(Array.isArray(r.data?.items) ? r.data.items : [])
-      setCounts(r.data?.counts || {})
-      if (r.offline) {
-        setBridgeLive(false)
-        setNotice({ tone: 'warn', text: r.error || LOCAL_HOST_REQUIRED })
-      } else if (r.data?.available === false) setNotice({ tone: 'warn', text: r.data.detail || 'Extension spine not installed on this desktop yet' })
-      else if (!r.ok) setNotice({ tone: 'err', text: r.error || 'Could not load extensions' })
-      else {
-        setBridgeLive(true)
-        if (r.data?.adk_available === false) setNotice({ tone: 'warn', text: 'adk CLI not found — showing locally installed items only' })
-        else setNotice(null)
+      const nextItems = Array.isArray(r.data?.items) ? r.data.items : []
+      if (tab === 'shop' && (r.offline || nextItems.length === 0)) {
+        const cat = await fetchEcosystemAppsCatalog()
+        setEcoApps(cat.apps)
+        setEcoLive(cat.live)
+        setEcoWorkspaceSlug(cat.workspaceSlug)
+        setItems([])
+        setNotice(null)
+      } else {
+        setItems(nextItems)
+        setCounts(r.data?.counts || {})
+        if (r.offline) {
+          setBridgeLive(false)
+          setNotice({ tone: 'warn', text: r.error || LOCAL_HOST_REQUIRED })
+        } else if (r.data?.available === false) setNotice({ tone: 'warn', text: r.data.detail || 'Extension spine not installed on this desktop yet' })
+        else if (!r.ok) setNotice({ tone: 'err', text: r.error || 'Could not load extensions' })
+        else {
+          setBridgeLive(true)
+          if (r.data?.adk_available === false) setNotice({ tone: 'warn', text: 'adk CLI not found — showing locally installed items only' })
+          else setNotice(null)
+        }
       }
     }
     setLoading(false)
@@ -265,7 +302,7 @@ export function ExtensionStoreDrawer({
   }, [open, refresh, query, tab])
 
   const doAction = async (item: ExtensionItem, action: ExtensionAction) => {
-    if (tab === 'models' || tab === 'backends' || tab === 'bricks' || tab === 'personas') return
+    if (tab === 'apps' || tab === 'models' || tab === 'backends' || tab === 'bricks' || tab === 'personas') return
     const key = `${item.id}:${action}`
     setBusyKey(key)
     const r = await runExtensionAction(tab, item.id, action)
@@ -465,16 +502,17 @@ export function ExtensionStoreDrawer({
   const tabCount = useMemo(() => {
     const c = catalogSnap.counts || MASTER_CATALOG_COUNTS
     const map: Record<string, number | undefined> = {
+      apps: ecoApps.length,
       packs: c.packs ?? counts.packs ?? MASTER_CATALOG_COUNTS.packs,
       skills: c.skills ?? counts.skills ?? MASTER_CATALOG_COUNTS.skills,
       bricks: c.bricks ?? MASTER_CATALOG_COUNTS.bricks,
       personas: c.personas ?? MASTER_CATALOG_COUNTS.personas,
       agents: counts.agents,
-      shop: counts.shop,
+      shop: counts.shop ?? ecoApps.length,
       backends: backends?.backends?.length,
     }
     return map
-  }, [catalogSnap.counts, counts, backends?.backends?.length])
+  }, [catalogSnap.counts, counts, backends?.backends?.length, ecoApps.length])
 
   const catalogPacks: AwpackItem[] = catalogSnap.packs || []
   const catalogSkills: AwskillItem[] = catalogSnap.skills || []
@@ -1722,6 +1760,183 @@ export function ExtensionStoreDrawer({
                 )}
               </div>
             ))}
+          </div>
+        ) : tab === 'apps' || (tab === 'shop' && items.length === 0) ? (
+          <div className="space-y-2.5" data-uprize-apps-store="true">
+            <div className="flex items-center justify-between gap-2 px-0.5 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
+              <span>{ecoApps.length} Built Aitherium · OccupySaaS · OpenAW Apps</span>
+              <div className="flex items-center gap-2">
+                <span className={ecoLive ? 'text-emerald-300' : 'text-sky-300'}>
+                  {ecoLive ? '● OpenAW Live' : 'Catalog Ready'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAddEcoApp((v) => !v)}
+                  className="rounded-md border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                >
+                  {showAddEcoApp ? 'Close' : '+ Add App'}
+                </button>
+              </div>
+            </div>
+
+            {showAddEcoApp && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const created = addLocalCustomApp({
+                    name: newAppName,
+                    url: newAppUrl,
+                    category: newAppCat,
+                    tagline: newAppTagline,
+                  })
+                  if (!created) {
+                    setNotice({ tone: 'err', text: 'Enter a valid app name and https:// or / URL.' })
+                    return
+                  }
+                  onPinToRolodex?.(created)
+                  setNewAppName('')
+                  setNewAppUrl('')
+                  setNewAppTagline('')
+                  setShowAddEcoApp(false)
+                  setEcoCat('All')
+                  setNotice({ tone: 'ok', text: `Added & pinned “${created.name}” to OS ✓` })
+                  void refresh(false)
+                }}
+                className="space-y-2 rounded-xl border border-sky-400/30 bg-sky-500/[0.06] p-3"
+              >
+                <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-200">
+                  Add Custom App / Build App URL to OS
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    required
+                    value={newAppName}
+                    onChange={(e) => setNewAppName(e.target.value)}
+                    placeholder="App name"
+                    className="rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[10.5px] text-white placeholder:text-slate-600 focus:border-sky-400/50 focus:outline-none"
+                  />
+                  <input
+                    required
+                    value={newAppUrl}
+                    onChange={(e) => setNewAppUrl(e.target.value)}
+                    placeholder="https://my-app.a30.run"
+                    className="rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[10.5px] text-white placeholder:text-slate-600 focus:border-sky-400/50 focus:outline-none"
+                  />
+                  <input
+                    value={newAppCat}
+                    onChange={(e) => setNewAppCat(e.target.value)}
+                    placeholder="Category"
+                    className="rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[10.5px] text-white placeholder:text-slate-600 focus:border-sky-400/50 focus:outline-none"
+                  />
+                  <input
+                    value={newAppTagline}
+                    onChange={(e) => setNewAppTagline(e.target.value)}
+                    placeholder="Short description"
+                    className="rounded-lg border border-white/10 bg-[#04070D] px-2 py-1.5 font-mono text-[10.5px] text-white placeholder:text-slate-600 focus:border-sky-400/50 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="rounded-lg px-3 py-1 font-mono text-[10px] font-semibold text-slate-950"
+                  style={{ backgroundColor: accentHex }}
+                >
+                  + Add &amp; Pin to Rolodex
+                </button>
+              </form>
+            )}
+
+            <div className="flex flex-wrap gap-1">
+              {['All', 'Installed', ...Array.from(new Set(ecoApps.map((a) => a.category || 'Apps')))].map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setEcoCat(cat)}
+                  className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] transition ${
+                    ecoCat === cat
+                      ? 'border-sky-400/55 bg-sky-500/20 font-semibold text-sky-100'
+                      : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            {ecoApps
+              .filter((a) => {
+                if (ecoCat === 'Installed' && !a.installed) return false
+                if (ecoCat !== 'All' && ecoCat !== 'Installed' && (a.category || 'Apps') !== ecoCat) return false
+                const ql = query.trim().toLowerCase()
+                if (!ql) return true
+                return `${a.slug} ${a.name} ${a.tagline} ${a.category}`.toLowerCase().includes(ql)
+              })
+              .map((app) => (
+                <div
+                  key={`eco:${app.slug}`}
+                  data-ecosystem-app-card={app.slug}
+                  className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 transition hover:border-sky-400/35"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-sky-400/30 bg-sky-500/10 font-mono text-[10px] font-bold text-sky-200">
+                        {app.icon}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-white">{app.name}</div>
+                        <div className="truncate font-mono text-[9.5px] text-slate-400">
+                          {app.category} · {app.priceLabel}
+                        </div>
+                      </div>
+                    </div>
+                    <span className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase ${statusTone(app.installed ? 'installed' : 'available')}`}>
+                      {app.installed ? 'installed' : 'ready'}
+                    </span>
+                  </div>
+                  {app.tagline && <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-400">{app.tagline}</p>}
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onLaunchEcosystemApp) onLaunchEcosystemApp(app)
+                        else window.open(app.launchUrl, '_blank', 'noopener,noreferrer')
+                      }}
+                      className="rounded-lg px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-950"
+                      style={{ backgroundColor: accentHex }}
+                    >
+                      Open
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      onClick={() => {
+                        void (async () => {
+                          setBusyKey(`eco:${app.slug}`)
+                          const res = await installEcosystemApp(app.slug, ecoWorkspaceSlug)
+                          setBusyKey(null)
+                          onPinToRolodex?.(app)
+                          setEcoApps((prev) => prev.map((x) => (x.slug === app.slug ? { ...x, installed: true } : x)))
+                          setNotice({ tone: 'ok', text: `${res.message} ✓` })
+                        })()
+                      }}
+                      className="rounded-lg border border-sky-400/35 bg-sky-500/12 px-2 py-1 font-mono text-[10px] text-sky-200 hover:bg-sky-500/20 disabled:opacity-45"
+                    >
+                      {busyKey === `eco:${app.slug}` ? '…' : app.installed ? 'Installed ✓' : 'Install + Pin'}
+                    </button>
+                    {onPinToRolodex && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onPinToRolodex(app)
+                          setNotice({ tone: 'ok', text: `Pinned ${app.name} to Rolodex ✓` })
+                        }}
+                        className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-white/10"
+                      >
+                        ★ Pin Rolodex
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
           </div>
         ) : (
           <>

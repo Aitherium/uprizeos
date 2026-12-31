@@ -343,6 +343,7 @@ export interface HydraDeskRailProps {
   initialCatalogTab?: AppCatalogTab
   onOpenBasicWindow: (id: BasicWindowId) => void
   onOpenConnectWorkspace?: () => void
+  onOpenAppStore?: () => void
   onOpenA2aStudio: (tab: A2aStudioTab) => void
   onOpenOccupyHead: (tab: OccupySaasTab) => void
   onOpenBrain: () => void
@@ -392,6 +393,7 @@ export function HydraDeskRail({
   initialCatalogTab = 'hydra',
   onOpenBasicWindow,
   onOpenConnectWorkspace,
+  onOpenAppStore,
   onOpenA2aStudio,
   onOpenOccupyHead,
   onOpenBrain,
@@ -520,19 +522,32 @@ export function HydraDeskRail({
           </button>
         </div>
 
-        <button
-          type="button"
-          data-hydra-connect-workspace="true"
-          onClick={() => (onOpenConnectWorkspace ? onOpenConnectWorkspace() : onOpenBasicWindow('connect_workspace'))}
-          title="Connect Antigravity, Claude Code, Codex, Cursor, Windsurf, Hermes, Remote MCPs, Local mcp.json &amp; External A2A/ACP"
-          className="mt-2 flex w-full items-center justify-between rounded-md border border-white/[0.10] bg-white/[0.03] px-2.5 py-1.5 text-left text-[11px] font-medium text-slate-100 transition hover:border-[var(--dg-accent,#38bdf8)]/50 hover:bg-[var(--dg-accent,#38bdf8)]/12 hover:text-white"
-        >
-          <span className="flex items-center gap-2">
-            <Plug className="h-3.5 w-3.5 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
-            <span>+ Connect</span>
-          </span>
-          <span className="font-mono text-[9px] text-[var(--dg-muted,#64748b)]">Agents · MCP · A2A</span>
-        </button>
+        <div className="mt-2 grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            data-hydra-connect-workspace="true"
+            onClick={() => (onOpenConnectWorkspace ? onOpenConnectWorkspace() : onOpenBasicWindow('connect_workspace'))}
+            title="Connect Antigravity, Claude Code, Codex, Cursor, Windsurf, Hermes, Remote MCPs, Local mcp.json &amp; External A2A/ACP"
+            className="flex items-center justify-between rounded-md border border-white/[0.10] bg-white/[0.03] px-2 py-1.5 text-left text-[10.5px] font-medium text-slate-100 transition hover:border-[var(--dg-accent,#38bdf8)]/50 hover:bg-[var(--dg-accent,#38bdf8)]/12 hover:text-white"
+          >
+            <span className="flex items-center gap-1.5">
+              <Plug className="h-3 w-3 text-[var(--dg-accent,#38bdf8)]" strokeWidth={1.6} />
+              <span>+ Connect</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            data-hydra-apps-store="true"
+            onClick={() => onOpenAppStore?.()}
+            title="Find, install &amp; pin all 30+ built Aitherium, OccupySaaS &amp; OpenAW apps"
+            className="flex items-center justify-between rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-1.5 text-left text-[10.5px] font-medium text-amber-100 transition hover:border-amber-400/55 hover:bg-amber-500/20 hover:text-white"
+          >
+            <span className="flex items-center gap-1.5">
+              <Sparkles className="h-3 w-3 text-amber-300" strokeWidth={1.6} />
+              <span>Apps &amp; Store</span>
+            </span>
+          </button>
+        </div>
 
         <div
           role="tablist"

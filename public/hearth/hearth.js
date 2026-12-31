@@ -207,8 +207,10 @@
     ccPrivacyPill: document.getElementById("cc-privacy-pill"),
     ccLocalNote: document.getElementById("cc-local-note"),
     homeosGlassDock: document.getElementById("homeos-starter-bar"),
+    homeosDockPinned: document.getElementById("homeos-dock-pinned"),
     homeosDockWindows: document.getElementById("homeos-dock-windows"),
     aitherosGlassDock: document.getElementById("aitheros-glass-dock"),
+    aitherosDockPinned: document.getElementById("aitheros-dock-pinned"),
     aitherosDockWindows: document.getElementById("aitheros-dock-windows"),
     spotlightOverlay: document.getElementById("spotlight-overlay"),
     spotlightInput: document.getElementById("spotlight-input"),
@@ -4453,8 +4455,19 @@
     const res = await api("/api/apps/catalog");
     const tax = (res && res.taxonomy) || {};
     const projects = Array.isArray(tax.projects) ? tax.projects : [];
-    const apps = Array.isArray(tax.completed_apps) ? tax.completed_apps : [];
+    const remoteApps = Array.isArray(tax.completed_apps) ? tax.completed_apps : [];
     const solutions = Array.isArray(tax.completed_solutions) ? tax.completed_solutions : [];
+    const eco = await fetchEcosystemAppsCatalog();
+    const apps = remoteApps.length > 0
+      ? remoteApps
+      : eco.apps.map((a) => ({
+          id: a.slug,
+          name: a.name,
+          description: a.tagline,
+          source: a.category,
+          url: a.launchUrl,
+          slug: a.slug,
+        }));
 
     dom.extCatalogPane.innerHTML = "";
     const addBox = document.createElement("form");
@@ -4558,7 +4571,26 @@
     dom.extList.innerHTML = '<div class="ext-item-card"><div class="ext-item-desc">Loading extensions…</div></div>';
     const qs = new URLSearchParams({ kind: tab, q: query || "" });
     const res = await api(`/api/extensions?${qs.toString()}`);
-    const items = extractExtensionItems(res, tab);
+    let items = extractExtensionItems(res, tab);
+    if (!items.length && (tab === "shop" || tab === "apps")) {
+      const eco = await fetchEcosystemAppsCatalog();
+      const ql = String(query || "").trim().toLowerCase();
+      items = eco.apps
+        .filter((a) => !ql || `${a.slug} ${a.name} ${a.tagline} ${a.category}`.toLowerCase().includes(ql))
+        .map((a) => ({
+          id: a.slug,
+          slug: a.slug,
+          name: a.name,
+          description: a.tagline,
+          category: a.category,
+          badge: a.priceLabel || a.category,
+          installed: Boolean(a.installed),
+          enabled: Boolean(a.installed),
+          kind: "shop",
+          launchUrl: a.launchUrl,
+          actions: a.installed ? ["info"] : ["install"],
+        }));
+    }
     dom.extList.innerHTML = "";
     if (!items.length) {
       const empty = document.createElement("div");
@@ -6442,6 +6474,25 @@
       }
       return;
     }
+    const openAppsBtn = e.target.closest("[data-open-apps-store]");
+    if (openAppsBtn) {
+      togglePopover(false);
+      openInOsWindow("apps-store");
+      return;
+    }
+    const pinnedDockBtn = e.target.closest("[data-pinned-app]");
+    if (pinnedDockBtn) {
+      togglePopover(false);
+      const slug = pinnedDockBtn.dataset.pinnedApp || "";
+      if (slug) {
+        fetchEcosystemAppsCatalog().then((eco) => {
+          const found = eco.apps.find((a) => a.slug === slug);
+          if (found) launchEcosystemApp(found);
+          else openInOsWindow("apps-store");
+        });
+      }
+      return;
+    }
     const homeVerbBtn = e.target.closest("[data-home-verb]");
     if (homeVerbBtn) {
       togglePopover(false);
@@ -6681,7 +6732,245 @@
     "microsec":          { title: "AitherMicroSec & awseal",     shell: "aitheros", badge: "SECURITY · :8240", nativeApp: "microsec" },
     "build-app":         { title: "Build App · Repos & Strata",  shell: "aitheros", badge: "DEPLOY · WFP",     nativeApp: "build-app" },
     "connect-workspace": { title: "Connect · Agents & MCP",      shell: "any",      badge: "CONNECT · --ROUTED", nativeApp: "" },
+    "apps-store":        { title: "Apps & Store · Ecosystem",    shell: "any",      badge: "APPS · 30+ BUILT", nativeApp: "" },
+    "ecosystem-app":     { title: "Workspace App",               shell: "any",      badge: "APP · LIVE",       nativeApp: "" },
   };
+
+  const OPENAW_ECOSYSTEM_APPS = [
+    { slug: "aitherone", icon: "A1", name: "AitherOne", tagline: "Docs, notebooks, and databases your agents can edit with you.", category: "Productivity", priceLabel: "Free", launchUrl: "https://www.openaw.org/one" },
+    { slug: "grantdesk", icon: "GD", name: "GrantDesk", tagline: "Finds grants for nonprofits, checks 501(c)(3) eligibility & drafts proposals.", category: "Nonprofit", priceLabel: "Free", launchUrl: "https://www.openaw.org/grants" },
+    { slug: "business-desk", icon: "BD", name: "Aither Workspace Desk", tagline: "Open-source AI staff, docs, tasks, and managed agent twins in one desk.", category: "Operations", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__os__" },
+    { slug: "mesh-beam", icon: "MB", name: "Mesh & Beam", tagline: "Sovereign AitherMesh control plane, awbeam 4K remote desktop & awtunnel.", category: "Operations", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__mesh__" },
+    { slug: "aitherbrowser", icon: "AB", name: "AitherBrowser", tagline: "Sovereign agent-ready browser workspace with private reading & tab capture.", category: "Productivity", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__browser__" },
+    { slug: "aithernexus", icon: "NX", name: "AitherNexus", tagline: "Sovereign knowledge graph, semantic RAG vault & cited workspace memory.", category: "Research", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__nexus__" },
+    { slug: "aithersense", icon: "SN", name: "AitherSense", tagline: "Live affect telemetry, pain signals & autonomous circuit breakers.", category: "Intelligence", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__sense__" },
+    { slug: "aitherchat", icon: "AC", name: "AitherChat", tagline: "Sovereign AI chat & OpenAI-compatible local/mesh inference console.", category: "Intelligence", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__chat__" },
+    { slug: "aitheraeon", icon: "AE", name: "AitherAeon", tagline: "Custom agent runtime, multi-agent council & scheduled wake workflows.", category: "Intelligence", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__aeon__" },
+    { slug: "awsh", icon: ">_", name: "awsh Terminals", tagline: "Multi-harness coding shell driving Aither, Claude Code, Codex & Gemini.", category: "Developer", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__terminals__" },
+    { slug: "aitheros-online", icon: "AO", name: "AitherOS Online", tagline: "Living Desktop shell bridging HomeOS, AitherOS, UprizeOS & FAIRIES.", category: "Operations", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__os__" },
+    { slug: "aither-strata", icon: "ST", name: "AitherStrata", tagline: "Sovereign Files, Vault & Lockbox storage across your devices and mesh.", category: "Storage", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__os__&osapp=strata" },
+    { slug: "aither-studio", icon: "IR", name: "AitherStudio (Iris & Eusyra)", tagline: "Creative Studio, image/video/3D media forge & live app builder.", category: "Developer", priceLabel: "Free", launchUrl: "https://studio.aitherium.com/" },
+    { slug: "aither-mail", icon: "ML", name: "AitherMail", tagline: "Unified sovereign mailbox with Proton Bridge sync & Decision triage.", category: "Collaboration", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__os__&osapp=mail" },
+    { slug: "zeroauthy", icon: "ZA", name: "ZeroAuthy IdP", tagline: "Clean-room Apache-2.0 OIDC, SAML, Passkeys & MFA identity provider.", category: "OccupySaaS", priceLabel: "Free", launchUrl: "https://zeroauthy.aitherium.com/admin/" },
+    { slug: "salescompel", icon: "SC", name: "SalesCompel CRM", tagline: "Open-source sovereign CRM, deals pipeline & Salesforce import.", category: "OccupySaaS", priceLabel: "Free", launchUrl: "https://crm.aitherium.com/" },
+    { slug: "gidora", icon: "GI", name: "Gidora Issues", tagline: "Agile issue tracker, sprint boards & automated PR triage.", category: "OccupySaaS", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__tasks__" },
+    { slug: "servidora", icon: "SV", name: "Servidora ITSM", tagline: "IT service desk, incident queues & SLA workflow automation.", category: "OccupySaaS", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__servidora__" },
+    { slug: "sophidora", icon: "SO", name: "Sophidora Wiki", tagline: "Team knowledge base, runbooks & living company documentation.", category: "OccupySaaS", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__sophidora__" },
+    { slug: "whisperwell", icon: "WW", name: "Whisperwell Chat", tagline: "Encrypted team channels, agent streams & workspace messaging.", category: "OccupySaaS", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__whisperwell__" },
+    { slug: "serenehr", icon: "HR", name: "SereneHR People", tagline: "People directory, onboarding checklists, PTO & team ops.", category: "OccupySaaS", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__serenehr__" },
+    { slug: "hydra-ops", icon: "HO", name: "Ops Autopilot & Morning Brief", tagline: "60-second T0/T1/T2 executive command brief & Decision Cards.", category: "OccupySaaS", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__hydra_ops__" },
+    { slug: "uprize-roles", icon: "UR", name: "UprizeOS Sovereign Roles", tagline: "Policy roles, fleet baselines & enterprise workstation governance.", category: "OccupySaaS", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__uprize_roles__" },
+    { slug: "greetwell", icon: "GW", name: "Greetwell Support & Scheduling", tagline: "Customer support inbox, bookings & $0 local AI triage.", category: "OccupySaaS", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__greetwell__" },
+    { slug: "datawell", icon: "DW", name: "DataWell Lakehouse & BI", tagline: "SQL analytics, forms, monitors & live operational telemetry.", category: "OccupySaaS", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__datawell__" },
+    { slug: "signxline", icon: "SX", name: "SignXLine eSign", tagline: "Sovereign document signing, audit trails & approval envelopes.", category: "OccupySaaS", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__docs__" },
+    { slug: "aitherium-workforce", icon: "WF", name: "Aitherium Workforce (12 AgentPacks)", tagline: "12 autonomous departmental AgentPacks with Decision Card approval gates.", category: "Operations", priceLabel: "Free", launchUrl: "https://www.openaw.org/workforce" },
+    { slug: "business-pilot", icon: "BP", name: "BusinessPilot", tagline: "Local-first autonomous business operations loop at $0 cloud spend.", category: "Operations", priceLabel: "Free", launchUrl: "https://www.openaw.org/workforce#business-pilot" },
+    { slug: "taxdesk", icon: "TX", name: "TaxDesk Sovereign", tagline: "Private local-first tax prep, receipt extraction & Schedule C/1040 review.", category: "Finance", priceLabel: "AitherShop", launchUrl: "https://www.openaw.org/store" },
+    { slug: "plutus", icon: "PL", name: "Plutus Treasury & Finance", tagline: "Portfolio intelligence, cashflow modeling & financial briefing desk.", category: "Finance", priceLabel: "AitherShop", launchUrl: "https://plutus.aitherium.com/" },
+    { slug: "darkmatter", icon: "DM", name: "DarkMatter 3D World Engine", tagline: "Real-time 3D VRM avatars, Kimodo mocap & interactive worlds.", category: "Creative", priceLabel: "Free", launchUrl: "https://aitherium.com/?app=darkmatters" },
+  ];
+
+  const _ecoCache = { apps: null, live: false, fetchedAt: 0 };
+
+  function loadInstalledEcosystemSlugs() {
+    const arr = lsGetJson("hearth_installed_apps_v1", []);
+    return new Set(Array.isArray(arr) ? arr.map((x) => String(x)) : []);
+  }
+  function saveInstalledEcosystemSlugs(set) {
+    lsSetJson("hearth_installed_apps_v1", Array.from(set));
+  }
+  function loadPinnedEcosystemSlugs() {
+    const arr = lsGetJson("hearth_pinned_apps_v1", []);
+    return Array.isArray(arr) ? arr.map((x) => String(x)).filter(Boolean) : [];
+  }
+  function savePinnedEcosystemSlugs(arr) {
+    lsSetJson("hearth_pinned_apps_v1", Array.from(new Set(arr)).slice(0, 12));
+  }
+  function loadCustomEcosystemApps() {
+    const arr = lsGetJson("hearth_custom_apps_v1", []);
+    return Array.isArray(arr) ? arr.filter((x) => x && x.slug && x.name && x.launchUrl) : [];
+  }
+  function addCustomEcosystemApp(name, url, category, tagline) {
+    const cleanName = String(name || "").trim().slice(0, 64);
+    const cleanUrl = String(url || "").trim();
+    if (!cleanName || !/^(https:\/\/|http:\/\/localhost|http:\/\/127\.0\.0\.1|\/)/i.test(cleanUrl)) return null;
+    const slug = `custom-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28)}-${Date.now().toString(36).slice(-4)}`;
+    const icon = cleanName.split(/\s+/).map((w) => w[0] || "").join("").toUpperCase().slice(0, 2) || "AP";
+    const app = {
+      slug,
+      icon,
+      name: cleanName,
+      tagline: String(tagline || "").trim().slice(0, 140) || `Custom app (${cleanUrl})`,
+      category: String(category || "Custom").trim() || "Custom",
+      priceLabel: "Custom",
+      launchUrl: cleanUrl.startsWith("/") ? `${OPENAW_WEB_ORIGIN}${cleanUrl}` : cleanUrl,
+      installed: true,
+      custom: true,
+    };
+    const next = [app, ...loadCustomEcosystemApps().filter((x) => x.launchUrl !== app.launchUrl)].slice(0, 40);
+    lsSetJson("hearth_custom_apps_v1", next);
+    const inst = loadInstalledEcosystemSlugs();
+    inst.add(slug);
+    saveInstalledEcosystemSlugs(inst);
+    const pins = loadPinnedEcosystemSlugs();
+    if (!pins.includes(slug)) {
+      pins.push(slug);
+      savePinnedEcosystemSlugs(pins);
+    }
+    _ecoCache.apps = null;
+    renderPinnedDockApps();
+    return app;
+  }
+
+  function normalizeEcoUrl(raw) {
+    const u = String(raw || "").trim();
+    if (!u) return `${OPENAW_WEB_ORIGIN}/store`;
+    if (/^https?:\/\//i.test(u)) return u;
+    return u.startsWith("/") ? `${OPENAW_WEB_ORIGIN}${u}` : `${OPENAW_WEB_ORIGIN}/${u}`;
+  }
+
+  async function fetchEcosystemAppsCatalog(force = false) {
+    const now = Date.now();
+    const instSet = loadInstalledEcosystemSlugs();
+    const customApps = loadCustomEcosystemApps();
+    const mergeLocal = (baseList) => {
+      const map = new Map();
+      baseList.forEach((a) => {
+        if (!a || !a.slug) return;
+        map.set(a.slug, { ...a, installed: Boolean(a.installed || instSet.has(a.slug)) });
+      });
+      customApps.forEach((a) => {
+        map.set(a.slug, { ...a, installed: true, custom: true });
+      });
+      return Array.from(map.values());
+    };
+    if (!force && Array.isArray(_ecoCache.apps) && (now - _ecoCache.fetchedAt) < 20000) {
+      return { apps: mergeLocal(_ecoCache.apps), live: _ecoCache.live };
+    }
+    const bySlug = new Map();
+    OPENAW_ECOSYSTEM_APPS.forEach((a) => bySlug.set(a.slug, { ...a, installed: instSet.has(a.slug) }));
+    let live = false;
+    try {
+      const res = await workspaceFetch("/api/store/apps", { method: "GET", timeoutMs: 4500 });
+      const remoteApps = res && res.ok && res.data && Array.isArray(res.data.apps) ? res.data.apps : [];
+      if (remoteApps.length > 0) {
+        live = true;
+        remoteApps.forEach((r) => {
+          const slug = String(r.slug || "").trim();
+          if (!slug) return;
+          const prev = bySlug.get(slug);
+          const rInst = Boolean(r.install || r.installed);
+          if (rInst) instSet.add(slug);
+          bySlug.set(slug, {
+            slug,
+            icon: String(r.icon || (prev && prev.icon) || slug.slice(0, 2).toUpperCase()),
+            name: String(r.name || (prev && prev.name) || slug),
+            tagline: String(r.tagline || r.description || (prev && prev.tagline) || ""),
+            category: String(r.category || (prev && prev.category) || "Apps"),
+            priceLabel: String(r.price_label || (prev && prev.priceLabel) || "Free"),
+            launchUrl: normalizeEcoUrl(r.launch_url || (prev && prev.launchUrl) || ""),
+            installed: rInst || instSet.has(slug),
+          });
+        });
+        saveInstalledEcosystemSlugs(instSet);
+      }
+    } catch (_) {}
+    const merged = mergeLocal(Array.from(bySlug.values()));
+    _ecoCache.apps = merged;
+    _ecoCache.live = live;
+    _ecoCache.fetchedAt = now;
+    return { apps: merged, live };
+  }
+
+  async function installEcosystemAppInOs(app) {
+    if (!app || !app.slug) return false;
+    const inst = loadInstalledEcosystemSlugs();
+    inst.add(app.slug);
+    saveInstalledEcosystemSlugs(inst);
+    const pins = loadPinnedEcosystemSlugs();
+    if (!pins.includes(app.slug)) {
+      pins.push(app.slug);
+      savePinnedEcosystemSlugs(pins);
+    }
+    let remoteOk = false;
+    try {
+      const slug = await resolveActiveWorkspaceSlug(false);
+      const r = await workspaceFetch("/api/store/install", {
+        method: "POST",
+        body: JSON.stringify({ app_id: app.slug, slug: app.slug, workspace_id: slug || "local" }),
+      });
+      remoteOk = Boolean(r && r.ok);
+    } catch (_) {}
+    _ecoCache.apps = null;
+    renderPinnedDockApps();
+    showHearthToast(remoteOk ? `Installed & pinned ${app.name} to OS Dock` : `Pinned ${app.name} to OS Dock`);
+    return true;
+  }
+
+  function togglePinEcosystemApp(app) {
+    if (!app || !app.slug) return false;
+    let pins = loadPinnedEcosystemSlugs();
+    const exists = pins.includes(app.slug);
+    if (exists) {
+      pins = pins.filter((s) => s !== app.slug);
+      savePinnedEcosystemSlugs(pins);
+      renderPinnedDockApps();
+      showHearthToast(`Unpinned ${app.name} from OS Dock`);
+      return false;
+    }
+    pins.push(app.slug);
+    savePinnedEcosystemSlugs(pins);
+    renderPinnedDockApps();
+    showHearthToast(`Pinned ${app.name} to OS Dock`);
+    return true;
+  }
+
+  function renderPinnedDockApps() {
+    const pins = loadPinnedEcosystemSlugs();
+    const customApps = loadCustomEcosystemApps();
+    const lookup = new Map();
+    OPENAW_ECOSYSTEM_APPS.forEach((a) => lookup.set(a.slug, a));
+    if (Array.isArray(_ecoCache.apps)) _ecoCache.apps.forEach((a) => lookup.set(a.slug, a));
+    customApps.forEach((a) => lookup.set(a.slug, a));
+    const pinnedItems = pins.map((slug) => lookup.get(slug)).filter(Boolean);
+    const html = pinnedItems.map((a) => `
+      <button type="button" class="homeos-dock-item" data-pinned-app="${escapeHtml(a.slug)}" title="${escapeHtml(a.name)}" aria-label="${escapeHtml(a.name)}">
+        <span class="homeos-dock-app-abbr">${escapeHtml(String(a.icon || a.name.slice(0, 2)).slice(0, 2))}</span>
+        <span class="dock-tooltip">${escapeHtml(a.name)}</span>
+        <span class="dock-running-dot" aria-hidden="true"></span>
+      </button>
+    `).join("");
+    [dom.homeosDockPinned, dom.aitherosDockPinned].forEach((host) => {
+      if (!host) return;
+      host.hidden = pinnedItems.length === 0;
+      host.innerHTML = html;
+    });
+  }
+
+  function launchEcosystemApp(app) {
+    if (!app) return;
+    const slug = String(app.slug || "").toLowerCase();
+    const sh = activeWmShell();
+    const nativeMap = {
+      "aither-mail": "personal-mail",
+      "aitherone": sh === "aitheros" ? "build-app" : "notes-calendar",
+      "aither-strata": sh === "aitheros" ? "build-app" : "files-homestead",
+      "aitherbrowser": "browser",
+      "awsh": "terminal",
+      "aitheros-online": sh === "aitheros" ? "opencopilot" : "family-hearth",
+      "mesh-beam": sh === "aitheros" ? "router" : "family-hearth",
+      "aither-studio": sh === "aitheros" ? "build-app" : "verb-create",
+    };
+    const mappedWin = nativeMap[slug];
+    if (mappedWin && IN_OS_WINDOW_META[mappedWin]) {
+      const targetMeta = IN_OS_WINDOW_META[mappedWin];
+      if (targetMeta.shell === sh || targetMeta.shell === "any") {
+        openInOsWindow(mappedWin);
+        return;
+      }
+    }
+    openInOsWindow("ecosystem-app", { app, title: app.name });
+  }
 
   function openFamilyAppInOs(appName) {
     const a = String(appName || "").toLowerCase();
@@ -6712,6 +7001,7 @@
     if (a === "files" || a === "dev-docs") { recordAdaptiveUsage("dev-docs"); return openInOsWindow("build-app", { subtab: "docs" }); }
     if (a === "mission-control") return openInOsWindow("router", { subtab: "fleet" });
     if (a === "connect-workspace" || a === "connect") return openInOsWindow("connect-workspace");
+    if (a === "apps-store" || a === "apps" || a === "store") return openInOsWindow("apps-store");
     if (a === "expeditions" || a === "decisions") return openInOsWindow("opencopilot");
     return openInOsWindow("opencopilot");
   }
@@ -7070,9 +7360,9 @@
 
       let minBottomTop = vh;
       if (!hidePrompt) {
-        const footer = document.querySelector(".hearth-footer");
-        if (footer) {
-          const fr = footer.getBoundingClientRect();
+        const footerRow = document.querySelector(".hearth-footer-row");
+        if (footerRow) {
+          const fr = footerRow.getBoundingClientRect();
           if (fr.height > 0 && fr.top > 120 && fr.top < minBottomTop) minBottomTop = fr.top;
         }
       }
@@ -7089,10 +7379,10 @@
         if (dr.height > 0 && dr.top > 120 && dr.top < minBottomTop) minBottomTop = dr.top;
       }
       if (minBottomTop < vh) {
-        const bottomPx = Math.min(Math.round(vh * 0.4), Math.max(10, Math.ceil(vh - minBottomTop) + 8));
+        const bottomPx = Math.min(Math.round(vh * 0.4), Math.max(54, Math.ceil(vh - minBottomTop) + 8));
         dom.inOsWm.style.setProperty("--wm-bottom", `${bottomPx}px`);
       } else if (hidePrompt) {
-        dom.inOsWm.style.setProperty("--wm-bottom", "10px");
+        dom.inOsWm.style.setProperty("--wm-bottom", "64px");
       }
     } catch (_) {}
   }
@@ -10046,6 +10336,222 @@
       }
       return;
     }
+
+    // ─── Unified Apps & Store: Find, Add, Install & Pin All 30+ Built Ecosystem Apps ───
+    if (winId === "apps-store") {
+      let activeCat = String(opts.category || "All");
+      let queryText = String(opts.initialQuery || "");
+      let showAddForm = Boolean(opts.addMode);
+      let cachedEco = { apps: [], live: false };
+
+      bodyEl.innerHTML = `
+        <div class="dg-telemetry-strip">
+          <div class="dg-telemetry-metrics" data-as-metrics>Loading built apps…</div>
+          <div class="win-row" style="gap:6px">
+            <button type="button" class="dg-ghost-link" data-as-toggle-add>${showAddForm ? "Hide + Add App" : "+ Add Custom App"}</button>
+            <button type="button" class="dg-ghost-link" data-as-refresh>↻ Sync</button>
+          </div>
+        </div>
+        <div data-as-add-host></div>
+        <div class="win-row" style="gap:8px">
+          <input class="win-input" style="flex:1 1 auto" data-as-search value="${escapeHtml(queryText)}" placeholder="Find apps (AitherOne, GrantDesk, SalesCompel, Servidora, Gidora, DataWell, SignXLine, TaxDesk…)" />
+        </div>
+        <div class="apps-store-cat-bar" role="tablist" aria-label="App categories" data-as-cats></div>
+        <div class="apps-store-grid" data-as-grid></div>
+      `;
+
+      const metricsEl = bodyEl.querySelector("[data-as-metrics]");
+      const addHost = bodyEl.querySelector("[data-as-add-host]");
+      const addToggle = bodyEl.querySelector("[data-as-toggle-add]");
+      const refBtn = bodyEl.querySelector("[data-as-refresh]");
+      const searchEl = bodyEl.querySelector("[data-as-search]");
+      const catsEl = bodyEl.querySelector("[data-as-cats]");
+      const gridEl = bodyEl.querySelector("[data-as-grid]");
+
+      const paintAddForm = () => {
+        if (!addHost) return;
+        if (addToggle) addToggle.textContent = showAddForm ? "Hide + Add App" : "+ Add Custom App";
+        if (!showAddForm) {
+          addHost.innerHTML = "";
+          return;
+        }
+        addHost.innerHTML = `
+          <form class="homeos-panel" data-as-add-form autocomplete="off">
+            <span class="homeos-eyebrow">Add &amp; Pin Any OpenAW Build App, Self-Hosted Tool, or URL to Your OS Dock</span>
+            <div class="dg-connect-form-grid">
+              <label class="dg-field-label">App Name<input class="win-input" name="name" placeholder="e.g. My CRM / Build App" required /></label>
+              <label class="dg-field-label">App URL (https:// or /path)<input class="win-input" name="url" placeholder="https://my-app.a30.run" required /></label>
+              <label class="dg-field-label">Category<input class="win-input" name="category" value="Custom" placeholder="Productivity / Ops" /></label>
+              <label class="dg-field-label">Description<input class="win-input" name="tagline" placeholder="What this app does…" /></label>
+            </div>
+            <div class="win-row" style="justify-content:flex-end">
+              <button type="submit" class="win-btn">+ Add &amp; Pin to Dock</button>
+            </div>
+          </form>
+        `;
+        const addForm = addHost.querySelector("[data-as-add-form]");
+        if (addForm) {
+          addForm.addEventListener("submit", async (ev) => {
+            ev.preventDefault();
+            const created = addCustomEcosystemApp(
+              addForm.elements.name.value,
+              addForm.elements.url.value,
+              addForm.elements.category.value,
+              addForm.elements.tagline.value,
+            );
+            if (!created) {
+              showHearthToast("Enter a valid app name and https:// or / URL");
+              return;
+            }
+            showHearthToast(`Added & pinned ${created.name} to OS Dock`);
+            showAddForm = false;
+            activeCat = "Installed & Pinned";
+            paintAddForm();
+            await loadAndPaint(false);
+          });
+        }
+      };
+
+      const paintGrid = () => {
+        const pins = new Set(loadPinnedEcosystemSlugs());
+        const allApps = cachedEco.apps || [];
+        const cats = ["All", "Installed & Pinned", ...Array.from(new Set(allApps.map((a) => a.category || "Apps")))];
+        if (badgeEl) {
+          badgeEl.textContent = cachedEco.live ? `LIVE · ${allApps.length} APPS` : `CATALOG · ${allApps.length} APPS`;
+        }
+        if (metricsEl) {
+          metricsEl.innerHTML = `
+            <span><strong>${allApps.length}</strong> BUILT APPS</span>
+            <span>·</span>
+            <span><strong>${pins.size}</strong> PINNED TO DOCK</span>
+            <span>·</span>
+            <span>${cachedEco.live ? "SYNCED WITH OPENAW WORKSPACE" : "ECOSYSTEM CATALOG"}</span>
+          `;
+        }
+        if (catsEl) {
+          catsEl.innerHTML = cats.map((c) => `<button type="button" class="apps-store-cat-btn${c === activeCat ? " active" : ""}" data-as-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join("");
+          catsEl.querySelectorAll("[data-as-cat]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              activeCat = btn.dataset.asCat || "All";
+              paintGrid();
+            });
+          });
+        }
+        const ql = queryText.trim().toLowerCase();
+        const filtered = allApps.filter((a) => {
+          if (activeCat === "Installed & Pinned" && !a.installed && !pins.has(a.slug)) return false;
+          if (activeCat !== "All" && activeCat !== "Installed & Pinned" && (a.category || "Apps") !== activeCat) return false;
+          if (!ql) return true;
+          return `${a.slug} ${a.name} ${a.tagline} ${a.category}`.toLowerCase().includes(ql);
+        });
+        if (gridEl) {
+          gridEl.innerHTML = filtered.map((a) => {
+            const isPinned = pins.has(a.slug);
+            const isInst = Boolean(a.installed);
+            return `
+              <article class="apps-store-card" data-as-card="${escapeHtml(a.slug)}">
+                <div class="apps-store-card-head">
+                  <span class="apps-store-icon">${escapeHtml(String(a.icon || a.name.slice(0, 2)).slice(0, 2))}</span>
+                  <div class="apps-store-card-meta">
+                    <div class="apps-store-card-title">
+                      <span>${escapeHtml(a.name)}</span>
+                      ${isInst ? `<span class="apps-store-badge-installed">Installed</span>` : ""}
+                    </div>
+                    <div class="apps-store-card-cat">${escapeHtml(a.category || "Apps")} · ${escapeHtml(a.priceLabel || "Free")}</div>
+                  </div>
+                </div>
+                <div class="apps-store-card-desc">${escapeHtml(a.tagline || "")}</div>
+                <div class="apps-store-card-actions">
+                  <button type="button" class="win-btn" style="padding:4px 10px;font-size:11px" data-as-open="${escapeHtml(a.slug)}">Open</button>
+                  <button type="button" class="dg-row-act" data-as-install="${escapeHtml(a.slug)}">${isInst ? "Installed ✓" : "Install + Pin"}</button>
+                  <button type="button" class="dg-row-act" data-as-pin="${escapeHtml(a.slug)}">${isPinned ? "Unpin Dock" : "Pin Dock"}</button>
+                </div>
+              </article>
+            `;
+          }).join("") || `<div class="homeos-panel"><span class="dg-row-desc">No apps matched "${escapeHtml(queryText)}". Try clearing the filter or click "+ Add Custom App" above.</span></div>`;
+
+          gridEl.querySelectorAll("[data-as-open]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const app = allApps.find((x) => x.slug === btn.dataset.asOpen);
+              if (app) launchEcosystemApp(app);
+            });
+          });
+          gridEl.querySelectorAll("[data-as-install]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              const app = allApps.find((x) => x.slug === btn.dataset.asInstall);
+              if (!app) return;
+              await installEcosystemAppInOs(app);
+              await loadAndPaint(false);
+            });
+          });
+          gridEl.querySelectorAll("[data-as-pin]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const app = allApps.find((x) => x.slug === btn.dataset.asPin);
+              if (!app) return;
+              togglePinEcosystemApp(app);
+              paintGrid();
+            });
+          });
+        }
+      };
+
+      const loadAndPaint = async (force = false) => {
+        cachedEco = await fetchEcosystemAppsCatalog(force);
+        paintGrid();
+      };
+
+      if (searchEl) {
+        searchEl.addEventListener("input", () => {
+          queryText = searchEl.value;
+          paintGrid();
+        });
+      }
+      if (addToggle) {
+        addToggle.addEventListener("click", () => {
+          showAddForm = !showAddForm;
+          paintAddForm();
+        });
+      }
+      if (refBtn) refBtn.addEventListener("click", () => loadAndPaint(true));
+      paintAddForm();
+      await loadAndPaint(false);
+      return;
+    }
+
+    // ─── Unified Ecosystem App Runner Window (runs any installed/custom Aitherium or OpenAW app) ───
+    if (winId === "ecosystem-app") {
+      const app = opts.app || { name: opts.title || "Workspace App", slug: "app", launchUrl: `${OPENAW_WEB_ORIGIN}/store`, tagline: "" };
+      const titleEl = bodyEl.closest(".in-os-win") && bodyEl.closest(".in-os-win").querySelector(".win-title");
+      if (titleEl) titleEl.textContent = app.name || "Workspace App";
+      if (badgeEl) badgeEl.textContent = String(app.category || "APP").toUpperCase();
+      const url = normalizeEcoUrl(app.launchUrl);
+      const isPinned = loadPinnedEcosystemSlugs().includes(app.slug);
+      bodyEl.innerHTML = `
+        <div class="dg-telemetry-strip">
+          <div class="dg-telemetry-metrics">
+            <span><strong>${escapeHtml(app.name || app.slug)}</strong></span>
+            <span>·</span>
+            <span>${escapeHtml(app.tagline || url)}</span>
+          </div>
+          <div class="win-row" style="gap:6px">
+            <button type="button" class="dg-row-act" data-ea-pin>${isPinned ? "Unpin Dock" : "Pin to Dock"}</button>
+            <button type="button" class="dg-row-act" data-ea-store>⊞ All Apps</button>
+            <a class="dg-ghost-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open Tab ↗</a>
+          </div>
+        </div>
+        <iframe class="ecosystem-app-frame" src="${escapeHtml(url)}" title="${escapeHtml(app.name || "Workspace App")}" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-read; clipboard-write"></iframe>
+      `;
+      const pinBtn = bodyEl.querySelector("[data-ea-pin]");
+      if (pinBtn) {
+        pinBtn.addEventListener("click", () => {
+          const nowPinned = togglePinEcosystemApp(app);
+          pinBtn.textContent = nowPinned ? "Unpin Dock" : "Pin to Dock";
+        });
+      }
+      const storeBtn = bodyEl.querySelector("[data-ea-store]");
+      if (storeBtn) storeBtn.addEventListener("click", () => openInOsWindow("apps-store"));
+      return;
+    }
   }
 
   if (dom.btnHomeosClose) {
@@ -11507,8 +12013,27 @@
     const sh = activeWmShell();
     const cat = await fetchAppsCatalog({ q: q || "" });
     const catalogApps = Array.isArray(cat.apps) ? cat.apps : [];
+    const eco = await fetchEcosystemAppsCatalog(false);
+    const ecoApps = Array.isArray(eco.apps) ? eco.apps : [];
 
     const groups = [];
+    // 0. Ecosystem Apps & Store (All 30+ built Aitherium, OccupySaaS & OpenAW apps)
+    const ecoHits = ecoApps
+      .filter((a) => !ql || `${a.slug} ${a.name} ${a.tagline} ${a.category}`.toLowerCase().includes(ql))
+      .slice(0, q ? 10 : 6)
+      .map((a) => ({
+        group: "Apps & Store",
+        ico: String(a.icon || "⊞").slice(0, 2),
+        title: a.name,
+        sub: a.tagline || a.category,
+        badge: a.installed ? "Installed" : (a.category || "App"),
+        running: Boolean(a.installed),
+        run: () => {
+          closeSpotlight();
+          launchEcosystemApp(a);
+        },
+      }));
+    if (ecoHits.length) groups.push({ label: `Ecosystem Apps & Store (${ecoApps.length})`, items: ecoHits });
     // 1. Native awnix Apps
     const appHits = catalogApps
       .filter((a) => !ql || `${a.id} ${a.name} ${a.subtitle} ${a.category}`.toLowerCase().includes(ql))
@@ -11597,6 +12122,7 @@
 
     // 4. Plain-English GobboNet & Quick Actions (+ AitherOS Engineering Pillars when in AitherOS)
     const quickActions = [
+      { ico: "⊞", title: "Browse All Apps & Store (30+ built apps)", sub: "Find, install, add custom URLs & pin apps right onto your OS dock", badge: "Apps", run: () => { closeSpotlight(); openInOsWindow("apps-store", { initialQuery: q }); } },
       { ico: "✦", title: "Message family on GobboNet", sub: "Open Family Hearth household chat", badge: "GobboNet", run: () => { closeSpotlight(); openHomeOsView("family-hearth", q); } },
       { ico: "◎", title: "Guide me step by step", sub: "Calm plain-English walkthrough inside HomeOS", badge: "Guide", run: () => { closeSpotlight(); openInOsWindow("family-hearth", { subtab: "guide", initialQuery: q }); } },
       { ico: "◐", title: "Toggle Calm Focus", sub: "Dim background motion for quiet focus", badge: "Control", run: () => { closeSpotlight(); toggleCalmFocus(); } },
@@ -11765,6 +12291,7 @@
     if (dom.inOsWm && !dom.inOsWm.hidden) syncInOsWmVisibility();
   });
   renderInOsDock();
+  renderPinnedDockApps();
   resizeCanvas();
   initSwarmMotes(48);
   hydrateFromServer(false);

@@ -12,6 +12,12 @@
 import { isLoopbackHostname } from '../../lib/local-node-optin'
 import type { AitherContextEnvelopeV1 } from '../../lib/context-envelope'
 import {
+  isEntitlementRequiredResponse,
+  parseTierEntitlementNotice,
+  type OsEditionId,
+  type TierEntitlementNotice,
+} from '../../lib/os-editions'
+import {
   UPRIZE_GESTURE_EVENT,
   normalizeUprizeGestureDetail,
   type UprizeGestureDetail,
@@ -167,20 +173,45 @@ export function subscribeNativeGesture(cb: (detail: UprizeGestureDetail) => void
   }
 }
 
-/** True only when hosted by awnix-uprize-desktop (:47940) or native WebKitGTK layer-shell. */
+/** True only when hosted by awnix-uprize-desktop (:47940), awnix-hearth-desktop (:47942), or native WebKitGTK layer-shell. */
 export function isDesktopHostOrigin(): boolean {
   if (typeof window === 'undefined') return false
   if (isNativeSpatialDesktop()) return true
-  return isLoopbackHostname() && String(window.location?.port || '') === '47940'
+  const port = String(window.location?.port || '')
+  return isLoopbackHostname() && (port === '47940' || port === '47942')
 }
 
 export type ProgressionStageId = 'hearth' | 'aitheros' | 'uprizeos' | 'fairies' | 'zen'
 
-/** Switch desktop progression stage (HomeOS ↔ AitherOS ↔ UprizeOS ↔ FAIRIES ↔ Zen) via desktop-host /api/stage or native bridge. */
+export interface NativeStageSwitchResult {
+  ok: boolean
+  via?: 'http' | 'native'
+  status?: number
+  entitlementRequired?: boolean
+  entitlement?: TierEntitlementNotice
+  error?: string
+}
+
+function isPaidCommercialStage(stage: ProgressionStageId): stage is 'aitheros' | 'uprizeos' | 'fairies' {
+  return stage === 'aitheros' || stage === 'uprizeos' || stage === 'fairies'
+}
+
+/** Switch desktop progression stage (HomeOS ↔ AitherOS ↔ UprizeOS ↔ FAIRIES ↔ Zen) via desktop-host /api/stage or native bridge.
+ *  For paid commercial tiers on desktop hosts, checks `:47942/api/tier/upgrade` FIRST and returns HTTP 402
+ *  `entitlement_required` immediately without calling `/api/stage` or falling through to `shell.switch`. */
 export async function switchNativeStage(
   stage: ProgressionStageId,
-): Promise<{ ok: boolean; via?: 'http' | 'native'; error?: string }> {
+): Promise<NativeStageSwitchResult> {
   if (isDesktopHostOrigin()) {
+    if (isPaidCommercialStage(stage)) {
+      const gate = await requestDesktopTierUpgrade(stage, { shellOnly: true })
+      if (gate.entitlementRequired) {
+        return gate
+      }
+      if (gate.ok && typeof window !== 'undefined' && String(window.location?.port || '') === '47942') {
+        return gate
+      }
+    }
     try {
       const res = await fetch('/api/stage', {
         method: 'POST',
@@ -190,9 +221,20 @@ export async function switchNativeStage(
         signal: AbortSignal.timeout(2500),
       })
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+      if (isEntitlementRequiredResponse(res.status, data)) {
+        const entitlement = parseTierEntitlementNotice(stage, data)
+        return {
+          ok: false,
+          via: 'http',
+          status: res.status || 402,
+          entitlementRequired: true,
+          entitlement,
+          error: entitlement.message,
+        }
+      }
       if (res.ok && data.ok !== false) {
         invalidateNativeTelemetryCache()
-        return { ok: true, via: 'http' }
+        return { ok: true, via: 'http', status: res.status }
       }
     } catch {
       /* fall through to WebKit native bridge */
@@ -202,6 +244,59 @@ export async function switchNativeStage(
     return { ok: true, via: 'native' }
   }
   return { ok: false, error: 'Stage switching requires local AitherOS desktop host' }
+}
+
+/** Request an edition upgrade against the local desktop host (`/api/tier/upgrade` on `:47942`).
+ *  Strictly desktop-host gated (never probes localhost from public static hosts) and handles HTTP 402 cleanly. */
+export async function requestDesktopTierUpgrade(
+  targetTier: OsEditionId | 'homeos',
+  opts?: { endpointUrl?: string; shellOnly?: boolean },
+): Promise<NativeStageSwitchResult> {
+  if (!opts?.endpointUrl && !isDesktopHostOrigin()) {
+    return { ok: false, error: 'Edition upgrades run on local AitherOS desktop hosts' }
+  }
+  const currentPort = typeof window !== 'undefined' ? String(window.location?.port || '') : ''
+  const endpoint =
+    opts?.endpointUrl ||
+    (currentPort === '47942' ? '/api/tier/upgrade' : 'http://127.0.0.1:47942/api/tier/upgrade')
+  const canonicalTarget = targetTier === 'hearth' ? 'homeos' : targetTier
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        target_tier: canonicalTarget,
+        tier: canonicalTarget,
+        ...(opts?.shellOnly ? { shell_only: true } : {}),
+      }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3500),
+    })
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+    if (isEntitlementRequiredResponse(res.status, data)) {
+      const entitlement = parseTierEntitlementNotice(canonicalTarget, data)
+      return {
+        ok: false,
+        via: 'http',
+        status: res.status || 402,
+        entitlementRequired: true,
+        entitlement,
+        error: entitlement.message,
+      }
+    }
+    if (res.ok && data.ok !== false) {
+      invalidateNativeTelemetryCache()
+      return { ok: true, via: 'http', status: res.status }
+    }
+    return {
+      ok: false,
+      via: 'http',
+      status: res.status,
+      error: String(data.message || data.error || `HTTP ${res.status}`),
+    }
+  } catch {
+    return { ok: false, error: 'Local desktop upgrade endpoint unavailable' }
+  }
 }
 
 /** Dispatch Drive / Guide / Voice / Stop / Toggle via desktop-host /api/drive or native bridge. */

@@ -11,6 +11,7 @@
 
 import { memo, useEffect, useRef, useState } from 'react'
 import { registerGestureDismissHandler } from '../../lib/uprize-gestures'
+import { getOsEditionSpec } from '../../lib/os-editions'
 import {
   Activity,
   Bell,
@@ -57,6 +58,9 @@ export interface WaybarOsTierSpec {
   shortLabel: string
   glyph: string
   badge: string
+  priceBadge: string
+  isFreeForever: boolean
+  classificationLabel: 'Free Forever' | 'Premium Commercial Upgrade'
   accent: string
   heading: string
   summary: string
@@ -68,10 +72,13 @@ export const WAYBAR_OS_TIERS: readonly WaybarOsTierSpec[] = [
     label: 'HomeOS',
     shortLabel: 'Home',
     glyph: '✿',
-    badge: 'Hearth',
+    badge: 'Free',
+    priceBadge: 'Free Forever',
+    isFreeForever: true,
+    classificationLabel: 'Free Forever',
     accent: '#f5a642',
-    heading: 'HomeOS · OpenAW Personal',
-    summary: 'Ask · Search · Feed · Spaces · Notes',
+    heading: 'HomeOS · Free Forever',
+    summary: 'Hearth · Local AitherSearch · CPU Local AI',
   },
   {
     id: 'aitheros',
@@ -79,29 +86,38 @@ export const WAYBAR_OS_TIERS: readonly WaybarOsTierSpec[] = [
     shortLabel: 'Aither',
     glyph: '◈',
     badge: 'Dev',
+    priceBadge: '$29/mo · $249',
+    isFreeForever: false,
+    classificationLabel: 'Premium Commercial Upgrade',
     accent: '#38bdf8',
-    heading: 'AitherOS · Dev & Platform OS',
-    summary: 'OpenAW + Aitherium · Shell · MCP · Repos',
+    heading: 'AitherOS · Developers & Builders',
+    summary: 'openCopilot · AwCode · AitherShell · MCP Portal',
   },
   {
     id: 'uprizeos',
     label: 'UprizeOS',
     shortLabel: 'Uprize',
     glyph: '▲',
-    badge: 'Hydra',
+    badge: 'Business',
+    priceBadge: '$99/mo · $999',
+    isFreeForever: false,
+    classificationLabel: 'Premium Commercial Upgrade',
     accent: '#34d399',
     heading: 'UprizeOS · Business & Enterprise OS',
-    summary: '10-Headed Hydra · Morning Brief · Sovereign Roles',
+    summary: '10-Headed Hydra · Unlimited Seats/Node · Server Manager',
   },
   {
     id: 'fairies',
     label: 'FAIRIES',
     shortLabel: 'Fairies',
     glyph: '✦',
-    badge: 'Spatial',
+    badge: 'Cluster',
+    priceBadge: '$499/mo · $2,999',
+    isFreeForever: false,
+    classificationLabel: 'Premium Commercial Upgrade',
     accent: '#e8b04a',
     heading: 'FAIRIES · Spatial Cluster OS',
-    summary: 'Living Swarm · Planet Earth · GPU Fabric',
+    summary: 'NeuralNet · Planet Earth · GPU Fabric · Enterprise',
   },
 ]
 
@@ -180,6 +196,7 @@ export interface WaybarTopBarProps {
   onOpenServerOobe?: () => void
   onOpenA2aStudio?: () => void
   onOpenConnectWorkspace?: () => void
+  onOpenEditions?: (focusTier?: UprizeOsTier) => void
   activeOsTier?: UprizeOsTier
   onSelectOsTier?: (tier: UprizeOsTier) => void
   pulseStatus?: WaybarPulseStatus
@@ -273,6 +290,7 @@ function WaybarTopBarImpl({
   onOpenServerOobe,
   onOpenA2aStudio,
   onOpenConnectWorkspace,
+  onOpenEditions,
   activeOsTier = 'uprizeos',
   onSelectOsTier,
   pulseStatus,
@@ -392,8 +410,8 @@ function WaybarTopBarImpl({
                   }}
                   title={
                     isActive
-                      ? `${tier.heading} — Click for System Menu`
-                      : `Switch to ${tier.label} — ${tier.summary}`
+                      ? `${tier.heading} (${tier.priceBadge}) — Click for System Menu`
+                      : `Switch to ${tier.label} (${tier.classificationLabel} · ${tier.priceBadge}) — ${tier.summary}`
                   }
                   className={`relative flex h-[20px] shrink-0 items-center justify-center whitespace-nowrap rounded-[6px] ${BAR_TRANSITION} active:scale-[0.97] ${FOCUS_RING} ${
                     isActive
@@ -440,28 +458,54 @@ function WaybarTopBarImpl({
                 <div className="mt-0.5 text-[10px] text-[#7b8ba1]">
                   {activeTierSpec.summary}
                 </div>
-                <div className="mt-2 grid grid-cols-2 gap-1">
+                <div className="mt-2 grid grid-cols-2 gap-1.5">
                   {WAYBAR_OS_TIERS.map((tier) => {
                     const selected = tier.id === activeOsTier
+                    const edSpec = getOsEditionSpec(tier.id)
                     return (
                       <button
                         key={tier.id}
                         type="button"
                         role="menuitemradio"
                         aria-checked={selected}
+                        data-waybar-menu-tier={tier.id}
                         onClick={() => handleSelectTier(tier.id)}
-                        className={`flex items-center gap-1.5 rounded-[8px] border px-2 py-1 text-left text-[10.5px] font-medium ${BAR_TRANSITION} ${FOCUS_RING} ${
+                        className={`flex flex-col gap-0.5 rounded-[8px] border px-2 py-1.5 text-left ${BAR_TRANSITION} ${FOCUS_RING} ${
                           selected
                             ? 'border-white/[0.16] bg-white/[0.09] text-[#f1f5f9]'
                             : 'border-white/[0.06] bg-white/[0.02] text-[#94a3b8] hover:border-white/[0.14] hover:bg-white/[0.05] hover:text-[#f1f5f9]'
                         }`}
                       >
-                        <span style={{ color: tier.accent }}>{tier.glyph}</span>
-                        <span className="truncate">{tier.label}</span>
+                        <div className="flex items-center gap-1.5 text-[10.5px] font-medium">
+                          <span style={{ color: tier.accent }}>{tier.glyph}</span>
+                          <span className="truncate">{tier.label}</span>
+                        </div>
+                        <span
+                          className={`truncate font-mono text-[8.5px] ${
+                            edSpec.pricing.free_forever ? 'text-[#34d399]' : 'text-[#94a3b8]'
+                          }`}
+                        >
+                          {tier.priceBadge}
+                        </span>
                       </button>
                     )
                   })}
                 </div>
+                {onOpenEditions && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-waybar-open-editions="true"
+                    onClick={() => {
+                      setSysOpen(false)
+                      onOpenEditions(activeOsTier)
+                    }}
+                    className={`mt-2 flex w-full items-center justify-between rounded-[8px] border border-amber-400/30 bg-amber-500/[0.09] px-2.5 py-1.5 text-left text-[10.5px] font-medium text-amber-100 ${BAR_TRANSITION} hover:border-amber-400/50 hover:bg-amber-500/[0.16] ${FOCUS_RING}`}
+                  >
+                    <span>Compare Editions &amp; Licensing</span>
+                    <span className="font-mono text-[9px] text-amber-300">Pricing</span>
+                  </button>
+                )}
               </div>
 
               <div className="my-1 h-px bg-white/[0.07]" />

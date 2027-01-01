@@ -255,6 +255,7 @@ export interface BasicWindowHostProps {
   connectWorkspaceInitialTab?: ConnectWorkspaceTab
   onConnectWorkspaceTabChange?: (tab: ConnectWorkspaceTab) => void
   onOpenMcpStudio?: () => void
+  onOpenEditions?: (focusTier?: string) => void
   onLaunchNativeApp?: (id: string, tier?: PlatformTierId) => void | Promise<void>
   onAskAgent?: (agent: string, prompt: string) => void
   onOpenServerOobe?: () => void
@@ -4990,6 +4991,7 @@ export function UprizeBasicWindowHost({
   connectWorkspaceInitialTab = 'aither_stack',
   onConnectWorkspaceTabChange,
   onOpenMcpStudio,
+  onOpenEditions,
   onLaunchNativeApp,
   onAskAgent,
   onOpenServerOobe,
@@ -5139,6 +5141,7 @@ export function UprizeBasicWindowHost({
                     : undefined
               }
               onOpenTerminal={onOpenBasicWindow ? () => onOpenBasicWindow('terminal') : undefined}
+              onOpenEditions={onOpenEditions}
             />
           )}
           {win.id === 'settings' && (

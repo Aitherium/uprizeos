@@ -70,6 +70,11 @@ import {
   type GesturePlanDecision,
   type UprizeGestureDetail,
 } from '../../../lib/uprize-gestures'
+import {
+  normalizeOsEditionId,
+  type OsEditionId,
+  type TierEntitlementNotice,
+} from '../../../lib/os-editions'
 import { fetchOpenawWfpApps, setOpenawContext, type DeployedProjectEntry } from '../../uprize/openaw-cloud-bridge'
 import {
   ACTIVITY_DECK_LABELS,
@@ -311,6 +316,10 @@ const UprizeOnboardingModal = dynamic(
 )
 const ServerOobeModal = dynamic(
   () => import('../../uprize/server-oobe-modal').then((m) => m.ServerOobeModal),
+  { ssr: false },
+)
+const OsEditionUpgradeModal = dynamic(
+  () => import('../../uprize/os-edition-upgrade-modal').then((m) => m.OsEditionUpgradeModal),
   { ssr: false },
 )
 const OccupySaasSuiteWindow = dynamic(
@@ -623,6 +632,9 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [onboardingTab, setOnboardingTab] = useState<OnboardingTab>('tour')
   const [serverOobeOpen, setServerOobeOpen] = useState(false)
+  const [editionsOpen, setEditionsOpen] = useState(false)
+  const [editionsFocusTier, setEditionsFocusTier] = useState<OsEditionId | null>(null)
+  const [editionsEntitlementError, setEditionsEntitlementError] = useState<TierEntitlementNotice | null>(null)
   const [serverLaunchCmd, setServerLaunchCmd] = useState<ServerManagerLaunchCommand | null>(null)
   const [a2aLaunchCmd, setA2aLaunchCmd] = useState<A2aMcpStudioLaunchCommand | null>(null)
   const [occupySaasLaunchCmd, setOccupySaasLaunchCmd] = useState<OccupySaasLaunchCommand | null>(null)
@@ -709,6 +721,31 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     setRolodexOpen(false)
     setRadialOpen(false)
     setEarthExpanded(false)
+  }, [])
+
+  const openEditionsModal = useCallback(
+    (focusTier?: OsEditionId | string | null, entitlementError?: TierEntitlementNotice | null) => {
+      setEditionsFocusTier(focusTier ? normalizeOsEditionId(focusTier) : null)
+      setEditionsEntitlementError(entitlementError ?? null)
+      setEditionsOpen(true)
+      setRolodexOpen(false)
+      setRadialOpen(false)
+      setEarthExpanded(false)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const sp = new URLSearchParams(window.location.search)
+    const upgradeParam = sp.get('upgrade')
+    const editionsParam = sp.get('editions')
+    if (upgradeParam) {
+      setEditionsFocusTier(normalizeOsEditionId(upgradeParam))
+      setEditionsOpen(true)
+    } else if (editionsParam === '1' || editionsParam === 'true') {
+      setEditionsOpen(true)
+    }
   }, [])
 
   const dismissWelcomePill = useCallback(() => {
@@ -5983,33 +6020,59 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
       setHydraRailOpen(false)
       setFieldOnly(false)
       setStaged(false)
+
+      const isPaidCommercialTier = target === 'aitheros' || target === 'uprizeos' || target === 'fairies'
+
+      // On desktop hosts, enforce fail-closed HTTP 402 entitlement checks for paid tiers before mutating active shell state.
+      if (isDesktopHostOrigin() && isPaidCommercialTier) {
+        setStageSwitching(target)
+        const res = await switchNativeStage(target)
+        setStageSwitching(null)
+        if (res.entitlementRequired && res.entitlement) {
+          setEditionsFocusTier(res.entitlement.targetTier)
+          setEditionsEntitlementError(res.entitlement)
+          setEditionsOpen(true)
+          pushDispatch('LICENSE', res.entitlement.message)
+          firePulse()
+          return
+        }
+        if (!res.ok && res.error) {
+          pushDispatch('STAGE', res.error)
+          firePulse()
+          return
+        }
+      }
+
+      setEditionsEntitlementError(null)
+      lastLocalTierSwitchRef.current = Date.now()
       if (target === 'aitheros') {
-        lastLocalTierSwitchRef.current = Date.now()
         setActiveOsTier('aitheros')
         setShellMode('workspace')
         setAppearance((cur) => (cur === 'hearth' ? 'aither' : cur))
         emitParentTierChanged('aitheros')
-        pushDispatch('STAGE', 'Switched to ◈ AitherOS — OpenAW + Aitherium Developer & Platform OS')
+        pushDispatch(
+          'STAGE',
+          isDesktopHostOrigin()
+            ? 'Switched to ◈ AitherOS — Developers & Builders OS'
+            : 'Previewing ◈ AitherOS (Premium Commercial Upgrade · $29/mo · $249 outright)',
+        )
         firePulse()
-        if (isDesktopHostOrigin()) {
-          void switchNativeStage('aitheros')
-        }
         return
       }
       if (target === 'uprizeos') {
-        lastLocalTierSwitchRef.current = Date.now()
         setActiveOsTier('uprizeos')
         setShellMode('hydra')
         setAppearance((cur) => (cur === 'hearth' ? 'aither' : cur))
         emitParentTierChanged('uprizeos')
-        pushDispatch('STAGE', 'Switched to ▲ UprizeOS — Pure Business Spatial UI (Calm Obsidian · 10-Headed Hydra Desk)')
+        pushDispatch(
+          'STAGE',
+          isDesktopHostOrigin()
+            ? 'Switched to ▲ UprizeOS — Business & Enterprise Hydra OS'
+            : 'Previewing ▲ UprizeOS (Premium Commercial Upgrade · $99/mo · $999 outright · unlimited seats/node)',
+        )
         firePulse()
-        if (isDesktopHostOrigin()) {
-          void switchNativeStage('uprizeos')
-        }
         return
       }
-      lastLocalTierSwitchRef.current = Date.now()
       if (target === 'hearth') {
         setActiveOsTier('hearth')
         setShellMode('workspace')
@@ -6019,7 +6082,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }
         setAppearance('hearth')
         emitParentTierChanged('homeos')
-        pushDispatch('STAGE', 'Switched to ✿ HomeOS — OpenAW Personal (Hearth Theme)')
+        pushDispatch('STAGE', 'Switched to ✿ HomeOS — Free Forever Personal Desktop')
       } else if (target === 'fairies') {
         setActiveOsTier('fairies')
         setShellMode('workspace')
@@ -6027,14 +6090,19 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           document.documentElement.dataset.osTier = 'fairies'
         }
         emitParentTierChanged('fairies')
-        pushDispatch('STAGE', 'Switched to ✦ FAIRIES — THE Spatial OS (1M Particles · Planet Earth · GPU Cluster)')
+        pushDispatch(
+          'STAGE',
+          isDesktopHostOrigin()
+            ? 'Switched to ✦ FAIRIES — Spatial Cluster OS'
+            : 'Previewing ✦ FAIRIES (Premium Commercial Upgrade · $499/mo · $2,999 outright/node)',
+        )
       } else {
         setShellMode('zen')
         emitParentTierChanged('zen')
         pushDispatch('STAGE', 'Switched to ◎ Zen Mode — OpenAW Distraction-Free Focus')
       }
       firePulse()
-      if (isDesktopHostOrigin()) {
+      if (isDesktopHostOrigin() && !isPaidCommercialTier) {
         setStageSwitching(target)
         const res = await switchNativeStage(target)
         setStageSwitching(null)
@@ -6043,7 +6111,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }
       }
     },
-    [emitParentTierChanged, firePulse, openBasicWindow, pushDispatch, stageSwitching],
+    [emitParentTierChanged, firePulse, pushDispatch, stageSwitching],
   )
 
   useEffect(() => {
@@ -6424,6 +6492,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           openBasicWindow('a2a_studio')
         }}
         onOpenConnectWorkspace={() => openConnectWorkspace('aither_stack')}
+        onOpenEditions={(tier) => openEditionsModal(tier)}
         activeOsTier={activeOsTier}
         onSelectOsTier={(tier) => void handleSwitchStage(tier)}
         pulseStatus={pulseVital}
@@ -7833,6 +7902,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             setA2aLaunchCmd({ nonce: Date.now(), tab: 'mcp', org: hydraOrg })
             openBasicWindow('a2a_studio')
           }}
+          onOpenEditions={(tier) => openEditionsModal(tier)}
           onLaunchNativeApp={(id, tier) => void handleLaunchNativeApp(id, tier)}
           onAskAgent={(ag, pr) => void summonAgentUiDirectly(ag, pr)}
           onOpenServerOobe={() => setServerOobeOpen(true)}
@@ -8339,6 +8409,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
             void summonAgentUiDirectly(personaId, prompt)
           }
         }}
+        onOpenEditions={(tier) => openEditionsModal(tier)}
       />
       )}
 
@@ -8430,6 +8501,23 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }}
         onTryOpenServerManager={() => openBasicWindow('server_manager')}
         onTryOpenServerOobe={() => setServerOobeOpen(true)}
+        onOpenEditions={(tier) => openEditionsModal(tier)}
+      />
+      )}
+
+      {/* Commercial OS Editions & Licensing Modal (Monthly + Outright + HTTP 402 Entitlement Handling) */}
+      {editionsOpen && (
+      <OsEditionUpgradeModal
+        open={editionsOpen}
+        activeOsTier={activeOsTier}
+        focusTier={editionsFocusTier}
+        entitlementError={editionsEntitlementError}
+        isDesktopHost={isDesktopHostOrigin()}
+        onClose={() => {
+          setEditionsOpen(false)
+          setEditionsEntitlementError(null)
+        }}
+        onSelectEdition={(tier) => void handleSwitchStage(tier)}
       />
       )}
 
@@ -8532,7 +8620,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           aria-pressed={activeOsTier === 'hearth' && shellMode !== 'zen'}
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('hearth')}
-          title="Tier 1: HomeOS — OpenAW Personal Capabilities in Hearth Theme"
+          title="Tier 1: HomeOS — Free Forever Personal Desktop (Pure ISO + openaw.org)"
           className={`whitespace-nowrap rounded-full px-2 py-1 transition min-[1400px]:px-3 ${
             activeOsTier === 'hearth' && shellMode !== 'zen'
               ? 'border border-amber-400/55 bg-amber-500/20 font-semibold text-amber-200'
@@ -8549,7 +8637,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           aria-pressed={activeOsTier === 'aitheros' && shellMode !== 'zen'}
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('aitheros')}
-          title="Tier 2: AitherOS — OpenAW + Aitherium Developer & Platform OS"
+          title="Tier 2: AitherOS — Premium Commercial Upgrade ($29/mo · $249 outright)"
           className={`whitespace-nowrap rounded-full px-2 py-1 transition min-[1400px]:px-3 ${
             activeOsTier === 'aitheros' && shellMode !== 'zen'
               ? 'border border-sky-400/55 bg-sky-500/20 font-semibold text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.28)]'
@@ -8565,7 +8653,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           data-uprize-stage-btn="uprizeos"
           aria-pressed={activeOsTier === 'uprizeos' && shellMode !== 'zen'}
           onClick={() => void handleSwitchStage('uprizeos')}
-          title="Tier 3: UprizeOS — Pure Business 10-Headed Hydra + Aitherium (NO Particles)"
+          title="Tier 3: UprizeOS — Premium Commercial Upgrade ($99/mo · $999 outright · unlimited seats/node)"
           className={`whitespace-nowrap rounded-full px-2 py-1 transition min-[1400px]:px-3 ${
             activeOsTier === 'uprizeos' && shellMode !== 'zen'
               ? 'border border-sky-400/45 bg-sky-500/18 font-semibold text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.22)]'
@@ -8580,7 +8668,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           aria-pressed={activeOsTier === 'fairies' && shellMode !== 'zen'}
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('fairies')}
-          title="Tier 4: FAIRIES — THE Spatial OS (1M WebGL2 Particles · Planet Earth · GPU Cluster · a30.sh)"
+          title="Tier 4: FAIRIES — Premium Commercial Upgrade ($499/mo · $2,999 outright/node · Enterprise)"
           className={`whitespace-nowrap rounded-full px-2 py-1 transition min-[1400px]:px-3 ${
             activeOsTier === 'fairies' && shellMode !== 'zen'
               ? 'border border-amber-400/55 bg-amber-500/20 font-semibold text-amber-200'
@@ -8607,6 +8695,16 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           }`}
         >
           ◎ Zen
+        </button>
+        <span className="mx-0.5 h-3.5 w-px bg-white/15" aria-hidden="true" />
+        <button
+          type="button"
+          data-uprize-editions-btn="true"
+          onClick={() => openEditionsModal(activeOsTier)}
+          title="Compare OS Editions, Monthly & Outright Pricing, Free HomeOS ISO, and AitherShop Upgrades"
+          className="whitespace-nowrap rounded-full border border-amber-400/40 bg-amber-500/14 px-2 py-1 font-medium text-amber-200 transition hover:border-amber-400/65 hover:bg-amber-500/22 min-[1400px]:px-2.5"
+        >
+          Upgrade
         </button>
         <span className="mx-0.5 h-3.5 w-px bg-white/15" aria-hidden="true" />
         <div ref={themePickerRef} className="relative">

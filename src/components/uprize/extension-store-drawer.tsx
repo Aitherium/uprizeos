@@ -92,6 +92,12 @@ import {
   installEcosystemApp,
   type EcosystemAppItem,
 } from '@/lib/ecosystem-apps'
+import {
+  AITHERSHOP_BASE_URL,
+  CANONICAL_OS_EDITIONS,
+  HOMEOS_ISO_RELEASE_URL,
+  OPENAW_SIGNUP_URL,
+} from '@/lib/os-editions'
 
 export const EXTENSION_STORE_DRAWER_MARKER = 'uprize-extension-store-drawer-v2'
 
@@ -161,6 +167,7 @@ export interface ExtensionStoreDrawerProps {
   onSummonPersona?: (personaId: string, prompt: string, flagshipApp?: string | null) => void
   onLaunchEcosystemApp?: (app: EcosystemAppItem) => void
   onPinToRolodex?: (app: EcosystemAppItem) => void
+  onOpenEditions?: (focusTier?: PlatformTierId) => void
 }
 
 const STATIC_STORE_AWPACK_PACKAGES: readonly StoreAwpackPackage[] = [
@@ -429,6 +436,7 @@ export function ExtensionStoreDrawer({
   onSummonPersona,
   onLaunchEcosystemApp,
   onPinToRolodex,
+  onOpenEditions,
 }: ExtensionStoreDrawerProps) {
   const resolvedTier = useResolvedSovereignTier(activeOsTier, 'uprizeos')
   const tierCaps = useMemo(() => getTierCapabilities(resolvedTier, 'uprizeos'), [resolvedTier])
@@ -2542,6 +2550,88 @@ export function ExtensionStoreDrawer({
             </div>
           ) : tab === 'apps' || (tab === 'shop' && items.length === 0) ? (
           <div className="space-y-2.5" data-uprize-apps-store="true">
+            {/* Canonical OS Editions & AitherShop Licensing Strip */}
+            <div
+              data-store-os-editions-banner="true"
+              className="rounded-xl border border-white/[0.09] bg-[var(--dg-bg-surface,#0c0e13)] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[12px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                      OS Editions &amp; AitherShop
+                    </span>
+                    <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-emerald-300">
+                      HomeOS Free Forever
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[10.5px] text-[var(--dg-muted,#7b8ba1)]">
+                    Start free with Pure HomeOS ISO + openaw.org, or upgrade monthly or outright with 100% step-up credit.
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {onOpenEditions && (
+                    <button
+                      type="button"
+                      data-store-compare-editions="true"
+                      onClick={() => {
+                        onOpenChange(false)
+                        onOpenEditions(resolvedTier)
+                      }}
+                      className={`rounded-lg px-2.5 py-1 font-mono text-[9.5px] font-semibold text-[#07080b] transition-opacity hover:opacity-90 ${FOCUS_RING}`}
+                      style={{ backgroundColor: accentHex }}
+                    >
+                      Compare Editions
+                    </button>
+                  )}
+                  <a
+                    href={AITHERSHOP_BASE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-store-aithershop-link="true"
+                    className={`inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2 py-1 font-mono text-[9.5px] text-[var(--dg-fg,#f1f5f9)] transition-colors hover:bg-white/[0.09] ${FOCUS_RING}`}
+                  >
+                    <span>AitherShop</span>
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </a>
+                </div>
+              </div>
+              <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                {CANONICAL_OS_EDITIONS.map((ed) => (
+                  <a
+                    key={ed.id}
+                    href={ed.pricing.free_forever ? HOMEOS_ISO_RELEASE_URL : ed.pricing.checkout_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-store-edition-chip={ed.id}
+                    className={`flex items-center justify-between gap-1.5 rounded-lg border border-white/[0.07] bg-[var(--dg-bg-deep,#07080b)]/75 px-2.5 py-1.5 transition-colors hover:border-white/[0.18] ${FOCUS_RING}`}
+                  >
+                    <span className="truncate text-[10.5px] font-medium text-[var(--dg-fg,#f1f5f9)]">
+                      {ed.label}
+                    </span>
+                    <span
+                      className={`shrink-0 font-mono text-[9px] tabular-nums ${
+                        ed.pricing.free_forever ? 'text-emerald-300' : 'text-amber-200'
+                      }`}
+                    >
+                      {ed.priceBadge}
+                    </span>
+                  </a>
+                ))}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2 text-[10px] text-[var(--dg-muted,#7b8ba1)]">
+                <span>Unlimited seats/node on UprizeOS · Zero-bricking guarantee</span>
+                <a
+                  href={OPENAW_SIGNUP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-mono text-sky-300 hover:underline"
+                >
+                  Free openaw.org Account
+                </a>
+              </div>
+            </div>
+
             <div className="flex items-center justify-between gap-2 px-0.5 font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
               <span>{ecoApps.length} Built Aitherium · OccupySaaS · OpenAW Apps</span>
               <div className="flex items-center gap-2">

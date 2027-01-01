@@ -655,6 +655,38 @@ test('AdaptiveActionBar horizontal arrow skips window lane when idle, never yank
   assert.ok(subChunk.includes('whitespace-nowrap'), 'sub-deck label must have whitespace-nowrap')
   assert.ok(subChunk.includes('max-w-[108px]'), 'sub-deck label must have max-w-[108px]')
   assert.equal(barHtml.includes('data-adaptive-lane-dot="window"'), false, 'no dead window lane dot when idle')
+
+  // (d) Embedded UprizeOS/FAIRIES dock: unclipped pill height/width + zero native scrollbar leak
+  const embeddedHtml = renderToStaticMarkup(
+    React.createElement(AdaptiveActionBar, {
+      brandGlyph: '▲',
+      lane: 'ring',
+      laneTitle: 'HYDRA',
+      subDeckLabel: 'HYDRA F1–F10',
+      subDeckIndex: 0,
+      subDeckCount: 1,
+      accentHex: '#F5A642',
+      embeddedMode: true,
+      slots: [
+        { key: 'F1', id: 'hd_brief', icon: '◎', label: 'Morning Brief', hint: '60s Hydra Ops', accent: '#F5A642', highlight: true, onRun: () => {} },
+        { key: 'F6', id: 'hd_gidora', icon: '⬡', label: 'Gidora', hint: 'Issues', accent: '#6366F1', onRun: () => {} },
+      ],
+      openWindows: [],
+      hasActiveWindow: false,
+      onOpenRadial: () => {},
+      onFocusWindow: () => {},
+      onCloseWindow: () => {},
+      onFlipHorizontal: () => {},
+      onSelectLane: () => {},
+      onFlipVertical: () => {},
+    }),
+  )
+  assert.ok(embeddedHtml.includes('h-[56px]'), 'embedded AdaptiveActionBar must reserve 56px height so F1-F6 labels never clip')
+  assert.ok(embeddedHtml.includes('h-[44px] min-w-[104px]'), 'embedded F1-F6 slots must stay >=44px tall and >=104px wide')
+  assert.ok(embeddedHtml.includes('no-scrollbar'), 'slots track must carry hard no-scrollbar suppression class')
+  const globalsCss = readOwned('src/app/globals.css')
+  assert.ok(globalsCss.includes('@layer base {\n  * {\n    scrollbar-width: thin;'), 'globals.css must scope default scrollbar rules inside @layer base for Tailwind v4')
+  assert.ok(globalsCss.includes('[data-adaptive-slots-track="true"]::-webkit-scrollbar'), 'globals.css must explicitly suppress webkit scrollbars on adaptive slots track')
 })
 
 test('Law #0 & Aitherium Engineering Dark Glass policy: zero emojis, --dg-* tokens, zero banned teal/cyan, zero WorkOS, zero STANDBY, LF-only', () => {

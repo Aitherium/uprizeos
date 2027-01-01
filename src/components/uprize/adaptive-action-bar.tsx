@@ -370,7 +370,7 @@ export function AdaptiveActionBar({
         }
       }}
       className={`pointer-events-auto fixed inset-x-0 bottom-0 z-[44] flex items-center gap-1.5 border-t px-2.5 backdrop-blur-md ${
-        embeddedMode ? 'h-[48px]' : 'h-[58px]'
+        embeddedMode ? 'h-[56px]' : 'h-[62px]'
       }`}
       style={{
         background: 'color-mix(in srgb, var(--dg-bg-deep, #07080b) 92%, transparent)',
@@ -386,7 +386,7 @@ export function AdaptiveActionBar({
         aria-label="Open Aither Radial Quick Menu (Alt+Space)"
         title="Aither Quick Menu (Alt+Space)"
         className={`flex shrink-0 items-center justify-center rounded-[12px] border font-bold ${TACTILE_TRANSITION} hover:-translate-y-[1px] hover:scale-[1.03] active:translate-y-0 active:scale-[0.96] ${FOCUS_RING} ${
-          embeddedMode ? 'h-8 w-8 text-sm' : 'h-10 w-10 text-base'
+          embeddedMode ? 'h-9 w-9 text-sm' : 'h-10 w-10 text-base'
         }`}
         style={{
           borderColor: `${accentHex}55`,
@@ -505,7 +505,7 @@ export function AdaptiveActionBar({
       {/* 2-Axis Adaptive Context Switcher + F1-F10 Context Slots */}
       <div
         className={`hidden shrink-0 items-center gap-1 rounded-[12px] border border-white/[0.09] bg-white/[0.025] px-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] sm:flex ${
-          embeddedMode ? 'h-9' : 'h-11'
+          embeddedMode ? 'h-10' : 'h-11'
         }`}
       >
         <button
@@ -592,17 +592,19 @@ export function AdaptiveActionBar({
         </div>
       </div>
 
-      {/* Tactile F1–F10 Action Slots (subtle right-edge fade mask prevents hard-slice clipping at 1280px+) */}
+      {/* Tactile F1–F10 Action Slots (subtle right-edge fade mask prevents hard-slice clipping; zero native scrollbar) */}
       <div
         role="group"
         aria-label="Quick action slots"
         data-adaptive-slots-track="true"
         style={{
+          scrollbarWidth: 'none',
+          msOverflowStyle: 'none',
           maskImage: 'linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%)',
           WebkitMaskImage:
             'linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%)',
         }}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden py-0.5 pr-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overflow-y-hidden py-1 pr-6 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
       >
         {slots.slice(0, embeddedMode ? 6 : 10).map((slot) => (
           <button
@@ -622,21 +624,21 @@ export function AdaptiveActionBar({
             }
             data-adaptive-item={slot.id}
             className={`group relative flex ${
-              embeddedMode ? 'h-9 min-w-[68px]' : 'h-11 min-w-[78px]'
-            } flex-1 flex-col justify-between rounded-[12px] border border-white/[0.08] bg-white/[0.025] px-2 py-1 text-left ${TACTILE_TRANSITION} hover:-translate-y-[1.5px] hover:scale-[1.015] hover:border-white/[0.20] hover:bg-white/[0.075] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_6px_16px_rgba(0,0,0,0.38)] active:translate-y-0 active:scale-[0.975] ${FOCUS_RING}`}
+              embeddedMode ? 'h-[44px] min-w-[104px] px-2.5 py-1' : 'h-[46px] min-w-[110px] px-2.5 py-1.5'
+            } shrink-0 flex-1 flex-col justify-center gap-[3px] rounded-[12px] border border-white/[0.08] bg-white/[0.025] text-left ${TACTILE_TRANSITION} hover:-translate-y-[1px] hover:border-white/[0.20] hover:bg-white/[0.075] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_6px_16px_rgba(0,0,0,0.38)] active:translate-y-0 active:scale-[0.98] ${FOCUS_RING}`}
           >
-            <div className="flex w-full items-center justify-between font-mono text-[9px] tabular-nums">
-              <span className="rounded-[6px] bg-white/[0.04] px-1 py-px text-[#7b8ba1] transition-colors duration-[140ms] group-hover:bg-white/[0.09] group-hover:text-[#f1f5f9]">
+            <div className="flex w-full items-center justify-between gap-1 font-mono text-[9px] leading-none tabular-nums">
+              <span className="rounded-[5px] bg-white/[0.05] px-1 py-[1px] leading-none text-[#94a3b8] transition-colors duration-[140ms] group-hover:bg-white/[0.10] group-hover:text-[#f1f5f9]">
                 {slot.key}
               </span>
               <span
-                className="transition-transform duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110 motion-reduce:transform-none"
+                className="leading-none transition-transform duration-[140ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-110 motion-reduce:transform-none"
                 style={{ color: slot.accent }}
               >
                 {slot.icon}
               </span>
             </div>
-            <span className="w-full truncate text-[11px] font-medium text-[#f1f5f9]">
+            <span className="block w-full truncate text-[11px] font-medium leading-[1.25] text-[#f1f5f9]">
               {slot.label}
             </span>
           </button>
@@ -701,7 +703,7 @@ export function AdaptiveActionBar({
             aria-haspopup="dialog"
             onClick={adaptiveControls.onTogglePopover}
             className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[12px] border px-2.5 font-mono text-[10px] font-semibold ${TACTILE_TRANSITION} hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.97] ${FOCUS_RING} ${
-              embeddedMode ? 'h-8' : 'h-9'
+              embeddedMode ? 'h-9' : 'h-10'
             } ${
               adaptiveControls.popoverOpen
                 ? 'border-[#38bdf8]/65 bg-[#38bdf8]/18 text-[#f1f5f9] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'

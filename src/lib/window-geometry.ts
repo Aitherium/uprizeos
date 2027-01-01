@@ -44,10 +44,10 @@ export function computeWorkspaceChromeInsets(input: WorkspaceChromeInput): Works
     : 34 + (showWindowStrip ? 38 : 0)
   const bottomChromePx = input.isEmbedded
     ? showAdaptiveBar
-      ? 48
+      ? 56
       : 0
     : showAdaptiveBar
-      ? 60
+      ? 62
       : 0
 
   const topCls = input.isEmbedded
@@ -60,10 +60,10 @@ export function computeWorkspaceChromeInsets(input: WorkspaceChromeInput): Works
 
   const bottomCls = input.isEmbedded
     ? showAdaptiveBar
-      ? 'bottom-[48px]'
+      ? 'bottom-[56px]'
       : 'bottom-0'
     : showAdaptiveBar
-      ? 'bottom-[var(--awnix-bottom-inset,60px)]'
+      ? 'bottom-[var(--awnix-bottom-inset,62px)]'
       : 'bottom-0'
 
   return {
@@ -107,7 +107,7 @@ function resolveStageDimensions(embedded: boolean, opts?: WindowRectOptions) {
   // Layer 1 is already inset by topChromePx and bottomChromePx; compute the
   // actual interior stage height once without double-subtracting chrome reserves.
   const topChromePx = embedded ? (showWindowStrip ? 38 : 0) : 34 + (showWindowStrip ? 38 : 0)
-  const bottomChromePx = embedded ? (showAdaptiveBar ? 48 : 0) : showAdaptiveBar ? 60 : 0
+  const bottomChromePx = embedded ? (showAdaptiveBar ? 56 : 0) : showAdaptiveBar ? 62 : 0
   const stageW = Math.max(300, vw)
   const stageH = Math.max(220, vh - topChromePx - bottomChromePx)
   return {

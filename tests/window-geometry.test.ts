@@ -22,8 +22,8 @@ test('computeWorkspaceChromeInsets kills the 38px ghost top offset when Adaptive
   assert.equal(embWork.showWindowStrip, false)
   assert.equal(embWork.showAdaptiveBar, true)
   assert.equal(embWork.topChromePx, 0)
-  assert.equal(embWork.bottomChromePx, 48)
-  assert.equal(embWork.layer1Class, 'top-0 bottom-[48px]')
+  assert.equal(embWork.bottomChromePx, 56)
+  assert.equal(embWork.layer1Class, 'top-0 bottom-[56px]')
 
   const embFairies = computeWorkspaceChromeInsets({
     isEmbedded: true,
@@ -33,7 +33,7 @@ test('computeWorkspaceChromeInsets kills the 38px ghost top offset when Adaptive
     openWindowCount: 1,
   })
   assert.equal(embFairies.showWindowStrip, false)
-  assert.equal(embFairies.layer1Class, 'top-0 bottom-[48px]')
+  assert.equal(embFairies.layer1Class, 'top-0 bottom-[56px]')
 
   // Standalone Work with Adaptive Bar ON: no +38px ghost strip above Layer 1
   const soloWork = computeWorkspaceChromeInsets({
@@ -45,7 +45,7 @@ test('computeWorkspaceChromeInsets kills the 38px ghost top offset when Adaptive
   })
   assert.equal(soloWork.showWindowStrip, false)
   assert.equal(soloWork.topChromePx, 34)
-  assert.equal(soloWork.layer1Class, 'top-[var(--awnix-top-inset,34px)] bottom-[var(--awnix-bottom-inset,60px)]')
+  assert.equal(soloWork.layer1Class, 'top-[var(--awnix-top-inset,34px)] bottom-[var(--awnix-bottom-inset,62px)]')
 
   // When Adaptive Bar is OFF and windows exist, top strip renders and reserves 38px
   const embNoBar = computeWorkspaceChromeInsets({

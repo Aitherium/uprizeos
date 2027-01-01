@@ -467,33 +467,53 @@ section[data-uprize-window] [data-uprize-drag-handle] button:active {
   transform: scale(0.93);
 }
 
-/* Custom Thin Scrollbars (DarkGlass & Daylight calibrated) */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--dg-scrollbar-thumb, rgba(255, 255, 255, 0.16)) transparent;
+/* Custom Thin Scrollbars (DarkGlass & Daylight calibrated)
+ * Scoped inside @layer base so Tailwind v4 utility classes such as
+ * `[scrollbar-width:none]` and `[&::-webkit-scrollbar]:hidden` win the cascade. */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--dg-scrollbar-thumb, rgba(255, 255, 255, 0.16)) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: var(--dg-scrollbar-thumb, rgba(255, 255, 255, 0.16));
+    border-radius: 999px;
+    transition: background-color var(--dg-dur-hover, 140ms) ease;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--dg-scrollbar-thumb-hover, rgba(255, 255, 255, 0.30));
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
 }
 
-*::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Hard-suppress native scrollbars on compact horizontal dock/tab tracks */
+.no-scrollbar,
+[data-adaptive-slots-track="true"],
+[data-uprize-window-strip="true"] {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
 }
 
-*::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-*::-webkit-scrollbar-thumb {
-  background: var(--dg-scrollbar-thumb, rgba(255, 255, 255, 0.16));
-  border-radius: 999px;
-  transition: background-color var(--dg-dur-hover, 140ms) ease;
-}
-
-*::-webkit-scrollbar-thumb:hover {
-  background: var(--dg-scrollbar-thumb-hover, rgba(255, 255, 255, 0.30));
-}
-
-*::-webkit-scrollbar-corner {
-  background: transparent;
+.no-scrollbar::-webkit-scrollbar,
+[data-adaptive-slots-track="true"]::-webkit-scrollbar,
+[data-uprize-window-strip="true"]::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
 /* Reduced Motion preference (synced with OS media query, Settings & native awnix-console) */

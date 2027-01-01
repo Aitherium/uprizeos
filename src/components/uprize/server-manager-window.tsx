@@ -20,6 +20,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { registerGestureDismissHandler } from '../../lib/uprize-gestures'
 import { OsDrilldownModal, OsSmallActionModal } from './os-drill-modals'
 import {
   AlertTriangle,
@@ -811,6 +812,15 @@ export function ServerManagerWindow({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [banner, drawer, roleDrill, roleSmallModal])
+
+  // Native touchpad gestures (`3f_down` / `close`) dismiss Dry-Run Drawer before Server Manager window
+  useEffect(() => {
+    if (!drawer || roleDrill || roleSmallModal) return
+    return registerGestureDismissHandler('server-manager:dry-run-drawer', 60, () => {
+      setDrawer(null)
+      return true
+    })
+  }, [drawer, roleDrill, roleSmallModal])
 
   const openDryRunPlan = useCallback(
     async (opts: {

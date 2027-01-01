@@ -362,11 +362,10 @@ export function AdaptiveActionBar({
       data-adaptive-bar="true"
       aria-label="Adaptive Action Bar and Taskbar"
       onWheel={(e) => {
+        if (e.ctrlKey) return
         if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && Math.abs(e.deltaX) > 14) {
-          e.preventDefault()
           onFlipHorizontal(e.deltaX > 0 ? 1 : -1)
         } else if (Math.abs(e.deltaY) > 14) {
-          e.preventDefault()
           onFlipVertical(e.deltaY > 0 ? 1 : -1)
         }
       }}

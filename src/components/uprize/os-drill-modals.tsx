@@ -2,6 +2,7 @@
 
 import React, { useEffect, useId, useRef } from "react"
 import { ArrowUpRight, Pencil, Plus, Trash2, X } from "lucide-react"
+import { registerGestureDismissHandler } from "../../lib/uprize-gestures"
 
 export interface DrilldownMetaField {
   label: string
@@ -84,8 +85,15 @@ export function OsDrilldownModal({
       }
     }
     window.addEventListener("keydown", handleKey)
-    return () => window.removeEventListener("keydown", handleKey)
-  }, [open, hasNestedModal, onClose])
+    const unregisterGesture = registerGestureDismissHandler(`os-drilldown:${titleId}`, 70, () => {
+      onClose()
+      return true
+    })
+    return () => {
+      window.removeEventListener("keydown", handleKey)
+      unregisterGesture()
+    }
+  }, [open, hasNestedModal, onClose, titleId])
 
   if (!open) return null
 
@@ -373,8 +381,15 @@ export function OsSmallActionModal({
       }
     }
     window.addEventListener("keydown", handleKey, true)
-    return () => window.removeEventListener("keydown", handleKey, true)
-  }, [open, onClose])
+    const unregisterGesture = registerGestureDismissHandler(`os-action-modal:${titleId}`, 90, () => {
+      onClose()
+      return true
+    })
+    return () => {
+      window.removeEventListener("keydown", handleKey, true)
+      unregisterGesture()
+    }
+  }, [open, onClose, titleId])
 
   if (!open) return null
 

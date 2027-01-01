@@ -10,6 +10,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { memo, useEffect, useRef, useState } from 'react'
+import { registerGestureDismissHandler } from '../../lib/uprize-gestures'
 import {
   Activity,
   Bell,
@@ -302,9 +303,16 @@ function WaybarTopBarImpl({
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('pointerdown', onPointerDown)
+    const unregisterGesture = registerGestureDismissHandler('waybar:popover', 95, () => {
+      setSysOpen(false)
+      setModeOpen(false)
+      setDiveOpen(false)
+      return true
+    })
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('pointerdown', onPointerDown)
+      unregisterGesture()
     }
   }, [sysOpen, modeOpen, diveOpen])
 

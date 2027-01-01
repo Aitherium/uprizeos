@@ -19,6 +19,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react'
+import { registerGestureDismissHandler } from '../../lib/uprize-gestures'
 import {
   Activity,
   AlertTriangle,
@@ -1391,6 +1392,16 @@ export function A2aMcpStudioWindow({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [agentSearch, banner, effectiveTab, mcpSearch, pendingT2Gate, routedQuery, runRoutedMcpSearch, shelfQuery])
+
+  // Native touchpad gestures (`3f_down` / `close`) dismiss the Hard T2 gate before the studio window
+  useEffect(() => {
+    if (!pendingT2Gate) return
+    return registerGestureDismissHandler('a2a-studio:t2-gate', 85, () => {
+      setPendingT2Gate(null)
+      setT2FormError(null)
+      return true
+    })
+  }, [pendingT2Gate])
 
   const handleSubmitPendingT2 = (e: FormEvent) => {
     e.preventDefault()

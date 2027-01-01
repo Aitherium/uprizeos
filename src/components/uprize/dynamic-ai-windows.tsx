@@ -248,6 +248,7 @@ const MemoDynamicWindowCard = memo(
   const onHeaderDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (win.maximized || (e.target as HTMLElement).closest('button')) return
     if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (e.pointerType === 'touch' && !e.isPrimary) return
     e.preventDefault()
     onFocus()
     dragRef.current = {
@@ -342,8 +343,10 @@ const MemoDynamicWindowCard = memo(
         onPointerCancel={finishDrag}
         onLostPointerCapture={finishDrag}
         onDoubleClick={onToggleMaximize}
-        style={{ touchAction: 'none' }}
-        className="flex h-10 shrink-0 cursor-grab select-none touch-none items-center justify-between border-b border-white/[0.08] bg-[#090b10]/96 px-3 active:cursor-grabbing"
+        style={{ touchAction: win.maximized ? 'manipulation' : 'none' }}
+        className={`flex h-10 shrink-0 select-none items-center justify-between border-b border-white/[0.08] bg-[#090b10]/96 px-3 ${
+          win.maximized ? 'cursor-default' : 'cursor-grab touch-none active:cursor-grabbing'
+        }`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pr-2">
           <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: win.accent }} />
@@ -668,6 +671,7 @@ const MemoDynamicWindowCard = memo(
         <div
           aria-label="Resize window"
           onPointerDown={(e) => {
+            if (e.pointerType === 'touch' && !e.isPrimary) return
             e.preventDefault()
             e.stopPropagation()
             onFocus()

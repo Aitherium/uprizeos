@@ -535,6 +535,7 @@ function HearthWebEmbedImpl({
     >
       <iframe
         ref={iframeRef}
+        data-hearth-iframe="true"
         src={initialSrc}
         title={tier === 'aitheros' ? 'AitherOS Living Seed Desktop' : 'HomeOS Living Seed Desktop'}
         onLoad={() => {

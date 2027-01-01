@@ -50,16 +50,26 @@ import {
   clampExistingWindowRect,
   clampWindowResizeRect,
   computeBoundedWindowRect,
+  computeRestoredFloatingRect,
   computeSnapZoneRect,
   computeWorkspaceChromeInsets,
   cycleWindowFocusOrder,
   detectWindowSnapZone,
   orderWindowsForSwitcher,
+  scaleWindowRectByFactor,
   shouldDefaultWindowMaximized,
   WINDOW_SNAP_ZONE_LABELS,
   type SwitchableWindowItem,
   type WindowSnapZone,
 } from '../../../lib/window-geometry'
+import {
+  getRegisteredGestureDismissCount,
+  pickTopShellOverlay,
+  resolveGestureWindowPlan,
+  tryDismissTopGestureOverlay,
+  type GesturePlanDecision,
+  type UprizeGestureDetail,
+} from '../../../lib/uprize-gestures'
 import { fetchOpenawWfpApps, setOpenawContext, type DeployedProjectEntry } from '../../uprize/openaw-cloud-bridge'
 import {
   ACTIVITY_DECK_LABELS,
@@ -105,6 +115,7 @@ import {
   normalizeThemePalette,
   postLocalDriveAction,
   subscribeNativeAppearance,
+  subscribeNativeGesture,
   subscribeNativeOsState,
   subscribeNativeScene,
   subscribeNativeTier,
@@ -5304,6 +5315,312 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
     return () => window.removeEventListener('keyup', onKeyUp)
   }, [windowSwitcherOpen])
 
+  const applyFocusedWindowTransform = useCallback(
+    (
+      target: { kind: 'os' | 'ai' | 'hydra'; id: string },
+      mode: 'maximize' | 'unmaximize' | 'pinch_scale',
+      scale?: number,
+    ) => {
+      const z = ++nextZRef.current
+      const transform = <T extends { x: number; y: number; w: number; h: number; maximized: boolean }>(w: T): T => {
+        if (mode === 'maximize') {
+          return { ...w, minimized: false, maximized: true, z }
+        }
+        if (mode === 'unmaximize') {
+          const restored = computeRestoredFloatingRect(w, isEmbedded, windowRectOpts)
+          return { ...w, ...restored, minimized: false, maximized: false, z }
+        }
+        const scaled = scaleWindowRectByFactor(w, scale ?? 1, isEmbedded, windowRectOpts)
+        return {
+          ...w,
+          x: scaled.x,
+          y: scaled.y,
+          w: scaled.w,
+          h: scaled.h,
+          minimized: false,
+          maximized: scaled.maximized,
+          z,
+        }
+      }
+
+      setStaged(false)
+      if (target.kind === 'ai') {
+        setAiWindows((prev) => prev.map((w) => (w.id === target.id ? transform(w) : w)))
+        setActiveWinRef({ kind: 'ai', id: target.id })
+      } else if (target.kind === 'hydra') {
+        setChildHydraWindows((prev) => prev.map((w) => (w.key === target.id ? transform(w) : w)))
+        setActiveWinRef({ kind: 'hydra', id: target.id })
+      } else {
+        setBasicWindows((prev) =>
+          prev.map((w) =>
+            w.id === target.id && (w.ownerTier ?? 'uprizeos') === activeOsTier ? transform(w) : w,
+          ),
+        )
+        setActiveWinRef({ kind: 'os', id: target.id })
+      }
+      firePulse()
+    },
+    [activeOsTier, firePulse, isEmbedded, windowRectOpts],
+  )
+
+  const handleNativeGesture = useCallback(
+    (detail: UprizeGestureDetail) => {
+      const focusedWindow = focusedAiWindow
+        ? {
+            kind: 'ai' as const,
+            id: focusedAiWindow.id,
+            title: focusedAiWindow.title,
+            maximized: focusedAiWindow.maximized,
+          }
+        : focusedChildHydraWindow
+          ? {
+              kind: 'hydra' as const,
+              id: focusedChildHydraWindow.key,
+              title: focusedChildHydraWindow.title,
+              maximized: focusedChildHydraWindow.maximized,
+            }
+          : focusedBasicWindow
+            ? {
+                kind: 'os' as const,
+                id: focusedBasicWindow.id,
+                title:
+                  focusedBasicWindow.customTitle && !focusedBasicWindow.showNative
+                    ? focusedBasicWindow.customTitle
+                    : focusedBasicWindow.title,
+                maximized: focusedBasicWindow.maximized,
+              }
+            : null
+
+      const topShellOverlay = pickTopShellOverlay({
+        window_switcher: windowSwitcherOpen,
+        server_oobe: serverOobeOpen,
+        onboarding: onboardingOpen,
+        radial: radialOpen,
+        rolodex: rolodexOpen,
+        earth: earthExpanded,
+        extensions: extensionsOpen,
+        brain: brainOpen,
+        copilot: copilotOpen,
+        hydra_rail: hydraRailOpen,
+        xr_hud: xrHudOpen,
+        task_bar: showTaskBar,
+        mcp_ui: mcpUiOpen,
+        theme_picker: themePickerOpen,
+        adaptive_popover: adaptivePopoverOpen,
+      })
+
+      const minimizedWindows = switchableWindows.filter((w) => w.minimized)
+      const currentSwitcherKey = focusedWindow
+        ? `${focusedWindow.kind}:${focusedWindow.id}`
+        : activeWinRef
+          ? `${activeWinRef.kind}:${activeWinRef.id}`
+          : null
+
+      const planInput = {
+        detail,
+        hasRegisteredChildOverlay: getRegisteredGestureDismissCount() > 0,
+        topShellOverlay,
+        staged,
+        focusedWindow,
+        minimizedWindows,
+        switchableWindows,
+        currentSwitcherKey,
+        workspace,
+        fieldOnly,
+      }
+
+      let decision: GesturePlanDecision = resolveGestureWindowPlan(planInput)
+
+      if (decision.kind === 'dismiss_child_overlay') {
+        if (tryDismissTopGestureOverlay()) {
+          pushDispatch('GESTURE', 'Dismissed overlay')
+          firePulse()
+          return
+        }
+        decision = resolveGestureWindowPlan({ ...planInput, hasRegisteredChildOverlay: false })
+      }
+
+      switch (decision.kind) {
+        case 'dismiss_shell_overlay': {
+          switch (decision.overlay) {
+            case 'window_switcher':
+              setWindowSwitcherOpen(false)
+              setWindowSwitcherKey(null)
+              break
+            case 'server_oobe':
+              setServerOobeOpen(false)
+              break
+            case 'onboarding':
+              setOnboardingOpen(false)
+              break
+            case 'radial':
+              setRadialOpen(false)
+              break
+            case 'rolodex':
+              toggleRolodex(false)
+              break
+            case 'earth':
+              setEarthExpanded(false)
+              break
+            case 'extensions':
+              toggleExtensions(false)
+              break
+            case 'brain':
+              toggleBrain(false)
+              break
+            case 'copilot':
+              toggleCopilot(false)
+              break
+            case 'hydra_rail':
+              setHydraRailOpen(false)
+              break
+            case 'xr_hud':
+              setXrHudOpen(false)
+              break
+            case 'task_bar':
+              setShowTaskBar(false)
+              break
+            case 'mcp_ui':
+              setMcpUiOpen(false)
+              break
+            case 'theme_picker':
+              setThemePickerOpen(false)
+              break
+            case 'adaptive_popover':
+              setAdaptivePopoverOpen(false)
+              break
+          }
+          pushDispatch('GESTURE', `Closed ${decision.overlay.replace(/_/g, ' ')}`)
+          firePulse()
+          return
+        }
+        case 'unmaximize_window':
+          applyFocusedWindowTransform(decision.target, 'unmaximize')
+          pushDispatch('GESTURE', `Restored ${decision.title}`)
+          return
+        case 'maximize_window':
+          applyFocusedWindowTransform(decision.target, 'maximize')
+          pushDispatch('GESTURE', `Maximized ${decision.title}`)
+          return
+        case 'minimize_window':
+          minimizeTopWindow()
+          pushDispatch('GESTURE', `Minimized ${decision.title}`)
+          firePulse()
+          return
+        case 'close_window':
+          closeTopWindow()
+          pushDispatch('GESTURE', `Closed ${decision.title}`)
+          firePulse()
+          return
+        case 'restore_window':
+          activateSwitcherKey(decision.switcherKey)
+          pushDispatch('GESTURE', `Restored ${decision.title}`)
+          return
+        case 'unstage_windows':
+          setStaged(false)
+          pushDispatch('GESTURE', 'Restored staged windows')
+          firePulse()
+          return
+        case 'snap_window':
+          applyWindowSnapZone(decision.target, decision.zone)
+          return
+        case 'cycle_focus':
+          setWindowSwitcherOpen(false)
+          setWindowSwitcherKey(null)
+          activateSwitcherKey(decision.switcherKey)
+          pushDispatch('GESTURE', `Focused ${decision.title}`)
+          return
+        case 'pinch_scale_window':
+          applyFocusedWindowTransform(decision.target, 'pinch_scale', decision.scale)
+          return
+        case 'exit_field_only':
+          setFieldOnly(false)
+          firePulse()
+          return
+        case 'return_workspace_home':
+          selectWorkspace(1)
+          return
+        case 'noop': {
+          if (
+            (activeOsTier === 'hearth' || activeOsTier === 'aitheros') &&
+            !hasActiveWindow &&
+            typeof document !== 'undefined' &&
+            typeof window !== 'undefined'
+          ) {
+            const hearthFrame = document.querySelector<HTMLIFrameElement>('iframe[data-hearth-iframe="true"]')
+            if (hearthFrame?.contentWindow) {
+              try {
+                hearthFrame.contentWindow.dispatchEvent(
+                  new CustomEvent('uprize:gesture', { detail }),
+                )
+              } catch {
+                /* cross-origin frame falls back to postMessage */
+              }
+              try {
+                hearthFrame.contentWindow.postMessage(
+                  { type: 'uprize:gesture', ...detail },
+                  window.location.origin,
+                )
+              } catch {
+                /* ignore cross-origin frame errors */
+              }
+            }
+          }
+          return
+        }
+      }
+    },
+    [
+      activateSwitcherKey,
+      activeOsTier,
+      activeWinRef,
+      adaptivePopoverOpen,
+      applyFocusedWindowTransform,
+      applyWindowSnapZone,
+      brainOpen,
+      closeTopWindow,
+      copilotOpen,
+      earthExpanded,
+      extensionsOpen,
+      fieldOnly,
+      firePulse,
+      focusedAiWindow,
+      focusedBasicWindow,
+      focusedChildHydraWindow,
+      hasActiveWindow,
+      hydraRailOpen,
+      mcpUiOpen,
+      minimizeTopWindow,
+      onboardingOpen,
+      pushDispatch,
+      radialOpen,
+      rolodexOpen,
+      selectWorkspace,
+      serverOobeOpen,
+      showTaskBar,
+      staged,
+      switchableWindows,
+      themePickerOpen,
+      toggleBrain,
+      toggleCopilot,
+      toggleExtensions,
+      toggleRolodex,
+      windowSwitcherOpen,
+      workspace,
+      xrHudOpen,
+    ],
+  )
+
+  const handleNativeGestureRef = useRef(handleNativeGesture)
+  handleNativeGestureRef.current = handleNativeGesture
+
+  // Subscribe once to universal `uprize:gesture` events (always live across all tiers & windows)
+  useEffect(() => {
+    return subscribeNativeGesture((detail) => {
+      handleNativeGestureRef.current(detail)
+    })
+  }, [])
+
   // Clamp all floating windows smoothly on viewport resize so zero windows ever clip off-screen
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -7478,7 +7795,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               p.map((w) => {
                 if (w.id !== id || (w.ownerTier ?? 'uprizeos') !== activeOsTier) return w
                 const nextMax = !w.maximized
-                return nextMax ? { ...w, maximized: true } : { ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), maximized: false }
+                return nextMax ? { ...w, maximized: true } : { ...w, ...computeRestoredFloatingRect(w, isEmbedded, windowRectOpts), maximized: false }
               }),
             )
           }}
@@ -7577,7 +7894,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                     p.map((w) => {
                       if (w.key !== hw.key) return w
                       const nextMax = !w.maximized
-                      return nextMax ? { ...w, maximized: true } : { ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), maximized: false }
+                      return nextMax ? { ...w, maximized: true } : { ...w, ...computeRestoredFloatingRect(w, isEmbedded, windowRectOpts), maximized: false }
                     }),
                   )
                 }
@@ -7650,7 +7967,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               p.map((w) => {
                 if (w.id !== id) return w
                 const nextMax = !w.maximized
-                return nextMax ? { ...w, maximized: true } : { ...clampExistingWindowRect(w, isEmbedded, windowRectOpts), maximized: false }
+                return nextMax ? { ...w, maximized: true } : { ...w, ...computeRestoredFloatingRect(w, isEmbedded, windowRectOpts), maximized: false }
               }),
             )
           }}

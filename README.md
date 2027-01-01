@@ -85,6 +85,24 @@ DISCORD_BOT_TOKEN=<your-bot-token> docker compose --profile bot up --build -d
 
 ---
 
+## Sovereign SRE Layer (`ops/sre/`)
+
+`ops/sre/` ships an immutable, multi-arch (`amd64`/`arm64`), SHA-256-verified image layer (`ops/sre/Containerfile.uprizeos-sre`) and host setup module (`ops/sre/setup-sre-layer.sh`) bundling:
+
+- **PowerShell 7 (`pwsh 7.4.6`)** and **AitherZero (`v2.3.5`)** in `/usr/local/share/powershell/Modules/AitherZero`
+- **Sovereign SRE Brick Suite**: hash-pinned published wheels (`awpatch`, `awstorage`, `awrecover`, `awrise` in `ops/sre/sre-wheels.txt`) plus optional offline `--wheelhouse` overlay for `awlog`, `awsvc`, `awnetdiag`, `awcert`, and `awdrift`
+- **Local `awrise` Observability & Smoke Verifier**: loopback-only dry-run maintenance policy (`ops/sre/uprize-sre-awrise.json`), `uprize-sre-observe.service`, and `ops/sre/uprize-sre-verify.py` (`pwsh --version`, `Import-Module AitherZero`, `awpatch --help`, brick imports)
+
+```bash
+# Preview pinned versions & SHA-256 digests without mutating the host
+bash ops/sre/setup-sre-layer.sh --dry-run
+
+# Run self-contained verifier self-test
+python3 ops/sre/uprize-sre-verify.py --self-test
+```
+
+---
+
 ## Contributing (OccupySaaS)
 
 1. Join the OccupySaaS Discord (`https://discord.gg/zSvECrMjE`) and run `/uprize onboard`.

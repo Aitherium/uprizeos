@@ -1,0 +1,98 @@
+# ==============================================================================
+# UprizeOS Sovereign SRE Layer — PowerShell 7 + AitherZero + Sovereign SRE Bricks
+#
+# Immutable, multi-arch (amd64/arm64), SHA-256-verified image layer bundling:
+#   - PowerShell 7 (pwsh 7.4.6) from official multi-arch release tarballs
+#   - AitherZero (v2.3.5) PowerShell module in /usr/local/share/powershell/Modules
+#   - Sovereign SRE brick suite:
+#       * Published SHA-256-pinned wheels: awpatch, awstorage, awrecover, awrise
+#       * Optional offline wheelhouse overlay (/tmp/sre-wheelhouse) for
+#         awlog, awsvc, awnetdiag, awcert, awdrift
+#   - Local awrise self-maintenance observability unit, config, and smoke verifier
+#
+# Build:
+#   podman build -f ops/sre/Containerfile.uprizeos-sre -t uprizeos-sre:latest .
+#
+# Licence: Apache-2.0 (100% clean-room open source).
+# ==============================================================================
+ARG BASE_IMAGE=quay.io/fedora/fedora-bootc:42@sha256:077182b6ba853b3348d0bede602ac30b9e6568c6422bcf0654de5af96f19b9c3
+FROM ${BASE_IMAGE}
+
+ARG TARGETARCH
+ARG PWSH_VERSION=7.4.6
+ARG AITHERZERO_VERSION=2.3.5
+
+# ── Base OS tooling for pwsh 7, Python 3, and archive verification ───────────
+RUN dnf install -y --setopt=install_weak_deps=False \
+        ca-certificates curl jq libicu openssl-libs \
+        python3 python3-pip tar gzip unzip \
+    && dnf clean all
+
+# ── PowerShell 7 (pwsh 7.4.6) — multi-arch, SHA-256 verified ─────────────────
+RUN set -eu; \
+    case "${TARGETARCH:-$(uname -m)}" in \
+      amd64|x86_64) \
+        PWSH_ARCH=x64; \
+        PWSH_SHA=6f6015203c47806c5cc444c19d8ed019695e610fbd948154264bf9ca8e157561 ;; \
+      arm64|aarch64) \
+        PWSH_ARCH=arm64; \
+        PWSH_SHA=c0159b03e85f44ae1e7697818a011558da6c813d0aae848bf5ac13bf435d8624 ;; \
+      *) echo "uprizeos-sre: unsupported arch ${TARGETARCH:-$(uname -m)}" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/pwsh.tar.gz \
+        "https://github.com/PowerShell/PowerShell/releases/download/v${PWSH_VERSION}/powershell-${PWSH_VERSION}-linux-${PWSH_ARCH}.tar.gz"; \
+    echo "${PWSH_SHA}  /tmp/pwsh.tar.gz" | sha256sum -c -; \
+    mkdir -p /opt/microsoft/powershell/7; \
+    tar -xzf /tmp/pwsh.tar.gz -C /opt/microsoft/powershell/7 --no-same-owner; \
+    rm -f /tmp/pwsh.tar.gz; \
+    chmod 0755 /opt/microsoft/powershell/7/pwsh; \
+    ln -sfn /opt/microsoft/powershell/7/pwsh /usr/bin/pwsh; \
+    pwsh --version
+
+# ── AitherZero PowerShell Module (v2.3.5) — SHA-256 verified ─────────────────
+RUN set -eu; \
+    AZ_SHA=3247a6fe923d15f38ec3720ee5eaac6daffdccc05ab1648bed1e1e27c7ae1d82; \
+    curl -fsSL -o /tmp/aitherzero.zip \
+        "https://github.com/Aitherium/AitherZero/releases/download/v${AITHERZERO_VERSION}/AitherZero-${AITHERZERO_VERSION}.zip"; \
+    echo "${AZ_SHA}  /tmp/aitherzero.zip" | sha256sum -c -; \
+    mkdir -p /usr/local/share/powershell/Modules/AitherZero; \
+    unzip -q /tmp/aitherzero.zip -d /usr/local/share/powershell/Modules/AitherZero; \
+    rm -f /tmp/aitherzero.zip; \
+    pwsh -NoProfile -Command "Import-Module AitherZero -ErrorAction Stop; (Get-Module AitherZero).Version.ToString()"
+
+# ── Sovereign SRE Brick Suite (SHA-256 hash-pinned PyPI wheels) ──────────────
+COPY ops/sre/sre-wheels.txt /usr/share/uprizeos/sre/sre-wheels.txt
+COPY ops/sre/sre-manifest.json /usr/share/uprizeos/sre/sre-manifest.json
+RUN set -eu; \
+    sed -i 's/\r$//' /usr/share/uprizeos/sre/sre-wheels.txt /usr/share/uprizeos/sre/sre-manifest.json; \
+    python3 -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
+        -r /usr/share/uprizeos/sre/sre-wheels.txt; \
+    if [ -d /tmp/sre-wheelhouse ] && ls /tmp/sre-wheelhouse/*.whl >/dev/null 2>&1; then \
+        python3 -m pip install --no-cache-dir --no-index --find-links /tmp/sre-wheelhouse \
+            awlog awsvc awnetdiag awcert awdrift; \
+    fi; \
+    awpatch --help >/dev/null
+
+# ── Local awrise self-maintenance observability unit, config & verifier ──────
+COPY ops/sre/uprize-sre-awrise.json /etc/uprizeos/sre/awrise-maintenance.json
+COPY ops/sre/uprize-sre-verify.py /usr/libexec/uprizeos/uprize-sre-verify
+COPY ops/sre/uprize-sre-observe.service /usr/lib/systemd/system/uprize-sre-observe.service
+RUN set -eu; \
+    sed -i 's/\r$//' \
+        /etc/uprizeos/sre/awrise-maintenance.json \
+        /usr/libexec/uprizeos/uprize-sre-verify \
+        /usr/lib/systemd/system/uprize-sre-observe.service; \
+    chmod 0644 /etc/uprizeos/sre/awrise-maintenance.json /usr/lib/systemd/system/uprize-sre-observe.service; \
+    chmod 0755 /usr/libexec/uprizeos/uprize-sre-verify; \
+    systemctl enable uprize-sre-observe.service; \
+    systemctl is-enabled uprize-sre-observe.service; \
+    /usr/libexec/uprizeos/uprize-sre-verify --self-test; \
+    /usr/libexec/uprizeos/uprize-sre-verify --json
+
+ENV PSModulePath="/usr/local/share/powershell/Modules:/opt/microsoft/powershell/7/Modules" \
+    UPRIZE_SRE_MANIFEST="/usr/share/uprizeos/sre/sre-manifest.json" \
+    UPRIZE_SRE_AWRISE_CONFIG="/etc/uprizeos/sre/awrise-maintenance.json"
+
+LABEL org.opencontainers.image.title="UprizeOS Sovereign SRE Layer" \
+      org.opencontainers.image.description="PowerShell 7, AitherZero, Sovereign SRE bricks, and local awrise observability unit for UprizeOS." \
+      org.opencontainers.image.licenses="Apache-2.0"

@@ -21,6 +21,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { registerGestureDismissHandler } from '../../lib/uprize-gestures'
 import {
   Activity,
   AlertTriangle,
@@ -451,6 +452,29 @@ export function NeuralNetUniverseCanvas({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [jumpOpen, jumpIdx, searchHits, navigateToNode, zoomState.inspectedNodeId, zoomState.level, legendOpen, stepZoomButton, resetCameraToFit])
+
+  // Native touchpad gestures (`3f_down` / `close`) dismiss Jump palette, Legend, or Z3 Inspector gracefully
+  useEffect(() => {
+    if (!jumpOpen && !legendOpen && !zoomState.inspectedNodeId) return
+    const priority = jumpOpen ? 80 : 64
+    return registerGestureDismissHandler('neuralnet:overlay', priority, () => {
+      if (jumpOpen) {
+        setJumpOpen(false)
+        return true
+      }
+      if (legendOpen) {
+        setLegendOpen(false)
+        return true
+      }
+      if (zoomState.inspectedNodeId) {
+        setZoomState((cur) => ({ ...cur, inspectedNodeId: null }))
+        setBlastRadiusOn(false)
+        setNodeHistory([])
+        return true
+      }
+      return false
+    })
+  }, [jumpOpen, legendOpen, zoomState.inspectedNodeId])
 
   // Screen <-> World hit-testing
   const pickNeuronAt = useCallback((clientX: number, clientY: number): { hit: PositionedNeuron; sx: number; sy: number } | null => {

@@ -366,6 +366,7 @@ export function SpatialRolodex({
   }
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.ctrlKey) return
     const primaryDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
     if (Math.abs(primaryDelta) < 4) return
     const now = Date.now()

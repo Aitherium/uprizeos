@@ -12,6 +12,11 @@
 import { isLoopbackHostname } from '../../lib/local-node-optin'
 import type { AitherContextEnvelopeV1 } from '../../lib/context-envelope'
 import {
+  UPRIZE_GESTURE_EVENT,
+  normalizeUprizeGestureDetail,
+  type UprizeGestureDetail,
+} from '../../lib/uprize-gestures'
+import {
   CoalescedAsyncCache,
   scheduleVisibilityAwareInterval,
   setNativeVisibilityHidden,
@@ -143,6 +148,22 @@ export function subscribeNativeOsState(cb: (state: NativeOsState) => void): () =
   window.addEventListener('uprize:os-state', handler)
   return () => {
     window.removeEventListener('uprize:os-state', handler)
+  }
+}
+
+/** Subscribes to universal touchpad & spatial gestures (`window` `'uprize:gesture'`). */
+export function subscribeNativeGesture(cb: (detail: UprizeGestureDetail) => void): () => void {
+  if (typeof window === 'undefined') return () => {}
+  const handler = (event: Event) => {
+    const custom = event as CustomEvent<unknown>
+    const detail = normalizeUprizeGestureDetail(custom.detail)
+    if (detail) {
+      cb(detail)
+    }
+  }
+  window.addEventListener(UPRIZE_GESTURE_EVENT, handler)
+  return () => {
+    window.removeEventListener(UPRIZE_GESTURE_EVENT, handler)
   }
 }
 

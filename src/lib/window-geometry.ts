@@ -317,6 +317,61 @@ export function clampWindowResizeRect(
   return { x, y, w, h }
 }
 
+/**
+ * Compute a visibly distinct, viewport-clamped floating rectangle when restoring
+ * a maximized window (via titlebar button or 3-finger swipe down). If the stored
+ * rect is nearly full-stage, returns the balanced 80%x82% centered floating rect.
+ */
+export function computeRestoredFloatingRect(
+  win: { x: number; y: number; w: number; h: number },
+  embedded: boolean,
+  opts?: WindowRectOptions,
+): { x: number; y: number; w: number; h: number } {
+  const { availW, availH } = resolveStageDimensions(embedded, opts)
+  const clamped = clampExistingWindowRect(win, embedded, opts)
+  if (clamped.w >= availW - 24 && clamped.h >= availH - 24) {
+    const centered = computeSnapZoneRect('center', embedded, opts)
+    return { x: centered.x, y: centered.y, w: centered.w, h: centered.h }
+  }
+  return { x: clamped.x, y: clamped.y, w: clamped.w, h: clamped.h }
+}
+
+/**
+ * Smoothly scale a focused window around its center by a pinch gesture factor,
+ * clamping strictly within safe minimum and stage viewport bounds.
+ * Pinching inward on a maximized window unmaximizes smoothly from full stage.
+ */
+export function scaleWindowRectByFactor(
+  win: { x: number; y: number; w: number; h: number; maximized?: boolean },
+  scale: number,
+  embedded: boolean,
+  opts?: WindowRectOptions,
+): { x: number; y: number; w: number; h: number; maximized: boolean } {
+  const { availW, availH } = resolveStageDimensions(embedded, opts)
+  if (!Number.isFinite(scale) || scale <= 0) {
+    const clamped = clampExistingWindowRect(win, embedded, opts)
+    return { x: clamped.x, y: clamped.y, w: clamped.w, h: clamped.h, maximized: Boolean(win.maximized) }
+  }
+  const factor = Math.max(0.55, Math.min(1.85, scale))
+  if (win.maximized && factor >= 1) {
+    return { x: 8, y: 8, w: availW, h: availH, maximized: true }
+  }
+  const base = win.maximized
+    ? { x: 8, y: 8, w: availW, h: availH }
+    : clampExistingWindowRect(win, embedded, opts)
+  const minW = Math.min(360, availW)
+  const minH = Math.min(260, availH)
+  const targetW = Math.round(Math.max(minW, Math.min(availW, base.w * factor)))
+  const targetH = Math.round(Math.max(minH, Math.min(availH, base.h * factor)))
+  const cx = base.x + base.w / 2
+  const cy = base.y + base.h / 2
+  const maxX = Math.max(8, availW - targetW + 8)
+  const maxY = Math.max(8, availH - targetH + 8)
+  const x = Math.round(Math.max(8, Math.min(maxX, cx - targetW / 2)))
+  const y = Math.round(Math.max(8, Math.min(maxY, cy - targetH / 2)))
+  return { x, y, w: targetW, h: targetH, maximized: false }
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    Deterministic MRU Focus Ordering & Alt+Tab Cycling
    ═══════════════════════════════════════════════════════════════════════════ */

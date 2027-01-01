@@ -14,6 +14,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { registerGestureDismissHandler } from '../../lib/uprize-gestures'
 import {
   prefersReducedMotion,
   scheduleVisibilityAwareInterval,
@@ -348,7 +349,16 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
       onOpenChange(false)
     }
     window.addEventListener('keydown', onEscapeCapture, true)
-    return () => window.removeEventListener('keydown', onEscapeCapture, true)
+    const unregisterGesture = pending
+      ? registerGestureDismissHandler('brain-drawer:pending-confirm', 88, () => {
+          setPending(null)
+          return true
+        })
+      : null
+    return () => {
+      window.removeEventListener('keydown', onEscapeCapture, true)
+      unregisterGesture?.()
+    }
   }, [open, pending, onOpenChange])
 
   useEffect(() => {

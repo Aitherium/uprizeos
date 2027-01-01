@@ -349,3 +349,57 @@ test('Wave 1B-2 perf gate: React.memo boundaries, zero raw setInterval, visibili
   assert.ok(readOwned('src/components/uprize/hearth-web-embed.tsx').includes("contain: 'layout paint'"))
 })
 
+test('HomeOS & AitherOS Glass App Dock Settings buttons open a real In-OS Settings window in both embedded and standalone modes', () => {
+  const hearthHtml = readOwned('public/hearth/index.html')
+  const hearthJs = readOwned('public/hearth/hearth.js')
+  const hearthCss = readOwned('public/hearth/hearth.css')
+
+  // Both docks expose the Settings button
+  assert.ok(hearthHtml.includes('id="homeos-starter-bar"'))
+  assert.ok(hearthHtml.includes('data-dock-fallback="settings"'))
+  assert.ok(hearthHtml.includes('id="aitheros-glass-dock"'))
+  assert.ok(hearthHtml.includes('data-aither-dock="settings"'))
+
+  // Settings is a first-class in-OS floating window (shell: "any") — never trapped inside embedded-hidden .macos-menubar-right
+  assert.match(hearthJs, /"settings":\s*\{\s*title:\s*"Settings",\s*shell:\s*"any"/)
+  assert.ok(hearthJs.includes('if (winId === "settings") {'))
+  assert.ok(hearthJs.includes('data-homeos-settings-panel="true"'))
+  assert.ok(hearthJs.includes('data-settings-theme='))
+  assert.ok(hearthJs.includes('data-settings-calm="1"'))
+  assert.ok(hearthJs.includes('data-settings-sound="1"'))
+  assert.ok(hearthJs.includes('data-settings-volume="1"'))
+  assert.ok(hearthJs.includes('data-settings-agent-mode="1"'))
+  assert.ok(hearthJs.includes('data-settings-reduce-motion="1"'))
+  assert.ok(hearthJs.includes('data-settings-tier='))
+  assert.ok(hearthJs.includes('data-settings-open-host="1"'))
+
+  // Regression guard: openSettingsModalOrNative and handleHomeOsDockClick must open in-OS settings, NOT hidden/self-closing toggleControlCenter(true)
+  const settingsFnStart = hearthJs.indexOf('function openSettingsModalOrNative(')
+  assert.ok(settingsFnStart > 0)
+  const settingsFnBody = hearthJs.slice(settingsFnStart, settingsFnStart + 900)
+  assert.ok(settingsFnBody.includes('openInOsWindow("settings")'), 'openSettingsModalOrNative must open in-OS settings window')
+  assert.equal(settingsFnBody.includes('toggleControlCenter(true)'), false, 'openSettingsModalOrNative must not fall back to hidden Control Center popover')
+  assert.ok(
+    hearthJs.includes('if (fallbackWin === "settings") {\n      openInOsWindow("settings");'),
+    'HomeOS dock Settings click must route directly to openInOsWindow("settings")',
+  )
+  assert.equal(
+    hearthJs.includes('fb && fb !== "settings"'),
+    false,
+    'HomeOS dock indicator sync must track running/active state for the settings window',
+  )
+  assert.ok(
+    hearthJs.includes('aitherDock === "settings" ? "settings" : ""'),
+    'AitherOS dock indicator sync must track running/active state for the settings window',
+  )
+
+  // Styling & accessibility checks for Settings window controls
+  assert.ok(hearthCss.includes('.settings-toggle-row'))
+  assert.ok(hearthCss.includes('.settings-switch'))
+  assert.ok(hearthCss.includes('.settings-tier-btn'))
+  assert.ok(hearthCss.includes('.settings-switch:focus-visible'))
+  assert.equal(hearthJs.includes('\r\n'), false, 'CRLF detected in public/hearth/hearth.js')
+  assert.equal(hearthCss.includes('\r\n'), false, 'CRLF detected in public/hearth/hearth.css')
+})
+
+

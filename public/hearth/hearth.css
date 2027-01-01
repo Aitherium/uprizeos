@@ -6292,6 +6292,158 @@ body[data-appearance="light"] .cc-foot {
   background: rgba(var(--accent-rgb), 0.22);
 }
 
+/* Unified In-OS Settings Window Controls (Obsidian DarkGlass + Daylight) */
+.settings-toggle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.settings-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-toggle-copy strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-bright, #f1f5f9);
+}
+
+.settings-toggle-copy small {
+  font-size: 10.5px;
+  color: var(--dg-fg-dim, #94a3b8);
+}
+
+.settings-switch {
+  flex-shrink: 0;
+  min-width: 48px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--dg-fg-dim, #cbd5e1);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.settings-switch:hover {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  color: var(--text-bright, #f1f5f9);
+}
+
+.settings-switch.is-on,
+.settings-switch[aria-checked="true"] {
+  border-color: rgba(var(--accent-rgb), 0.62);
+  background: rgba(var(--accent-rgb), 0.20);
+  color: var(--amber, #f5a642);
+}
+
+.settings-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.settings-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 6px;
+}
+
+.settings-tier-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.035);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.settings-tier-btn strong {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.settings-tier-btn small {
+  font-size: 10px;
+  opacity: 0.72;
+}
+
+.settings-tier-btn:hover,
+.settings-tier-btn.active {
+  background: rgba(var(--accent-rgb), 0.16);
+  border-color: rgba(var(--accent-rgb), 0.52);
+}
+
+.settings-host-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.settings-switch:focus-visible,
+.settings-tier-btn:focus-visible {
+  outline: 2px solid var(--dg-accent, #38bdf8);
+  outline-offset: 2px;
+}
+
+body[data-appearance="daylight"] .settings-toggle-row,
+body[data-appearance="light"] .settings-toggle-row,
+body[data-appearance="daylight"] .settings-slider-row,
+body[data-appearance="light"] .settings-slider-row,
+body[data-appearance="daylight"] .settings-tier-btn,
+body[data-appearance="light"] .settings-tier-btn {
+  background: #F5F2EB;
+  border-color: rgba(29, 26, 20, 0.12);
+}
+
+body[data-appearance="daylight"] .settings-toggle-copy strong,
+body[data-appearance="light"] .settings-toggle-copy strong {
+  color: #1A1814;
+}
+
+body[data-appearance="daylight"] .settings-toggle-copy small,
+body[data-appearance="light"] .settings-toggle-copy small {
+  color: #5C5549;
+}
+
+body[data-appearance="daylight"] .settings-switch,
+body[data-appearance="light"] .settings-switch {
+  background: #EFECE3;
+  border-color: rgba(29, 26, 20, 0.18);
+  color: #3F3A32;
+}
+
 /* HomeOS Centered macOS / Pop!_OS Floating Glass App Dock (1-row nowrap pill, monochrome SVGs) */
 .homeos-glass-dock {
   display: none;

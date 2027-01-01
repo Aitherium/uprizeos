@@ -416,6 +416,26 @@
     }
   }
 
+  function isReduceMotionEnabled() {
+    try {
+      const saved = window.localStorage && window.localStorage.getItem("uprizeos:reduce_motion:v1");
+      if (saved === "1" || saved === "true") return true;
+      if (saved === "0" || saved === "false") return false;
+    } catch (_) {}
+    return document.documentElement.dataset.reduceMotion === "true";
+  }
+
+  function setReduceMotionEnabled(nextOn) {
+    const enabled = Boolean(nextOn);
+    document.documentElement.dataset.reduceMotion = enabled ? "true" : "false";
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem("uprizeos:reduce_motion:v1", enabled ? "1" : "0");
+      }
+    } catch (_) {}
+    return enabled;
+  }
+
   function setHearthAgentMode(nextOn) {
     state.agentMode = Boolean(nextOn);
     try {
@@ -6456,6 +6476,7 @@
     router:      { tab: "ws:__swarms__", title: "Swarms & Models", prompt: "Open Router" },
     microsec:    { tab: "ws:__docs__", title: "Docs & Security", prompt: "Open MicroSec" },
     "build-app": { tab: "Build",      title: "Build",       prompt: "Open Build App" },
+    settings:    { tab: "settings",   title: "System Settings", prompt: "Open System Settings" },
   };
 
   document.addEventListener("click", (e) => {
@@ -6616,7 +6637,7 @@
       togglePopover(false);
       const kind = aitherDockBtn.dataset.aitherDock;
       if (kind === "settings") {
-        openSettingsModalOrNative();
+        openSettingsModalOrNative({ forceInOs: Boolean(e.shiftKey) });
       } else if (kind === "files") {
         if (!e.shiftKey && !isRemoteWebRuntime()) {
           launchNativeApp("awnix-strata-files", "aitheros").then((r) => {
@@ -6801,6 +6822,7 @@
     "connect-workspace": { title: "Connect · Agents & MCP",      shell: "any",      badge: "CONNECT · --ROUTED", nativeApp: "" },
     "apps-store":        { title: "Apps & Store · Ecosystem",    shell: "any",      badge: "APPS · 30+ BUILT", nativeApp: "" },
     "ecosystem-app":     { title: "Workspace App",               shell: "any",      badge: "APP · LIVE",       nativeApp: "" },
+    "settings":          { title: "Settings",                    shell: "any",      badge: "SETTINGS · LOCAL", nativeApp: "settings" },
   };
 
   const OPENAW_ECOSYSTEM_APPS = [
@@ -10629,6 +10651,232 @@
       if (storeBtn) storeBtn.addEventListener("click", () => openInOsWindow("apps-store"));
       return;
     }
+
+    // ─── Unified In-OS Settings Window (Appearance, Comfort, Privacy & Workspace Edition) ───
+    if (winId === "settings") {
+      const THEME_CHIPS = [
+        { id: "hearth", label: "Hearth", bg: "#07080B", ring: "#F5A642" },
+        { id: "aitherium-obsidian", label: "Obsidian", bg: "#07080B", ring: "#38BDF8" },
+        { id: "aitherium-dark-glass", label: "Dark Glass", bg: "#0C0E13", ring: "#60A5FA" },
+        { id: "obsidian-blue", label: "Obsidian Blue", bg: "#05070C", ring: "#38BDF8" },
+        { id: "fairies-frost", label: "Fairies Frost", bg: "#070B13", ring: "#7DD3FC" },
+        { id: "midnight-violet", label: "Midnight Violet", bg: "#090612", ring: "#A855F7" },
+        { id: "emerald-noir", label: "Emerald Noir", bg: "#040D0A", ring: "#10B981" },
+        { id: "daylight", label: "Daylight", bg: "#F5F2EB", ring: "#9A6300" },
+      ];
+      const TIER_CHOICES = [
+        { id: "hearth", label: "✿ HomeOS", desc: "Personal & Family" },
+        { id: "aitheros", label: "◈ AitherOS", desc: "Dev & Operator" },
+        { id: "uprizeos", label: "▲ UprizeOS", desc: "Business & Hydra" },
+        { id: "fairies", label: "✦ FAIRIES", desc: "Spatial & Cluster" },
+        { id: "zen", label: "◎ Zen", desc: "Quiet Focus" },
+      ];
+
+      const paintSettings = () => {
+        const sh = activeWmShell();
+        const shellLabel = sh === "aitheros" ? "AITHEROS" : "HOMEOS";
+        const activeDg = state.darkglassPreset || document.documentElement.dataset.darkglassTheme || (sh === "aitheros" ? "aitherium-obsidian" : "hearth");
+        const activeChip = THEME_CHIPS.find((c) => c.id === activeDg) || THEME_CHIPS[0];
+        const calmOn = dom.body.classList.contains("is-calm-focus");
+        const soundOn = Boolean(_ccAmbientAudio);
+        const volVal = Number((dom.ccVolumeSlider && dom.ccVolumeSlider.value) || 30);
+        const agentOn = isHearthAgentMode();
+        const reduceMotionOn = isReduceMotionEnabled();
+        const isRemote = isRemoteWebRuntime();
+        const hasParentHost = Boolean(IS_EMBEDDED && window.parent && window.parent !== window.self);
+
+        if (badgeEl) {
+          badgeEl.textContent = isRemote ? `${shellLabel} · WEB` : `${shellLabel} · LOCAL`;
+        }
+
+        bodyEl.innerHTML = `
+          <div class="dg-telemetry-strip" data-homeos-settings-panel="true">
+            <div class="dg-telemetry-metrics">
+              <span>${escapeHtml(shellLabel)} · <strong>SETTINGS</strong></span>
+              <span>·</span>
+              <span data-settings-active-theme-label>${escapeHtml(activeChip.label)}</span>
+            </div>
+            <span class="dg-status-inline"><span class="dg-dot ok"></span>${isRemote ? "Web Preview" : "100% local · $0"}</span>
+          </div>
+          <div class="homeos-split">
+            <div class="homeos-panel">
+              <span class="homeos-eyebrow">Appearance &amp; DarkGlass Theme</span>
+              <div class="cc-theme-row" role="group" aria-label="DarkGlass Theme Presets">
+                ${THEME_CHIPS.map((c) => `
+                  <button type="button" class="cc-theme-chip${c.id === activeDg ? " active" : ""}" data-settings-theme="${escapeHtml(c.id)}" aria-pressed="${c.id === activeDg ? "true" : "false"}">
+                    <span class="cc-swatch" style="background:${escapeHtml(c.bg)};border-color:${escapeHtml(c.ring)}"></span>
+                    <span>${escapeHtml(c.label)}</span>
+                  </button>
+                `).join("")}
+              </div>
+              <div class="win-row" style="justify-content:space-between;margin-top:4px">
+                <span class="cc-foot-note">Applies instantly and saves to this device</span>
+                <button type="button" class="win-btn win-btn-ghost" data-settings-reset-theme="1">Reset Default</button>
+              </div>
+              <span class="homeos-eyebrow" style="margin-top:8px">Workspace Edition (4-Tier OS)</span>
+              <div class="settings-tier-grid" role="group" aria-label="Switch OS Edition">
+                ${TIER_CHOICES.map((t) => {
+                  const active = (state.activeTheme || sh) === t.id;
+                  return `
+                    <button type="button" class="settings-tier-btn${active ? " active" : ""}" data-settings-tier="${escapeHtml(t.id)}" aria-pressed="${active ? "true" : "false"}">
+                      <strong>${escapeHtml(t.label)}</strong>
+                      <small>${escapeHtml(t.desc)}</small>
+                    </button>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+            <div class="homeos-panel">
+              <span class="homeos-eyebrow">Comfort, Audio &amp; Privacy</span>
+              <div class="settings-toggle-list">
+                <div class="settings-toggle-row">
+                  <div class="settings-toggle-copy">
+                    <strong>Calm Focus</strong>
+                    <small>${calmOn ? "Dimmed canvas contrast for quiet reading" : "Balanced ambient glow"}</small>
+                  </div>
+                  <button type="button" role="switch" aria-checked="${calmOn ? "true" : "false"}" aria-label="Toggle Calm Focus" class="settings-switch${calmOn ? " is-on" : ""}" data-settings-calm="1">${calmOn ? "On" : "Off"}</button>
+                </div>
+                <div class="settings-toggle-row">
+                  <div class="settings-toggle-copy">
+                    <strong>Ambient Hearth Sound</strong>
+                    <small>${soundOn ? "Playing gentle local WebAudio drone" : "Local browser synthesis · zero telemetry"}</small>
+                  </div>
+                  <button type="button" role="switch" aria-checked="${soundOn ? "true" : "false"}" aria-label="Toggle Ambient Hearth Sound" class="settings-switch${soundOn ? " is-on" : ""}" data-settings-sound="1">${soundOn ? "On" : "Off"}</button>
+                </div>
+                <label class="settings-slider-row">
+                  <span class="cc-label">Sound Level (${volVal}%)</span>
+                  <input type="range" class="cc-slider" min="0" max="100" value="${volVal}" aria-label="Ambient sound volume" data-settings-volume="1" />
+                </label>
+                <div class="settings-toggle-row">
+                  <div class="settings-toggle-copy">
+                    <strong>Agent Mode (Multi-Twin Research)</strong>
+                    <small>${agentOn ? "Multi-twin live web research active" : "Standard single-pass live answers"}</small>
+                  </div>
+                  <button type="button" role="switch" aria-checked="${agentOn ? "true" : "false"}" aria-label="Toggle Agent Mode" class="settings-switch${agentOn ? " is-on" : ""}" data-settings-agent-mode="1">${agentOn ? "On" : "Off"}</button>
+                </div>
+                <div class="settings-toggle-row">
+                  <div class="settings-toggle-copy">
+                    <strong>Reduce Motion</strong>
+                    <small>${reduceMotionOn ? "Animations minimized across interface" : "Fluid transitions enabled"}</small>
+                  </div>
+                  <button type="button" role="switch" aria-checked="${reduceMotionOn ? "true" : "false"}" aria-label="Toggle Reduce Motion" class="settings-switch${reduceMotionOn ? " is-on" : ""}" data-settings-reduce-motion="1">${reduceMotionOn ? "On" : "Off"}</button>
+                </div>
+              </div>
+              <div class="settings-host-actions">
+                ${hasParentHost ? `<button type="button" class="win-btn" data-settings-open-host="1">Open Full OS Settings ↗</button>` : ""}
+                ${!isRemote ? `<button type="button" class="win-btn win-btn-ghost" data-settings-open-native="1">Launch Native Theme Studio ↗</button>` : ""}
+              </div>
+            </div>
+          </div>
+        `;
+
+        bodyEl.querySelectorAll("[data-settings-theme]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const nextPreset = btn.dataset.settingsTheme || "hearth";
+            applyDarkGlassTheme(nextPreset, { userExplicit: true, syncRemote: true });
+            if (nextPreset === "daylight") {
+              applyShellProfile({ ...(state.shellProfile || {}), color_scheme: "daylight", is_light: true, _useCuratedPalette: true });
+            }
+            syncMacOsMenuBar();
+            showHearthToast(`Theme · ${btn.textContent.trim()}`);
+            paintSettings();
+          });
+        });
+
+        const resetThemeBtn = bodyEl.querySelector("[data-settings-reset-theme]");
+        if (resetThemeBtn) {
+          resetThemeBtn.addEventListener("click", () => {
+            _userPinnedDgPreset = "";
+            try { if (window.localStorage) window.localStorage.removeItem("aither.darkglassTheme"); } catch (_) {}
+            const defPreset = activeWmShell() === "aitheros" ? "aitherium-obsidian" : "hearth";
+            applyDarkGlassTheme(defPreset, { userExplicit: false, syncRemote: true });
+            syncMacOsMenuBar();
+            showHearthToast("Theme restored to edition default");
+            paintSettings();
+          });
+        }
+
+        bodyEl.querySelectorAll("[data-settings-tier]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const target = btn.dataset.settingsTier || "hearth";
+            switchWorkspaceMode(target);
+            paintSettings();
+          });
+        });
+
+        const calmBtn = bodyEl.querySelector("[data-settings-calm]");
+        if (calmBtn) {
+          calmBtn.addEventListener("click", () => {
+            toggleCalmFocus();
+            paintSettings();
+          });
+        }
+
+        const soundBtn = bodyEl.querySelector("[data-settings-sound]");
+        if (soundBtn) {
+          soundBtn.addEventListener("click", () => {
+            toggleControlCenterSound();
+            paintSettings();
+          });
+        }
+
+        const volSlider = bodyEl.querySelector("[data-settings-volume]");
+        if (volSlider) {
+          volSlider.addEventListener("input", () => {
+            const v = Number(volSlider.value || 30);
+            if (dom.ccVolumeSlider) dom.ccVolumeSlider.value = String(v);
+            if (_ccAmbientAudio && _ccAmbientAudio.gain) {
+              _ccAmbientAudio.gain.gain.value = v / 420;
+            }
+            const lbl = volSlider.closest(".settings-slider-row") && volSlider.closest(".settings-slider-row").querySelector(".cc-label");
+            if (lbl) lbl.textContent = `Sound Level (${v}%)`;
+          });
+        }
+
+        const agentBtn = bodyEl.querySelector("[data-settings-agent-mode]");
+        if (agentBtn) {
+          agentBtn.addEventListener("click", () => {
+            const next = !isHearthAgentMode();
+            setHearthAgentMode(next);
+            showHearthToast(next ? "Agent Mode enabled" : "Agent Mode disabled");
+            paintSettings();
+          });
+        }
+
+        const rmBtn = bodyEl.querySelector("[data-settings-reduce-motion]");
+        if (rmBtn) {
+          rmBtn.addEventListener("click", () => {
+            const next = setReduceMotionEnabled(!isReduceMotionEnabled());
+            showHearthToast(next ? "Reduce Motion enabled" : "Reduce Motion disabled");
+            paintSettings();
+          });
+        }
+
+        const openHostBtn = bodyEl.querySelector("[data-settings-open-host]");
+        if (openHostBtn) {
+          openHostBtn.addEventListener("click", () => {
+            invokeNativeAction("app.open", { app: "settings" });
+            showHearthToast("Opening System Settings…");
+          });
+        }
+
+        const openNativeBtn = bodyEl.querySelector("[data-settings-open-native]");
+        if (openNativeBtn) {
+          openNativeBtn.addEventListener("click", () => {
+            launchNativeApp("awnix-theme-studio", activeWmShell(), "awnix-system-care").then((res) => {
+              if (res && res.ok && (res.launched || res.focused)) {
+                showHearthToast("Opening Theme Studio & Settings…");
+              } else {
+                showHearthToast("Native Theme Studio unavailable — using in-OS Settings");
+              }
+            });
+          });
+        }
+      };
+
+      paintSettings();
+      return;
+    }
   }
 
   if (dom.btnHomeosClose) {
@@ -11970,18 +12218,18 @@
     showHearthToast(next ? "Calm Focus enabled" : "Calm Focus balanced");
   }
 
-  function openSettingsModalOrNative() {
-    if (!isRemoteWebRuntime()) {
+  function openSettingsModalOrNative(opts = {}) {
+    if (!opts.forceInOs && !isRemoteWebRuntime()) {
       launchNativeApp("awnix-theme-studio", activeWmShell(), "awnix-system-care").then((res) => {
         if (res && res.ok && (res.launched || res.focused)) {
           showHearthToast("Opening Theme Studio & Settings…");
         } else {
-          toggleControlCenter(true);
+          openInOsWindow("settings");
         }
       });
       return;
     }
-    toggleControlCenter(true);
+    openInOsWindow("settings");
   }
 
   async function handleHomeOsDockClick(btnEl, opts = {}) {
@@ -12000,7 +12248,7 @@
     }
     // Instant in-OS floating window fallback on web/offline or if native app is absent
     if (fallbackWin === "settings") {
-      openSettingsModalOrNative();
+      openInOsWindow("settings");
       return;
     }
     if (homeView) {
@@ -12023,7 +12271,7 @@
         const id2 = String(btn.dataset.dockAlt || "").toLowerCase();
         const hv = String(btn.dataset.homeosView || "").toLowerCase();
         const fb = String(btn.dataset.dockFallback || "").toLowerCase();
-        const winId = hv || (fb && fb !== "settings" ? fb : "");
+        const winId = hv || fb || "";
         const inOsOpen = Boolean(winId && inOsWmState.openOrder.includes(winId));
         const inOsFocused = Boolean(winId && inOsWmState.activeId === winId && !inOsWmState.minimized[winId]);
         const nativeRunning = runningSet.has(id1) || (id2 && runningSet.has(id2));
@@ -12034,8 +12282,9 @@
     if (dom.aitherosGlassDock) {
       dom.aitherosGlassDock.querySelectorAll(".homeos-dock-item[data-op-app], .homeos-dock-item[data-aither-dock]").forEach((btn) => {
         const op = String(btn.dataset.opApp || "").toLowerCase();
+        const aitherDock = String(btn.dataset.aitherDock || "").toLowerCase();
         const nat = String(btn.dataset.aitherNative || "").toLowerCase();
-        const winId = op || "";
+        const winId = op || (aitherDock === "settings" ? "settings" : "");
         const inOsOpen = Boolean(winId && inOsWmState.openOrder.includes(winId));
         const inOsFocused = Boolean(winId && inOsWmState.activeId === winId && !inOsWmState.minimized[winId]);
         const nativeRunning = Boolean(nat && runningSet.has(nat));
@@ -12151,7 +12400,7 @@
           };
           const mapped = fallbackMap[a.id];
           if (a.id === "awnix-theme-studio" || a.id === "awnix-system-care") {
-            toggleControlCenter(true);
+            openInOsWindow("settings");
           } else if (mapped && IN_OS_WINDOW_META[mapped]) {
             if (IN_OS_WINDOW_META[mapped].shell === "aitheros") openDevAppInOs(mapped);
             else openInOsWindow(mapped);
@@ -12200,6 +12449,7 @@
     // 4. Plain-English GobboNet & Quick Actions (+ AitherOS Engineering Pillars when in AitherOS)
     const quickActions = [
       { ico: "⊞", title: "Browse All Apps & Store (30+ built apps)", sub: "Find, install, add custom URLs & pin apps right onto your OS dock", badge: "Apps", run: () => { closeSpotlight(); openInOsWindow("apps-store", { initialQuery: q }); } },
+      { ico: "⚙", title: "Settings & Appearance", sub: "DarkGlass themes, Calm Focus, Ambient Sound, Agent Mode, Reduce Motion & OS Edition", badge: "Settings", run: () => { closeSpotlight(); openInOsWindow("settings"); } },
       { ico: "✦", title: "Message family on GobboNet", sub: "Open Family Hearth household chat", badge: "GobboNet", run: () => { closeSpotlight(); openHomeOsView("family-hearth", q); } },
       { ico: "◎", title: "Guide me step by step", sub: "Calm plain-English walkthrough inside HomeOS", badge: "Guide", run: () => { closeSpotlight(); openInOsWindow("family-hearth", { subtab: "guide", initialQuery: q }); } },
       { ico: "◐", title: "Toggle Calm Focus", sub: "Dim background motion for quiet focus", badge: "Control", run: () => { closeSpotlight(); toggleCalmFocus(); } },
@@ -12363,6 +12613,9 @@
   syncMacOsClock();
   syncMacOsMenuBar();
   hydrateDarkGlassTheme();
+  if (isReduceMotionEnabled()) {
+    document.documentElement.dataset.reduceMotion = "true";
+  }
   setInterval(syncMacOsClock, 15000);
   window.addEventListener("resize", () => {
     if (dom.inOsWm && !dom.inOsWm.hidden) syncInOsWmVisibility();

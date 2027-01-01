@@ -24,6 +24,7 @@
     "src/components/uprize/uprize-basics.ts",
     "src/components/uprize/server-manager-window.tsx",
     "src/components/uprize/server-oobe-modal.tsx",
+    "src/components/uprize/os-edition-upgrade-modal.tsx",
     "src/components/uprize/uprize-onboarding.tsx",
     "src/app/api/uprize/generate-ui/route.ts",
     "src/app/api/uprize/telemetry/route.ts",

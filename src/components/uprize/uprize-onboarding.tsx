@@ -40,6 +40,14 @@ import {
   syncOnboardingStateToBridge,
   writeLocalOnboardingState,
 } from '../../lib/onboarding-sync'
+import {
+  AITHERSHOP_BASE_URL,
+  DEFAULT_SIGNIN_CMD,
+  HOMEOS_ISO_RELEASE_URL,
+  HOMEOS_ISO_VERSION,
+  OPENAW_SIGNUP_URL,
+  getOsEditionSpec,
+} from '../../lib/os-editions'
 
 export type OnboardingTab = 'demo' | 'tour' | 'download' | 'occupysaas' | 'urbot' | 'controls'
 export type OnboardingOsTier = 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
@@ -122,6 +130,7 @@ export interface UprizeOnboardingModalProps {
   onTryToggleXr?: () => void
   onTryOpenServerManager?: () => void
   onTryOpenServerOobe?: () => void
+  onOpenEditions?: (focusTier?: OnboardingOsTier) => void
 }
 
 function detectClientOs(): TargetOs {
@@ -169,6 +178,7 @@ function UprizeOnboardingModalImpl({
   onTryToggleXr,
   onTryOpenServerManager,
   onTryOpenServerOobe,
+  onOpenEditions,
 }: UprizeOnboardingModalProps) {
   const allowedTabs = useMemo<OnboardingTab[]>(() => {
     if (activeOsTier === 'uprizeos') return ['tour', 'demo', 'download', 'occupysaas', 'controls']
@@ -403,6 +413,7 @@ function UprizeOnboardingModalImpl({
   }
   const meta = tierMeta[activeOsTier]
   const effectiveAccent = meta.accent
+  const editionSpec = getOsEditionSpec(activeOsTier)
 
   const introSteps: readonly IntroStepDef[] =
     activeOsTier === 'hearth'
@@ -691,13 +702,25 @@ function UprizeOnboardingModalImpl({
               {meta.glyph}
             </span>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2
                   id="uprize-onboarding-title"
                   className="truncate text-sm font-semibold tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]"
                 >
                   {meta.title}
                 </h2>
+                <span
+                  data-onboarding-tier-badge={activeOsTier}
+                  className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold ${
+                    editionSpec.pricing.free_forever
+                      ? 'border-emerald-400/40 bg-emerald-500/14 text-emerald-300'
+                      : 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+                  }`}
+                >
+                  {editionSpec.pricing.free_forever
+                    ? 'Free Forever'
+                    : `${editionSpec.classificationLabel} · ${editionSpec.priceBadge}`}
+                </span>
                 {completedIntro && (
                   <span className="hidden items-center gap-1 rounded-full border border-[#34d399]/35 bg-[#34d399]/12 px-2 py-0.5 font-mono text-[10px] text-[#34d399] sm:inline-flex">
                     <Check className="h-2.5 w-2.5" />
@@ -1000,6 +1023,110 @@ function UprizeOnboardingModalImpl({
 
           {tab === 'download' && (
             <div className="space-y-4">
+              {/* Canonical OS Edition Licensing & Download Card */}
+              <div
+                data-onboarding-edition-card={activeOsTier}
+                className="rounded-xl border border-white/[0.09] bg-[var(--dg-bg-surface,#0c0e13)] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold uppercase ${
+                          editionSpec.pricing.free_forever
+                            ? 'border-emerald-400/40 bg-emerald-500/14 text-emerald-300'
+                            : 'border-amber-400/35 bg-amber-500/12 text-amber-200'
+                        }`}
+                      >
+                        {editionSpec.classificationLabel}
+                      </span>
+                      <span className="font-mono text-[11px] font-semibold text-[var(--dg-fg,#f1f5f9)] tabular-nums">
+                        {editionSpec.pricing.free_forever
+                          ? '$0 Forever · Zero account required'
+                          : `${editionSpec.monthlyDisplay} · ${editionSpec.outrightDisplay}`}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">
+                      {editionSpec.pricing.free_forever
+                        ? `Download the Pure HomeOS ISO (${HOMEOS_ISO_VERSION}) free forever, or open a free openaw.org account for cloud research and Describe-to-Build.`
+                        : `${editionSpec.renewalNote}. Includes 100% step-up credit and a zero-bricking guarantee back to Free HomeOS.`}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {editionSpec.pricing.free_forever ? (
+                      <>
+                        <a
+                          href={HOMEOS_ISO_RELEASE_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-onboarding-homeos-iso="true"
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-semibold text-[#07080b] transition-opacity hover:opacity-92 ${FOCUS_RING}`}
+                          style={{ backgroundColor: effectiveAccent }}
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>Pure HomeOS ISO ({HOMEOS_ISO_VERSION})</span>
+                        </a>
+                        <a
+                          href={OPENAW_SIGNUP_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-onboarding-openaw-cta="true"
+                          className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-[11.5px] font-medium text-[var(--dg-fg,#f1f5f9)] hover:bg-white/[0.08] ${FOCUS_RING}`}
+                        >
+                          <span>Free openaw.org Account</span>
+                          <ExternalLink className="h-3 w-3 text-[#f5a642]" />
+                        </a>
+                      </>
+                    ) : (
+                      <>
+                        <a
+                          href={editionSpec.pricing.checkout_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-onboarding-shop-cta="true"
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-semibold text-[#07080b] transition-opacity hover:opacity-92 ${FOCUS_RING}`}
+                          style={{ backgroundColor: effectiveAccent }}
+                        >
+                          <span>Upgrade on AitherShop</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => copyText('signin_cmd', DEFAULT_SIGNIN_CMD)}
+                          className={`inline-flex items-center gap-1 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-1.5 font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)] hover:bg-white/[0.08] ${FOCUS_RING}`}
+                        >
+                          {copiedId === 'signin_cmd' ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+                          <span>{copiedId === 'signin_cmd' ? 'Copied adk login' : `Sign in: ${DEFAULT_SIGNIN_CMD}`}</span>
+                        </button>
+                      </>
+                    )}
+                    {onOpenEditions ? (
+                      <button
+                        type="button"
+                        data-onboarding-compare-editions="true"
+                        onClick={() => {
+                          finishAndClose(true)
+                          onOpenEditions(activeOsTier)
+                        }}
+                        className={`rounded-lg border border-white/[0.10] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-medium text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.18] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                      >
+                        Compare Editions
+                      </button>
+                    ) : (
+                      <a
+                        href={AITHERSHOP_BASE_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`inline-flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-medium text-[var(--dg-fg-dim,#94a3b8)] hover:border-white/[0.18] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                      >
+                        <span>AitherShop</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center gap-1.5">
                 {(['linux', 'macos', 'windows', 'docker'] as TargetOs[]).map((os) => (
                   <button

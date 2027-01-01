@@ -64,6 +64,14 @@ import {
   useResolvedSovereignTier,
 } from '@/lib/sovereign-trinity'
 import {
+  AITHERSHOP_BASE_URL,
+  DEFAULT_SIGNIN_CMD,
+  HOMEOS_ISO_RELEASE_URL,
+  HOMEOS_ISO_VERSION,
+  OPENAW_SIGNUP_URL,
+  getOsEditionSpec,
+} from '../../lib/os-editions'
+import {
   AGENT_CAPABILITY_ENVELOPES,
   AITHER_STACK_INSTALL_COMMAND,
   buildHarnessConnectCommands,
@@ -143,6 +151,7 @@ export interface ConnectWorkspaceWindowProps {
   onTabChange?: (tab: ConnectWorkspaceTab) => void
   onOpenMcpStudio?: () => void
   onOpenTerminal?: () => void
+  onOpenEditions?: (focusTier?: string) => void
 }
 
 const SAMPLE_LOCAL_MCP_JSON = JSON.stringify(
@@ -553,10 +562,12 @@ export function ConnectWorkspaceWindow({
   onTabChange,
   onOpenMcpStudio,
   onOpenTerminal,
+  onOpenEditions,
 }: ConnectWorkspaceWindowProps) {
   const resolvedTier = useResolvedSovereignTier(osTier, 'uprizeos')
   const tierCaps = useMemo(() => getTierCapabilities(resolvedTier, 'uprizeos'), [resolvedTier])
   const showDevAwpackStack = tierCaps.openCopilot
+  const editionSpec = useMemo(() => getOsEditionSpec(resolvedTier), [resolvedTier])
 
   const activeAccent = accentHex ? `var(--dg-accent, ${accentHex})` : 'var(--dg-accent, #38bdf8)'
   const surfaceBg = 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 82%, transparent)'
@@ -1579,6 +1590,113 @@ export function ConnectWorkspaceWindow({
                 <span>Private local bindings · zero raw secrets on disk</span>
               </span>
             </div>
+
+            {/* OS Edition & Commercial Licensing Posture */}
+            <section
+              data-connect-edition-card={editionSpec.id}
+              className="rounded-xl border border-white/[0.08] p-4"
+              style={{ backgroundColor: surfaceBg }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-[13px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
+                      {editionSpec.label} Edition &amp; Licensing
+                    </h3>
+                    <StatusPill
+                      tone={editionSpec.pricing.free_forever ? 'good' : 'warn'}
+                      label={
+                        editionSpec.pricing.free_forever
+                          ? 'Free Forever'
+                          : `${editionSpec.classificationLabel} · ${editionSpec.priceBadge}`
+                      }
+                      title={editionSpec.renewalNote}
+                    />
+                  </div>
+                  <p className="mt-1 text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
+                    {editionSpec.pricing.free_forever
+                      ? `Pure HomeOS ISO (${HOMEOS_ISO_VERSION}) is free forever with zero account required. Create a free openaw.org account for cloud research or upgrade anytime.`
+                      : `${editionSpec.renewalNote}. 100% step-up credit toward higher editions and a zero-bricking guarantee back to Free HomeOS.`}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+                  {editionSpec.pricing.free_forever ? (
+                    <>
+                      <a
+                        href={HOMEOS_ISO_RELEASE_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-connect-homeos-iso="true"
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium text-[#07080b] transition-opacity hover:opacity-90 ${FOCUS_RING}`}
+                        style={{ backgroundColor: activeAccent }}
+                      >
+                        <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
+                        <span>Pure HomeOS ISO</span>
+                      </a>
+                      <a
+                        href={OPENAW_SIGNUP_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-connect-openaw-cta="true"
+                        className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.10] bg-white/[0.04] px-3 py-1.5 text-[var(--dg-fg,#f1f5f9)] transition-colors hover:border-white/[0.18] hover:bg-white/[0.08] ${FOCUS_RING}`}
+                      >
+                        <span>Free openaw.org</span>
+                        <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={1.6} />
+                      </a>
+                    </>
+                  ) : (
+                    <>
+                      <a
+                        href={editionSpec.pricing.checkout_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-connect-shop-cta="true"
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium text-[#07080b] transition-opacity hover:opacity-90 ${FOCUS_RING}`}
+                        style={{ backgroundColor: activeAccent }}
+                      >
+                        <span>Upgrade on AitherShop</span>
+                        <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={1.7} />
+                      </a>
+                      <button
+                        type="button"
+                        data-connect-signin-cmd="true"
+                        onClick={() =>
+                          void copyText('edition-signin', DEFAULT_SIGNIN_CMD, 'Aitherium sign-in command')
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.10] bg-white/[0.04] px-2.5 py-1.5 font-mono text-[11px] text-[var(--dg-fg,#f1f5f9)] transition-colors hover:border-white/[0.18] hover:bg-white/[0.08] ${FOCUS_RING}`}
+                      >
+                        {copiedKey === 'edition-signin' ? (
+                          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" strokeWidth={1.7} />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+                        )}
+                        <span>Sign in: {DEFAULT_SIGNIN_CMD}</span>
+                      </button>
+                    </>
+                  )}
+                  {onOpenEditions ? (
+                    <button
+                      type="button"
+                      data-connect-compare-editions="true"
+                      onClick={() => onOpenEditions(editionSpec.id)}
+                      className={`inline-flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.03] px-2.5 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-white/[0.18] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                    >
+                      <span>Compare Editions</span>
+                    </button>
+                  ) : (
+                    <a
+                      href={AITHERSHOP_BASE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`inline-flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.03] px-2.5 py-1.5 text-[var(--dg-fg-dim,#94a3b8)] transition-colors hover:border-white/[0.18] hover:text-[var(--dg-fg,#f1f5f9)] ${FOCUS_RING}`}
+                    >
+                      <span>AitherShop</span>
+                      <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={1.6} />
+                    </a>
+                  )}
+                </div>
+              </div>
+            </section>
 
             {/* 4 Canonical Aither Stack Components */}
             <section

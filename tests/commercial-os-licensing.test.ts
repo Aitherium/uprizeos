@@ -18,6 +18,7 @@ import {
   parseTierEntitlementNotice,
 } from '../src/lib/os-editions'
 import {
+  isDesktopHostOrigin,
   requestDesktopTierUpgrade,
   switchNativeStage,
 } from '../src/components/uprize/native-bridge'
@@ -122,10 +123,11 @@ test('HTTP 402 entitlement_required payloads parse cleanly and never bypass via 
   assert.equal(parsed.pricing.monthly_usd, 99)
   assert.equal(parsed.pricing.outright_usd, 999)
 
-  // Verify switchNativeStage on desktop host returns HTTP 402 entitlementRequired without invoking native shell.switch
+  // Verify switchNativeStage on :47940 checks :47942/api/tier/upgrade FIRST; HTTP 402 blocks BOTH /api/stage AND shell.switch
   const prevWin = (globalThis as Record<string, unknown>).window
   const prevFetch = globalThis.fetch
   let nativeInvoked = false
+  const requestedUrls: string[] = []
   ;(globalThis as Record<string, unknown>).window = {
     location: { hostname: '127.0.0.1', port: '47940', protocol: 'http:' },
     uprizeNative: {
@@ -135,8 +137,12 @@ test('HTTP 402 entitlement_required payloads parse cleanly and never bypass via 
       },
     },
   }
-  globalThis.fetch = (async () =>
-    ({
+  assert.equal(isDesktopHostOrigin(), true, '127.0.0.1:47940 must be recognized as desktop host')
+
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input)
+    requestedUrls.push(url)
+    return {
       ok: false,
       status: 402,
       json: async () => ({
@@ -149,7 +155,8 @@ test('HTTP 402 entitlement_required payloads parse cleanly and never bypass via 
         checkout_url: 'https://aitherium.com/shop?sku=os_fairies_monthly',
         signin_cmd: 'adk login',
       }),
-    }) as unknown as Response) as typeof fetch
+    } as unknown as Response
+  }) as typeof fetch
 
   try {
     const res = await switchNativeStage('fairies')
@@ -158,18 +165,52 @@ test('HTTP 402 entitlement_required payloads parse cleanly and never bypass via 
     assert.equal(res.entitlementRequired, true)
     assert.equal(res.entitlement?.targetTier, 'fairies')
     assert.equal(res.entitlement?.requiredTier, 'sovereign')
+    assert.deepEqual(requestedUrls, ['http://127.0.0.1:47942/api/tier/upgrade'])
     assert.equal(nativeInvoked, false, 'HTTP 402 must NEVER fall through to native shell.switch')
 
+    // When :47942 returns 200 OK on :47940 host, switchNativeStage proceeds cleanly to /api/stage
+    requestedUrls.length = 0
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      requestedUrls.push(String(input))
+      return { ok: true, status: 200, json: async () => ({ ok: true }) } as unknown as Response
+    }) as typeof fetch
+    const okRes = await switchNativeStage('uprizeos')
+    assert.equal(okRes.ok, true)
+    assert.deepEqual(requestedUrls, ['http://127.0.0.1:47942/api/tier/upgrade', '/api/stage'])
+
+    // On :47942 host directly, isDesktopHostOrigin() is true and requestDesktopTierUpgrade uses relative '/api/tier/upgrade'
+    requestedUrls.length = 0
+    ;(globalThis as Record<string, unknown>).window = {
+      location: { hostname: '127.0.0.1', port: '47942', protocol: 'http:' },
+    }
+    assert.equal(isDesktopHostOrigin(), true, '127.0.0.1:47942 must be recognized as desktop host')
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      requestedUrls.push(String(input))
+      return {
+        ok: false,
+        status: 402,
+        json: async () => ({
+          ok: false,
+          error: 'entitlement_required',
+          entitlement_required: true,
+          target_os_tier: 'aitheros',
+          required_tier: 'standard',
+          license_state: 'missing',
+        }),
+      } as unknown as Response
+    }) as typeof fetch
     const upgradeRes = await requestDesktopTierUpgrade('aitheros')
     assert.equal(upgradeRes.ok, false)
     assert.equal(upgradeRes.status, 402)
     assert.equal(upgradeRes.entitlementRequired, true)
+    assert.deepEqual(requestedUrls, ['/api/tier/upgrade'])
 
     // Public fairies.space host must never probe localhost /api/tier/upgrade
     let fetchCalledOnPublic = false
     ;(globalThis as Record<string, unknown>).window = {
       location: { hostname: 'fairies.space', port: '', protocol: 'https:' },
     }
+    assert.equal(isDesktopHostOrigin(), false)
     globalThis.fetch = (async () => {
       fetchCalledOnPublic = true
       return new Response('{}')
@@ -208,6 +249,12 @@ test('OsEditionUpgradeModal SSR renders Monthly/Outright pricing, Free HomeOS IS
   assert.ok(monthlyHtml.includes('$29'))
   assert.ok(monthlyHtml.includes('$99'))
   assert.ok(monthlyHtml.includes('$499'))
+  assert.ok(monthlyHtml.includes('or $2,999/node outright · up to 4 GPU nodes'))
+  assert.equal(
+    monthlyHtml.includes('or $2,999 outright · up to 4 GPU nodes · $2,999/node outright'),
+    false,
+    'FAIRIES monthly secondary line must not duplicate $2,999',
+  )
   assert.ok(monthlyHtml.includes('Unlimited team seats / node'))
   assert.ok(monthlyHtml.includes('Sign in with Aitherium'))
   assert.ok(monthlyHtml.includes(DEFAULT_SIGNIN_CMD))

@@ -6082,7 +6082,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         }
         setAppearance('hearth')
         emitParentTierChanged('homeos')
-        pushDispatch('STAGE', 'Switched to ✿ HomeOS — Free Forever Personal Desktop')
+        pushDispatch('STAGE', 'Switched to ✿ HearthOS — Free Forever Personal Desktop')
       } else if (target === 'fairies') {
         setActiveOsTier('fairies')
         setShellMode('workspace')
@@ -6785,6 +6785,31 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
               onRunAiPrompt={(prompt, verb) => void spawnOrUpdateDynamicUi(prompt, { verb: verb || 'create' })}
               onOpenOnboarding={() => openOnboarding('tour')}
               onSwitchTier={(t) => void handleSwitchStage(t)}
+              onOpenCopilot={() => {
+                setCopilotOpen(true)
+                firePulse()
+                pushDispatch('COPILOT', 'Opened awcopilot drawer')
+              }}
+              onLaunchAwcode={async (opts) => {
+                if (isPlatformBridgeAvailable()) {
+                  const res = await platformFetch<Record<string, unknown>>('/api/awcode/launch', {
+                    method: 'POST',
+                    body: { tier: activeOsTier, install: Boolean(opts?.install) },
+                    timeoutMs: 12000,
+                  })
+                  if (res.ok) {
+                    pushDispatch(
+                      'IDE',
+                      opts?.install
+                        ? 'Triggered awcode install via local bridge'
+                        : 'Focused / launched awcode native IDE',
+                    )
+                    return
+                  }
+                }
+                openConnectWorkspace('aither_stack')
+                pushDispatch('IDE', 'Opened Connect Workspace — awcode + awcopilot setup')
+              }}
             />
           </div>
         )}
@@ -8603,7 +8628,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
         data-uprize-stage-pill="true"
         role="group"
         aria-hidden={hasActiveWindow}
-        aria-label="4-Tier OS progression: HomeOS, AitherOS, UprizeOS, FAIRIES, Zen"
+        aria-label="4-Tier OS progression: HearthOS, AitherOS, UprizeOS, FAIRIES, Zen"
         style={{
           background: 'color-mix(in srgb, var(--dg-bg-surface, #0c0e13) 88%, transparent)',
           borderColor: 'var(--dg-glass-border, rgba(255, 255, 255, 0.09))',
@@ -8620,7 +8645,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           aria-pressed={activeOsTier === 'hearth' && shellMode !== 'zen'}
           disabled={stageSwitching !== null}
           onClick={() => void handleSwitchStage('hearth')}
-          title="Tier 1: HomeOS — Free Forever Personal Desktop (Pure ISO + openaw.org)"
+          title="Tier 1: HearthOS — Free Forever Personal Desktop (Pure ISO + openaw.org)"
           className={`whitespace-nowrap rounded-full px-2 py-1 transition min-[1400px]:px-3 ${
             activeOsTier === 'hearth' && shellMode !== 'zen'
               ? 'border border-amber-400/55 bg-amber-500/20 font-semibold text-amber-200'
@@ -8629,7 +8654,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
                 : 'border border-transparent font-medium text-slate-400 hover:bg-white/[0.05] hover:text-amber-200'
           }`}
         >
-          ✿ HomeOS
+          ✿ HearthOS
         </button>
         <button
           type="button"
@@ -8701,7 +8726,7 @@ export function UprizeOsApp(_props: UprizeOsAppProps) {
           type="button"
           data-uprize-editions-btn="true"
           onClick={() => openEditionsModal(activeOsTier)}
-          title="Compare OS Editions, Monthly & Outright Pricing, Free HomeOS ISO, and AitherShop Upgrades"
+          title="Compare OS Editions, Monthly & Outright Pricing, Free HearthOS ISO, and AitherShop Upgrades"
           className="whitespace-nowrap rounded-full border border-amber-400/40 bg-amber-500/14 px-2 py-1 font-medium text-amber-200 transition hover:border-amber-400/65 hover:bg-amber-500/22 min-[1400px]:px-2.5"
         >
           Upgrade

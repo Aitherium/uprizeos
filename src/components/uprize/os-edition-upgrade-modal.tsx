@@ -5,14 +5,14 @@
 
    Presents the canonical 4-tier OS licensing ladder across fairies.space and
    local desktop hosts:
-     - HomeOS   ($0 Free Forever · Pure HomeOS ISO 2027.01.01 + openaw.org)
+     - HearthOS ($0 Free Forever · Pure HearthOS ISO 2027.01.01 + openaw.org)
      - AitherOS ($29/mo · $249 outright · Developers & Builders)
      - UprizeOS ($99/mo · $999 outright · unlimited seats/node · Businesses)
      - FAIRIES  ($499/mo · $799/mo fleet · $2,999 outright/node · Enterprise)
 
    Gracefully surfaces desktop HTTP 402 `entitlement_required` notices with
    AitherShop checkout CTAs, Sign in with Aitherium (`adk login`), 100%
-   step-up credit, and the zero-bricking fallback to Free HomeOS.
+   step-up credit, and the zero-bricking fallback to Free HearthOS.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { memo, useEffect, useId, useState } from 'react'
@@ -171,7 +171,7 @@ function OsEditionUpgradeModalImpl({
               )}
             </div>
             <p className="mt-0.5 text-[11.5px] text-[var(--dg-fg-dim,#94a3b8)]">
-              HomeOS is free forever. Upgrade to AitherOS, UprizeOS, or FAIRIES monthly or outright — zero bricking, ever.
+              HearthOS is free forever. Upgrade to AitherOS, UprizeOS, or FAIRIES monthly or outright — zero bricking, ever.
             </p>
           </div>
 
@@ -282,7 +282,7 @@ function OsEditionUpgradeModalImpl({
                     }}
                     className={`rounded-lg border border-emerald-400/35 bg-emerald-500/12 px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-200 hover:bg-emerald-500/20 ${FOCUS_RING}`}
                   >
-                    Return to Free HomeOS
+                    Return to Free HearthOS
                   </button>
                 )}
               </div>
@@ -316,7 +316,7 @@ function OsEditionUpgradeModalImpl({
                     ? `or $${ed.pricing.monthly_usd.toLocaleString('en-US')}/mo (4 GPU nodes) · $${ed.pricing.renewal_yr_usd}/yr renewal`
                     : `or $${ed.pricing.monthly_usd.toLocaleString('en-US')}/mo · $${ed.pricing.renewal_yr_usd}/yr opt. renewal`
               const priceFootnote = isFree
-                ? `Pure HomeOS ISO (${HOMEOS_ISO_VERSION}) + openaw.org`
+                ? `Pure HearthOS ISO (${HOMEOS_ISO_VERSION}) + openaw.org`
                 : ed.pricing.fleet_monthly_usd
                   ? `Fleet plan: $${ed.pricing.fleet_monthly_usd}/mo · Enterprise Custom PO`
                   : ed.id === 'uprizeos'
@@ -441,7 +441,7 @@ function OsEditionUpgradeModalImpl({
                           style={{ backgroundColor: ed.accent }}
                         >
                           <Download className="h-3.5 w-3.5" />
-                          <span>Download HomeOS ISO ({HOMEOS_ISO_VERSION})</span>
+                          <span>Download HearthOS ISO ({HOMEOS_ISO_VERSION})</span>
                         </a>
                         <a
                           href={OPENAW_SIGNUP_URL}
@@ -463,7 +463,7 @@ function OsEditionUpgradeModalImpl({
                             }}
                             className={`w-full rounded-lg border border-emerald-400/35 bg-emerald-500/12 px-2.5 py-1 text-[11px] font-medium text-emerald-200 transition-colors hover:bg-emerald-500/20 ${FOCUS_RING}`}
                           >
-                            Switch to HomeOS (Free)
+                            Switch to HearthOS (Free)
                           </button>
                         )}
                       </>
@@ -522,7 +522,7 @@ function OsEditionUpgradeModalImpl({
             <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-300" />
             <span>
               <strong className="font-medium text-[var(--dg-fg,#f1f5f9)]">Zero-bricking guarantee:</strong>{' '}
-              Lapsed monthly plans step back to Free HomeOS after a 30-day grace period with zero deleted files. Outright owners run offline forever.
+              Lapsed monthly plans step back to Free HearthOS after a 30-day grace period with zero deleted files. Outright owners run offline forever.
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">

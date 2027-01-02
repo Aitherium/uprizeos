@@ -6,7 +6,7 @@
    `aitheros-ui` (`awnix_tier_profiles.py` & `:47942` `/api/tier/upgrade`).
 
    Pricing & Licensing Ladder:
-     - Tier 1 · HomeOS   ($0 Free Forever · zero account required · always unlocked)
+     - Tier 1 · HearthOS ($0 Free Forever · zero account required · always unlocked)
      - Tier 2 · AitherOS ($29/mo · $249 outright · optional $79/yr renewal)
      - Tier 3 · UprizeOS ($99/mo · $999 outright · unlimited seats/node · $299/yr renewal)
      - Tier 4 · FAIRIES  ($499/mo up to 4 GPU nodes · $799/mo fleet · $2,999 outright/node · $799/yr renewal)
@@ -14,7 +14,7 @@
    Guarantees:
      - 100% step-up credit toward higher editions.
      - Zero-bricking guarantee: lapsed monthly plans (after 30-day grace) step
-       cleanly back to free HomeOS with zero deleted files; outright owners run
+       cleanly back to free HearthOS with zero deleted files; outright owners run
        their entitled version offline forever.
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -69,8 +69,8 @@ export const CANONICAL_OS_EDITIONS: readonly OsEditionSpec[] = [
     canonicalTier: 'homeos',
     requiredLicenseTier: 'free',
     rank: 0,
-    label: 'HomeOS',
-    shortLabel: 'Home',
+    label: 'HearthOS',
+    shortLabel: 'Hearth',
     audience: 'Everyone · Personal Desktop',
     tagline: 'Calm Hearth desktop, private local AitherSearch, and CPU-ready local AI.',
     classificationLabel: 'Free Forever',
@@ -89,10 +89,10 @@ export const CANONICAL_OS_EDITIONS: readonly OsEditionSpec[] = [
       checkout_url: HOMEOS_ISO_RELEASE_URL,
     },
     highlights: [
-      'Pure HomeOS ISO (2027.01.01) — offline-ready calm desktop',
+      'Pure HearthOS ISO (2027.01.01) — offline-ready calm desktop',
       'Private local AitherSearch, notes, files, and CPU-ready local AI',
       'Free openaw.org account for cloud research & Describe-to-Build',
-      'Always unlocked — returning to HomeOS never requires a license',
+      'Always unlocked — returning to HearthOS never requires a license',
     ],
   },
   {
@@ -103,7 +103,7 @@ export const CANONICAL_OS_EDITIONS: readonly OsEditionSpec[] = [
     label: 'AitherOS',
     shortLabel: 'Aither',
     audience: 'Developers & Builders',
-    tagline: 'Sovereign dev OS with openCopilot, AwCode IDE, AitherShell, and MCP Portal.',
+    tagline: 'Sovereign dev OS with awcode + awcopilot, AitherShell, and MCP Portal.',
     classificationLabel: 'Premium Commercial Upgrade',
     accent: '#38bdf8',
     priceBadge: '$29/mo · $249',
@@ -123,7 +123,7 @@ export const CANONICAL_OS_EDITIONS: readonly OsEditionSpec[] = [
       outright_checkout_url: `${AITHERSHOP_BASE_URL}?sku=os_aitheros_outright`,
     },
     highlights: [
-      'openCopilot, AwCode Native IDE, and AitherShell ($0 local routing)',
+      'awcode + awcopilot Native IDE, and AitherShell ($0 local routing)',
       'MCP Portal + signed Ed25519 awpack developer toolchains',
       '100% step-up credit toward UprizeOS or FAIRIES anytime',
       'Perpetual outright option runs offline forever on your hardware',
@@ -308,8 +308,8 @@ export function parseTierEntitlementNotice(
 
   const defaultMsg =
     spec.pricing.free_forever
-      ? 'HomeOS is free forever and always unlocked.'
-      : `${spec.label} is a Premium Commercial Upgrade (${spec.monthlyDisplay} or ${spec.outrightDisplay}). Upgrade on AitherShop or sign in with your licensed Aitherium account (${signinCmd}). HomeOS stays free forever with zero deleted files.`
+      ? 'HearthOS is free forever and always unlocked.'
+      : `${spec.label} is a Premium Commercial Upgrade (${spec.monthlyDisplay} or ${spec.outrightDisplay}). Upgrade on AitherShop or sign in with your licensed Aitherium account (${signinCmd}). HearthOS stays free forever with zero deleted files.`
 
   const message =
     typeof data.message === 'string' && data.message.trim().length > 0

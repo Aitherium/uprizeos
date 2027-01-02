@@ -283,7 +283,7 @@ test('OsEditionUpgradeModal SSR renders Monthly/Outright pricing, Free HomeOS IS
   assert.ok(outrightHtml.includes('https://aitherium.com/shop?sku=os_fairies_outright'))
   assert.ok(outrightHtml.includes('data-entitlement-402-banner="true"'))
   assert.ok(outrightHtml.includes('License: expired'))
-  assert.ok(outrightHtml.includes('Return to Free HomeOS'))
+  assert.ok(outrightHtml.includes('Return to Free HearthOS'))
 })
 
 test('Waybar, Onboarding, Extension Store, and Connect Workspace expose canonical Free Forever vs Commercial Upgrade ladder', () => {
@@ -346,7 +346,7 @@ test('Waybar, Onboarding, Extension Store, and Connect Workspace expose canonica
     }),
   )
   assert.ok(storeHtml.includes('data-store-os-editions-banner="true"'))
-  assert.ok(storeHtml.includes('HomeOS Free Forever'))
+  assert.ok(storeHtml.includes('HearthOS Free Forever'))
   assert.ok(storeHtml.includes('$29/mo · $249'))
   assert.ok(storeHtml.includes('$99/mo · $999'))
   assert.ok(storeHtml.includes('$499/mo · $2,999'))

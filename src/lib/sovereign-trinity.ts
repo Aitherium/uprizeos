@@ -58,7 +58,7 @@ export type SovereignOsTierId = 'hearth' | 'aitheros' | 'uprizeos' | 'fairies'
 export interface SovereignTierCapabilities {
   /** Canonical tier id ('hearth' | 'aitheros' | 'uprizeos' | 'fairies'). */
   id: SovereignOsTierId
-  /** Progressive ladder rank (1 = HomeOS, 2 = AitherOS, 3 = UprizeOS, 4 = Fairies). */
+  /** Progressive ladder rank (1 = HearthOS, 2 = AitherOS, 3 = UprizeOS, 4 = Fairies). */
   rank: 1 | 2 | 3 | 4
   /** Human-readable OS tier name. */
   name: string
@@ -103,10 +103,10 @@ export const SOVEREIGN_TIER_MATRIX: Readonly<Record<SovereignOsTierId, Sovereign
   hearth: {
     id: 'hearth',
     rank: 1,
-    name: 'HomeOS',
+    name: 'HearthOS',
     tagline: 'Hearth (openaw.org) + local AitherSearch for calm personal & family computing',
     accent: '#f5a642',
-    aliases: ['hearth', 'homeos', 'home', 'personal', 'family', 'tier1', '1'],
+    aliases: ['hearth', 'hearthos', 'homeos', 'home', 'personal', 'family', 'tier1', '1'],
     hearth: true,
     aitherSearch: true,
     openCopilot: false,
@@ -123,7 +123,7 @@ export const SOVEREIGN_TIER_MATRIX: Readonly<Record<SovereignOsTierId, Sovereign
     id: 'aitheros',
     rank: 2,
     name: 'AitherOS',
-    tagline: 'HomeOS + native openCopilot.dev Fusion & BYOK coding and PR verification',
+    tagline: 'HearthOS + native awcode + awcopilot (openCopilot.dev) Fusion & BYOK coding and PR verification',
     accent: '#38bdf8',
     aliases: ['aitheros', 'aither', 'developer', 'dev', 'pro', 'tier2', '2'],
     hearth: true,
@@ -321,7 +321,7 @@ const HEARTH_EXCLUDED_APP_SLUGS = new Set([
   'opencopilot',
 ])
 
-/** Filter an ecosystem app list cleanly by progressive OS tier (never leaking dev/business/HPC apps into HomeOS). */
+/** Filter an ecosystem app list cleanly by progressive OS tier (never leaking dev/business/HPC apps into HearthOS). */
 export function filterEcosystemAppsForTier(
   apps: readonly EcosystemAppItem[],
   tier?: string | null,

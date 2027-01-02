@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    Pure OS Window Geometry, Smart Snap Zones & Focus-Cycling Helpers
-   (UprizeOS · HomeOS · AitherOS · FAIRIES)
+   (UprizeOS · HearthOS · AitherOS · FAIRIES)
 
    Single source of truth for:
    - Whether the 38px top window-restore strip renders (and reserves top space)

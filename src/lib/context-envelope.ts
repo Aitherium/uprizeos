@@ -21,7 +21,7 @@ export const OS_TIER_DESCRIPTORS: Readonly<Record<OsTierId, OsTierDescriptor>> =
   hearth: {
     tier: 1,
     id: 'hearth',
-    name: 'HomeOS',
+    name: 'HearthOS',
     role: 'Personal & Family Only',
     summary: 'Calm local-only personal & family spaces, GobboNet, zero business clutter',
     privacy_tier: 'strict_local_redacted',

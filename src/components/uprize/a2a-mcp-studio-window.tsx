@@ -1885,7 +1885,7 @@ export function A2aMcpStudioWindow({
                 data-trinity-homeos-notice="true"
                 className="rounded-2xl border border-amber-400/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-100"
               >
-                HomeOS keeps your space calm with Hearth (openAW) and local AitherSearch. Developer coding lanes and Hydra Business A2A engines unlock in AitherOS and UprizeOS.
+                HearthOS keeps your space calm with Hearth (openAW) and local AitherSearch. Developer coding lanes and Hydra Business A2A engines unlock in AitherOS and UprizeOS.
               </div>
             )}
 

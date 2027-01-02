@@ -251,7 +251,7 @@ test('AdaptiveActionBar preserves b3c5257 anti-crowding, renders active-app indi
 })
 
 test('adaptive-bar-store sanitizes corrupt storage, applies half-life recency, preserves pins, and honors enabled=false', () => {
-  assert.equal(formatAdaptiveTierLabel('hearth'), 'HomeOS')
+  assert.equal(formatAdaptiveTierLabel('hearth'), 'HearthOS')
   assert.equal(formatAdaptiveTierLabel('aitheros'), 'AitherOS')
   assert.equal(formatAdaptiveTierLabel('uprizeos'), 'UprizeOS')
   assert.equal(formatAdaptiveTierLabel('fairies'), 'FAIRIES')

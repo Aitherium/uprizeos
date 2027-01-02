@@ -94,7 +94,7 @@ export const BRAIN_ENGINE_OPTIONS: readonly {
   { id: 'a30', label: 'a30.sh A2A', hint: 'Local AitherSearch + 5-specialist cited synthesis' },
 ] as const
 
-/** Returns the tier-filtered engine list for AitherBrainDrawer (HomeOS -> AitherOS -> UprizeOS -> Fairies). */
+/** Returns the tier-filtered engine list for AitherBrainDrawer (HearthOS -> AitherOS -> UprizeOS -> Fairies). */
 export function getBrainEnginesForTier(
   tier?: string | null,
 ): Array<{ id: BrainEngineMode; label: string; hint: string }> {
@@ -764,7 +764,7 @@ export const AitherBrainDrawer = memo(function AitherBrainDrawer({
         ))}
       </div>
 
-      {/* Engine Switcher (tier-progressive: HomeOS -> AitherOS -> UprizeOS -> Fairies) */}
+      {/* Engine Switcher (tier-progressive: HearthOS -> AitherOS -> UprizeOS -> Fairies) */}
       <div
         data-brain-engine-switcher="true"
         className="shrink-0 space-y-1.5 border-b border-white/[0.07] bg-[#090b10]/85 px-3.5 py-2"

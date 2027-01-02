@@ -6,6 +6,7 @@ import type { BasicWindowId } from './uprize-basic-windows'
 import type { A2aStudioTab } from './a2a-mcp-studio-window'
 import type { OccupySaasTab } from './occupysaas-suite-window'
 import { openawFetch } from './openaw-cloud-bridge'
+import { isPlatformBridgeAvailable, platformFetch } from './platform-bridge'
 
 const OPENAW_PUBLIC_ORIGIN = 'https://www.openaw.org'
 
@@ -280,6 +281,128 @@ export interface HearthWebEmbedProps {
   onRunAiPrompt: (prompt: string, verb?: string) => void
   onOpenOnboarding: () => void
   onSwitchTier: (tier: 'hearth' | 'aitheros' | 'uprizeos' | 'fairies' | 'zen') => void
+  /** Opens the right-hand COPILOT drawer directly when `openaw:launch_app` requests `awcopilot`. */
+  onOpenCopilot?: () => void
+  /** Launches native `awcode` locally via `/api/awcode/launch` or opens AwCode Connect/Setup on static web. */
+  onLaunchAwcode?: (opts?: { install?: boolean }) => void | Promise<void>
+}
+
+export interface HearthLaunchAppHandlers {
+  tier: 'hearth' | 'aitheros'
+  onOpenBasicWindow: (id: BasicWindowId, url?: string) => void
+  onOpenA2aStudio: (tab: A2aStudioTab) => void
+  onOpenOccupyHead: (tab: OccupySaasTab) => void
+  onOpenSwarms: () => void
+  onRunAiPrompt: (prompt: string, verb?: string) => void
+  onOpenOnboarding: () => void
+  onOpenCopilot?: () => void
+  onLaunchAwcode?: (opts?: { install?: boolean }) => void | Promise<void>
+  platformBridgeAvailable?: () => boolean
+  launchAwcodeLocal?: (opts: { tier: 'hearth' | 'aitheros'; install: boolean }) => Promise<{ ok: boolean }>
+}
+
+/**
+ * Routes `openaw:launch_app` and `openaw:action` (`app.open`) requests coming from the
+ * embedded `/hearth/` desktop into native UprizeOS windows, the right-hand COPILOT drawer,
+ * or the local `/api/awcode/launch` bridge (falling back cleanly to Connect Workspace setup).
+ */
+export async function dispatchHearthLaunchApp(
+  appRaw: string,
+  opts: { url?: string; install?: boolean; prompt?: string },
+  handlers: HearthLaunchAppHandlers,
+): Promise<'copilot' | 'awcode_local' | 'awcode_connect' | 'window' | 'studio' | 'ignored'> {
+  const appName = String(appRaw || '').trim().toLowerCase()
+  const url = opts.url ? String(opts.url) : undefined
+
+  if (appName === 'awcopilot' || appName === 'copilot') {
+    if (handlers.onOpenCopilot) {
+      handlers.onOpenCopilot()
+      return 'copilot'
+    }
+    handlers.onOpenA2aStudio('mcp')
+    return 'studio'
+  }
+
+  if (appName === 'awcode' || appName === 'opencopilot' || appName === 'forge-ide' || appName === 'ide') {
+    const install = Boolean(opts.install)
+    if (handlers.onLaunchAwcode) {
+      await handlers.onLaunchAwcode({ install })
+      const bridgeOn = handlers.platformBridgeAvailable ? handlers.platformBridgeAvailable() : isPlatformBridgeAvailable()
+      return bridgeOn ? 'awcode_local' : 'awcode_connect'
+    }
+    const bridgeOn = handlers.platformBridgeAvailable ? handlers.platformBridgeAvailable() : isPlatformBridgeAvailable()
+    if (bridgeOn) {
+      const res = handlers.launchAwcodeLocal
+        ? await handlers.launchAwcodeLocal({ tier: handlers.tier, install })
+        : await platformFetch<Record<string, unknown>>('/api/awcode/launch', {
+            method: 'POST',
+            body: { tier: handlers.tier, install },
+            timeoutMs: 12000,
+          })
+      if (res.ok) return 'awcode_local'
+    }
+    handlers.onOpenBasicWindow('connect_workspace')
+    return 'awcode_connect'
+  }
+
+  if (appName === 'terminal' || appName === 'awsh') {
+    handlers.onOpenBasicWindow('terminal')
+    return 'window'
+  }
+  if (appName === 'files' || appName === 'strata' || appName === 'notes') {
+    handlers.onOpenBasicWindow('files')
+    return 'window'
+  }
+  if (appName === 'browser') {
+    handlers.onOpenBasicWindow('browser', url)
+    return 'window'
+  }
+  if (appName === 'photos' || appName === 'calendar') {
+    if (url) handlers.onOpenBasicWindow('browser', url)
+    else handlers.onRunAiPrompt(`Open interactive ${appName} workspace`, 'create')
+    return 'window'
+  }
+  if (appName === 'settings' || appName === 'calm') {
+    handlers.onOpenBasicWindow('settings')
+    return 'window'
+  }
+  if (appName === 'openaw' || appName === 'openaw-commons') {
+    handlers.onOpenBasicWindow('openaw')
+    return 'window'
+  }
+  if (appName === 'proton' || appName === 'mail') {
+    handlers.onOpenBasicWindow('proton')
+    return 'window'
+  }
+  if (appName === 'mcp' || appName === 'persona' || appName === 'decisions') {
+    handlers.onOpenA2aStudio(appName === 'decisions' ? 'hydra' : 'mcp')
+    return 'studio'
+  }
+  if (appName === 'mission-control' || appName === 'swarms') {
+    handlers.onOpenSwarms()
+    return 'window'
+  }
+  if (appName === 'gidora' || appName === 'repos') {
+    handlers.onOpenOccupyHead('gidora')
+    return 'window'
+  }
+  if (appName === 'expeditions' || appName === 'build') {
+    handlers.onRunAiPrompt(opts.prompt || 'Build an interactive A2UI developer workspace', 'create')
+    return 'window'
+  }
+  if (appName === 'guide') {
+    handlers.onOpenOnboarding()
+    return 'window'
+  }
+  if (appName === 'connect' || appName === 'connect_workspace') {
+    handlers.onOpenBasicWindow('connect_workspace')
+    return 'window'
+  }
+  if (url) {
+    handlers.onOpenBasicWindow('browser', url)
+    return 'window'
+  }
+  return 'ignored'
 }
 
 function HearthWebEmbedImpl({
@@ -295,6 +418,8 @@ function HearthWebEmbedImpl({
   onRunAiPrompt,
   onOpenOnboarding,
   onSwitchTier,
+  onOpenCopilot,
+  onLaunchAwcode,
 }: HearthWebEmbedProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const [frameReady, setFrameReady] = useState(false)
@@ -420,9 +545,31 @@ function HearthWebEmbedImpl({
         return
       }
 
+      if (d.type === 'openaw:launch_app') {
+        const appRaw = String((d as { app?: string }).app || d.payload?.app || '').trim()
+        const url = (d as { url?: string }).url || (d.payload?.url ? String(d.payload.url) : undefined)
+        const install = Boolean((d as { install?: boolean }).install || d.payload?.install)
+        void dispatchHearthLaunchApp(
+          appRaw,
+          { url, install, prompt: d.prompt },
+          {
+            tier,
+            onOpenBasicWindow,
+            onOpenA2aStudio,
+            onOpenOccupyHead,
+            onOpenSwarms,
+            onRunAiPrompt,
+            onOpenOnboarding,
+            onOpenCopilot,
+            onLaunchAwcode,
+          },
+        )
+        return
+      }
+
       if (d.type === 'uprize:tier_changed' && d.tier) {
         const t = String(d.tier).trim().toLowerCase()
-        if (t === 'hearth' || t === 'homeos') onSwitchTier('hearth')
+        if (t === 'hearth' || t === 'homeos' || t === 'hearthos') onSwitchTier('hearth')
         else if (t === 'aitheros') onSwitchTier('aitheros')
         else if (t === 'uprizeos') onSwitchTier('uprizeos')
         else if (t === 'fairies') onSwitchTier('fairies')
@@ -486,7 +633,7 @@ function HearthWebEmbedImpl({
 
         if (act === 'shell.switch' && payload.target) {
           const t = String(payload.target).trim().toLowerCase()
-          if (t === 'hearth' || t === 'homeos') onSwitchTier('hearth')
+          if (t === 'hearth' || t === 'homeos' || t === 'hearthos') onSwitchTier('hearth')
           else if (t === 'aitheros') onSwitchTier('aitheros')
           else if (t === 'uprizeos') onSwitchTier('uprizeos')
           else if (t === 'fairies') onSwitchTier('fairies')
@@ -494,34 +641,27 @@ function HearthWebEmbedImpl({
           return
         }
         if (act === 'app.open' || appName) {
-          if (appName === 'terminal' || appName === 'awsh') onOpenBasicWindow('terminal')
-          else if (appName === 'files' || appName === 'strata' || appName === 'notes') onOpenBasicWindow('files')
-          else if (appName === 'browser') onOpenBasicWindow('browser', url)
-          else if (appName === 'photos' || appName === 'calendar') {
-            if (url) onOpenBasicWindow('browser', url)
-            else onRunAiPrompt(`Open interactive ${appName} workspace`, 'create')
-          } else if (appName === 'settings' || appName === 'calm') onOpenBasicWindow('settings')
-          else if (appName === 'openaw' || appName === 'openaw-commons') onOpenBasicWindow('openaw')
-          else if (appName === 'proton' || appName === 'mail') onOpenBasicWindow('proton')
-          else if (appName === 'awcopilot' || appName === 'persona' || appName === 'decisions') {
-            onOpenA2aStudio(appName === 'decisions' ? 'hydra' : 'mcp')
-          } else if (appName === 'mission-control' || appName === 'swarms') {
-            onOpenSwarms()
-          } else if (appName === 'gidora' || appName === 'repos') {
-            onOpenOccupyHead('gidora')
-          } else if (appName === 'expeditions' || appName === 'build') {
-            onRunAiPrompt('Build an interactive A2UI developer workspace', 'create')
-          } else if (appName === 'guide') {
-            onOpenOnboarding()
-          } else if (url) {
-            onOpenBasicWindow('browser', url)
-          }
+          void dispatchHearthLaunchApp(
+            appName,
+            { url, install: Boolean(payload.install), prompt: d.prompt },
+            {
+              tier,
+              onOpenBasicWindow,
+              onOpenA2aStudio,
+              onOpenOccupyHead,
+              onOpenSwarms,
+              onRunAiPrompt,
+              onOpenOnboarding,
+              onOpenCopilot,
+              onLaunchAwcode,
+            },
+          )
         }
       }
     }
     window.addEventListener('message', onMsg)
     return () => window.removeEventListener('message', onMsg)
-  }, [onOpenA2aStudio, onOpenBasicWindow, onOpenOccupyHead, onOpenOnboarding, onOpenSwarms, onRunAiPrompt, onSwitchTier])
+  }, [tier, org, onLaunchAwcode, onOpenA2aStudio, onOpenBasicWindow, onOpenCopilot, onOpenOccupyHead, onOpenOnboarding, onOpenSwarms, onRunAiPrompt, onSwitchTier])
 
   const accentColor = tier === 'hearth' ? '#f5a642' : '#38bdf8'
 
@@ -537,7 +677,7 @@ function HearthWebEmbedImpl({
         ref={iframeRef}
         data-hearth-iframe="true"
         src={initialSrc}
-        title={tier === 'aitheros' ? 'AitherOS Living Seed Desktop' : 'HomeOS Living Seed Desktop'}
+        title={tier === 'aitheros' ? 'AitherOS Living Seed Desktop' : 'HearthOS Living Seed Desktop'}
         onLoad={() => {
           syncEmbedState()
           setFrameReady(true)
@@ -561,7 +701,7 @@ function HearthWebEmbedImpl({
             style={{ backgroundColor: accentColor }}
           />
           <span className="text-xs font-medium tracking-[-0.01em] text-[var(--dg-fg,#f1f5f9)]">
-            {tier === 'aitheros' ? 'Opening AitherOS…' : 'Opening HomeOS…'}
+            {tier === 'aitheros' ? 'Opening AitherOS…' : 'Opening HearthOS…'}
           </span>
         </div>
       </div>

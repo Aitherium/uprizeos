@@ -4,7 +4,7 @@
    UPRIZEOS / AITHEROS / HOMEOS / FAIRIES — TIER-ISOLATED ORIENTATION & SETUP
 
    Strictly scoped to the active OS tier (`hearth` | `aitheros` | `uprizeos` | `fairies`)
-   so HomeOS, AitherOS, UprizeOS, and FAIRIES never cross-bleed copy or controls.
+   so HearthOS, AitherOS, UprizeOS, and FAIRIES never cross-bleed copy or controls.
    Obsidian DarkGlass (#07080b / #0c0e13) + 4-Tier Accent + MSEC-002 Safe Install.
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -388,7 +388,7 @@ function UprizeOnboardingModalImpl({
   const tierMeta: Record<OnboardingOsTier, { glyph: string; title: string; subtitle: string; accent: string }> = {
     hearth: {
       glyph: '✿',
-      title: 'Welcome to HomeOS',
+      title: 'Welcome to HearthOS',
       subtitle: 'Calm personal space · Live search, private notes, and openAW Spaces',
       accent: '#f5a642',
     },
@@ -423,7 +423,7 @@ function UprizeOnboardingModalImpl({
             stepNumber: 1,
             badge: 'Step 1 of 3 · Ask & Discover',
             title: 'One calm canvas for questions and live web answers',
-            lead: 'Type naturally in HomeOS to get clear answers grounded in live sources—without ads, noise, or tracking.',
+            lead: 'Type naturally in HearthOS to get clear answers grounded in live sources—without ads, noise, or tracking.',
             highlights: [
               { label: 'Cited Answers', detail: 'Every live answer links directly to sources you can open inside the OS.' },
               { label: 'Spaces & Feed', detail: 'Switch between personal and community Spaces in one click.' },
@@ -1048,8 +1048,8 @@ function UprizeOnboardingModalImpl({
                     </div>
                     <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--dg-fg-dim,#94a3b8)]">
                       {editionSpec.pricing.free_forever
-                        ? `Download the Pure HomeOS ISO (${HOMEOS_ISO_VERSION}) free forever, or open a free openaw.org account for cloud research and Describe-to-Build.`
-                        : `${editionSpec.renewalNote}. Includes 100% step-up credit and a zero-bricking guarantee back to Free HomeOS.`}
+                        ? `Download the Pure HearthOS ISO (${HOMEOS_ISO_VERSION}) free forever, or open a free openaw.org account for cloud research and Describe-to-Build.`
+                        : `${editionSpec.renewalNote}. Includes 100% step-up credit and a zero-bricking guarantee back to Free HearthOS.`}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1064,7 +1064,7 @@ function UprizeOnboardingModalImpl({
                           style={{ backgroundColor: effectiveAccent }}
                         >
                           <Download className="h-3.5 w-3.5" />
-                          <span>Pure HomeOS ISO ({HOMEOS_ISO_VERSION})</span>
+                          <span>Pure HearthOS ISO ({HOMEOS_ISO_VERSION})</span>
                         </a>
                         <a
                           href={OPENAW_SIGNUP_URL}

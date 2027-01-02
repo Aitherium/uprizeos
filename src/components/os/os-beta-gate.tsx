@@ -6,7 +6,7 @@ const OS_TIERS = [
   { id: 'uprizeos', label: 'UprizeOS' },
   { id: 'fairies', label: 'FAIRIES' },
   { id: 'aitheros', label: 'AitherOS' },
-  { id: 'homeos', label: 'HomeOS' },
+  { id: 'homeos', label: 'HearthOS' },
 ] as const
 
 type OsTierId = (typeof OS_TIERS)[number]['id']
@@ -80,7 +80,7 @@ export function OsBetaGate({ children }: { children: React.ReactNode }) {
         .then((data) => {
           if (!active || !data || !data.ok) return false
           const granted: string[] = Array.isArray(data.granted_tiers) ? data.granted_tiers : []
-          if (data.is_admin || (data.has_access && (granted.includes('uprizeos') || granted.includes('fairies') || granted.includes('aitheros') || granted.includes('homeos')))) {
+          if (data.is_admin || (data.has_access && (granted.includes('uprizeos') || granted.includes('fairies') || granted.includes('aitheros') || granted.includes('homeos') || granted.includes('hearthos')))) {
             setUnlocked(true)
             return true
           }
@@ -210,7 +210,7 @@ export function OsBetaGate({ children }: { children: React.ReactNode }) {
           UprizeOS &amp; FAIRIES — Beta Invite-Only
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-300">
-          HomeOS, AitherOS, UprizeOS, and FAIRIES are currently in closed invite-only beta. Request an invite below, or
+          HearthOS, AitherOS, UprizeOS, and FAIRIES are currently in closed invite-only beta. Request an invite below, or
           sign in and redeem your beta code on openAW.
         </p>
 
@@ -311,7 +311,7 @@ export function OsBetaGate({ children }: { children: React.ReactNode }) {
             </a>
             <span>·</span>
             <a href="https://aitherium.com/homeos/" className="hover:text-white">
-              HomeOS
+              HearthOS
             </a>
             <span>·</span>
             <a href="https://www.openaw.org/" className="hover:text-white">

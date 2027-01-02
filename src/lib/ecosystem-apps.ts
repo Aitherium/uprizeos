@@ -4,7 +4,7 @@
  * Hydrates live from openAW `/api/store/apps` via `openawFetch` (so signed-in
  * workspace installs and third-party seller apps sync automatically), while
  * providing the full first-party app catalog as zero-latency baseline so no OS
- * tier (HomeOS, AitherOS, UprizeOS, FAIRIES) ever shows an empty App Store.
+ * tier (HearthOS, AitherOS, UprizeOS, FAIRIES) ever shows an empty App Store.
  */
 
 import { openawFetch } from '@/components/uprize/openaw-cloud-bridge'
@@ -129,7 +129,7 @@ export const CANONICAL_ECOSYSTEM_APPS: ReadonlyArray<EcosystemAppItem> = [
     slug: 'aitheros-online',
     icon: 'AO',
     name: 'AitherOS Online',
-    tagline: 'Living Desktop shell bridging HomeOS, AitherOS, UprizeOS & FAIRIES.',
+    tagline: 'Living Desktop shell bridging HearthOS, AitherOS, UprizeOS & FAIRIES.',
     category: 'Operations',
     priceLabel: 'Free',
     launchUrl: 'https://www.openaw.org/#c=__os__',

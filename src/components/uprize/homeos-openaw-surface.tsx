@@ -60,7 +60,7 @@ export type HomeOsTab = 'ask' | 'apps' | 'feed' | 'spaces' | 'messages' | 'notes
 type AskEngineMode = 'openaw' | 'a30' | 'opencopilot'
 
 export interface HomeOsOpenAwSurfaceProps {
-  /** Progressive OS tier ('hearth' | 'aitheros' | 'uprizeos' | 'fairies'). Defaults to Tier 1 HomeOS ('hearth'). */
+  /** Progressive OS tier ('hearth' | 'aitheros' | 'uprizeos' | 'fairies'). Defaults to Tier 1 HearthOS ('hearth'). */
   tier?: SovereignOsTierId | string
   zenMode?: boolean
   onExitZen?: () => void
@@ -423,7 +423,7 @@ function HomeOsOpenAwSurfaceImpl({
     try {
       const res = await openawFetch<{ reply?: string; message?: { content?: string } }>(
         `/api/projects/${encodeURIComponent(activeSlug)}/whisperwell/api/v1/messages`,
-        { body: { to: 'general', topic: 'HomeOS', content: text }, timeoutMs: 5000 },
+        { body: { to: 'general', topic: 'HearthOS', content: text }, timeoutMs: 5000 },
       )
       if (res.ok && (res.data.reply || res.data.message?.content)) {
         setMessages((prev) => [
@@ -549,7 +549,7 @@ function HomeOsOpenAwSurfaceImpl({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-[13px] font-semibold tracking-[-0.02em] text-[var(--dg-fg,#f1f5f9)]">
-                {zenMode ? 'Zen Focus' : 'HomeOS'}
+                {zenMode ? 'Zen Focus' : 'HearthOS'}
               </span>
               <span className="rounded-full border border-white/[0.09] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-[var(--dg-fg-dim,#94a3b8)]">
                 s/{activeSlug}
@@ -558,7 +558,7 @@ function HomeOsOpenAwSurfaceImpl({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="HomeOS sections">
+        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="HearthOS sections">
           {(
             [
               { id: 'ask', label: 'Ask & Search', Icon: Search },
@@ -635,7 +635,7 @@ function HomeOsOpenAwSurfaceImpl({
               </div>
             )}
 
-            {/* Progressive Sovereign Engine Switcher (Tier 1 HomeOS: openAW + AitherSearch; Tier 2+: +openCopilot; Tier 3/4: +a30.sh 5 Specialists) */}
+            {/* Progressive Sovereign Engine Switcher (Tier 1 HearthOS: openAW + AitherSearch; Tier 2+: +openCopilot; Tier 3/4: +a30.sh 5 Specialists) */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div

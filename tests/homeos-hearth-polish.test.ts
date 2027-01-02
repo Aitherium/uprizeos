@@ -99,7 +99,7 @@ test('HearthWebEmbed renders Obsidian loading veil, preserves 269c079 AI relay +
   assert.ok(html.includes('data-hearth-web-embed="true"'))
   assert.ok(html.includes('data-hearth-shell="hearth"'))
   assert.ok(html.includes('data-hearth-loading-veil="true"'))
-  assert.ok(html.includes('Opening HomeOS…'))
+  assert.ok(html.includes('Opening HearthOS…'))
   assert.ok(html.includes('src="/hearth/index.html?'), 'HearthWebEmbed must load /hearth/index.html? so Next.js dev/prod & static export return 200 OK')
   assert.equal(html.includes('src="/hearth/?'), false, 'Bare /hearth/? triggers Next.js 404 redirect')
 

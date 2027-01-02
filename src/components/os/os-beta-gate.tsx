@@ -11,9 +11,48 @@ const OS_TIERS = [
 
 type OsTierId = (typeof OS_TIERS)[number]['id']
 
+const TRUSTED_OPENAW_ORIGINS = new Set([
+  'https://www.openaw.org',
+  'https://openaw.org',
+  'https://openaw-preview.aitherium.com',
+])
+const PASS_STORAGE_KEY = 'openaw_os_beta_pass'
+
+function readAndStripHashPass(): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    const rawHash = window.location.hash || ''
+    if (!rawHash.includes('os_beta_pass=')) return ''
+    const params = new URLSearchParams(rawHash.replace(/^#/, ''))
+    const pass = (params.get('os_beta_pass') || '').trim()
+    params.delete('os_beta_pass')
+    const nextHash = params.toString()
+    const cleanUrl = window.location.pathname + window.location.search + (nextHash ? `#${nextHash}` : '')
+    window.history.replaceState(null, '', cleanUrl)
+    if (pass.startsWith('obp_')) {
+      try {
+        window.sessionStorage.setItem(PASS_STORAGE_KEY, pass)
+      } catch {}
+      return pass
+    }
+  } catch {}
+  return ''
+}
+
+function readStoredPass(): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    const v = (window.sessionStorage.getItem(PASS_STORAGE_KEY) || '').trim()
+    return v.startsWith('obp_') ? v : ''
+  } catch {
+    return ''
+  }
+}
+
 export function OsBetaGate({ children }: { children: React.ReactNode }) {
   const [unlocked, setUnlocked] = useState(false)
   const [checking, setChecking] = useState(true)
+  const [isEmbedded, setIsEmbedded] = useState(false)
   const [email, setEmail] = useState('')
   const [note, setNote] = useState('')
   const [selectedTiers, setSelectedTiers] = useState<OsTierId[]>(['uprizeos'])
@@ -23,24 +62,75 @@ export function OsBetaGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true
-    fetch('https://www.openaw.org/api/os-beta/status', {
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
+    const embeddedNow =
+      typeof window !== 'undefined' &&
+      (window.parent !== window || new URLSearchParams(window.location.search).get('embed') === '1')
+    setIsEmbedded(embeddedNow)
+
+    const verifyPass = (candidatePass: string) => {
+      const headers: Record<string, string> = { Accept: 'application/json' }
+      if (candidatePass && candidatePass.startsWith('obp_')) {
+        headers.Authorization = `Bearer ${candidatePass}`
+      }
+      return fetch('https://www.openaw.org/api/os-beta/status', {
+        credentials: 'include',
+        headers,
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!active || !data || !data.ok) return false
+          const granted: string[] = Array.isArray(data.granted_tiers) ? data.granted_tiers : []
+          if (data.is_admin || (data.has_access && (granted.includes('uprizeos') || granted.includes('fairies') || granted.includes('aitheros') || granted.includes('homeos')))) {
+            setUnlocked(true)
+            return true
+          }
+          if (candidatePass) {
+            try {
+              window.sessionStorage.removeItem(PASS_STORAGE_KEY)
+            } catch {}
+          }
+          return false
+        })
+        .catch(() => false)
+    }
+
+    const onMessage = (ev: MessageEvent) => {
+      if (!active || !ev || !ev.data || typeof ev.data !== 'object') return
+      if (!TRUSTED_OPENAW_ORIGINS.has(ev.origin)) return
+      const payload = ev.data as { type?: string; pass?: string }
+      if (payload.type === 'openaw:os-beta-pass' && typeof payload.pass === 'string' && payload.pass.startsWith('obp_')) {
+        const cleanPass = payload.pass.trim()
+        try {
+          window.sessionStorage.setItem(PASS_STORAGE_KEY, cleanPass)
+        } catch {}
+        verifyPass(cleanPass).finally(() => {
+          if (active) setChecking(false)
+        })
+      }
+    }
+
+    window.addEventListener('message', onMessage)
+
+    const initialPass = readAndStripHashPass() || readStoredPass()
+    if (embeddedNow && !initialPass && window.parent && window.parent !== window) {
+      let refOrigin = ''
+      try {
+        refOrigin = document.referrer ? new URL(document.referrer).origin : ''
+      } catch {}
+      if (refOrigin && TRUSTED_OPENAW_ORIGINS.has(refOrigin)) {
+        try {
+          window.parent.postMessage({ type: 'uprize:request-os-beta-pass' }, refOrigin)
+        } catch {}
+      }
+    }
+
+    verifyPass(initialPass).finally(() => {
+      if (active) setChecking(false)
     })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!active || !data || !data.ok) return
-        const granted: string[] = Array.isArray(data.granted_tiers) ? data.granted_tiers : []
-        if (data.is_admin || (data.has_access && (granted.includes('uprizeos') || granted.includes('fairies')))) {
-          setUnlocked(true)
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setChecking(false)
-      })
+
     return () => {
       active = false
+      window.removeEventListener('message', onMessage)
     }
   }, [])
 
@@ -86,6 +176,23 @@ export function OsBetaGate({ children }: { children: React.ReactNode }) {
   if (unlocked) {
     return <>{children}</>
   }
+
+  if (checking && isEmbedded) {
+    return (
+      <div
+        data-os-beta-gate="checking"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-[#07080b]/95 p-6 text-slate-200"
+        role="status"
+      >
+        <div className="text-center text-sm text-slate-400">Verifying openAW beta access…</div>
+      </div>
+    )
+  }
+
+  const handoffHref =
+    typeof window !== 'undefined'
+      ? `https://www.openaw.org/api/os-beta/handoff?return_to=${encodeURIComponent(window.location.href.split('#')[0])}`
+      : 'https://www.openaw.org/api/os-beta/handoff?return_to=https%3A%2F%2Fuprize.aitherium.com%2F'
 
   return (
     <div
@@ -183,7 +290,17 @@ export function OsBetaGate({ children }: { children: React.ReactNode }) {
 
         <div className="mt-5 space-y-2.5 border-t border-white/10 pt-4">
           <a
+            href={handoffHref}
+            target={isEmbedded ? '_top' : undefined}
+            rel={isEmbedded ? 'noopener noreferrer' : undefined}
+            className="block w-full rounded-lg border border-emerald-400/45 bg-emerald-400/15 px-4 py-2 text-center text-xs font-semibold text-emerald-200 transition hover:bg-emerald-400/25"
+          >
+            Already signed in on openAW? Unlock with your account →
+          </a>
+          <a
             href="https://www.openaw.org/#os-beta"
+            target={isEmbedded ? '_top' : undefined}
+            rel={isEmbedded ? 'noopener noreferrer' : undefined}
             className="block w-full rounded-lg border border-sky-400/40 bg-sky-400/10 px-4 py-2 text-center text-xs font-semibold text-sky-200 transition hover:bg-sky-400/20"
           >
             Already have an invite code? Redeem on openAW →

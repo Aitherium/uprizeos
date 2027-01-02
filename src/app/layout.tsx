@@ -1,18 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
-
-const IS_UPRIZE_SURFACE = process.env.NEXT_PUBLIC_SURFACE === 'uprizeos'
-
-const FAIRIES_TITLE = 'FAIRIES — Sovereign AI Cluster & Spatial OS'
-const FAIRIES_DESCRIPTION =
-  'FAIRIES (fairies.space) — Frontier Artificial Intelligence Research in Ethical Sciences. Sovereign Tier 4 Spatial AI Cluster OS uniting 1M-particle WebGL2 swarm canvas, Planet Earth OSINT, awzeal CUDA/3FS GPU clusters, 62 Forge agents, and OccupySaaS Hydra business suite.'
-
-const UPRIZE_TITLE = 'UprizeOS — Business & Organization Server OS'
-const UPRIZE_DESCRIPTION =
-  'Tier 3 Sovereign Business & Organization Server OS (Server Core + Desktop Experience) — Unified Server Manager, pure Apache-2.0 ZeroAuthy Domain Controller, 10-Headed OccupySaaS Suite, Caddy split-horizon Ingress, 1-Code Workstation Domain Join & FAIRIES Spatial GPU Cluster.'
-
-const ACTIVE_TITLE = IS_UPRIZE_SURFACE ? UPRIZE_TITLE : FAIRIES_TITLE
-const ACTIVE_DESCRIPTION = IS_UPRIZE_SURFACE ? UPRIZE_DESCRIPTION : FAIRIES_DESCRIPTION
+import { buildSiteMetadata } from '@/lib/site-metadata'
 
 export const viewport: Viewport = {
   themeColor: [
@@ -22,41 +10,7 @@ export const viewport: Viewport = {
   colorScheme: 'dark light',
 }
 
-export const metadata: Metadata = {
-  metadataBase: new URL('https://fairies.space'),
-  title: ACTIVE_TITLE,
-  description: ACTIVE_DESCRIPTION,
-  icons: {
-    icon: [
-      { url: '/favicon.ico?v=2', sizes: 'any' },
-      { url: '/logo-mark.png?v=2', type: 'image/png' },
-      { url: '/logo.svg?v=2', type: 'image/svg+xml' },
-    ],
-    shortcut: '/favicon.ico?v=2',
-    apple: '/apple-touch-icon.png?v=2',
-  },
-  openGraph: {
-    type: 'website',
-    url: 'https://fairies.space',
-    siteName: IS_UPRIZE_SURFACE ? 'UprizeOS' : 'FAIRIES',
-    title: ACTIVE_TITLE,
-    description: ACTIVE_DESCRIPTION,
-    images: [
-      {
-        url: '/og-logo.png',
-        width: 1200,
-        height: 630,
-        alt: ACTIVE_TITLE,
-      },
-    ],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: ACTIVE_TITLE,
-    description: ACTIVE_DESCRIPTION,
-    images: ['/og-logo.png'],
-  },
-}
+export const metadata: Metadata = buildSiteMetadata(process.env.NEXT_PUBLIC_SURFACE)
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

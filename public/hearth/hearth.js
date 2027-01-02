@@ -776,7 +776,7 @@
   function effectiveScene() {
     if (state.scene === "mesh") return "mesh";
     // Tier 4 FAIRIES is the sovereign Server & HPC supercomputer cluster cockpit: always
-    // present the Dual-Plane Control + Compute Rack HUD rather than HomeOS seed cards.
+    // present the Dual-Plane Control + Compute Rack HUD rather than HearthOS seed cards.
     if (String(state.activeTheme || "").toLowerCase() === "fairies") return "seed";
     // Tier 2 AitherOS opens on its Calm-Obsidian Operator Launchpad unless personal spaces were toggled open.
     if (String(state.activeTheme || "").toLowerCase() === "aitheros" && !state.aitherosShowSpaces) return "seed";
@@ -993,7 +993,7 @@
           highlight: "#FFCF5C",
         },
       });
-      setTemporaryHeadline("Returning to HomeOS · Hearth Seed…", 2200);
+      setTemporaryHeadline("Returning to HearthOS · Hearth Seed…", 2200);
     } else if (t === "zen") {
       spawnShockwave(origin.x, origin.y, 210, anim.theme.hi);
       setTemporaryHeadline("Entering Zen Mode (OpenAW)…", 2200);
@@ -1060,7 +1060,7 @@
     const isPro = mode === "aitheros";
     const isUprize = mode === "uprizeos";
     const isFairies = mode === "fairies";
-    // Law #0 OS cleanliness: HomeOS and AitherOS carry zero webpage hero taglines at the top.
+    // Law #0 OS cleanliness: HearthOS and AitherOS carry zero webpage hero taglines at the top.
     let title = isUprize ? "UprizeOS · Business & Enterprise." : "";
     let sub = "";
 
@@ -2970,7 +2970,7 @@
 
   // --- Theme-Adaptive Canvas Drawing Routines ---
   function drawAnimatedFlame(cx, cy, t, mode) {
-    // Organic multi-layered flame: warm amber/gold for HomeOS (hearth),
+    // Organic multi-layered flame: warm amber/gold for HearthOS (hearth),
     // electric blue + luminous plasma for AitherOS.
     const isAither = mode === "aitheros";
     const sway1 = Math.sin(t * 3.1) * 4.2 + Math.sin(t * 5.7) * 1.8;
@@ -3050,7 +3050,7 @@
     flamePath(18, lickH, lickDx, 1.08);
     ctx.fill();
 
-    // 4. Mid vibrant flame body (calm slate-blue in AitherOS, warm gold in HomeOS)
+    // 4. Mid vibrant flame body (calm slate-blue in AitherOS, warm gold in HearthOS)
     const midH = 46 * (0.96 + 0.08 * Math.cos(t * 5.1));
     const gMid = ctx.createLinearGradient(cx, baseY - 2, cx + sway2 * 0.7, baseY - midH);
     if (isAither) {
@@ -3792,7 +3792,7 @@
       return;
     }
 
-    // HomeOS (Hearth): warm subtle orbit ring + animated hearth flame + ember sparks
+    // HearthOS (Hearth): warm subtle orbit ring + animated hearth flame + ember sparks
     const orbAng = t * 0.82;
     const rx = 68;
     const ry = 24;
@@ -6397,8 +6397,10 @@
     aitherone: "Opening AitherOne Workspace…",
     calm: "Toggling Calm Mode…",
     terminal: "Opening AitherShell & awnix…",
-    opencopilot: "Opening OpenCopilot & ForgeIDE…",
-    "forge-ide": "Opening OpenCopilot & ForgeIDE…",
+    opencopilot: "Opening awcode + awcopilot…",
+    "forge-ide": "Opening awcode + awcopilot…",
+    awcode: "Opening awcode + awcopilot…",
+    awcopilot: "Opening awcode + awcopilot…",
     "mcp-portal": "Opening MCP Portal & awpack…",
     router: "Opening Aither Router & awzeal…",
     microsec: "Opening AitherMicroSec & awseal…",
@@ -6470,7 +6472,7 @@
     });
   }
   const IN_OS_POPOUT_TABS = {
-    opencopilot: { tab: "ws:__dev__", title: "OpenCopilot", prompt: "OpenCopilot IDE" },
+    opencopilot: { tab: "ws:__dev__", title: "awcode + awcopilot", prompt: "awcode + awcopilot IDE" },
     terminal:    { tab: "Linux OS",   title: "awnix Linux", prompt: "Open awnix terminal" },
     "mcp-portal":{ tab: "ws:__agents__", title: "Agents & MCP", prompt: "Open MCP Portal" },
     router:      { tab: "ws:__swarms__", title: "Swarms & Models", prompt: "Open Router" },
@@ -6773,7 +6775,7 @@
   }
 
 
-  // --- Unified In-OS Window Manager (HomeOS Personal + AitherOS Dev & Platform) ---
+  // --- Unified In-OS Window Manager (HearthOS Personal + AitherOS Dev & Platform) ---
   const inOsWmState = {
     openOrder: [],
     minimized: {},
@@ -6796,24 +6798,24 @@
   };
 
   const IN_OS_WINDOW_META = {
-    // HomeOS Personal Windows
+    // HearthOS Personal Windows
     "family-hearth":   { title: "Family Hearth",               shell: "hearth",   badge: "HOMEOS · HEARTH",  nativeApp: "gobbonet" },
     "personal-mail":   { title: "Personal Mail & Messages",    shell: "hearth",   badge: "HOMEOS · MAIL",    nativeApp: "mail" },
     "notes-calendar":  { title: "Notes & Calendar",            shell: "hearth",   badge: "HOMEOS · PLAN",    nativeApp: "calendar" },
     "files-homestead": { title: "Files & Homestead Vault",     shell: "hearth",   badge: "HOMEOS · VAULT",   nativeApp: "files" },
     "media-sound":     { title: "Media, Photos & Sound",       shell: "hearth",   badge: "HOMEOS · MEDIA",   nativeApp: "photos" },
-    "browser":         { title: "HomeOS Web Reader",           shell: "hearth",   badge: "HOMEOS · WEB",     nativeApp: "browser" },
-    "verb-shop":       { title: "HomeOS · Shop & Compare",     shell: "hearth",   badge: "LIFE · SHOP",      nativeApp: "browser" },
-    "verb-create":     { title: "HomeOS · Create Studio",      shell: "hearth",   badge: "LIFE · CREATE",    nativeApp: "artcraft" },
-    "verb-research":   { title: "HomeOS · Deep Research",      shell: "hearth",   badge: "LIFE · RESEARCH",  nativeApp: "browser" },
-    "verb-news":       { title: "HomeOS · News Briefing",      shell: "hearth",   badge: "LIFE · NEWS",      nativeApp: "browser" },
-    "verb-watch":      { title: "HomeOS · Watch & Guides",     shell: "hearth",   badge: "LIFE · WATCH",     nativeApp: "photos" },
-    "verb-read":       { title: "HomeOS · Reading Room",       shell: "hearth",   badge: "LIFE · READ",      nativeApp: "browser" },
-    "verb-fix":        { title: "HomeOS · Fix & Troubleshoot", shell: "hearth",   badge: "LIFE · FIX",       nativeApp: "gobbonet" },
-    "verb-locate":     { title: "HomeOS · Locate & Weather",   shell: "hearth",   badge: "LIFE · LOCATE",    nativeApp: "browser" },
-    "verb-finance":    { title: "HomeOS · Finance & Budget",   shell: "hearth",   badge: "LIFE · FINANCE",   nativeApp: "aitherone" },
+    "browser":         { title: "HearthOS Web Reader",           shell: "hearth",   badge: "HOMEOS · WEB",     nativeApp: "browser" },
+    "verb-shop":       { title: "HearthOS · Shop & Compare",     shell: "hearth",   badge: "LIFE · SHOP",      nativeApp: "browser" },
+    "verb-create":     { title: "HearthOS · Create Studio",      shell: "hearth",   badge: "LIFE · CREATE",    nativeApp: "artcraft" },
+    "verb-research":   { title: "HearthOS · Deep Research",      shell: "hearth",   badge: "LIFE · RESEARCH",  nativeApp: "browser" },
+    "verb-news":       { title: "HearthOS · News Briefing",      shell: "hearth",   badge: "LIFE · NEWS",      nativeApp: "browser" },
+    "verb-watch":      { title: "HearthOS · Watch & Guides",     shell: "hearth",   badge: "LIFE · WATCH",     nativeApp: "photos" },
+    "verb-read":       { title: "HearthOS · Reading Room",       shell: "hearth",   badge: "LIFE · READ",      nativeApp: "browser" },
+    "verb-fix":        { title: "HearthOS · Fix & Troubleshoot", shell: "hearth",   badge: "LIFE · FIX",       nativeApp: "gobbonet" },
+    "verb-locate":     { title: "HearthOS · Locate & Weather",   shell: "hearth",   badge: "LIFE · LOCATE",    nativeApp: "browser" },
+    "verb-finance":    { title: "HearthOS · Finance & Budget",   shell: "hearth",   badge: "LIFE · FINANCE",   nativeApp: "aitherone" },
     // AitherOS Dev & Platform Windows
-    "opencopilot":     { title: "OpenCopilot & ForgeIDE",      shell: "aitheros", badge: "IDE · FUSION",     nativeApp: "opencopilot" },
+    "opencopilot":     { title: "awcode + awcopilot",          shell: "aitheros", badge: "AWCODE · AWCOPILOT", nativeApp: "awcode" },
     "terminal":        { title: "AitherShell & awnix",         shell: "aitheros", badge: "SHELL · AWSH",     nativeApp: "terminal" },
     "mcp-portal":      { title: "MCP Portal & awpack",         shell: "aitheros", badge: "GATEWAY · :8182",  nativeApp: "mcp-portal" },
     "router":          { title: "Aither Router & awzeal",      shell: "aitheros", badge: "MODELS · :8150",   nativeApp: "router" },
@@ -6836,7 +6838,7 @@
     { slug: "aitherchat", icon: "AC", name: "AitherChat", tagline: "Sovereign AI chat & OpenAI-compatible local/mesh inference console.", category: "Intelligence", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__chat__" },
     { slug: "aitheraeon", icon: "AE", name: "AitherAeon", tagline: "Custom agent runtime, multi-agent council & scheduled wake workflows.", category: "Intelligence", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__aeon__" },
     { slug: "awsh", icon: ">_", name: "awsh Terminals", tagline: "Multi-harness coding shell driving Aither, Claude Code, Codex & Gemini.", category: "Developer", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__terminals__" },
-    { slug: "aitheros-online", icon: "AO", name: "AitherOS Online", tagline: "Living Desktop shell bridging HomeOS, AitherOS, UprizeOS & FAIRIES.", category: "Operations", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__os__" },
+    { slug: "aitheros-online", icon: "AO", name: "AitherOS Online", tagline: "Living Desktop shell bridging HearthOS, AitherOS, UprizeOS & FAIRIES.", category: "Operations", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__os__" },
     { slug: "aither-strata", icon: "ST", name: "AitherStrata", tagline: "Sovereign Files, Vault & Lockbox storage across your devices and mesh.", category: "Storage", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__os__&osapp=strata" },
     { slug: "aither-studio", icon: "IR", name: "AitherStudio (Iris & Eusyra)", tagline: "Creative Studio, image/video/3D media forge & live app builder.", category: "Developer", priceLabel: "Free", launchUrl: "https://studio.aitherium.com/" },
     { slug: "aither-mail", icon: "ML", name: "AitherMail", tagline: "Unified sovereign mailbox with Proton Bridge sync & Decision triage.", category: "Collaboration", priceLabel: "Free", launchUrl: "https://www.openaw.org/#c=__os__&osapp=mail" },
@@ -7079,7 +7081,7 @@
 
   function openDevAppInOs(appName) {
     const a = String(appName || "").toLowerCase();
-    if (a === "opencopilot" || a === "forge-ide") return openInOsWindow("opencopilot");
+    if (a === "opencopilot" || a === "forge-ide" || a === "awcode" || a === "awcopilot" || a === "awcode-ide") return openInOsWindow("opencopilot");
     if (a === "terminal") return openInOsWindow("terminal");
     if (a === "mcp-portal" || a === "extensions") return openInOsWindow("mcp-portal");
     if (a === "router") { recordAdaptiveUsage("router"); return openInOsWindow("router", { subtab: "playground" }); }
@@ -7499,7 +7501,7 @@
     if (dom.inOsTopbar && hasVisible) {
       const meta = IN_OS_WINDOW_META[active] || { title: active };
       const wsText = _cachedWsSlug ? `s/${_cachedWsSlug}` : (isRemoteWebRuntime() ? "OpenAW Workspace" : "Local Workspace");
-      const tierLbl = activeWmShell() === "aitheros" ? "AitherOS Dev" : "HomeOS";
+      const tierLbl = activeWmShell() === "aitheros" ? "AitherOS Dev" : "HearthOS";
       const adStore = loadAdaptiveStore();
       const offChip = adStore.enabled === false ? `<button type="button" class="win-ctl-btn" data-adaptive-reenable="true">✦ Adaptive (Off)</button>` : "";
       dom.inOsTopbar.innerHTML = `
@@ -7709,7 +7711,7 @@
     if (!dom.inOsDock) return;
     const sh = String(state.activeTheme || "hearth").toLowerCase();
     const tierWins = inOsWmState.openOrder.filter((id) => isWinInCurrentShell(id));
-    // Tier 1 HomeOS & Tier 2 AitherOS both use their centered Floating Glass App Dock
+    // Tier 1 HearthOS & Tier 2 AitherOS both use their centered Floating Glass App Dock
     // (#homeos-starter-bar / #aitheros-glass-dock) with integrated running dots + minimized windows strip — zero stacked bars!
     if (sh === "hearth" || sh === "aitheros") {
       dom.inOsDock.hidden = true;
@@ -7882,7 +7884,7 @@
   async function mountInOsWindowContent(winId, bodyEl, badgeEl, opts = {}) {
     if (!bodyEl) return;
 
-    // ─── HomeOS: Family Hearth (Ask & Search, Chat, Feed, Spaces, Guide — Zero Empty Voids) ───
+    // ─── HearthOS: Family Hearth (Ask & Search, Chat, Feed, Spaces, Guide — Zero Empty Voids) ───
     if (winId === "family-hearth") {
       const sub = inOsWmState.subtabs[winId] || opts.subtab || "ask";
       inOsWmState.subtabs[winId] = sub;
@@ -7938,7 +7940,7 @@
         ` : `
           <form class="win-row" data-fh-form autocomplete="off">
             <input class="win-input" style="flex:1 1 auto" data-fh-input type="text" value="${escapeHtml(opts.initialQuery || "")}" placeholder="${escapeHtml(
-              sub === "chat" ? "Chat with Family Hearth…" : sub === "spaces" ? "Describe a new space to grow…" : "Filter or refresh your HomeOS feed…"
+              sub === "chat" ? "Chat with Family Hearth…" : sub === "spaces" ? "Describe a new space to grow…" : "Filter or refresh your HearthOS feed…"
             )}" />
             <button type="submit" class="win-btn">${sub === "chat" ? "Send" : sub === "spaces" ? "+ Grow" : "Refresh"}</button>
           </form>
@@ -7962,7 +7964,7 @@
       const renderFh = async (qText = "") => {
         if (sub === "ask" || sub === "guide") {
           if (!qText) {
-            resEl.innerHTML = `<div class="dg-row" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${sub === "guide" ? "Step-by-Step Safe Guide" : "HomeOS Ask &amp; Search"}</span><span class="dg-row-desc">Choose a quick starter on the left or ask any question above — toggle ✦ Agent Mode for autonomous multi-twin execution.</span></div></div>`;
+            resEl.innerHTML = `<div class="dg-row" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${sub === "guide" ? "Step-by-Step Safe Guide" : "HearthOS Ask &amp; Search"}</span><span class="dg-row-desc">Choose a quick starter on the left or ask any question above — toggle ✦ Agent Mode for autonomous multi-twin execution.</span></div></div>`;
             return;
           }
           const useAgent = isHearthAgentMode();
@@ -7974,7 +7976,7 @@
           const blocks = [];
           const traceHtml = renderAgentStepsHtml(res);
           if (traceHtml) blocks.push(traceHtml);
-          if (res && res.answer && !traceHtml) blocks.push(`<div class="dg-row dg-row-answer" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(res.engine || "HomeOS")}</span><span style="white-space:pre-wrap;font-size:12.5px;line-height:1.5;color:var(--dg-fg-dim)">${escapeHtml(res.answer)}</span></div></div>`);
+          if (res && res.answer && !traceHtml) blocks.push(`<div class="dg-row dg-row-answer" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(res.engine || "HearthOS")}</span><span style="white-space:pre-wrap;font-size:12.5px;line-height:1.5;color:var(--dg-fg-dim)">${escapeHtml(res.answer)}</span></div></div>`);
           (res && Array.isArray(res.results) ? res.results : []).forEach((r) => {
             const safeHref = /^https?:\/\//i.test(String(r.url || "")) ? String(r.url) : "";
             blocks.push(`<div class="dg-row dg-row-answer" style="grid-template-columns:1fr"><div class="dg-row-main">${safeHref ? `<a class="dg-row-name" style="font-family:var(--font-sans);color:var(--amber,#38bdf8);text-decoration:none" href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(r.title || safeHref)} ↗</a>` : `<span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(r.title || "Source")}</span>`}<span class="dg-row-desc">${escapeHtml(r.snippet || r.url || "")}</span></div></div>`);
@@ -7997,16 +7999,16 @@
           if (qText) {
             inOsWmState.chatHistory.push({ role: "user", content: qText });
             lsSetJson("hearth.homeos.chat", inOsWmState.chatHistory.slice(-24));
-            resEl.innerHTML = inOsWmState.chatHistory.map((m) => `<div class="dg-row" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(m.role === "user" ? "You" : (m.model || "HomeOS"))}</span><span style="white-space:pre-wrap;font-size:12.5px;color:var(--dg-fg-dim)">${escapeHtml(m.content)}</span></div></div>`).join("") + buildSkeletonHtml("Replying locally…", 2);
+            resEl.innerHTML = inOsWmState.chatHistory.map((m) => `<div class="dg-row" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(m.role === "user" ? "You" : (m.model || "HearthOS"))}</span><span style="white-space:pre-wrap;font-size:12.5px;color:var(--dg-fg-dim)">${escapeHtml(m.content)}</span></div></div>`).join("") + buildSkeletonHtml("Replying locally…", 2);
             let res = isRemoteWebRuntime() ? { ok: false, offline: true } : await api("/api/openaw/chat", { method: "POST", body: JSON.stringify({ message: qText, history: inOsWmState.chatHistory.slice(-6) }) });
             if (!res || res.offline || res.ok === false) {
               const aiRes = await askRemoteOrParentAi(qText, { mode: "chat", needWebSearch: true });
               res = { ok: Boolean(aiRes && aiRes.ok), reply: (aiRes && aiRes.answer) || "Saved locally. Connect OpenAW AI for live reply.", model: (aiRes && aiRes.engine) || "OpenAW" };
             }
-            inOsWmState.chatHistory.push({ role: "assistant", content: res.reply || res.answer || "Ready.", model: res.model || "HomeOS" });
+            inOsWmState.chatHistory.push({ role: "assistant", content: res.reply || res.answer || "Ready.", model: res.model || "HearthOS" });
             lsSetJson("hearth.homeos.chat", inOsWmState.chatHistory.slice(-24));
           }
-          resEl.innerHTML = inOsWmState.chatHistory.map((m) => `<div class="dg-row dg-row-answer" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(m.role === "user" ? "You" : (m.model || "HomeOS"))}</span><span style="white-space:pre-wrap;font-size:12.5px;color:var(--dg-fg-dim)">${escapeHtml(m.content)}</span></div></div>`).join("") || `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">Start a conversation in HomeOS Chat — messages persist locally and route through $0 local or OpenAW.</span></div>`;
+          resEl.innerHTML = inOsWmState.chatHistory.map((m) => `<div class="dg-row dg-row-answer" style="grid-template-columns:1fr"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(m.role === "user" ? "You" : (m.model || "HearthOS"))}</span><span style="white-space:pre-wrap;font-size:12.5px;color:var(--dg-fg-dim)">${escapeHtml(m.content)}</span></div></div>`).join("") || `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">Start a conversation in HearthOS Chat — messages persist locally and route through $0 local or OpenAW.</span></div>`;
         } else if (sub === "feed") {
           resEl.innerHTML = buildSkeletonHtml("Loading household feed…", 3);
           let items = [];
@@ -8047,7 +8049,7 @@
           }
           const blocks = localCards.map((sp) => `<div class="dg-row" style="grid-template-columns:minmax(0,1fr) auto"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(sp.title || "Space")}</span><span class="dg-row-desc">${escapeHtml(sp.summary || sp.prompt || "")}</span></div><span class="dg-row-meta">local space</span></div>`);
           remoteSpaces.forEach((sp) => blocks.push(`<div class="dg-row" style="grid-template-columns:minmax(0,1fr) auto"><div class="dg-row-main"><span class="dg-row-name" style="font-family:var(--font-sans)">${escapeHtml(sp.display_name || sp.handle || "Space")}</span></div><span class="dg-row-meta">@${escapeHtml(sp.handle || "")}</span></div>`));
-          resEl.innerHTML = blocks.join("") || `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">Describe a new space above to grow it right inside HomeOS.</span></div>`;
+          resEl.innerHTML = blocks.join("") || `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">Describe a new space above to grow it right inside HearthOS.</span></div>`;
         }
       };
       bodyEl.querySelectorAll("[data-fh-pick]").forEach((btn) => {
@@ -8067,7 +8069,7 @@
       return;
     }
 
-    // ─── HomeOS: Personal Mail & Messages ───
+    // ─── HearthOS: Personal Mail & Messages ───
     if (winId === "personal-mail") {
       const sub = inOsWmState.subtabs[winId] || opts.subtab || "mail";
       inOsWmState.subtabs[winId] = sub;
@@ -8177,7 +8179,7 @@
       return;
     }
 
-    // ─── HomeOS: Notes & Calendar ───
+    // ─── HearthOS: Notes & Calendar ───
     if (winId === "notes-calendar") {
       const todayIso = new Date().toISOString().slice(0, 10);
       bodyEl.innerHTML = `
@@ -8366,7 +8368,7 @@
       return;
     }
 
-    // ─── HomeOS: Files & Homestead ───
+    // ─── HearthOS: Files & Homestead ───
     if (winId === "files-homestead") {
       bodyEl.innerHTML = `
         <div class="dg-telemetry-strip">
@@ -8444,7 +8446,7 @@
       return;
     }
 
-    // ─── HomeOS: Media & Sound (WebAudio Ambient Hearth + Photo Preview) ───
+    // ─── HearthOS: Media & Sound (WebAudio Ambient Hearth + Photo Preview) ───
     if (winId === "media-sound") {
       const sub = inOsWmState.subtabs[winId] || opts.subtab || "sound";
       inOsWmState.subtabs[winId] = sub;
@@ -8604,7 +8606,7 @@
       return;
     }
 
-    // ─── HomeOS: Life Verb Workspaces (Refined 2-Column Hairline Layout — Zero Empty Dark Voids) ───
+    // ─── HearthOS: Life Verb Workspaces (Refined 2-Column Hairline Layout — Zero Empty Dark Voids) ───
     if (winId.startsWith("verb-")) {
       const verb = winId.slice(5);
       const vMeta = HOME_VERB_META[verb] || HOME_VERB_META.research;
@@ -8913,7 +8915,7 @@
       return;
     }
 
-    // ─── HomeOS: Web Reader (2-Column Calm Reader — Zero Empty Void) ───
+    // ─── HearthOS: Web Reader (2-Column Calm Reader — Zero Empty Void) ───
     if (winId === "browser") {
       const readerStarters = [
         "Today's science, engineering, and world briefing",
@@ -9024,80 +9026,405 @@
       return;
     }
 
-    // ─── AitherOS: OpenCopilot & ForgeIDE (Engineering Dark Glass) ───
+    // ─── AitherOS: 3-Pane awcode + awcopilot Engineering Dark Glass IDE ───
     if (winId === "opencopilot") {
+      const DEFAULT_SCRATCH_FILE = "scratch.ts";
+      const DEFAULT_SCRATCH_CODE = "// AitherOS awcode Scratchpad\nexport const status = 'sovereign';\n";
+
+      const computeIdeLineDiff = (beforeText, afterText) => {
+        const a = String(beforeText || "").replace(/\r\n/g, "\n").split("\n");
+        const b = String(afterText || "").replace(/\r\n/g, "\n").split("\n");
+        const maxCells = 160000;
+        const rows = [];
+        let added = 0;
+        let removed = 0;
+        if (a.length * b.length <= maxCells) {
+          const m = a.length;
+          const n = b.length;
+          const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+          for (let i = m - 1; i >= 0; i--) {
+            for (let j = n - 1; j >= 0; j--) {
+              dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+            }
+          }
+          let i = 0;
+          let j = 0;
+          while (i < m && j < n) {
+            if (a[i] === b[j]) {
+              rows.push({ type: "ctx", oldLn: i + 1, newLn: j + 1, text: a[i] });
+              i += 1;
+              j += 1;
+            } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+              rows.push({ type: "del", oldLn: i + 1, newLn: "", text: a[i] });
+              removed += 1;
+              i += 1;
+            } else {
+              rows.push({ type: "add", oldLn: "", newLn: j + 1, text: b[j] });
+              added += 1;
+              j += 1;
+            }
+          }
+          while (i < m) {
+            rows.push({ type: "del", oldLn: i + 1, newLn: "", text: a[i] });
+            removed += 1;
+            i += 1;
+          }
+          while (j < n) {
+            rows.push({ type: "add", oldLn: "", newLn: j + 1, text: b[j] });
+            added += 1;
+            j += 1;
+          }
+        } else {
+          const maxLen = Math.max(a.length, b.length);
+          for (let k = 0; k < maxLen; k++) {
+            if (a[k] === b[k]) {
+              rows.push({ type: "ctx", oldLn: k + 1, newLn: k + 1, text: a[k] });
+            } else {
+              if (k < a.length) { rows.push({ type: "del", oldLn: k + 1, newLn: "", text: a[k] }); removed += 1; }
+              if (k < b.length) { rows.push({ type: "add", oldLn: "", newLn: k + 1, text: b[k] }); added += 1; }
+            }
+          }
+        }
+        return { rows, added, removed };
+      };
+
+      const extractIdeCodeBlocks = (rawText) => {
+        const src = String(rawText || "");
+        const blocks = [];
+        const proseParts = [];
+        const fenceRe = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
+        let lastIdx = 0;
+        let m;
+        while ((m = fenceRe.exec(src)) !== null) {
+          if (m.index > lastIdx) proseParts.push(src.slice(lastIdx, m.index).trim());
+          blocks.push({ lang: (m[1] || "code").trim(), code: m[2].replace(/\n$/, "") });
+          lastIdx = fenceRe.lastIndex;
+        }
+        if (lastIdx < src.length) proseParts.push(src.slice(lastIdx).trim());
+        return { prose: proseParts.filter(Boolean).join("\n\n"), blocks };
+      };
+
+      if (!inOsWmState.ideState) {
+        inOsWmState.ideState = {
+          activeFile: DEFAULT_SCRATCH_FILE,
+          viewMode: "edit",
+          proposedCode: "",
+          dirty: false,
+          lane: "sovereign",
+          harness: "awdk",
+          messages: [],
+        };
+      }
+      const ide = inOsWmState.ideState;
+
       bodyEl.innerHTML = `
         <div class="dg-telemetry-strip" data-ide-live>
           <div class="dg-telemetry-metrics">
             <span class="dg-dot"></span>
-            <span>PROBING AWSH :8362 · $0 Fusion</span>
+            <span>PROBING awcode · AWSH :8362 · $0 Fusion</span>
           </div>
           <div class="dg-telemetry-actions">
             <button type="button" class="dg-ghost-link" data-ide-launch="awcode">awcode ↗</button>
-            <button type="button" class="dg-ghost-link" data-ide-launch="forge-ide">ForgeIDE ↗</button>
+            <button type="button" class="dg-ghost-link" data-ide-launch="awcopilot">awcopilot ↗</button>
+            <button type="button" class="dg-ghost-link" data-spawn-child="terminal">&gt;_ awsh</button>
+            <button type="button" class="dg-ghost-link" data-spawn-child="mcp-portal">MCP</button>
           </div>
         </div>
-        <div class="win-row">
-          <select class="win-select" style="max-width:200px" data-ide-ws><option value="">Loading projects…</option></select>
-          <input class="win-input" style="flex:1 1 140px" data-ide-fname value="scratch.ts" placeholder="file / doc name" />
-          <button type="button" class="win-btn" data-ide-save>Save Doc</button>
-          <button type="button" class="dg-ghost-link" data-ide-refresh>↻ Sync</button>
-          <button type="button" class="dg-ghost-link" data-spawn-child="terminal">&gt;_ Shell</button>
-          <button type="button" class="dg-ghost-link" data-spawn-child="mcp-portal">MCP</button>
-        </div>
-        <div class="win-split">
-          <div class="homeos-panel">
-            <span class="homeos-eyebrow">Workspace Files &amp; Docs</span>
-            <div class="dg-table" data-ide-files><div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">Loading workspace…</span></div></div>
-          </div>
-          <div class="homeos-panel">
-            <span class="homeos-eyebrow">Code &amp; Spec Editor</span>
-            <textarea class="win-code-editor" data-ide-editor placeholder="// Write or inspect code, specs, or patches here…"></textarea>
-            <div class="win-row">
-              <input class="win-input" style="flex:1 1 auto" data-ide-ai-q placeholder="Ask OpenCopilot to generate code, review, or create a diff…" />
-              <button type="button" class="win-btn" data-ide-ai-go>Generate</button>
-              <button type="button" class="win-btn win-btn-ghost" data-ide-ai-apply>Apply</button>
+        <div class="awcode-ide-grid">
+          <aside class="awcode-pane awcode-pane-files" aria-label="awcode Workspace and Files">
+            <div class="awcode-pane-head">
+              <span class="homeos-eyebrow">awcode Workspace</span>
+              <button type="button" class="dg-ghost-link" data-ide-new-file>+ New File</button>
             </div>
-            <div class="win-console-out" style="min-height:90px" data-ide-ai-out>OpenCopilot ready — select a workspace doc or run an AI code task.</div>
-          </div>
+            <select class="win-select" data-ide-ws aria-label="Project workspace"><option value="">Local Scratch Workspace</option></select>
+            <div class="awcode-new-row" data-ide-new-wrap hidden>
+              <input class="win-input" data-ide-new-input placeholder="module.ts" style="padding:5px 8px;font-size:12px" />
+              <button type="button" class="win-btn" data-ide-new-ok style="padding:5px 8px;font-size:11.5px">Add</button>
+            </div>
+            <div class="awcode-file-list" data-ide-files>
+              <div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">Loading workspace…</span></div>
+            </div>
+          </aside>
+          <section class="awcode-pane awcode-pane-editor" aria-label="awcode Editor and Diff">
+            <div class="awcode-editor-bar">
+              <div class="awcode-fname-wrap">
+                <span class="awcode-dirty-dot" data-ide-dirty title="Unsaved changes" hidden></span>
+                <input class="win-input" data-ide-fname value="${escapeHtml(ide.activeFile || DEFAULT_SCRATCH_FILE)}" placeholder="scratch.ts" aria-label="Active file name" />
+              </div>
+              <div class="awcode-mode-toggle" role="group" aria-label="Editor view mode">
+                <button type="button" class="awcode-mode-btn${ide.viewMode !== "diff" ? " active" : ""}" data-ide-mode="edit">Edit</button>
+                <button type="button" class="awcode-mode-btn${ide.viewMode === "diff" ? " active" : ""}" data-ide-mode="diff">Diff</button>
+              </div>
+              <button type="button" class="win-btn" data-ide-save title="Save (Ctrl+S)">Save</button>
+              <button type="button" class="dg-ghost-link" data-ide-refresh title="Sync workspace">↻ Sync</button>
+            </div>
+            <div class="awcode-quick-bar" role="group" aria-label="Quick awcopilot code actions">
+              <button type="button" class="awcode-quick-chip" data-ide-quick="Explain">Explain</button>
+              <button type="button" class="awcode-quick-chip" data-ide-quick="Review">Review</button>
+              <button type="button" class="awcode-quick-chip" data-ide-quick="Refactor">Refactor</button>
+              <button type="button" class="awcode-quick-chip" data-ide-quick="Tests">Tests</button>
+              <button type="button" class="awcode-quick-chip" data-ide-quick="Fix">Fix</button>
+            </div>
+            <textarea class="win-code-editor awcode-editor-area" data-ide-editor spellcheck="false" placeholder="// AitherOS awcode Scratchpad"></textarea>
+            <div class="awcode-diff-view" data-ide-diff hidden></div>
+          </section>
+          <aside class="awcode-pane awcode-pane-copilot" aria-label="awcopilot Multi-Harness Sidecar">
+            <div class="awcode-pane-head">
+              <span class="homeos-eyebrow">awcopilot Sidecar</span>
+              <span class="awcode-file-tag" data-ide-copilot-badge>${escapeHtml(ide.harness)} · ${escapeHtml(ide.lane)}</span>
+            </div>
+            <div class="awcode-copilot-controls">
+              <select class="win-select" data-ide-lane aria-label="Fusion lane">
+                <option value="sovereign"${ide.lane === "sovereign" ? " selected" : ""}>$0 Sovereign</option>
+                <option value="balanced"${ide.lane === "balanced" ? " selected" : ""}>Balanced</option>
+                <option value="max"${ide.lane === "max" ? " selected" : ""}>Max</option>
+              </select>
+              <select class="win-select" data-ide-harness aria-label="Agent harness">
+                <option value="awdk"${ide.harness === "awdk" ? " selected" : ""}>awdk</option>
+                <option value="claude"${ide.harness === "claude" ? " selected" : ""}>claude</option>
+                <option value="codex"${ide.harness === "codex" ? " selected" : ""}>codex</option>
+                <option value="gemini"${ide.harness === "gemini" ? " selected" : ""}>gemini</option>
+              </select>
+            </div>
+            <div class="awcode-chat-feed" data-ide-chat-feed></div>
+            <div class="awcode-composer">
+              <input class="win-input" data-ide-ai-q placeholder="Ask awcopilot to explain, refactor, test, or patch…" aria-label="Ask awcopilot" />
+              <button type="button" class="win-btn" data-ide-ai-go>Send</button>
+            </div>
+          </aside>
         </div>
       `;
-      let lastAiCode = "";
+
       const liveEl = bodyEl.querySelector("[data-ide-live]");
       const wsSel = bodyEl.querySelector("[data-ide-ws]");
       const filesEl = bodyEl.querySelector("[data-ide-files]");
-      const editorEl = bodyEl.querySelector("[data-ide-editor]");
+      const newWrap = bodyEl.querySelector("[data-ide-new-wrap]");
+      const newInp = bodyEl.querySelector("[data-ide-new-input]");
+      const dirtyEl = bodyEl.querySelector("[data-ide-dirty]");
       const fnameEl = bodyEl.querySelector("[data-ide-fname]");
-      const aiOutEl = bodyEl.querySelector("[data-ide-ai-out]");
+      const editorEl = bodyEl.querySelector("[data-ide-editor]");
+      const diffEl = bodyEl.querySelector("[data-ide-diff]");
+      const laneSel = bodyEl.querySelector("[data-ide-lane]");
+      const harnessSel = bodyEl.querySelector("[data-ide-harness]");
+      const copilotBadge = bodyEl.querySelector("[data-ide-copilot-badge]");
+      const chatFeedEl = bodyEl.querySelector("[data-ide-chat-feed]");
+      const aiInputEl = bodyEl.querySelector("[data-ide-ai-q]");
+      const aiGoBtn = bodyEl.querySelector("[data-ide-ai-go]");
+
+      const getLocalScratchFiles = () => {
+        const saved = lsGetJson("hearth.aitheros.ideFiles", null);
+        if (saved && typeof saved === "object" && Object.keys(saved).length) return saved;
+        return { [DEFAULT_SCRATCH_FILE]: DEFAULT_SCRATCH_CODE };
+      };
+      const saveLocalScratchFiles = (mapObj) => lsSetJson("hearth.aitheros.ideFiles", mapObj);
+
+      const syncDirtyIndicator = () => {
+        if (dirtyEl) dirtyEl.hidden = !ide.dirty;
+      };
+
+      const renderDiffView = () => {
+        if (!diffEl) return;
+        const curCode = editorEl.value;
+        const proposed = ide.proposedCode || curCode;
+        const d = computeIdeLineDiff(curCode, proposed);
+        const hasDiff = d.added > 0 || d.removed > 0;
+        diffEl.innerHTML = `
+          <div class="awcode-diff-head">
+            <span>${escapeHtml(fnameEl.value || DEFAULT_SCRATCH_FILE)} · <span class="awcode-diff-stat-add">+${d.added}</span> <span class="awcode-diff-stat-del">-${d.removed}</span></span>
+            <div class="dg-telemetry-actions">
+              <button type="button" class="win-btn" data-ide-diff-apply${hasDiff ? "" : " disabled"} style="padding:3px 8px;font-size:11px">Apply Proposed</button>
+              <button type="button" class="dg-ghost-link" data-ide-diff-discard style="padding:3px 7px;font-size:10.5px">Back to Edit</button>
+            </div>
+          </div>
+          <div class="awcode-diff-lines">${hasDiff ? d.rows.map((r) => `
+            <div class="awcode-diff-line ${r.type}">
+              <span class="awcode-diff-ln">${r.oldLn}</span>
+              <span class="awcode-diff-ln">${r.newLn}</span>
+              <span>${r.type === "add" ? "+" : (r.type === "del" ? "-" : " ")}</span>
+              <span>${escapeHtml(r.text)}</span>
+            </div>`).join("") : `<div style="padding:14px;color:#94a3b8;font-size:12px">No diff yet — ask awcopilot to refactor, fix, or generate a code block, then click <strong>Diff</strong> to inspect line changes here.</div>`}
+          </div>
+        `;
+        const applyBtn = diffEl.querySelector("[data-ide-diff-apply]");
+        if (applyBtn) {
+          applyBtn.addEventListener("click", () => {
+            if (!ide.proposedCode) return;
+            editorEl.value = ide.proposedCode;
+            ide.dirty = true;
+            syncDirtyIndicator();
+            setEditorMode("edit");
+            showHearthToast("Applied proposed diff to editor");
+          });
+        }
+        const discBtn = diffEl.querySelector("[data-ide-diff-discard]");
+        if (discBtn) discBtn.addEventListener("click", () => setEditorMode("edit"));
+      };
+
+      const setEditorMode = (mode) => {
+        ide.viewMode = mode === "diff" ? "diff" : "edit";
+        bodyEl.querySelectorAll("[data-ide-mode]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.ideMode === ide.viewMode);
+        });
+        if (ide.viewMode === "diff") {
+          editorEl.hidden = true;
+          diffEl.hidden = false;
+          renderDiffView();
+        } else {
+          diffEl.hidden = true;
+          editorEl.hidden = false;
+        }
+      };
+
+      const renderChatFeed = () => {
+        if (!chatFeedEl) return;
+        chatFeedEl.innerHTML = "";
+        if (!ide.messages.length) {
+          const empty = document.createElement("div");
+          empty.className = "awcode-msg";
+          empty.innerHTML = `<div class="awcode-msg-meta"><span>awcopilot · ${escapeHtml(ide.harness)}</span><span>${escapeHtml(ide.lane)}</span></div><div class="awcode-msg-prose">Select a file or click <strong>Explain</strong>, <strong>Review</strong>, <strong>Refactor</strong>, <strong>Tests</strong>, or <strong>Fix</strong> to stream code proposals with 1-click Diff &amp; Apply.</div>`;
+          chatFeedEl.appendChild(empty);
+          return;
+        }
+        ide.messages.forEach((msg) => {
+          const card = document.createElement("div");
+          card.className = `awcode-msg ${msg.role === "user" ? "user" : "assistant"}`;
+          const meta = document.createElement("div");
+          meta.className = "awcode-msg-meta";
+          meta.innerHTML = `<span>${escapeHtml(msg.role === "user" ? "You" : (msg.meta || "awcopilot"))}</span><span>${escapeHtml(msg.lane || "")}</span>`;
+          card.appendChild(meta);
+          if (msg.prose) {
+            const p = document.createElement("div");
+            p.className = "awcode-msg-prose";
+            p.textContent = msg.prose;
+            card.appendChild(p);
+          }
+          if (Array.isArray(msg.blocks)) {
+            msg.blocks.forEach((blk) => {
+              const cc = document.createElement("div");
+              cc.className = "awcode-code-card";
+              cc.innerHTML = `
+                <div class="awcode-code-card-head">
+                  <span>${escapeHtml(blk.lang || "code")}</span>
+                  <div class="awcode-code-card-actions">
+                    <button type="button" class="dg-ghost-link" data-blk-apply>Apply</button>
+                    <button type="button" class="dg-ghost-link" data-blk-diff>Diff</button>
+                    <button type="button" class="dg-ghost-link" data-blk-copy>Copy</button>
+                  </div>
+                </div>
+                <pre>${escapeHtml(blk.code)}</pre>
+              `;
+              cc.querySelector("[data-blk-apply]").addEventListener("click", () => {
+                editorEl.value = blk.code;
+                ide.proposedCode = blk.code;
+                ide.dirty = true;
+                syncDirtyIndicator();
+                setEditorMode("edit");
+                showHearthToast("Applied code block to editor");
+              });
+              cc.querySelector("[data-blk-diff]").addEventListener("click", () => {
+                ide.proposedCode = blk.code;
+                setEditorMode("diff");
+              });
+              cc.querySelector("[data-blk-copy]").addEventListener("click", () => {
+                try { navigator.clipboard && navigator.clipboard.writeText(blk.code); } catch (_) {}
+                showHearthToast("Copied code block");
+              });
+              card.appendChild(cc);
+            });
+          }
+          if (msg.a2ui && Array.isArray(msg.a2ui.components) && msg.a2ui.components.length) {
+            const a2Wrap = document.createElement("div");
+            const a2Badge = document.createElement("span");
+            renderA2UIWidget({ id: `ide-a2ui-${Date.now()}`, title: "awcopilot UI" }, msg.a2ui, a2Wrap, a2Badge);
+            card.appendChild(a2Wrap);
+          }
+          if (msg.mcpApp && (msg.mcpApp.html || msg.mcpApp.uri)) {
+            const mcpWrap = document.createElement("div");
+            const mcpBadge = document.createElement("span");
+            renderMcpAppWidget({ id: `ide-mcp-${Date.now()}`, title: msg.mcpApp.title || "MCP App" }, msg.mcpApp, mcpWrap, mcpBadge);
+            card.appendChild(mcpWrap);
+          }
+          chatFeedEl.appendChild(card);
+        });
+        chatFeedEl.scrollTop = chatFeedEl.scrollHeight;
+      };
 
       const wireIdeLaunchers = () => {
         bodyEl.querySelectorAll("[data-ide-launch]").forEach((btn) => {
           btn.addEventListener("click", async () => {
             const targetId = btn.dataset.ideLaunch;
-            const alt = targetId === "awcode" ? "forge-ide" : "awcode";
-            const r = await launchNativeApp(targetId, "aitheros", alt);
-            if (r && r.ok && (r.launched || r.focused)) {
-              showHearthToast(r.focused ? `Focused ${targetId}` : `Launched ${targetId} (${r.method || "native"})`);
-            } else {
-              showHearthToast(isRemoteWebRuntime() ? `Static Preview · Connect local awnix to launch native ${targetId}` : `${targetId} not installed locally — using in-OS ForgeIDE`);
+            if (targetId === "awcopilot") {
+              if (window.parent && window.parent !== window.self) {
+                try { window.parent.postMessage({ type: "openaw:launch_app", app: "awcopilot" }, "*"); } catch (_) {}
+                showHearthToast("Opening awcopilot drawer…");
+                return;
+              }
+              const r = await launchNativeApp("awcopilot", "aitheros", "copilot");
+              if (r && r.ok && (r.launched || r.focused)) {
+                showHearthToast(r.focused ? "Focused awcopilot (awdesk)" : "Launched awcopilot (awdesk)");
+              } else {
+                invokeNativeAction("app.open", { app: "awcopilot" });
+                showHearthToast(isRemoteWebRuntime() ? "Static Preview · Use the awcopilot sidecar on the right" : "Focusing awcopilot…");
+              }
+              return;
+            }
+            if (targetId === "awcode-install") {
+              btn.disabled = true;
+              btn.textContent = "Installing…";
+              const res = await api("/api/awcode/launch", { method: "POST", body: JSON.stringify({ action: "install" }) });
+              showHearthToast((res && res.detail) || (res && res.ok ? "awcode installed" : "Install requires local awnix"));
+              await renderIdeLiveStrip(true);
+              return;
+            }
+            if (targetId === "awcode") {
+              if ((IS_EMBEDDED || isRemoteWebRuntime()) && window.parent && window.parent !== window.self) {
+                try { window.parent.postMessage({ type: "openaw:launch_app", app: "awcode" }, "*"); } catch (_) {}
+                showHearthToast("Opening awcode…");
+                return;
+              }
+              if (!isRemoteWebRuntime()) {
+                const direct = await api("/api/awcode/launch", { method: "POST", body: JSON.stringify({}) });
+                if (direct && direct.ok) {
+                  showHearthToast(direct.detail || "Launched native awcode");
+                  return;
+                }
+              }
+              const r = await launchNativeApp("awcode", "aitheros", "forge-ide");
+              if (r && r.ok && (r.launched || r.focused)) {
+                showHearthToast(r.focused ? "Focused awcode" : `Launched awcode (${r.method || "native"})`);
+              } else {
+                showHearthToast(isRemoteWebRuntime() ? "Static Preview · Connect local awnix to launch native awcode" : "awcode not installed locally — click Install awcode or code below");
+              }
             }
           });
         });
       };
 
       const renderIdeLiveStrip = async (force = false) => {
-        const sum = await fetchPlatformSummary(force);
+        const [sum, awcodeSt] = await Promise.all([
+          fetchPlatformSummary(force),
+          isRemoteWebRuntime() ? Promise.resolve(null) : api("/api/awcode/status").catch(() => null),
+        ]);
         const awsh = (sum && sum.awsh) || {};
         const sil = (sum && sum.silicon) || {};
         const rtxUp = Boolean(sil.rtx5090 && sil.rtx5090.ok);
         const sparkUp = Boolean((sil.dgx_spark_35b && sil.dgx_spark_35b.ok) || (sil.dgx_spark_284b && sil.dgx_spark_284b.ok));
         const harnesses = Array.isArray(awsh.harnesses_installed) && awsh.harnesses_installed.length
           ? awsh.harnesses_installed.slice(0, 4).join(" · ")
-          : "claude · codex · awdk";
-        const isPrev = Boolean(sum && sum.preview);
-        const fusionLabel = (rtxUp || sparkUp) ? "$0 Fusion LIVE" : (isPrev ? "$0 Fusion · Static Preview" : "$0 Fusion Ready");
+          : "awdk · claude · codex · gemini";
+        const isPrev = Boolean(isRemoteWebRuntime() || (sum && sum.preview));
+        const awInstalled = Boolean(awcodeSt && awcodeSt.ok && awcodeSt.installed);
+        const awVer = String((awcodeSt && (awcodeSt.installed_version || awcodeSt.version)) || "").trim();
+        const awBadgeHtml = isPrev
+          ? `<span class="dg-dot"></span><span><strong>awcode</strong> Static Preview</span>`
+          : (awInstalled
+            ? `<span class="dg-dot ok"></span><span><strong>awcode${awVer ? ` v${escapeHtml(awVer)}` : ""} LIVE</strong></span>`
+            : `<span class="dg-dot warn"></span><span><strong>awcode</strong></span><button type="button" class="dg-ghost-link awcode-install-btn" data-ide-launch="awcode-install">Install awcode</button>`);
+        const fusionLabel = (rtxUp || sparkUp) ? "$0 Fusion LIVE" : (isPrev ? "$0 Fusion · Preview" : "$0 Fusion Ready");
         liveEl.innerHTML = `
           <div class="dg-telemetry-metrics">
+            ${awBadgeHtml}
+            <span>·</span>
             <span class="dg-dot ${awsh.ok ? "ok" : ""}"></span>
             <span><strong>AWSH :8362</strong> ${awsh.ok ? `${Number(awsh.active_sessions || 0)} LIVE` : (isPrev ? "PREVIEW" : "IDLE")}</span>
             <span>·</span>
@@ -9108,7 +9435,9 @@
           </div>
           <div class="dg-telemetry-actions">
             <button type="button" class="dg-ghost-link" data-ide-launch="awcode">awcode ↗</button>
-            <button type="button" class="dg-ghost-link" data-ide-launch="forge-ide">ForgeIDE ↗</button>
+            <button type="button" class="dg-ghost-link" data-ide-launch="awcopilot">awcopilot ↗</button>
+            <button type="button" class="dg-ghost-link" data-spawn-child="terminal">&gt;_ awsh</button>
+            <button type="button" class="dg-ghost-link" data-spawn-child="mcp-portal">MCP</button>
           </div>
         `;
         wireIdeLaunchers();
@@ -9119,70 +9448,242 @@
         const prData = (prRes && prRes.data) || {};
         const wsList = Array.isArray(prData.workspaces) ? prData.workspaces : [];
         const activeSlug = wsSel.value || (prData.active_workspace && prData.active_workspace.slug) || (wsList[0] && wsList[0].slug) || "";
-        if (badgeEl && activeSlug) badgeEl.textContent = `s/${activeSlug}`;
+        if (badgeEl) badgeEl.textContent = activeSlug ? `AWCODE · s/${activeSlug}` : "AWCODE · AWCOPILOT";
         wsSel.innerHTML = wsList.length
-          ? wsList.map((w) => `<option value="${escapeHtml(w.slug)}" ${w.slug === activeSlug ? "selected" : ""}>${escapeHtml(w.name || w.slug)}</option>`).join("")
+          ? `<option value="">Local Scratch Workspace</option>` + wsList.map((w) => `<option value="${escapeHtml(w.slug)}" ${w.slug === activeSlug ? "selected" : ""}>${escapeHtml(w.name || w.slug)}</option>`).join("")
           : `<option value="">Local Scratch Workspace</option>`;
+        const localDocs = getLocalScratchFiles();
+        let docs = [];
+        let repos = Array.isArray(prData.repos) ? prData.repos : [];
         if (activeSlug) {
           const [devR, docsR] = await Promise.all([
             workspaceFetch(`/api/projects/${encodeURIComponent(activeSlug)}/dev/overview`, { method: "GET" }),
             workspaceFetch(`/api/projects/${encodeURIComponent(activeSlug)}/docs`, { method: "GET" }),
           ]);
-          const docs = (docsR && docsR.data && Array.isArray(docsR.data.docs)) ? docsR.data.docs : [];
-          const repos = (devR && devR.data && Array.isArray(devR.data.repos)) ? devR.data.repos : ((prData.repos) || []);
-          const items = [
-            ...docs.map((d) => `<div class="dg-row" style="grid-template-columns:minmax(0,1fr) auto;cursor:pointer" data-ide-doc="${escapeHtml(d.slug || d.id || "")}"><div class="dg-row-main"><span class="dg-row-name">${escapeHtml(d.title || d.slug || "Doc")}</span><span class="dg-row-desc">${escapeHtml(d.status || "doc")}</span></div><span class="dg-row-act">Open ↵</span></div>`),
-            ...repos.map((r) => `<div class="dg-row" style="grid-template-columns:minmax(0,1fr) auto"><div class="dg-row-main"><span class="dg-row-name">⎇ ${escapeHtml(r.name || r.slug || "repo")}</span><span class="dg-row-desc">${escapeHtml(r.path || r.default_branch || "git")}</span></div><span class="dg-row-meta">git</span></div>`),
-          ];
-          filesEl.innerHTML = items.join("") || `<div class="dg-row" style="grid-template-columns:1fr"><span class="dg-row-desc">No docs yet in ${escapeHtml(activeSlug)} — save one from the editor.</span></div>`;
-          filesEl.querySelectorAll("[data-ide-doc]").forEach((b) => b.addEventListener("click", async () => {
-            const ds = b.dataset.ideDoc;
-            fnameEl.value = ds;
-            const dRes = await workspaceFetch(`/api/projects/${encodeURIComponent(activeSlug)}/docs/${encodeURIComponent(ds)}`, { method: "GET" });
-            const docObj = (dRes && dRes.data && (dRes.data.doc || dRes.data)) || {};
-            editorEl.value = String(docObj.content || docObj.body || docObj.summary || "");
-          }));
-        } else {
-          const localDocs = lsGetJson("hearth.aitheros.ideFiles", { "scratch.ts": "// AitherOS ForgeIDE Scratchpad\nexport const status = 'sovereign';\n" });
-          filesEl.innerHTML = Object.keys(localDocs).map((fn) => `<div class="dg-row" style="grid-template-columns:minmax(0,1fr) auto;cursor:pointer" data-ide-local="${escapeHtml(fn)}"><span class="dg-row-name">${escapeHtml(fn)}</span><span class="dg-row-act">Edit ↵</span></div>`).join("");
-          filesEl.querySelectorAll("[data-ide-local]").forEach((b) => b.addEventListener("click", () => {
-            fnameEl.value = b.dataset.ideLocal;
-            editorEl.value = localDocs[b.dataset.ideLocal] || "";
-          }));
-          if (!editorEl.value) editorEl.value = localDocs[fnameEl.value] || "";
+          docs = (docsR && docsR.data && Array.isArray(docsR.data.docs)) ? docsR.data.docs : [];
+          if (devR && devR.data && Array.isArray(devR.data.repos)) repos = devR.data.repos;
+        }
+        const parts = [];
+        if (docs.length) {
+          parts.push(`<div class="awcode-file-section">Workspace Docs</div>`);
+          docs.forEach((d) => {
+            const ds = String(d.slug || d.id || "doc");
+            const activeCls = ds === fnameEl.value ? " active" : "";
+            parts.push(`<button type="button" class="awcode-file-item${activeCls}" data-ide-doc="${escapeHtml(ds)}"><span>${escapeHtml(d.title || ds)}</span><span class="awcode-file-tag">${escapeHtml(d.status || "doc")}</span></button>`);
+          });
+        }
+        parts.push(`<div class="awcode-file-section">Local Scratch Files</div>`);
+        Object.keys(localDocs).forEach((fn) => {
+          const activeCls = fn === fnameEl.value ? " active" : "";
+          parts.push(`<button type="button" class="awcode-file-item${activeCls}" data-ide-local="${escapeHtml(fn)}"><span>${escapeHtml(fn)}</span><span class="awcode-file-tag">local</span></button>`);
+        });
+        if (repos.length) {
+          parts.push(`<div class="awcode-file-section">Git Repos</div>`);
+          repos.forEach((r) => {
+            parts.push(`<div class="awcode-file-item" style="cursor:default"><span>⎇ ${escapeHtml(r.name || r.slug || "repo")}</span><span class="awcode-file-tag">${escapeHtml(r.default_branch || "git")}</span></div>`);
+          });
+        }
+        filesEl.innerHTML = parts.join("");
+        filesEl.querySelectorAll("[data-ide-doc]").forEach((b) => b.addEventListener("click", async () => {
+          const ds = b.dataset.ideDoc;
+          fnameEl.value = ds;
+          ide.activeFile = ds;
+          const dRes = await workspaceFetch(`/api/projects/${encodeURIComponent(activeSlug)}/docs/${encodeURIComponent(ds)}`, { method: "GET" });
+          const docObj = (dRes && dRes.data && (dRes.data.doc || dRes.data)) || {};
+          editorEl.value = String(docObj.content || docObj.body || docObj.summary || "");
+          ide.dirty = false;
+          syncDirtyIndicator();
+          setEditorMode("edit");
+          loadIde();
+        }));
+        filesEl.querySelectorAll("[data-ide-local]").forEach((b) => b.addEventListener("click", () => {
+          const fn = b.dataset.ideLocal;
+          fnameEl.value = fn;
+          ide.activeFile = fn;
+          editorEl.value = localDocs[fn] || "";
+          ide.dirty = false;
+          syncDirtyIndicator();
+          setEditorMode("edit");
+          filesEl.querySelectorAll(".awcode-file-item").forEach((el) => el.classList.remove("active"));
+          b.classList.add("active");
+        }));
+        if (!editorEl.value) {
+          const curName = fnameEl.value || DEFAULT_SCRATCH_FILE;
+          editorEl.value = localDocs[curName] !== undefined ? localDocs[curName] : DEFAULT_SCRATCH_CODE;
         }
       };
-      wsSel.addEventListener("change", () => loadIde());
-      bodyEl.querySelector("[data-ide-refresh]").addEventListener("click", () => { renderIdeLiveStrip(true); loadIde(); });
-      bodyEl.querySelector("[data-ide-save]").addEventListener("click", async () => {
+
+      const saveActiveFile = async () => {
         const slug = wsSel.value;
-        const name = fnameEl.value.trim() || "scratch.ts";
+        const name = fnameEl.value.trim() || DEFAULT_SCRATCH_FILE;
         const content = editorEl.value;
+        ide.activeFile = name;
+        const localDocs = getLocalScratchFiles();
+        localDocs[name] = content;
+        saveLocalScratchFiles(localDocs);
         if (slug && (IS_EMBEDDED || isRemoteWebRuntime())) {
           await workspaceFetch(`/api/projects/${encodeURIComponent(slug)}/docs`, { method: "POST", body: JSON.stringify({ title: name, slug: name, content }) });
         } else if (!isRemoteWebRuntime()) {
           await api("/api/openaw/files", { method: "POST", body: JSON.stringify({ name, content }) });
-        } else {
-          const localDocs = lsGetJson("hearth.aitheros.ideFiles", {});
-          localDocs[name] = content;
-          lsSetJson("hearth.aitheros.ideFiles", localDocs);
         }
+        ide.dirty = false;
+        syncDirtyIndicator();
         showHearthToast(`Saved ${name}`);
         await loadIde();
-      });
-      bodyEl.querySelector("[data-ide-ai-go]").addEventListener("click", async () => {
-        const q = bodyEl.querySelector("[data-ide-ai-q]").value.trim();
+      };
+
+      const sendToCopilot = async (rawPrompt) => {
+        const q = String(rawPrompt || "").trim();
         if (!q) return;
-        aiOutEl.textContent = "OpenCopilot thinking…";
-        const fullPrompt = `${q}\n\nFile: ${fnameEl.value}\nCurrent code:\n${editorEl.value.slice(0, 2000)}`;
-        let res = !isRemoteWebRuntime() ? await api("/api/openaw/chat", { method: "POST", body: JSON.stringify({ message: fullPrompt }) }) : null;
-        if (!res || res.offline || res.ok === false) res = await askRemoteOrParentAi(fullPrompt, { mode: "code", needWebSearch: false });
-        lastAiCode = String((res && (res.reply || res.answer)) || "No response.");
-        aiOutEl.textContent = lastAiCode;
+        const lane = laneSel.value || "sovereign";
+        const harness = harnessSel.value || "awdk";
+        const fname = fnameEl.value.trim() || DEFAULT_SCRATCH_FILE;
+        ide.lane = lane;
+        ide.harness = harness;
+        ide.messages.push({ role: "user", prose: q, blocks: [], lane: `${harness} · ${lane}` });
+        renderChatFeed();
+        aiGoBtn.disabled = true;
+        aiGoBtn.textContent = "…";
+        const fullPrompt = `[Harness: ${harness} | Lane: ${lane}]\n${q}\n\nFile: ${fname}\nCurrent code:\n\`\`\`\n${editorEl.value.slice(0, 3000)}\n\`\`\``;
+        let res = null;
+        try {
+          if (!isRemoteWebRuntime()) {
+            const disp = await api("/api/opencopilot/dispatch", {
+              method: "POST",
+              body: JSON.stringify({
+                prompt: fullPrompt,
+                lane,
+                workspace: wsSel.value || "aitherium",
+                harness,
+                file: fname,
+                code: editorEl.value.slice(0, 3000),
+              }),
+            });
+            if (disp && disp.ok && (disp.answer || disp.reply || disp.summary)) {
+              res = disp;
+            }
+            if (!res) {
+              const chat = await api("/api/openaw/chat", { method: "POST", body: JSON.stringify({ message: fullPrompt, lane, harness }) });
+              if (chat && !chat.offline && chat.ok !== false && (chat.reply || chat.answer)) res = chat;
+            }
+          }
+          if (!res) {
+            res = await askRemoteOrParentAi(fullPrompt, { mode: "code", needWebSearch: false, lane, harness });
+          }
+        } catch (_) {
+          res = null;
+        } finally {
+          aiGoBtn.disabled = false;
+          aiGoBtn.textContent = "Send";
+        }
+        const replyText = String((res && (res.reply || res.answer || res.summary)) || "awcopilot is ready — connect local AitherRouter (:8150) or OpenAW to stream live code patches.");
+        const parsed = extractIdeCodeBlocks(replyText);
+        if (parsed.blocks.length) ide.proposedCode = parsed.blocks[0].code;
+        const a2uiPayload = (res && res.a2ui && typeof res.a2ui === "object")
+          ? res.a2ui
+          : (res && Array.isArray(res.components) ? { components: res.components, data_model: res.data_model || {}, root: res.root || "" } : null);
+        const mcpPayload = (res && res.mcp_app && typeof res.mcp_app === "object")
+          ? res.mcp_app
+          : (res && (res.ui_uri || res.mcp_html) ? { uri: res.ui_uri || "ui://agent/awcopilot", html: res.mcp_html || "", title: "awcopilot MCP App" } : null);
+        ide.messages.push({
+          role: "assistant",
+          prose: parsed.prose || (parsed.blocks.length ? "" : replyText),
+          blocks: parsed.blocks,
+          meta: `awcopilot · ${harness}${(res && res.engine) ? ` (${res.engine})` : ""}`,
+          lane,
+          a2ui: a2uiPayload,
+          mcpApp: mcpPayload,
+        });
+        renderChatFeed();
+        if (ide.viewMode === "diff" && parsed.blocks.length) renderDiffView();
+      };
+
+      wsSel.addEventListener("change", () => loadIde());
+      bodyEl.querySelector("[data-ide-refresh]").addEventListener("click", () => { renderIdeLiveStrip(true); loadIde(); });
+      bodyEl.querySelector("[data-ide-save]").addEventListener("click", () => saveActiveFile());
+      bodyEl.querySelector("[data-ide-new-file]").addEventListener("click", () => {
+        if (!newWrap) return;
+        newWrap.hidden = !newWrap.hidden;
+        if (!newWrap.hidden && newInp) {
+          const existing = Object.keys(getLocalScratchFiles());
+          newInp.value = `module-${existing.length + 1}.ts`;
+          newInp.focus();
+          newInp.select();
+        }
       });
-      bodyEl.querySelector("[data-ide-ai-apply]").addEventListener("click", () => {
-        if (lastAiCode) { editorEl.value = lastAiCode; showHearthToast("Applied AI output to editor"); }
+      const commitNewFile = () => {
+        const clean = String((newInp && newInp.value) || "").trim().replace(/[^\w.\-\/]/g, "") || `file-${Date.now().toString(36)}.ts`;
+        const localDocs = getLocalScratchFiles();
+        if (localDocs[clean] === undefined) {
+          localDocs[clean] = `// ${clean} — created in awcode\n`;
+          saveLocalScratchFiles(localDocs);
+        }
+        fnameEl.value = clean;
+        ide.activeFile = clean;
+        editorEl.value = localDocs[clean];
+        ide.dirty = false;
+        syncDirtyIndicator();
+        if (newWrap) newWrap.hidden = true;
+        setEditorMode("edit");
+        loadIde();
+      };
+      const newOkBtn = bodyEl.querySelector("[data-ide-new-ok]");
+      if (newOkBtn) newOkBtn.addEventListener("click", commitNewFile);
+      if (newInp) newInp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); commitNewFile(); } });
+
+      bodyEl.querySelectorAll("[data-ide-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => setEditorMode(btn.dataset.ideMode));
       });
+      editorEl.addEventListener("input", () => {
+        ide.dirty = true;
+        syncDirtyIndicator();
+      });
+      const onSaveShortcut = (e) => {
+        if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "s") {
+          e.preventDefault();
+          saveActiveFile();
+        }
+      };
+      editorEl.addEventListener("keydown", onSaveShortcut);
+      fnameEl.addEventListener("keydown", onSaveShortcut);
+
+      bodyEl.querySelectorAll("[data-ide-quick]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const action = btn.dataset.ideQuick;
+          const prompts = {
+            Explain: "Explain what this code does concisely, including edge cases.",
+            Review: "Review this code for bugs, security issues, and improvements.",
+            Refactor: "Refactor this code cleanly and return the updated full code in a single fenced block.",
+            Tests: "Write focused unit tests for this code in a fenced code block.",
+            Fix: "Identify any issues and provide a fixed full code version in a fenced code block.",
+          };
+          sendToCopilot(prompts[action] || `${action} this file.`);
+        });
+      });
+
+      laneSel.addEventListener("change", () => {
+        ide.lane = laneSel.value;
+        if (copilotBadge) copilotBadge.textContent = `${ide.harness} · ${ide.lane}`;
+      });
+      harnessSel.addEventListener("change", () => {
+        ide.harness = harnessSel.value;
+        if (copilotBadge) copilotBadge.textContent = `${ide.harness} · ${ide.lane}`;
+      });
+      aiGoBtn.addEventListener("click", () => {
+        const q = aiInputEl.value.trim();
+        if (!q) return;
+        aiInputEl.value = "";
+        sendToCopilot(q);
+      });
+      aiInputEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          aiGoBtn.click();
+        }
+      });
+
+      renderChatFeed();
+      setEditorMode(ide.viewMode);
       await Promise.all([renderIdeLiveStrip(false), loadIde()]);
       return;
     }
@@ -9937,7 +10438,7 @@
             subtitle: it.meta,
             detailHtml: `<div class="win-list-item"><span>${escapeHtml(it.detail)}</span></div>`,
             actions: [
-              { label: "Open in ForgeIDE", onClick: () => openDevAppInOs("opencopilot") },
+              { label: "Open in awcode", onClick: () => openDevAppInOs("opencopilot") },
               { label: "Open >_ Shell", onClick: () => openDevAppInOs("terminal") },
             ],
           });
@@ -10665,7 +11166,7 @@
         { id: "daylight", label: "Daylight", bg: "#F5F2EB", ring: "#9A6300" },
       ];
       const TIER_CHOICES = [
-        { id: "hearth", label: "✿ HomeOS", desc: "Personal & Family" },
+        { id: "hearth", label: "✿ HearthOS", desc: "Personal & Family" },
         { id: "aitheros", label: "◈ AitherOS", desc: "Dev & Operator" },
         { id: "uprizeos", label: "▲ UprizeOS", desc: "Business & Hydra" },
         { id: "fairies", label: "✦ FAIRIES", desc: "Spatial & Cluster" },
@@ -11145,7 +11646,7 @@
 
     parts.push(`<div class="hearth-ctx-sec">Desktop Mode</div>`);
     parts.push(`<div class="hearth-ctx-modes">
-      <button type="button" class="hearth-ctx-mode${curStage === "hearth" ? " active" : ""}" data-ctx-mode="hearth">HomeOS</button>
+      <button type="button" class="hearth-ctx-mode${curStage === "hearth" ? " active" : ""}" data-ctx-mode="hearth">HearthOS</button>
       <button type="button" class="hearth-ctx-mode${curStage === "aitheros" ? " active" : ""}" data-ctx-mode="aitheros">AitherOS</button>
       <button type="button" class="hearth-ctx-mode${curStage === "uprizeos" ? " active" : ""}" data-ctx-mode="uprizeos">UprizeOS</button>
       <button type="button" class="hearth-ctx-mode${curStage === "fairies" ? " active" : ""}" data-ctx-mode="fairies">FAIRIES</button>
@@ -11367,7 +11868,7 @@
     { id: "gobbonet", name: "Family Hearth (GobboNet)", subtitle: "Private family chat & shared rooms", category: "Family", tiers: ["hearth"], kind: "native", running: false },
     { id: "awnix-theme-studio", name: "Theme Studio & Settings", subtitle: "Appearance, wallpaper & privacy", category: "Settings", tiers: ["hearth", "aitheros"], kind: "native", running: false },
     { id: "awnix-system-care", name: "System Care", subtitle: "Health, updates & local diagnostics", category: "Settings", tiers: ["hearth", "aitheros"], kind: "native", running: false },
-    { id: "awcode", name: "ForgeIDE / awcode", subtitle: "Multi-harness coding IDE & CodeGraph", category: "Dev", tiers: ["aitheros"], kind: "native", running: false },
+    { id: "awcode", name: "awcode + awcopilot", subtitle: "Native coding IDE, CodeGraph & multi-harness sidecar", category: "Dev", tiers: ["aitheros"], kind: "native", running: false },
     { id: "awnix-awsh", name: "AitherShell (awsh)", subtitle: "Persistent PTY agent harness (:8362)", category: "Dev", tiers: ["aitheros"], kind: "native", running: false },
     { id: "aither-tui", name: "Aither TUI", subtitle: "Terminal workstation cockpit", category: "Dev", tiers: ["aitheros"], kind: "native", running: false },
     { id: "awnix-awdk", name: "awdk SDK", subtitle: "Local-first Python agent runtime CLI", category: "Dev", tiers: ["aitheros"], kind: "native", running: false },
@@ -12101,7 +12602,7 @@
     }
   }
 
-  // ── Tier 1 HomeOS macOS Top Menu Bar, Quick Control Center, Glass Dock & Spotlight ──
+  // ── Tier 1 HearthOS macOS Top Menu Bar, Quick Control Center, Glass Dock & Spotlight ──
   let _ccAmbientAudio = null;
 
   function formatToolReachPct(raw) {
@@ -12142,7 +12643,7 @@
       }
     }
     if (dom.macosOsMark) dom.macosOsMark.textContent = isAither ? "◈" : "✿";
-    if (dom.macosOsName) dom.macosOsName.textContent = isAither ? "AitherOS" : "HomeOS";
+    if (dom.macosOsName) dom.macosOsName.textContent = isAither ? "AitherOS" : "HearthOS";
     if (dom.macosActiveApp) {
       const actId = inOsWmState.activeId;
       const meta = (actId && !inOsWmState.minimized[actId] && isWinInCurrentShell(actId)) ? IN_OS_WINDOW_META[actId] : null;
@@ -12411,12 +12912,12 @@
       }));
     if (appHits.length) groups.push({ label: "Native awnix Apps", items: appHits });
 
-    // 2. HomeOS Life Verbs (12)
+    // 2. HearthOS Life Verbs (12)
     const verbHits = Object.entries(HOME_VERB_META)
       .filter(([k, v]) => !ql || `${k} ${v.label} ${v.placeholder}`.toLowerCase().includes(ql))
       .slice(0, q ? 6 : 5)
       .map(([k, v]) => ({
-        group: "HomeOS Life Verbs",
+        group: "HearthOS Life Verbs",
         ico: "✿",
         title: v.label,
         sub: v.placeholder,
@@ -12427,7 +12928,7 @@
           activateHomeVerb(k, q && !v.label.toLowerCase().includes(ql) ? q : "");
         },
       }));
-    if (verbHits.length) groups.push({ label: "HomeOS Life Verbs", items: verbHits });
+    if (verbHits.length) groups.push({ label: "HearthOS Life Verbs", items: verbHits });
 
     // 3. Personal Spaces
     const spaceHits = (state.cards || [])
@@ -12451,15 +12952,15 @@
       { ico: "⊞", title: "Browse All Apps & Store (30+ built apps)", sub: "Find, install, add custom URLs & pin apps right onto your OS dock", badge: "Apps", run: () => { closeSpotlight(); openInOsWindow("apps-store", { initialQuery: q }); } },
       { ico: "⚙", title: "Settings & Appearance", sub: "DarkGlass themes, Calm Focus, Ambient Sound, Agent Mode, Reduce Motion & OS Edition", badge: "Settings", run: () => { closeSpotlight(); openInOsWindow("settings"); } },
       { ico: "✦", title: "Message family on GobboNet", sub: "Open Family Hearth household chat", badge: "GobboNet", run: () => { closeSpotlight(); openHomeOsView("family-hearth", q); } },
-      { ico: "◎", title: "Guide me step by step", sub: "Calm plain-English walkthrough inside HomeOS", badge: "Guide", run: () => { closeSpotlight(); openInOsWindow("family-hearth", { subtab: "guide", initialQuery: q }); } },
+      { ico: "◎", title: "Guide me step by step", sub: "Calm plain-English walkthrough inside HearthOS", badge: "Guide", run: () => { closeSpotlight(); openInOsWindow("family-hearth", { subtab: "guide", initialQuery: q }); } },
       { ico: "◐", title: "Toggle Calm Focus", sub: "Dim background motion for quiet focus", badge: "Control", run: () => { closeSpotlight(); toggleCalmFocus(); } },
       { ico: "♪", title: "Toggle Ambient Hearth Sound", sub: "Play or pause gentle local WebAudio drone", badge: "Sound", run: () => { closeSpotlight(); toggleControlCenterSound(); } },
       { ico: "✿", title: "Plant starter family spaces", sub: "Recipes, Invoices, Study, Budget, Journal & Workouts", badge: "Spaces", run: () => { closeSpotlight(); plantStarters(); } },
       { ico: "⊕", title: "Connect Agents, MCP & Local PC", sub: "Antigravity, Claude Code, Codex, Cursor, Windsurf, Hermes, Remote MCP & mcp.json", badge: "Connect", run: () => { closeSpotlight(); openInOsWindow("connect-workspace"); } },
     ];
-    if (sh === "aitheros" || /mcp|copilot|shell|router|microsec|build|awsh|awpack/i.test(q)) {
+    if (sh === "aitheros" || /awcode|awcopilot|mcp|copilot|shell|router|microsec|build|awsh|awpack/i.test(q)) {
       quickActions.unshift(
-        { ico: "◈", title: "OpenCopilot & ForgeIDE", sub: "Multi-harness coding IDE & $0 Sovereign Fusion", badge: "AitherOS", run: () => { closeSpotlight(); openDevAppInOs("opencopilot"); } },
+        { ico: "◈", title: "awcode + awcopilot", sub: "3-pane native coding IDE, live diff & multi-harness sidecar", badge: "AitherOS", run: () => { closeSpotlight(); openDevAppInOs("opencopilot"); } },
         { ico: "▸", title: "AitherShell & awnix Bricks", sub: "Interactive console + awkno/awfind/awgraph/awm/awgit/awrise", badge: "AitherOS", run: () => { closeSpotlight(); openDevAppInOs("terminal"); } },
         { ico: "⬡", title: "MCP Portal (336 Modules · 2,568 Tools)", sub: "2-hop routed discovery, 37 awpack, 112 skills, 102 bricks", badge: "AitherOS", run: () => { closeSpotlight(); openDevAppInOs("mcp-portal"); } },
         { ico: "◎", title: "Aither Router & Silicon Health", sub: "RTX 5090 (:8126) + DGX Spark (:8124/:8131) $0 controls", badge: "AitherOS", run: () => { closeSpotlight(); openDevAppInOs("router"); } },

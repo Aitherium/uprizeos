@@ -1377,7 +1377,7 @@ export function ExtensionStoreDrawer({
                   <div className="flex shrink-0 items-center gap-1.5">
                     {backends?.os_tier && (
                       <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[9px] uppercase text-sky-200">
-                        {backends.os_tier === 'hearth' ? 'HomeOS' : backends.os_tier}
+                        {backends.os_tier === 'hearth' ? 'HearthOS' : backends.os_tier}
                       </span>
                     )}
                     {backends?.local_only_enforced && (
@@ -2092,7 +2092,7 @@ export function ExtensionStoreDrawer({
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="truncate text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">
-                              AwCode Native IDE
+                              awcode + awcopilot Native IDE
                             </span>
                             <span className="rounded-md bg-white/[0.08] px-1.5 py-0.5 font-mono text-[8.5px] uppercase text-sky-200">
                               Featured · awpack
@@ -2562,11 +2562,11 @@ export function ExtensionStoreDrawer({
                       OS Editions &amp; AitherShop
                     </span>
                     <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-emerald-300">
-                      HomeOS Free Forever
+                      HearthOS Free Forever
                     </span>
                   </div>
                   <p className="mt-0.5 text-[10.5px] text-[var(--dg-muted,#7b8ba1)]">
-                    Start free with Pure HomeOS ISO + openaw.org, or upgrade monthly or outright with 100% step-up credit.
+                    Start free with Pure HearthOS ISO + openaw.org, or upgrade monthly or outright with 100% step-up credit.
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">

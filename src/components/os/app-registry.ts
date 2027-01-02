@@ -16,7 +16,7 @@ export const OS_TIER_LADDER: readonly OsTierLadderEntry[] = [
   {
     stage: 1,
     id: 'hearth',
-    label: 'HomeOS',
+    label: 'HearthOS',
     role: 'Personal & Family Only',
     domain: 'Calm everyday personal & family spaces, local-only GobboNet, zero business clutter',
   },

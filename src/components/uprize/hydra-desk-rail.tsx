@@ -391,7 +391,7 @@ const COMPLETED_SOLUTIONS: ReadonlyArray<{
   },
   {
     id: 'homeos_suite',
-    title: 'HomeOS Personal Suite',
+    title: 'HearthOS Personal Suite',
     summary: 'OpenAW Ask, Live Web Search, Feed, Spaces, Messaging & Local Notes (Hearth Theme)',
     badge: 'Personal',
   },

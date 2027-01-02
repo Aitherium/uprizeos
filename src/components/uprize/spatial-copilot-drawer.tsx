@@ -968,7 +968,7 @@ export const SpatialCopilotDrawer = memo(function SpatialCopilotDrawer({
         {/* Body: Assistant Chat */}
         {tab === 'chat' && (
           <>
-            {/* Engine Switcher (tier-progressive: HomeOS -> AitherOS -> UprizeOS -> Fairies) */}
+            {/* Engine Switcher (tier-progressive: HearthOS -> AitherOS -> UprizeOS -> Fairies) */}
             <div
               data-copilot-engine-switcher="true"
               className="shrink-0 space-y-1.5 border-b border-white/[0.07] bg-[#090b10]/85 px-3 py-2"

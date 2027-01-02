@@ -155,7 +155,7 @@ test('ExtensionStoreDrawer renders tier-gated aw* Stack (awpack) filter, update 
     assert.ok(packsHtml.includes('data-store-awpack-apply="true"'), `Tier ${tier} Packs must render Apply button`)
     assert.ok(packsHtml.includes('2 updates ready'), `Tier ${tier} Packs must display live update badge`)
     assert.ok(packsHtml.includes('data-store-awcode-featured="true"'), `Tier ${tier} Packs must render Featured AwCode card`)
-    assert.ok(packsHtml.includes('AwCode Native IDE'), `Tier ${tier} Packs must title AwCode Native IDE`)
+    assert.ok(packsHtml.includes('awcode + awcopilot Native IDE'), `Tier ${tier} Packs must title awcode + awcopilot Native IDE`)
     assert.ok(packsHtml.includes('awnix-awcode --install'), `Static host must show calm AwCode install guidance`)
 
     const appsHtml = renderToStaticMarkup(

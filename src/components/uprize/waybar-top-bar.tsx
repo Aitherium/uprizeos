@@ -69,15 +69,15 @@ export interface WaybarOsTierSpec {
 export const WAYBAR_OS_TIERS: readonly WaybarOsTierSpec[] = [
   {
     id: 'hearth',
-    label: 'HomeOS',
-    shortLabel: 'Home',
+    label: 'HearthOS',
+    shortLabel: 'Hearth',
     glyph: '✿',
     badge: 'Free',
     priceBadge: 'Free Forever',
     isFreeForever: true,
     classificationLabel: 'Free Forever',
     accent: '#f5a642',
-    heading: 'HomeOS · Free Forever',
+    heading: 'HearthOS · Free Forever',
     summary: 'Hearth · Local AitherSearch · CPU Local AI',
   },
   {
@@ -91,7 +91,7 @@ export const WAYBAR_OS_TIERS: readonly WaybarOsTierSpec[] = [
     classificationLabel: 'Premium Commercial Upgrade',
     accent: '#38bdf8',
     heading: 'AitherOS · Developers & Builders',
-    summary: 'openCopilot · AwCode · AitherShell · MCP Portal',
+    summary: 'awcode + awcopilot · AitherShell · MCP Portal',
   },
   {
     id: 'uprizeos',
@@ -1213,7 +1213,7 @@ function WaybarTopBarImpl({
               ) : (
                 <div className="space-y-2 text-[10.5px] text-slate-300">
                   <p className="leading-relaxed text-[#94a3b8]">
-                    Real-time voice &amp; vision assistant for hands-free desktop guidance across HomeOS, AitherOS, UprizeOS, and FAIRIES.
+                    Real-time voice &amp; vision assistant for hands-free desktop guidance across HearthOS, AitherOS, UprizeOS, and FAIRIES.
                   </p>
                   {!localProbingEnabled && (
                     <p className="rounded-[8px] border border-[#f5a642]/30 bg-[#f5a642]/10 px-2.5 py-1.5 text-[10px] text-amber-200">

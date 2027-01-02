@@ -5,7 +5,7 @@
    -> `awnix-uprize-desktop` WebKitGTK host via:
      window.dispatchEvent(new CustomEvent('uprize:gesture', { detail }))
 
-   Works identically across ALL UprizeOS / FAIRIES / AitherOS / HomeOS tiers,
+   Works identically across ALL UprizeOS / FAIRIES / AitherOS / HearthOS tiers,
    workspaces, basic windows (A2A/MCP Studio, OccupySaaS, WorkOS, Server
    Manager, Connect Workspace, Platform Command, Terminal, Files, Browser,
    Settings, SalesCompel, ZeroAuthy, OpenAW, Proton), sibling Hydra child

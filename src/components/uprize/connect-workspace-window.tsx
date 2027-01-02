@@ -1615,8 +1615,8 @@ export function ConnectWorkspaceWindow({
                   </div>
                   <p className="mt-1 text-[11.5px] text-[var(--dg-muted,#7b8ba1)]">
                     {editionSpec.pricing.free_forever
-                      ? `Pure HomeOS ISO (${HOMEOS_ISO_VERSION}) is free forever with zero account required. Create a free openaw.org account for cloud research or upgrade anytime.`
-                      : `${editionSpec.renewalNote}. 100% step-up credit toward higher editions and a zero-bricking guarantee back to Free HomeOS.`}
+                      ? `Pure HearthOS ISO (${HOMEOS_ISO_VERSION}) is free forever with zero account required. Create a free openaw.org account for cloud research or upgrade anytime.`
+                      : `${editionSpec.renewalNote}. 100% step-up credit toward higher editions and a zero-bricking guarantee back to Free HearthOS.`}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
@@ -1631,7 +1631,7 @@ export function ConnectWorkspaceWindow({
                         style={{ backgroundColor: activeAccent }}
                       >
                         <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
-                        <span>Pure HomeOS ISO</span>
+                        <span>Pure HearthOS ISO</span>
                       </a>
                       <a
                         href={OPENAW_SIGNUP_URL}
@@ -2041,7 +2041,7 @@ export function ConnectWorkspaceWindow({
                           <Code2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} style={{ color: activeAccent }} />
                         </span>
                         <h3 className="text-[13.5px] font-semibold text-[var(--dg-fg,#f1f5f9)]">
-                          AwCode Native IDE
+                          awcode + awcopilot Native IDE
                         </h3>
                         <StatusPill
                           tone={

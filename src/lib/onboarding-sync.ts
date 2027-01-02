@@ -3,7 +3,7 @@
  *
  * Keeps onboarding progress & completion synchronized across:
  *   - Native awnix First-Boot OOBE (~/.config/awnix/onboarding-state.json)
- *   - HomeOS / AitherOS / UprizeOS / FAIRIES Welcome Onboarding Modal
+ *   - HearthOS / AitherOS / UprizeOS / FAIRIES Welcome Onboarding Modal
  *   - UprizeOS Business Server 4-Step OOBE Modal
  *
  * Persists immediately to localStorage (mirroring legacy keys for backwards
@@ -49,7 +49,7 @@ const VALID_TIERS: readonly OnboardingTier[] = ['hearth', 'aitheros', 'uprizeos'
 
 export function normalizeOnboardingTier(raw?: string | null): OnboardingTier {
   const s = String(raw || '').trim().toLowerCase()
-  if (s === 'hearth' || s === 'homeos' || s === 'home' || s === 'family' || s === 'seed') {
+  if (s === 'hearth' || s === 'hearthos' || s === 'homeos' || s === 'home' || s === 'family' || s === 'seed') {
     return 'hearth'
   }
   if (s === 'aitheros' || s === 'aither' || s === 'pro' || s === 'developer' || s === 'dev') {

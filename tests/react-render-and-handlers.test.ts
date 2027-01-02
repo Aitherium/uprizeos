@@ -385,7 +385,7 @@ test('UprizeBasicWindowHost renders SettingsBody controls (Local Only ($0), Loca
     'Local First',
     'Hybrid Fusion',
     'Cloud / BYOK',
-    '✿ HomeOS',
+    '✿ HearthOS',
     '◈ AitherOS',
     '▲ UprizeOS',
     '✦ FAIRIES',

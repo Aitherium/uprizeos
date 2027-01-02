@@ -11,7 +11,7 @@ export interface AdaptiveTierMeta {
 }
 
 export const ADAPTIVE_TIER_META: Record<AdaptiveTierKey, AdaptiveTierMeta> = {
-  hearth: { id: 'hearth', label: 'HomeOS', shortLabel: 'Home', glyph: '✿', accent: '#f5a642' },
+  hearth: { id: 'hearth', label: 'HearthOS', shortLabel: 'Hearth', glyph: '✿', accent: '#f5a642' },
   aitheros: { id: 'aitheros', label: 'AitherOS', shortLabel: 'Aither', glyph: '◈', accent: '#38bdf8' },
   uprizeos: { id: 'uprizeos', label: 'UprizeOS', shortLabel: 'Uprize', glyph: '▲', accent: '#34d399' },
   fairies: { id: 'fairies', label: 'FAIRIES', shortLabel: 'Fairies', glyph: '✦', accent: '#e8b04a' },

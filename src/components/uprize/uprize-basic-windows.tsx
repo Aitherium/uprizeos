@@ -884,7 +884,7 @@ function BrowserBody({
                     OC
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">openCopilot.dev</div>
+                    <div className="text-xs font-semibold text-[var(--dg-fg,#f1f5f9)]">awcode + awcopilot</div>
                     <div className="mt-0.5 line-clamp-2 text-[11px] text-[var(--dg-fg-dim,#94a3b8)]">
                       Sovereign Fusion &amp; BYOK coding, diff review, and PR verification lanes
                     </div>
@@ -2183,7 +2183,7 @@ function SettingsBodyImpl({
                 <div className="grid grid-cols-2 gap-1.5">
                   {(
                     [
-                      { id: 'hearth' as OsTierId, label: '✿ HomeOS' },
+                      { id: 'hearth' as OsTierId, label: '✿ HearthOS' },
                       { id: 'aitheros' as OsTierId, label: '◈ AitherOS' },
                       { id: 'uprizeos' as OsTierId, label: '▲ UprizeOS' },
                       { id: 'fairies' as OsTierId, label: '✦ FAIRIES' },

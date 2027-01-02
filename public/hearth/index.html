@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Aither Hearth — Living Seed Desktop</title>
-  <link rel="stylesheet" href="./hearth.css?v=20270101set1" />
+  <link rel="stylesheet" href="./hearth.css?v=20270102awcode" />
 </head>
 <body data-scene="seed" data-shell="hearth">
   <canvas id="hearth-canvas" aria-hidden="true"></canvas>
@@ -14,13 +14,13 @@
     <nav id="macos-menubar" class="macos-menubar" data-aither-bar="top" aria-label="Operating System Menu Bar">
       <div class="macos-menubar-left">
         <span id="macos-os-mark" class="macos-os-mark" aria-hidden="true">✿</span>
-        <span id="macos-os-name" class="macos-os-name">HomeOS</span>
+        <span id="macos-os-name" class="macos-os-name">HearthOS</span>
         <span class="macos-menubar-sep" aria-hidden="true">·</span>
         <span id="macos-active-app" class="macos-active-app">Desktop</span>
       </div>
       <div class="macos-menubar-center">
-        <!-- HomeOS (Tier 1) Life Verbs Bar (ONLY visible in data-shell="hearth"; zero scrollbar) -->
-        <nav id="home-verbs-bar" class="home-verbs-bar" data-tier-scope="hearth-only" aria-label="HomeOS Life Verbs">
+        <!-- HearthOS (Tier 1) Life Verbs Bar (ONLY visible in data-shell="hearth"; zero scrollbar) -->
+        <nav id="home-verbs-bar" class="home-verbs-bar" data-tier-scope="hearth-only" aria-label="HearthOS Life Verbs">
           <button type="button" class="home-verb-btn active" data-home-verb="home" aria-pressed="true">Home</button>
           <button type="button" class="home-verb-btn" data-home-verb="shop" aria-pressed="false">Shop</button>
           <button type="button" class="home-verb-btn" data-home-verb="create" aria-pressed="false">Create</button>
@@ -35,9 +35,9 @@
           <button type="button" class="home-verb-btn" data-home-verb="finance" aria-pressed="false">Finance</button>
           <button type="button" class="home-verb-btn" data-open-apps-store="1" title="Find, add &amp; install Aitherium, OccupySaaS &amp; OpenAW apps">⊞ Apps</button>
         </nav>
-        <!-- AitherOS (Tier 2) single-row OpenCopilot & Dev Platform quick-launch bar -->
+        <!-- AitherOS (Tier 2) single-row awcode + awcopilot & Dev Platform quick-launch bar -->
         <div id="aitheros-operator-bar" class="tier-quick-bar" data-tier-scope="aitheros-only" role="region" aria-label="AitherOS Dev & Platform Quick Launch">
-          <button type="button" class="tier-quick-chip tier-quick-pro" data-op-app="opencopilot">◈ OpenCopilot</button>
+          <button type="button" class="tier-quick-chip tier-quick-pro" data-op-app="opencopilot">◈ awcode + awcopilot</button>
           <button type="button" class="tier-quick-chip tier-quick-pro" data-op-app="terminal">▸_ AitherShell</button>
           <button type="button" class="tier-quick-chip" data-op-app="mcp-portal">⬡ MCP Portal</button>
           <button type="button" class="tier-quick-chip" data-op-app="router">◈ Router &amp; Models</button>
@@ -101,7 +101,7 @@
       </div>
     </nav>
 
-    <!-- Top headline zone (strictly minimal; hidden on HomeOS & AitherOS unless override active) -->
+    <!-- Top headline zone (strictly minimal; hidden on HearthOS & AitherOS unless override active) -->
     <header class="hearth-header">
       <div class="hearth-headline-row">
         <h1 id="hearth-headline" class="hearth-headline" hidden></h1>
@@ -137,17 +137,17 @@
       <div id="focus-backdrop" class="focus-backdrop" aria-hidden="true" hidden></div>
       <section id="cards-stage" class="cards-stage" aria-label="Grown spaces" hidden></section>
 
-      <!-- Unified In-OS Window Manager (HomeOS & AitherOS interactive workspaces) -->
+      <!-- Unified In-OS Window Manager (HearthOS & AitherOS interactive workspaces) -->
       <section id="in-os-wm" class="in-os-wm" aria-label="In-OS Application Windows" hidden>
         <div id="in-os-topbar" class="in-os-topbar" data-in-os-topbar></div>
         <div id="in-os-wm-windows" class="in-os-wm-windows"></div>
         <div id="hearth-modal-host" class="hearth-modal-host" hidden></div>
       </section>
 
-      <!-- HomeOS Tier 1 In-OS OpenAW Personal Surface (Ask/Search, Chat, Feed, Spaces, Messaging, Files/Notes) -->
-      <section id="homeos-openaw-panel" class="homeos-openaw-panel" aria-label="HomeOS OpenAW Personal Workspace" hidden>
+      <!-- HearthOS Tier 1 In-OS OpenAW Personal Surface (Ask/Search, Chat, Feed, Spaces, Messaging, Files/Notes) -->
+      <section id="homeos-openaw-panel" class="homeos-openaw-panel" aria-label="HearthOS OpenAW Personal Workspace" hidden>
         <div class="homeos-openaw-head">
-          <div class="homeos-openaw-tabs" role="tablist" aria-label="HomeOS OpenAW capabilities">
+          <div class="homeos-openaw-tabs" role="tablist" aria-label="HearthOS OpenAW capabilities">
             <button type="button" class="homeos-tab-btn active" data-homeos-tab="ask" role="tab" aria-selected="true">Ask &amp; Search</button>
             <button type="button" class="homeos-tab-btn" data-homeos-tab="chat" role="tab" aria-selected="false">Chat</button>
             <button type="button" class="homeos-tab-btn" data-homeos-tab="feed" role="tab" aria-selected="false">Feed</button>
@@ -155,10 +155,10 @@
             <button type="button" class="homeos-tab-btn" data-homeos-tab="messages" role="tab" aria-selected="false">Messaging</button>
             <button type="button" class="homeos-tab-btn" data-homeos-tab="notes" role="tab" aria-selected="false">Files &amp; Notes</button>
           </div>
-          <button type="button" id="btn-homeos-openaw-close" class="drawer-close" title="Close (Esc)" aria-label="Close HomeOS OpenAW panel">×</button>
+          <button type="button" id="btn-homeos-openaw-close" class="drawer-close" title="Close (Esc)" aria-label="Close HearthOS OpenAW panel">×</button>
         </div>
         <form id="homeos-openaw-form" class="homeos-openaw-form" autocomplete="off">
-          <input id="homeos-openaw-input" class="homeos-openaw-input" type="text" placeholder="Ask anything, search OpenAW &amp; the web, or write a note…" aria-label="HomeOS OpenAW input" />
+          <input id="homeos-openaw-input" class="homeos-openaw-input" type="text" placeholder="Ask anything, search OpenAW &amp; the web, or write a note…" aria-label="HearthOS OpenAW input" />
           <button type="submit" id="btn-homeos-openaw-go" class="drawer-primary-btn">Go</button>
         </form>
         <div id="homeos-openaw-body" class="homeos-openaw-body"></div>
@@ -275,11 +275,11 @@
       </aside>
     </section>
 
-    <!-- Unified Bottom Floating Glass App Dock (HomeOS) / Adaptive Bar (AitherOS) + Minimal Footer Row -->
+    <!-- Unified Bottom Floating Glass App Dock (HearthOS) / Adaptive Bar (AitherOS) + Minimal Footer Row -->
     <footer class="hearth-footer">
       <div class="in-os-dock-wrap">
-        <!-- HomeOS (Tier 1) Centered Floating Glass App Dock (1-row nowrap pill, monochrome SVGs) -->
-        <nav id="homeos-starter-bar" class="homeos-glass-dock" data-tier-scope="hearth-only" role="region" aria-label="HomeOS App Dock">
+        <!-- HearthOS (Tier 1) Centered Floating Glass App Dock (1-row nowrap pill, monochrome SVGs) -->
+        <nav id="homeos-starter-bar" class="homeos-glass-dock" data-tier-scope="hearth-only" role="region" aria-label="HearthOS App Dock">
           <div class="homeos-dock-apps">
             <button type="button" class="homeos-dock-item" data-dock-app="awnix-strata-files" data-homeos-view="files-homestead" title="Files" aria-label="Files">
               <svg class="dock-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
@@ -326,7 +326,7 @@
               <span class="dock-tooltip">Apps &amp; Store</span>
               <span class="dock-running-dot" aria-hidden="true"></span>
             </button>
-            <div id="homeos-dock-pinned" class="homeos-dock-pinned" aria-label="Pinned HomeOS Apps" hidden></div>
+            <div id="homeos-dock-pinned" class="homeos-dock-pinned" aria-label="Pinned HearthOS Apps" hidden></div>
             <span class="homeos-dock-sep" aria-hidden="true"></span>
             <button type="button" id="btn-dock-spotlight" class="homeos-dock-item homeos-dock-search" title="Quick Launcher (Ctrl+K)" aria-label="Quick Launcher">
               <svg class="dock-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.8"/><path d="M20 20l-3.6-3.6"/></svg>
@@ -338,9 +338,9 @@
         <!-- AitherOS (Tier 2) Centered Monochrome SVG Floating Glass App Dock (Electric Blue --dg-accent tint, 1-row nowrap) -->
         <nav id="aitheros-glass-dock" class="homeos-glass-dock aitheros-glass-dock" data-tier-scope="aitheros-only" role="region" aria-label="AitherOS App Dock">
           <div class="homeos-dock-apps">
-            <button type="button" class="homeos-dock-item" data-op-app="opencopilot" data-aither-native="awcode" title="OpenCopilot &amp; ForgeIDE" aria-label="OpenCopilot">
+            <button type="button" class="homeos-dock-item" data-op-app="opencopilot" data-aither-native="awcode" title="awcode + awcopilot" aria-label="awcode + awcopilot">
               <svg class="dock-svg" viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/></svg>
-              <span class="dock-tooltip">OpenCopilot</span>
+              <span class="dock-tooltip">awcode + awcopilot</span>
               <span class="dock-running-dot" aria-hidden="true"></span>
             </button>
             <button type="button" class="homeos-dock-item" data-op-app="terminal" data-aither-native="awnix-awsh" title="AitherShell &amp; awnix" aria-label="AitherShell">
@@ -519,8 +519,8 @@
             <div class="pop-divider"></div>
             <div class="pop-section-label">Workspace Mode (4-Tier OS)</div>
             <div class="pop-mode-grid">
-              <button type="button" class="pop-mode-btn active" data-shell="hearth" title="Tier 1: HomeOS · Calm family desktop &amp; local GobboNet">
-                <span class="pop-mode-name">✿ HomeOS</span>
+              <button type="button" class="pop-mode-btn active" data-shell="hearth" title="Tier 1: HearthOS · Calm family desktop &amp; local GobboNet">
+                <span class="pop-mode-name">✿ HearthOS</span>
                 <span class="pop-mode-sub">Family · Calm</span>
               </button>
               <button type="button" class="pop-mode-btn" data-shell="aitheros" title="Tier 2: AitherOS · Sovereign AI operator workstation">
@@ -544,8 +544,8 @@
         </div>
 
         <!-- Minimal 1-click Home ↔ AitherOS ↔ UprizeOS ↔ FAIRIES Progression Toggle + openaw.org 6-Theme Switcher -->
-        <div id="stage-toggle" class="stage-toggle" role="group" aria-label="Workspace progression: HomeOS, AitherOS, UprizeOS, FAIRIES">
-          <button type="button" class="stage-btn active" data-stage="hearth" title="Tier 1: HomeOS — Personal & Family Calm Canvas">✿ HomeOS</button>
+        <div id="stage-toggle" class="stage-toggle" role="group" aria-label="Workspace progression: HearthOS, AitherOS, UprizeOS, FAIRIES">
+          <button type="button" class="stage-btn active" data-stage="hearth" title="Tier 1: HearthOS — Personal & Family Calm Canvas">✿ HearthOS</button>
           <button type="button" class="stage-btn" data-stage="aitheros" title="Tier 2: AitherOS — Clean fast Dev &amp; Platform OS (Obsidian + Electric Blue)">◈ AitherOS</button>
           <button type="button" class="stage-btn" data-stage="uprizeos" title="Tier 3: UprizeOS — Business &amp; Enterprise · 10-Headed OccupySaaS Hydra · Autonomous Ops · 4 Sovereign Roles">▲ UprizeOS</button>
           <button type="button" class="stage-btn" data-stage="fairies" title="Tier 4: FAIRIES — THE Spatial OS (1M WebGL2 Particles · Planet Earth · Spatial Rings · GPU Cluster · a30.sh)">✦ FAIRIES</button>
@@ -764,6 +764,6 @@
 
   <div id="hearth-toast" class="hearth-toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="./hearth.js?v=20270101set1" defer></script>
+  <script src="./hearth.js?v=20270102awcode" defer></script>
 </body>
 </html>

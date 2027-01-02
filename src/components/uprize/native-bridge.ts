@@ -196,7 +196,7 @@ function isPaidCommercialStage(stage: ProgressionStageId): stage is 'aitheros' |
   return stage === 'aitheros' || stage === 'uprizeos' || stage === 'fairies'
 }
 
-/** Switch desktop progression stage (HomeOS ↔ AitherOS ↔ UprizeOS ↔ FAIRIES ↔ Zen) via desktop-host /api/stage or native bridge.
+/** Switch desktop progression stage (HearthOS ↔ AitherOS ↔ UprizeOS ↔ FAIRIES ↔ Zen) via desktop-host /api/stage or native bridge.
  *  For paid commercial tiers on desktop hosts, checks `:47942/api/tier/upgrade` FIRST and returns HTTP 402
  *  `entitlement_required` immediately without calling `/api/stage` or falling through to `shell.switch`. */
 export async function switchNativeStage(
